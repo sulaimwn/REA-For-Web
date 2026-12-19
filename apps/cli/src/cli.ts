@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
-import { adaptManagedFiles, adaptReaFile, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
+import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
@@ -136,7 +136,7 @@ function reaInstall(): { script: string; version: string } {
 
 /** Runs one REA command, streaming stdout to a file and (unless quiet) showing its stderr progress events. */
 async function runRea(script: string, command: string[], outFile: string, quiet = false): Promise<void> {
-  const args = [script, ...command, '--format', 'json'];
+  const args = [script, ...command, ...reaOutputArgs(command[0] ?? '')];
     const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const exited = new Promise<number | null>((resolvePromise, reject) => {
       child.once('error', reject);
@@ -325,7 +325,7 @@ async function main() {
       if (process.platform === 'win32') {
         throw new CliError(`${what} programs need REA’s Ghidra on a Linux or macOS machine: on Windows, REA’s Ghidra provider reads only Windows programs. The analysis worker (native image) can read them.`);
       }
-      if (!ghidraConfigured()) throw new CliError(`${what} programs need REA’s Ghidra provider: set GHIDRA_INSTALL_DIR to Ghidra 12.1.x (and have a JDK 21).`);
+      if (!ghidraConfigured()) throw new CliError(`${what} programs need REA’s Ghidra provider: set GHIDRA_INSTALL_DIR to Ghidra 12.2 (and have a JDK 25).`);
       const bundle = join(work, 'native-bundle.json');
       await writeFile(bundle, JSON.stringify(await collectNativeBundle({
         reaScript: rea.script, program: opts.target, onProgress: (m) => process.stderr.write(`  ${m}\n`),
@@ -334,7 +334,7 @@ async function main() {
     } else if (opts.kind === 'android') {
       // Android: REA's JADX provider reads the manifest, the app's classes and their decompiled code.
       if (!jadxConfigured()) {
-        throw new CliError('Android apps need REA’s JADX provider: set REA_JADX_MCP_JAR to a jadx-headless-mcp 0.7.1 JAR (and have a JDK). REA doesn’t download it.');
+        throw new CliError('Android apps need REA’s JADX provider: set REA_JADX_MCP_JAR to a jadx-headless-mcp 0.8.0 JAR (and have a JDK). REA doesn’t download it.');
       }
       const bundle = join(work, 'android-bundle.json');
       await writeFile(bundle, JSON.stringify(await collectAndroidBundle({

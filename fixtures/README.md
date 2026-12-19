@@ -6,7 +6,7 @@ README.**
 
 ## REA 6.7 upgrade fixtures (T063)
 
-Current CLI and worker pins are `rea-agents@6.8.0`. Historical fixtures below
+Current CLI and worker pins are `rea-agents@7.2.0`. Historical fixtures below
 retain their original producer version; they are never rewritten to appear new.
 
 - `samples/tiny-electron.asar.rea-6.7.0.json`: fresh complete static analysis of
@@ -196,7 +196,7 @@ runs of single GitHub Desktop 3.6.5 files analyzed on their own: the file, its `
 relationships to REA's shared result budget (limitation 2 above).
 ## Beyond Electron (T021)
 
-`tiny-android.rea-6.7.0.json` is a fresh REA 6.7 / JADX 0.7.1 bridge-4 MCP
+`tiny-android.rea-6.7.0.json` is a fresh REA 6.7 / JADX 0.8.0 bridge-4 MCP
 collection of the same committed tiny APK, inside the restricted native image.
 Only `/input/target.apk` is scrubbed to `<TARGET_APK>`; Evidence identities and
 the original failed tool response are retained. Four constructors now have smali
@@ -216,3 +216,18 @@ to `<INPUT_PATH>` / `<INPUT_DIR>`). See `docs/targets.md` for what each target n
 | `tiny-dotnet.rea-6.4.0.json` | `sample-apps/tiny-dotnet/TinyNotes.exe` (C#, 7 KB) | `inspect_managed_artifact`, `inspect_managed_members`, `inspect_managed_native_boundaries`, `project_managed_application_graph` |
 | `tiny-android.rea-6.4.0.json` | `sample-apps/tiny-android/tiny-notes.apk` (Java, 13 KB) | `inspect_artifact`, `project_android_application_graph` (inventory only: no jadx provider) |
 | `reaforweb-dev-landing.web-bundle.rea-6.4.0.json` | this site's own landing page, dev build on localhost | `analyze_web_bundle` (single envelope, not keyed) |
+
+### REA 7.2.0
+
+The Tiny Electron demo uses `samples/tiny-electron.asar.rea-7.2.0.json`.
+Regenerate with `rea analyze-javascript-application fixtures/sample-apps/tiny-electron.asar --artifact-format asar --detail complete --no-retain --format json`.
+The local directory prefix was removed after capture. Earlier fixtures retain their producer versions.
+
+The Tiny Android demo uses `samples/tiny-android.rea-7.2.0.json` from
+`collectAndroidBundle` on the bundled APK with JADX 0.8.0 and JDK 25.
+The local path prefix was removed. The SyncService constructor reports
+`body_status: not_available` in a successful inspection.
+
+The current Tiny .NET, Windows and Linux demos use 7.2.0 inspection bundles.
+Build the adapter before running `fixtures/tools/target-fixtures.mjs`. The native
+fixtures were collected with Ghidra 12.2 and JDK 25 via `collectNativeBundle`.

@@ -23,8 +23,8 @@ handling carry over; each target adds node-kind mappings plus target-specific fa
 |---|---|---|---|---|
 | **Electron / JS app** | `analyze-javascript-application` | none | yes | `tiny-electron`, GitHub Desktop, VS Code |
 | **.NET (.exe/.dll, managed)** | `inspect-managed-artifact`, `inspect-managed-members`, `inspect-managed-native-boundaries`, then `project-managed-application-graph` | none (REA's own managed provider) | **yes, complete** | `tiny-dotnet.rea-6.4.0.json` |
-| **Android (.apk)** | `inspect-artifact` → `project-android-application-graph`; deep: `inspect-android-package`, `search-android-classes`, `inspect-android-class`, `trace-android-references` | jadx-headless-mcp 0.7.1 JAR (`REA_JADX_MCP_JAR`) + a JDK; apktool for `decode-android-resources` | **yes, with the JAR** | `tiny-android.rea-6.4.0.json` |
-| **Native (.exe/.dll/ELF/Mach-O)** | REA's MCP server (one Ghidra session): `open_binary`, `binary_overview`, `list_procedures`, `list_strings`, `procedure_callees`, `xrefs`, `resolve_containing_procedure` | Ghidra 12.1.x + JDK 21 (`GHIDRA_INSTALL_DIR`); or Hopper / IDA | **yes, with Ghidra** | `tiny-native.rea-6.4.0.json` |
+| **Android (.apk)** | `inspect-artifact` → `project-android-application-graph`; deep: `inspect-android-package`, `search-android-classes`, `inspect-android-class`, `trace-android-references` | jadx-headless-mcp 0.8.0 JAR (`REA_JADX_MCP_JAR`) + a JDK; apktool for `decode-android-resources` | **yes, with the JAR** | `tiny-android.rea-6.4.0.json` |
+| **Native (.exe/.dll/ELF/Mach-O)** | REA's MCP server (one Ghidra session): `open_binary`, `binary_overview`, `list_procedures`, `list_strings`, `procedure_callees`, `xrefs`, `resolve_containing_procedure` | Ghidra 12.2 + JDK 25 (`GHIDRA_INSTALL_DIR`); or Hopper / IDA | **yes, with Ghidra** | `tiny-native.rea-6.4.0.json` |
 | **Apple (.ipa / .app)** | `inspect-artifact` → `project-apple-application-graph`; plist / Mach-O / signature tools | inventory works anywhere; `inspect_macho`, `inspect_plist`, `inspect_signature` need a macOS host | inventory only | none yet |
 | **Website by URL** | headless browser with a loopback CDP port → `list-browser-targets` → `analyze-web-bundle` | a Chromium the worker controls | **yes** (tested on our own local site) | `reaforweb-dev-landing.web-bundle.rea-6.4.0.json` |
 
@@ -40,7 +40,7 @@ handling carry over; each target adds node-kind mappings plus target-specific fa
 
 ### Android (JADX) — working
 - Without the jadx provider, REA only proves what files the APK contains: manifest, DEX, resources, signing, native libraries and runtime family.
-- **Approved and downloaded:** jadx-headless-mcp 0.7.1. Its SHA-256 matches the one pinned in REA's `JadxRelease.js`.
+- **Required by REA 7.2:** jadx-headless-mcp 0.8.0. Its SHA-256 matches the one pinned in REA's `JadxRelease.js`.
 - **Collector** (`packages/rea-adapter/src/android-session.ts`): one `rea --mcp` session, about 18 s for the sample; each plain CLI command restarts JADX, about 9 s. It collects:
   - the package and its manifest;
   - every class name;
@@ -68,6 +68,7 @@ handling carry over; each target adds node-kind mappings plus target-specific fa
     hits an upstream bytecode-selection failure, shown as a connected analysis
     gap. Other error types still fail the job. The original failed response is
     retained in `tiny-android.rea-6.7.0.json`.
+  - REA 7.2 now returns a successful inspection with `body_status: not_available` for that constructor. Its gap remains connected, without a fabricated execution error.
   - CLI: `rea-studio analyze app.apk` with `REA_JADX_MCP_JAR` set, about 23 s.
   - Demo: `/explore/tiny-android`.
 - Not yet tested on a large real APK. Library classes (androidx, Kotlin, OkHttp…) are left out by design; they're listed in `search_android_classes` only.
@@ -101,7 +102,7 @@ handling carry over; each target adds node-kind mappings plus target-specific fa
   - **Not yet:** universal binaries or `.app`/`.ipa` bundles. The real full run covers thin x86_64 jq;
     other thin headers and the `.dylib` filename alias do not establish coverage of other architectures or a real shared library.
 - Without a provider, `rea analyze <exe>` fails with `provider_unavailable` and lists `ghidra`, `hopper` and `ida` as candidates.
-- **Approved and done locally:** Ghidra 12.1.4 (SHA-256 checked against the release page) with JDK 21.
+- **REA 7.2 provider:** Ghidra 12.2 (SHA-256 checked against the release page) with JDK 25.
   - Each REA CLI command starts its own Ghidra import (about 20 s), so the CLI talks to `rea --mcp` instead: one session, one import, then many queries (`packages/rea-adapter/src/native-session.ts`).
   - The collector asks for the overview, all procedures and strings, then each function's callees. For strings that look like a URL, a registry key or a data file, it asks for their references and the function that contains them.
 - **Adapter** (`packages/rea-adapter/src/native.ts`):
@@ -115,7 +116,7 @@ handling carry over; each target adds node-kind mappings plus target-specific fa
   - `remember_last` → the Reg* APIs + `Software\TinyNotes`.
   - The CLI takes about 70 s end to end. Demo: `/explore/tiny-native`.
 - Not yet: decompiled code (`procedure_pseudo_code`), and limits for large binaries. Every function costs one `procedure_callees` call, so very large programs need a cap or REA's `get_call_graph`.
-- Uploads: the reviewed native image ships JDK 21 + Ghidra 12.1.4 and JADX under
+- Uploads: the native image ships JDK 25 + Ghidra 12.2 and JADX under
   the same sandbox. The local pipeline accepts `.asar`, `.exe`, `.dll`, `.apk`,
   `.elf`, `.so`, `.macho` and `.dylib`. Hosted uploads still need an analysis host and private storage;
   local provider installation alone does not create that service.

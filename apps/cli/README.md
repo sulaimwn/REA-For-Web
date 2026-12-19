@@ -12,7 +12,7 @@ npm run analyze -w rea-studio -- path/to/app.apk      # Android, with JADX confi
 npm run analyze -w rea-studio -- https://example.com # capture a website in fresh Chrome
 ```
 
-This runs [REA](https://github.com/morluto/rea) (`rea-agents@6.8.0`, pinned),
+This runs [REA](https://github.com/morluto/rea) (`rea-agents@7.2.0`, pinned),
 converts its output with `@rea-studio/rea-adapter`, and writes `<app>.studio.json`
 in the directory you ran npm from. Electron/JS apps use
 `analyze-javascript-application`. .NET programs use the three `inspect-managed-*`
@@ -21,7 +21,7 @@ IL without loading the assembly. Native Windows programs use Ghidra when
 `GHIDRA_INSTALL_DIR` is set. Linux ELF and single-architecture macOS Mach-O
 programs also use Ghidra and require a Linux or macOS host. Android APKs need
 a full JDK 17+ (including the compiler, not a JRE) and the JADX headless MCP
-0.7.1 JAR at `REA_JADX_MCP_JAR`; website URLs need
+0.8.0 JAR at `REA_JADX_MCP_JAR`; website URLs need
 Chrome (optionally at `CHROME_PATH`). See the [target/provider notes](../../docs/targets.md).
 Then open [the site's /open page](https://reaforweb.com/open) (locally: `npm run dev`, then
 http://localhost:3000/open) and drop the file in. Your browser reads it; it

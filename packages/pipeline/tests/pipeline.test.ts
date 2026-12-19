@@ -361,7 +361,7 @@ test('old authorized ASAR result paths remain readable after the cache revision 
     await store.put(key, file, {});
     assert.equal((await (await store.read(key)).toArray()).join(''), 'saved bytes');
   }
-  // Previously published engine namespaces stay readable after the 6.8 upgrade.
+  // Previously published engine namespaces stay readable after the 7.2 upgrade.
   for (const kind of ['asar', 'exe', 'dll', 'apk', 'elf', 'macho'] as const) {
     const key = `results/schema-0.1.0-rea-6.4.0-adapter-7/${kind}/${request.sha256}.json.gz`;
     await store.put(key, file, {});
@@ -372,7 +372,10 @@ test('old authorized ASAR result paths remain readable after the cache revision 
     const last = `results/schema-0.1.0-rea-6.7.0-adapter-9/${kind}/${request.sha256}.json.gz`;
     await store.put(last, file, {});
     assert.equal((await (await store.read(last)).toArray()).join(''), 'saved bytes');
-    assert.match(resultKey(request.sha256, kind), new RegExp(`^results/schema-0\\.1\\.0-rea-6\\.8\\.0-adapter-10/${kind}/`, 'u'));
+    const v68 = `results/schema-0.1.0-rea-6.8.0-adapter-10/${kind}/${request.sha256}.json.gz`;
+    await store.put(v68, file, {});
+    assert.equal((await (await store.read(v68)).toArray()).join(''), 'saved bytes');
+    assert.match(resultKey(request.sha256, kind), new RegExp(`^results/schema-0\\.1\\.0-rea-7\\.2\\.0-adapter-11/${kind}/`, 'u'));
   }
   await assert.rejects(store.read(`results/schema-0.1.0-rea-6.5.0-adapter-7/asar/${request.sha256}.json.gz`), /Invalid storage key/u);
   await assert.rejects(store.read(`results/schema-0.1.0-rea-6.7.0-adapter-8/asar/${request.sha256}.json.gz`), /Invalid storage key/u);

@@ -10,7 +10,7 @@ export interface NativeSessionOptions extends ReaSessionOptions {
   onProgress?: (message: string) => void;
 }
 
-/** Ghidra must be configured for REA: an extracted Ghidra 12.1.x release and a JDK 21. */
+/** Ghidra must be configured for REA: an extracted Ghidra 12.2 release and a JDK 25. */
 export function ghidraConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env['GHIDRA_INSTALL_DIR']);
 }

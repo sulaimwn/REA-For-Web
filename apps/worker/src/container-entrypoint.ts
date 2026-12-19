@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
-  adaptManagedFiles, adaptReaFile, isManagedArtifactFile, managedProjectionInput, type ManagedReaFiles,
+  adaptManagedFiles, adaptReaFile, reaOutputArgs, isManagedArtifactFile, managedProjectionInput, type ManagedReaFiles,
 } from "@rea-studio/rea-adapter/file";
 import { collectNativeBundle, ghidraConfigured } from "@rea-studio/rea-adapter/native-session";
 import { collectAndroidBundle, jadxConfigured } from "@rea-studio/rea-adapter/android-session";
@@ -23,7 +23,7 @@ const progress = (phase: string, message: string) =>
 
 /** Runs one REA command with its JSON written to `outPath` (bounded); returns REA's exit code. */
 async function runRea(args: string[], outPath: string, limits: AnalysisLimits): Promise<number | null> {
-  const child = spawn(process.execPath, [`--max-old-space-size=${limits.heapMb}`, REA_SCRIPT, ...args, "--format", "json"], {
+  const child = spawn(process.execPath, [`--max-old-space-size=${limits.heapMb}`, REA_SCRIPT, ...args, ...reaOutputArgs(args[0] ?? '')], {
     shell: false, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NODE_OPTIONS: "", NODE_PATH: "" },
   });

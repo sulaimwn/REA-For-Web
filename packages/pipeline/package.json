@@ -26,5 +26,5 @@
     "bullmq": "6.9.0",
     "ioredis": "6.0.0"
   },
-  "devDependencies": { "@electron/asar": "4.3.1", "@rea-studio/schema": "0.0.0" }
+  "devDependencies": { "@electron/asar": "4.3.4", "@rea-studio/schema": "0.0.0" }
 }

@@ -5,18 +5,19 @@
 // Usage: REA_SCRIPT=<path to node_modules/rea-agents/scripts/rea.mjs> node fixtures/tools/target-fixtures.mjs
 // REA only reads the samples; nothing here runs them.
 import { spawnSync } from 'node:child_process';
+import { reaOutputArgs } from '@rea-studio/rea-adapter/file';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const REA_VERSION = '6.8.0';
+const REA_VERSION = '7.2.0';
 const reaScript = process.env.REA_SCRIPT;
-if (!reaScript) throw new Error('Set REA_SCRIPT to rea-agents/scripts/rea.mjs (rea-agents@6.8.0).');
+if (!reaScript) throw new Error('Set REA_SCRIPT to rea-agents/scripts/rea.mjs (rea-agents@7.2.0).');
 const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function rea(args) {
-  const r = spawnSync(process.execPath, [reaScript, ...args, '--format', 'json'], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [reaScript, ...args, ...reaOutputArgs(args[0])], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
   if (r.error) throw r.error;
   const text = r.stdout ?? '';
   const start = text.indexOf('{');
@@ -76,7 +77,7 @@ function write(name, inputPath, bundle) {
   });
 }
 
-// Android: REA's JADX provider in one MCP session (REA_JADX_MCP_JAR = jadx-headless-mcp 0.7.1, plus a JDK),
+// Android: REA's JADX provider in one MCP session (REA_JADX_MCP_JAR = jadx-headless-mcp 0.8.0, plus a JDK),
 // using the adapter's collector: package and manifest, the app's classes, each method decompiled, references.
 // Without the JAR, REA only inventories the APK's files, which has no adapter.
 if (process.env.REA_JADX_MCP_JAR) {
@@ -85,7 +86,7 @@ if (process.env.REA_JADX_MCP_JAR) {
   write('tiny-android', apk, await collectAndroidBundle({ reaScript, apk }));
 }
 
-// Native: REA's Ghidra provider in one MCP session (GHIDRA_INSTALL_DIR = Ghidra 12.1.x, plus JDK 21),
+// Native: REA's Ghidra provider in one MCP session (GHIDRA_INSTALL_DIR = Ghidra 12.2, plus JDK 25),
 // using the adapter's collector (shared by the CLI and the worker) so the fixture is exactly what they read.
 // Needs `npm run build -w @rea-studio/rea-adapter` first.
 if (process.env.GHIDRA_INSTALL_DIR) {
@@ -107,7 +108,7 @@ if (process.env.NATIVE_IMAGE === '1') {
       '--mount', `type=bind,source=${dir},target=/input,readonly`,
       '--mount', `type=bind,source=${join(fixtures, 'tools')},target=/tools,readonly`,
       '--mount', `type=bind,source=${out},target=/out`,
-      '--entrypoint', 'node', 'rea-studio-worker-native:rea-6.8.0', '/tools/collect-native-in-image.mjs', 'tiny-notes',
+      '--entrypoint', 'node', 'rea-studio-worker-native:rea-7.2.0', '/tools/collect-native-in-image.mjs', 'tiny-notes',
     ], { encoding: 'utf8', env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
     if (r.status !== 0) throw new Error(`native image collection failed: ${r.stderr}`);
     const bundle = JSON.parse(readFileSync(join(out, 'bundle.json'), 'utf8'));

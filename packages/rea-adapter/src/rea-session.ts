@@ -40,6 +40,12 @@ export class ReaToolError extends Error {
   }
 }
 
+// Only these collected tools advertise detail in REA 7.2 tools/list.
+const fullEvidenceTools = new Set([
+  'list_procedures', 'list_strings', 'procedure_callees', 'xrefs', 'resolve_containing_procedure',
+  'inspect_android_package', 'inspect_android_class', 'inspect_android_method', 'trace_android_references',
+]);
+
 export async function openReaSession(options: ReaSessionOptions): Promise<ReaSession> {
   const maxMessageBytes = options.maxMessageBytes ?? 256 * 1024 * 1024;
   if (!Number.isSafeInteger(maxMessageBytes) || maxMessageBytes <= 0) {
@@ -152,7 +158,8 @@ export async function openReaSession(options: ReaSessionOptions): Promise<ReaSes
   send({ method: 'notifications/initialized' });
   return {
     async call(name, args = {}) {
-      const { result } = await request('tools/call', { name, arguments: args });
+      const input = fullEvidenceTools.has(name) ? { ...args, detail: 'complete' } : args;
+      const { result } = await request('tools/call', { name, arguments: input });
       if (!result || !Array.isArray(result.content) || result.content.some((c) => !c || typeof c.type !== 'string')) {
         throw new Error(`REA ${name} returned an invalid MCP tool result.`);
       }
