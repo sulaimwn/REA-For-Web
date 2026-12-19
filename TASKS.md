@@ -66,6 +66,7 @@ Details for a task go under its heading below the table.
 | T064 | Human request: upgrade REA to 6.8, accommodate runtime and output changes, verify real supported targets and deploy | codex | done | T063 |
 | T065 | Human report: repair Free Ask across live demos, uploads and local development; verify real model answers | codex | done | T041, T064 |
 | T066 | CI: explicitly pull the pinned Node tooling image before the offline Linux ownership check on clean BuildKit runners | — | todo | T064 |
+| T067 | Explorer refresh: search all matches, improve citation navigation and surface missing evidence | codex | in progress | T065 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |
