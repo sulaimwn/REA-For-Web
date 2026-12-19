@@ -4,28 +4,25 @@
 // Builds React elements (no HTML injection). Only node: links are clickable; other
 // links render as their text, since answers come from a model.
 import type { ReactNode } from 'react';
-
-const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+import { answerParts } from '@rea-studio/ask';
 
 function inline(text: string, onNode: (id: string) => void, known: (id: string) => boolean): ReactNode[] {
-  return text.split(INLINE).map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) return <strong key={i}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) return <code key={i}>{part.slice(1, -1)}</code>;
-    const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
-    if (link) {
-      const [, label, href] = link;
-      const id = href?.startsWith('node:') ? href.slice(5) : null;
-      if (id && known(id)) {
-        return (
-          <button key={i} type="button" className="link answer__node" onClick={() => onNode(id)}>
-            {label}
-          </button>
-        );
-      }
-      return <span key={i}>{label}</span>;
-    }
-    return part;
-  });
+  function render(parts: ReturnType<typeof answerParts>): ReactNode[] {
+    return parts.map((part, i) => {
+      if (part.type === 'strong') return <strong key={i}>{render(part.children)}</strong>;
+      if (part.type === 'code') return <code key={i}>{part.text}</code>;
+      if (part.type !== 'link' || part.nodeId === null) return part.text;
+      const id = part.nodeId;
+      return id && known(id) ? (
+        <button key={i} type="button" className="link answer__node" onClick={() => onNode(id)}>
+          {part.text}
+        </button>
+      ) : (
+        <span key={i}>{part.text} <small className="answer__missing">(node not found)</small></span>
+      );
+    });
+  }
+  return render(answerParts(text));
 }
 
 export function AnswerMarkdown({ text, onNode, known }: { text: string; onNode: (id: string) => void; known: (id: string) => boolean }) {

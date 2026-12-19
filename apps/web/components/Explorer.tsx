@@ -3,7 +3,7 @@
 import type { StudioProject } from '@rea-studio/schema';
 import '@xyflow/react/dist/style.css';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Focus } from '../lib/graph-view';
 import { indexProject, type DemoEntry, type Tour } from '../lib/project';
 import { GraphPane } from './GraphPane';
@@ -71,7 +71,10 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focus, setFocus] = useState<Focus>({ mode: 'overview' });
   const [sideTab, setSideTab] = useState<'inspector' | 'ask'>('inspector');
-  const showAnswerNodes = useCallback((ids: string[]) => setFocus({ mode: 'set', ids, label: 'Nodes in the answer' }), []);
+  const showAnswerNodes = useCallback((ids: string[]) => {
+    if (ids.length) setFocus({ mode: 'set', ids, label: 'Nodes in the answer' });
+    else setFocus((previous) => previous.mode === 'set' ? { mode: 'overview' } : previous);
+  }, []);
   const ix = useMemo(() => indexProject(project), [project]);
 
   // Shareable links: ?node=<selected id>&focus=<neighborhood id> restore the view.
@@ -93,11 +96,22 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
     const query = params.toString();
     window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
   }, [restored, selectedId, focus]);
-  const select = useCallback((id: string) => setSelectedId(id), []);
-  const selectAndFocus = useCallback((id: string) => {
+  const inspector = useRef<HTMLDivElement>(null);
+  const inspectorTab = useRef<HTMLButtonElement>(null);
+  const select = useCallback((id: string) => {
     setSelectedId(id);
-    setFocus({ mode: 'node', id });
+    setSideTab('inspector');
+    if (inspector.current) inspector.current.scrollTop = 0;
   }, []);
+  const inspectCitation = useCallback((id: string) => {
+    select(id);
+    inspectorTab.current?.focus({ preventScroll: true });
+    inspectorTab.current?.scrollIntoView({ block: 'nearest' });
+  }, [select]);
+  const selectAndFocus = useCallback((id: string) => {
+    select(id);
+    setFocus({ mode: 'node', id });
+  }, [select]);
 
   const a = project.analysis;
   const gaps = ix.byKind.get('analysis-gap')?.length ?? 0;
@@ -142,16 +156,16 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
         <div className="side">
           <div className="tabs side__tabs" role="tablist" aria-label="Details">
             {(['inspector', 'ask'] as const).map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={sideTab === t} className={`tab ${sideTab === t ? 'tab--on' : ''}`} onClick={() => setSideTab(t)}>
+              <button key={t} ref={t === 'inspector' ? inspectorTab : null} type="button" role="tab" aria-selected={sideTab === t} className={`tab ${sideTab === t ? 'tab--on' : ''}`} onClick={() => setSideTab(t)}>
                 {t === 'inspector' ? 'Inspector' : 'Ask'}
               </button>
             ))}
           </div>
-          <div className="side__panel" hidden={sideTab !== 'inspector'}>
+          <div ref={inspector} className="side__panel" hidden={sideTab !== 'inspector'}>
             <Inspector ix={ix} node={selectedId ? ix.byId.get(selectedId) ?? null : null} onSelect={selectAndFocus} onFocus={setFocus} />
           </div>
           <div className="side__panel" hidden={sideTab !== 'ask'}>
-            <AskPanel project={project} tours={tours} onSelect={select} onShowNodes={showAnswerNodes} />
+            <AskPanel ix={ix} tours={tours} onSelect={inspectCitation} onShowNodes={showAnswerNodes} />
           </div>
         </div>
       </div>

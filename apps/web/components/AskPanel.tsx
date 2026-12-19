@@ -6,12 +6,12 @@
 // Anthropic key, Claude answers instead, straight from this browser to api.anthropic.com.
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  ASK_MODELS, DEFAULT_ASK_MODEL, FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, askProject, askProjectFree, describeAskError,
+  ASK_MODELS, DEFAULT_ASK_MODEL, FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, askProject, askProjectFree, citedNodeIds, describeAskError,
   type AskModel, type AskResult, type AskStep,
 } from '@rea-studio/ask';
 import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Tour } from '../lib/project';
+import { displayName, KIND_META, type ProjectIndex, type Tour } from '../lib/project';
 import { createFreeChat } from '../lib/free-ask-transport.ts';
 import { AnswerMarkdown } from './AnswerMarkdown';
 
@@ -77,7 +77,7 @@ function stepLabel(s: AskStep): string {
 }
 
 interface Props {
-  project: StudioProject;
+  ix: ProjectIndex;
   /** Pre-generated answers, readable without a key. */
   tours?: Tour[];
   onSelect: (id: string) => void;
@@ -85,7 +85,47 @@ interface Props {
   onShowNodes: (ids: string[]) => void;
 }
 
-export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) {
+function AnswerBody({ ix, answer, citations, onSelect, onShowNodes }: Omit<Props, 'tours'> & { answer: string; citations: string[] }) {
+  return (
+    <>
+      <AnswerMarkdown text={answer} onNode={onSelect} known={(id) => ix.byId.has(id)} />
+      {citations.length === 0 ? (
+        <p className="answer__missing" role="note">This answer has no citations that link to the current map.</p>
+      ) : (
+        <>
+          <details className="answer__sources">
+            <summary>Check sources ({citations.length})</summary>
+            <ul>
+              {citations.map((id) => {
+                const node = ix.byId.get(id);
+                if (!node) return null;
+                const loc = node.evidence.find((e) => e.location)?.location;
+                return (
+                  <li key={id}>
+                    <button type="button" className="link" onClick={() => onSelect(id)}>
+                      <strong>{displayName(node)}</strong>
+                      <span className="muted">
+                        {KIND_META[node.kind].label}
+                        {node.origin.source === 'studio-heuristic' && ' · Studio heuristic'}
+                        {loc ? ` · ${loc.file}${loc.kind === 'source-range' ? ':' + loc.start.line : ''}` : ' · No location'}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+          <button type="button" className="btn" onClick={() => onShowNodes(citations)}>
+            Show cited nodes in graph
+          </button>
+        </>
+      )}
+    </>
+  );
+}
+
+export function AskPanel({ ix, tours = [], onSelect, onShowNodes }: Props) {
+  const { project } = ix;
   const [apiKey, setApiKey] = useState(readStoredKey);
   const [draftKey, setDraftKey] = useState('');
   const [remember, setRemember] = useState(false);
@@ -99,18 +139,18 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const abort = useRef<AbortController | null>(null);
-  const ids = useMemo(() => new Set(project.nodes.map((n) => n.id)), [project]);
   const ideas = useMemo(() => suggestions(project), [project]);
   const [tour, setTour] = useState<Tour | null>(null);
 
   function openTour(t: Tour) {
     stop();
-    setTour(t);
+    const citations = citedNodeIds(t.answer, ix);
+    setTour({ ...t, citedNodeIds: citations });
     setAsked('');
     setSteps([]);
     setResult(null);
     setError(null);
-    if (t.citedNodeIds.length) onShowNodes(t.citedNodeIds.filter((id) => ids.has(id)));
+    onShowNodes(citations);
   }
 
   const toursBlock = tours.length > 0 && (
@@ -121,7 +161,7 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
       <ul className="ask__ideas">
         {tours.map((t) => (
           <li key={t.question}>
-            <button type="button" className={`link ${tour === t ? 'is-on' : ''}`} onClick={() => openTour(t)}>
+            <button type="button" className={`link ${tour?.question === t.question ? 'is-on' : ''}`} onClick={() => openTour(t)}>
               {t.question}
             </button>
           </li>
@@ -140,12 +180,7 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
           ))}
         </ol>
       )}
-      <AnswerMarkdown text={tour.answer} onNode={onSelect} known={(id) => ids.has(id)} />
-      {tour.citedNodeIds.length > 0 && (
-        <button type="button" className="btn" onClick={() => onShowNodes(tour.citedNodeIds.filter((id) => ids.has(id)))}>
-          Show the cited nodes in the graph
-        </button>
-      )}
+      <AnswerBody ix={ix} answer={tour.answer} citations={tour.citedNodeIds} onSelect={onSelect} onShowNodes={onShowNodes} />
       <p className="muted ask__fine">Pre-generated answer ({tour.model}). Ask your own questions below.</p>
     </div>
   );
@@ -175,6 +210,7 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
     abort.current = controller;
     setRunning(true);
     setAsked(text);
+    onShowNodes([]);
     setTour(null);
     setSteps([]);
     setResult(null);
@@ -185,17 +221,17 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
     try {
       let answer: Answer;
       if (model === 'free') {
-        const r = await askProjectFree({ chat: createFreeChat(window.location.origin), project, question: text, signal: controller.signal, onStep });
-        answer = { ...r, footnote: `${FREE_ASK_MODEL_LABEL} · ${r.toolCalls} lookups · free tier`, truncated: false };
+        const r = await askProjectFree({ chat: createFreeChat(window.location.origin), project: ix, question: text, signal: controller.signal, onStep });
+        answer = { ...r, footnote: `${FREE_ASK_MODEL_LABEL} · ${r.toolCalls} ${r.toolCalls === 1 ? 'lookup' : 'lookups'} · free tier`, truncated: false };
       } else {
         const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-        const r: AskResult = await askProject({ client, project, question: text, model, signal: controller.signal, onStep });
+        const r: AskResult = await askProject({ client, project: ix, question: text, model, signal: controller.signal, onStep });
         const cost = r.estimatedCostUsd;
         const tokens = r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens;
         answer = {
           ...r,
           truncated: r.stopReason === 'max_tokens',
-          footnote: `${r.model} · ${r.toolCalls} lookups · ${tokens.toLocaleString()} in / ${r.usage.outputTokens.toLocaleString()} out tokens · `
+          footnote: `${r.model} · ${r.toolCalls} ${r.toolCalls === 1 ? 'lookup' : 'lookups'} · ${tokens.toLocaleString()} in / ${r.usage.outputTokens.toLocaleString()} out tokens · `
             + (cost === null ? 'cost estimate unavailable' : `≈ $${cost.toFixed(cost < 0.01 ? 4 : 3)} (estimate)`),
         };
       }
@@ -283,7 +319,7 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void run(question);
             }
@@ -331,13 +367,9 @@ export function AskPanel({ project, tours = [], onSelect, onShowNodes }: Props) 
       )}
       {result && (
         <>
-          <AnswerMarkdown text={result.answer} onNode={onSelect} known={(id) => ids.has(id)} />
           {result.truncated && <p role="note" className="muted">The answer reached its length limit and may be incomplete.</p>}
-          {result.citedNodeIds.length > 0 && (
-            <button type="button" className="btn" onClick={() => onShowNodes(result.citedNodeIds)}>
-              Show the {result.citedNodeIds.length} cited nodes in the graph
-            </button>
-          )}
+          {result.toolCalls === 0 && <p role="note" className="answer__missing">The model answered without looking up this project.</p>}
+          <AnswerBody ix={ix} answer={result.answer} citations={result.citedNodeIds} onSelect={onSelect} onShowNodes={onShowNodes} />
           <p className="muted ask__fine">{result.footnote}</p>
         </>
       )}

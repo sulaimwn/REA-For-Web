@@ -39,13 +39,13 @@ answer (markdown; nodes linked as [name](node:<id>)) ──► explorer shows th
 ```
 
 - One toolkit, three hosts: the browser Ask panel (bring your own key, `dangerouslyAllowBrowser`;
-  the key never touches our servers), Node scripts for pre-generated demo tours, and a future
+  the key never touches our servers), Node scripts for pre-generated demo tours, and the
   MCP connector. No StudioProject data leaves the browser except what the model asks for through tools.
 - Requests: default `claude-opus-5-5` (Sonnet 5.5 / Haiku 5.5 selectable), `output_config.effort: medium`,
   top-level `cache_control` (tools + system + history are cached across rounds), `fallbacks: "default"`
   on Opus/Sonnet (server-side refusal fallback). Forced `tool_choice` isn't allowed on these models,
   so the last round sends a mid-conversation system note plus `tool_choice: none`.
-- Citations are validated against the project; unknown ids are dropped.
+- The graph and the answer renderer share an inline parser. Only linked nodes in the project enter the graph. Unknown IDs are labeled in the answer and inline code stays literal.
 - Free Ask uses Cloudflare Workers AI at `/api/ask/free`. The official upload host
   and HTTP loopback previews send their bounded conversation directly to
   `https://reaforweb.com/api/ask/free`; graph tools still run in the browser.

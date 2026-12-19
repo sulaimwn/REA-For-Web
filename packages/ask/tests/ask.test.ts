@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type Anthropic from '@anthropic-ai/sdk';
 import { toStudioProject } from '@rea-studio/rea-adapter';
-import { AskDeclinedError, askProject, estimateResponseCost, indexGraph, runAskTool, type AskStep } from '../src/index.js';
+import { AskDeclinedError, askProject, citedNodeIds, estimateResponseCost, indexGraph, runAskTool, type AskStep } from '../src/index.js';
 
 const samples = new URL('../../../../fixtures/samples/', import.meta.url);
 const project = (file: string) => toStudioProject(JSON.parse(readFileSync(new URL(file, samples), 'utf8')), { reaVersion: '6.4.0' });
@@ -11,6 +11,17 @@ const tiny = indexGraph(project('tiny-electron.rea-6.4.0.json'));
 const ghd = indexGraph(project('github-desktop-3.6.5.trimmed.rea-6.4.0.json'));
 const call = (g: typeof tiny, name: string, input: unknown = {}) => JSON.parse(runAskTool(g, name, input));
 const idOf = (g: typeof tiny, query: string, kind: string) => call(g, 'search_nodes', { query, kind }).matches[0]?.id as string;
+
+it('matches visible node links in order, ignoring inline code, broken markup, unknown IDs and external links', () => {
+  const save = idOf(tiny, 'notes:save', 'ipc-channel');
+  const list = idOf(tiny, 'notes:list', 'ipc-channel');
+  const answer = [
+    `\`[literal](node:${list})\` and orphan](node:${list})`,
+    `**[Save](node:${save})** [Save again](node:${save}) [Unknown](node:missing)`,
+    `[Docs](https://example.org) [List](node:${list})`,
+  ].join('\n');
+  assert.deepEqual(citedNodeIds(answer, tiny), [save, list]);
+});
 
 describe('ask tools', () => {
   it('project_overview summarizes the app and its findings', () => {

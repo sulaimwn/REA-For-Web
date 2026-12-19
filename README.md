@@ -57,7 +57,7 @@ profile.
 
 ## Follow the evidence
 
-- **Connected views:** start with the overview, search by name or file, then follow a node's neighborhood.
+- **Connected views:** search by name, evidence file or exact node ID. Combine words such as `save channel preload`, filter by kind, or press Enter to open the first match. Large result lists and findings have page controls.
 - **Inspectable findings:** nodes and links carry locations, observed/inferred state, categorical confidence and analysis limitations.
 - **Source-map recovery:** browse original source files when an app ships source maps, separately from its shipped files and bundled modules.
 - **Visible gaps:** partial coverage and unresolved facts stay visible. “Not found” does not establish absence.
@@ -66,8 +66,10 @@ profile.
 ## Ask questions about the map
 
 Ask searches the current analysis, reads evidence and follows relationships before
-answering. Citations select the corresponding nodes; the graph can show the parts
-used in the answer.
+answering. Click a citation to open the Inspector, then switch back to Ask to
+continue reading. **Check sources** lists the map's own names and available
+locations for cited nodes. Missing nodes are marked inline. A link confirms
+that the node exists, but you still need to check the claim against its evidence.
 
 For example, on Tiny Electron:
 

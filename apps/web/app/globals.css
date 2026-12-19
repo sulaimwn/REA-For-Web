@@ -246,6 +246,12 @@ button { font: inherit; color: inherit; }
 }
 .search::placeholder { color: var(--ink-3); }
 .search:focus { outline: 2px solid var(--select); outline-offset: -1px; }
+.search-kind { margin: 8px 0; padding: 5px; font-size: 13px; }
+.node-list__pages {
+  position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center;
+  padding: 5px 6px; font-size: 13px; background: var(--surface); border-bottom: 1px solid var(--rule);
+}
+.node-list__pages .link:disabled { color: var(--ink-3); text-decoration: none; cursor: default; }
 .sidebar .tabs { margin: 8px 0 6px; gap: 16px; }
 .findings { list-style: none; margin: 0; padding: 0; }
 .finding {
@@ -371,7 +377,16 @@ button { font: inherit; color: inherit; }
 .ask__steps.is-running li:last-child::after { content: ' …'; }
 .ask__tours { margin-bottom: 16px; }
 .ask__tour { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
-.answer { font-size: 14px; line-height: 1.55; }
+.answer__missing { color: var(--heur); font-size: 13px; }
+.answer__sources { margin: 12px 0; font-size: 13px; }
+.answer__sources summary { cursor: pointer; font-weight: 600; }
+.answer__sources ul { padding: 0; margin: 6px 0; list-style: none; }
+.answer__sources .link {
+  width: 100%; padding: 6px 0; border-top: 1px solid var(--rule); flex-direction: column; align-items: start;
+  gap: 1px; overflow-wrap: anywhere;
+}
+.answer__sources strong { font: 13px var(--mono); }
+.answer { overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; }
 .answer p { margin: 8px 0; }
 .answer ul, .answer ol { margin: 6px 0; padding-left: 20px; }
 .answer li { margin: 3px 0; }

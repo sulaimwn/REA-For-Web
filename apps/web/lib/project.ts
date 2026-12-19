@@ -180,8 +180,3 @@ export function basename(path: string): string {
 export function isUnlikelyEndpoint(n: StudioNode): boolean {
   return n.kind === 'endpoint' && n.assessment?.verdict === 'unlikely';
 }
-
-/** Text a search query matches against. */
-export function searchText(n: StudioNode): string {
-  return `${displayName(n)} ${n.label} ${KIND_META[n.kind].label}`.toLowerCase();
-}

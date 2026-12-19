@@ -1,6 +1,7 @@
 // Ask: answer questions about a StudioProject with Claude, grounded in REA evidence.
 // The tool layer (ASK_TOOLS + runAskTool) is shared by the browser panel,
-// pre-generated demo tours, and the future MCP connector.
+// pre-generated demo tours, and the MCP connector.
+export { answerParts } from './cite.js';
 export { askProject, citedNodeIds, describeAskError, AskDeclinedError, ASK_MODELS, DEFAULT_ASK_MODEL } from './agent.js';
 export type { AskModel, AskOptions, AskResult, AskStep, AskUsage } from './agent.js';
 export { indexGraph, nodeName } from './graph.js';

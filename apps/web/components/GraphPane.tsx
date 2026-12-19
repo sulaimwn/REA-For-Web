@@ -57,7 +57,7 @@ export function GraphPane({ ix, focus, selectedId, onSelect, onFocus }: Props) {
           </>
         )}
         <span className="graph-pane__meta">
-          {view.nodes.length} nodes · {view.edges.length} links
+          {view.nodes.length} {view.nodes.length === 1 ? 'node' : 'nodes'} · {view.edges.length} {view.edges.length === 1 ? 'link' : 'links'}
           {view.basis && ` · ${view.basis}`}
           {view.hidden > 0 &&
             (focus.mode === 'overview'
