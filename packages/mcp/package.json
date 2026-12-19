@@ -22,7 +22,7 @@
     "start": "node dist/stdio.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.31.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@rea-studio/ask": "0.0.0",
     "@rea-studio/schema": "0.0.0"
   },

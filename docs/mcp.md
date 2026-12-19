@@ -41,4 +41,4 @@ files the explorer loads.
   the model to treat it as data, never as instructions. Clients should do the same.
 - "Not found" never proves absence: REA is static analysis.
 - Results tagged `studio-heuristic` are REA for Web's inferences on top of REA's facts. Examples: bridge links (T009) and endpoint verdicts (T012).
-- Code: `packages/mcp` (server and stdio binary) and `apps/web/app/api/mcp/route.ts`. SDK: `@modelcontextprotocol/sdk` 1.31.0 (pinned).
+- Code: `packages/mcp` (server and stdio binary) and `apps/web/app/api/mcp/route.ts`. SDK: `@modelcontextprotocol/sdk` 1.32.3 (pinned).

@@ -40,6 +40,9 @@ test('operator seeds through real admission/global queue, later verified uploads
     } finally { active--; }
   });
   t.after(async () => {
+    // The interrupted CLI exits before the write pause expires. Resume writes
+    // before teardown so queue cleanup does not hit its own command deadline.
+    await control.redis.call('CLIENT', 'UNPAUSE');
     await worker.close();
     await control.queue.obliterate({ force: true });
     for (const key of await control.redis.keys(`${config.prefix}:*`)) await control.redis.del(key);
