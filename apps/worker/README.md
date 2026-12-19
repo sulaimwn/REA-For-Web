@@ -1,6 +1,6 @@
 # Analysis worker foundation (T006)
 
-This package runs **only static analysis** with `rea-agents@6.8.0`: Electron/JavaScript
+This package runs **only static analysis** with `rea-agents@7.2.0`: Electron/JavaScript
 apps (`.asar` or an extracted directory) and, since T024, Windows programs (`.exe`/`.dll`) and
 Android apps (`.apk`).
 It is an internal runner, not an upload API. It
@@ -14,10 +14,10 @@ private container temporary storage and is removed after normalization. Only
   `inspect-managed-artifact`, `inspect-managed-members` and `inspect-managed-native-boundaries`,
   then `project-managed-application-graph`.
 - **Native programs** need REA's Ghidra provider, which lives in a second image,
-  `rea-studio-worker-native:rea-6.8.0` (`Dockerfile.native`). It is the standard image plus:
-  - a JDK 21 (Temurin, pinned by digest);
-  - Ghidra 12.1.4 (SHA-256 checked);
-  - jadx-headless-mcp 0.7.1 for Android (SHA-256 checked).
+  `rea-studio-worker-native:rea-7.2.0` (`Dockerfile.native`). It is the standard image plus:
+  - a JDK 25 (Temurin, pinned by digest);
+  - Ghidra 12.2 (SHA-256 checked);
+  - jadx-headless-mcp 0.8.0 for Android (SHA-256 checked).
 
   It is about 2.2 GB. Inside it, the adapter's `native-session` drives `rea --mcp` so Ghidra
   imports the program once and answers every query.
@@ -26,7 +26,7 @@ private container temporary storage and is removed after normalization. Only
   heap set by `REA_JADX_HEAP_MIB = heapMb`. REA 6.7's
   `REA_JADX_OPERATION_TIMEOUT_MS` is set to the job deadline for APK loading and
   internal provider requests; the existing container deadline still bounds the
-  entire job. The JAR remains 0.7.1; the rebuilt REA package supplies its bridge.
+  entire job. The JAR is 0.8.0; the rebuilt REA package supplies its bridge.
 - **Choosing the image:** set `native: true` (`--native` on the CLI, `REA_NATIVE_WORKER=1` for the
   queue) to run `.exe`/`.dll`/`.apk` jobs in the native image. Without it, a native program or an
   APK fails with `invalid_input` and says it needs the native worker. `.asar` and directories always use the
@@ -69,9 +69,9 @@ Use a local Linux Docker engine (Docker Desktop in Linux-container mode is
 acceptable). Build the image from the repository root:
 
 ```sh
-docker build -f apps/worker/Dockerfile -t rea-studio-worker:rea-6.8.0 .
+docker build -f apps/worker/Dockerfile -t rea-studio-worker:rea-7.2.0 .
 # Optional, for native programs (downloads Ghidra and a JDK at build time):
-docker build -f apps/worker/Dockerfile.native -t rea-studio-worker-native:rea-6.8.0 .
+docker build -f apps/worker/Dockerfile.native -t rea-studio-worker-native:rea-7.2.0 .
 ```
 
 Image builds need network access. Analysis containers have no network, and jobs

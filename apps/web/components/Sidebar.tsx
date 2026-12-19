@@ -1,8 +1,9 @@
 'use client';
 
 import type { FindingCategory, StudioNode, StudioNodeKind } from '@rea-studio/schema';
-import { useMemo, useState } from 'react';
-import { displayName, isUnlikelyEndpoint, KIND_META, searchText, type ProjectIndex } from '../lib/project';
+import { useMemo, useRef, useState } from 'react';
+import { displayName, isUnlikelyEndpoint, KIND_META, KIND_ORDER, type ProjectIndex } from '../lib/project';
+import { indexSearch, searchNodes } from '../lib/node-search';
 import { KindGlyph } from './KindGlyph';
 
 const CATEGORY_KIND: Record<FindingCategory, StudioNodeKind> = {
@@ -134,16 +135,21 @@ export function Sidebar({ ix, selectedId, onSelect }: Props) {
     [ix],
   );
 
-  const q = query.trim().toLowerCase();
-  const results = useMemo(() => {
-    if (q === '') return [];
-    const out: StudioNode[] = [];
-    for (const n of ix.project.nodes) {
-      if (searchText(n).includes(q)) out.push(n);
-      if (out.length >= 200) break;
+  const q = query.trim();
+  const searching = q !== '';
+  const [searchKind, setSearchKind] = useState<StudioNodeKind | ''>('');
+  const index = useMemo(() => searching ? indexSearch(ix.project.nodes) : [], [ix, searching]);
+  const results = useMemo(() => searchNodes(index, q), [index, q]);
+  const byKind = useMemo(() => {
+    const groups = new Map<StudioNodeKind, StudioNode[]>();
+    for (const node of results) {
+      const group = groups.get(node.kind);
+      if (group) group.push(node);
+      else groups.set(node.kind, [node]);
     }
-    return out;
-  }, [ix, q]);
+    return groups;
+  }, [results]);
+  const matches = searchKind ? byKind.get(searchKind) ?? [] : results;
 
   // Endpoint candidates Studio judged unlikely (T012) stay one click away, never removed.
   const [showUnlikely, setShowUnlikely] = useState(false);
@@ -153,14 +159,37 @@ export function Sidebar({ ix, selectedId, onSelect }: Props) {
 
   return (
     <nav className="sidebar" aria-label="Explorer">
-      <input className="search" type="search" placeholder="Search everything…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search nodes" />
+      <input
+        className="search" type="search" placeholder="Search names, files, IDs…" value={query} aria-label="Search nodes"
+        onChange={(e) => {
+          setQuery(e.target.value);
+          if (!e.target.value.trim()) setSearchKind('');
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && matches[0]) onSelect(matches[0].id);
+        }}
+      />
 
-      {q !== '' ? (
-        <section>
-          <h4>
-            Results <span className="muted">({results.length}{results.length === 200 ? '+' : ''})</span>
-          </h4>
-          <NodeList nodes={results} selectedId={selectedId} onSelect={onSelect} />
+      {searching ? (
+        <section aria-label="Search results">
+          <select
+            className="search search-kind" aria-label="Filter search by kind" value={searchKind}
+            onChange={(e) => setSearchKind(e.target.value as StudioNodeKind | '')}
+          >
+            <option value="">All kinds ({results.length.toLocaleString()})</option>
+            {KIND_ORDER.filter((kind) => byKind.has(kind) || kind === searchKind).map((kind) => (
+              <option key={kind} value={kind}>{KIND_META[kind].plural} ({(byKind.get(kind)?.length ?? 0).toLocaleString()})</option>
+            ))}
+          </select>
+          {matches.length ? (
+            <NodeList key={`${searchKind}:${q}`} nodes={matches} selectedId={selectedId} onSelect={onSelect} />
+          ) : (
+            <p className="empty" role="status">
+              {results.length ? (
+                <>No matches in this kind. <button type="button" className="link" onClick={() => setSearchKind('')}>Show all {results.length} matches</button></>
+              ) : 'No matches. Try fewer words or part of a file name.'}
+            </p>
+          )}
         </section>
       ) : (
         <>
@@ -198,7 +227,7 @@ export function Sidebar({ ix, selectedId, onSelect }: Props) {
                           ))}
                         </ul>
                       )}
-                      {on && <NodeList nodes={listed} selectedId={selectedId} onSelect={onSelect} limit={300} />}
+                      {on && <NodeList nodes={listed} selectedId={selectedId} onSelect={onSelect} key={String(showUnlikely)} />}
                       {on && unlikely.length > 0 && (
                         <button type="button" className="link finding__more" onClick={() => setShowUnlikely(!showUnlikely)}>
                           {showUnlikely ? `Hide the ${unlikely.length} unlikely candidates` : `Show ${unlikely.length} unlikely REA candidates`}
@@ -216,7 +245,7 @@ export function Sidebar({ ix, selectedId, onSelect }: Props) {
                   <span className="finding__count">{ix.byKind.get('analysis-gap')?.length}</span>
                 </button>
               )}
-              {kindFilter === 'analysis-gap' && <NodeList nodes={listed} selectedId={selectedId} onSelect={onSelect} limit={300} />}
+              {kindFilter === 'analysis-gap' && <NodeList nodes={listed} selectedId={selectedId} onSelect={onSelect} key={String(showUnlikely)} />}
             </section>
           )}
 
@@ -233,11 +262,31 @@ export function Sidebar({ ix, selectedId, onSelect }: Props) {
   );
 }
 
-function NodeList({ nodes, selectedId, onSelect, limit = 200 }: { nodes: StudioNode[]; selectedId: string | null; onSelect: (id: string) => void; limit?: number }) {
+const PAGE_SIZE = 50;
+
+function NodeList({ nodes, selectedId, onSelect }: { nodes: StudioNode[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  const [start, setStart] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const end = Math.min(start + PAGE_SIZE, nodes.length);
+  function goTo(offset: number) {
+    setStart(offset);
+    const sidebar = list.current?.closest('.sidebar');
+    if (sidebar && list.current) {
+      const delta = list.current.getBoundingClientRect().top - sidebar.getBoundingClientRect().top;
+      if (delta < 0) sidebar.scrollTop += delta;
+    }
+  }
   if (nodes.length === 0) return <p className="empty">Nothing here.</p>;
   return (
-    <ul className="node-list">
-      {nodes.slice(0, limit).map((n) => (
+    <ul className="node-list" ref={list}>
+      {nodes.length > PAGE_SIZE && (
+        <li className="node-list__pages">
+          <button type="button" className="link" disabled={!start} onClick={() => goTo(start - PAGE_SIZE)}>Prev</button>
+          <span className="muted num" role="status">{start + 1}–{end} of {nodes.length.toLocaleString()}</span>
+          <button type="button" className="link" disabled={end === nodes.length} onClick={() => goTo(end)}>Next</button>
+        </li>
+      )}
+      {nodes.slice(start, end).map((n) => (
         <li key={n.id}>
           <button type="button" className={`node-list__item ${n.id === selectedId ? 'is-selected' : ''}`} onClick={() => onSelect(n.id)} title={displayName(n)}>
             <KindGlyph kind={n.kind} />
@@ -246,7 +295,6 @@ function NodeList({ nodes, selectedId, onSelect, limit = 200 }: { nodes: StudioN
           </button>
         </li>
       ))}
-      {nodes.length > limit && <li className="muted">+{nodes.length - limit} more (use search)</li>}
     </ul>
   );
 }

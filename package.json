@@ -33,7 +33,10 @@
     "cache:seed": "node scripts/preanalyze-cache.mjs"
   },
   "overrides": {
-    "next": "16.3.8"
+    "next": "16.5.3",
+    "@node-minify/terser": {
+      "terser": "^5.51.3"
+    }
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

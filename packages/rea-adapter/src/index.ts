@@ -94,7 +94,8 @@ function assertReaResult(raw: unknown): asserts raw is ReaResult {
   if (!g || !Array.isArray(g.nodes) || !Array.isArray(g.edges)) {
     throw new ReaOutputError('REA output has no normalized_result.graph with nodes and edges');
   }
-  if (typeof r.subject?.digest?.sha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(r.subject.digest.sha256)) {
+  const digest = (r.subject?.identity ?? r.subject?.digest)?.sha256;
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/iu.test(digest)) {
     throw new ReaOutputError('REA output has no valid subject.digest.sha256');
   }
 }
@@ -330,11 +331,11 @@ export function adaptReaResult(raw: unknown, options: AdapterOptions): { project
 
   // --- project
   const rootPackage = nodes.find((n) => n.kind === 'package' && n.path === 'package.json');
-  const format = raw.subject.format;
+  const format = raw.subject.identity?.format ?? raw.subject.format;
   const target: TargetInfo = {
     name: rootPackage?.kind === 'package' ? rootPackage.name : options.targetName ?? basename(raw.subject.name),
     version: rootPackage?.kind === 'package' ? rootPackage.version : null,
-    sha256: raw.subject.digest?.sha256 ?? '', // presence checked in assertReaResult
+    sha256: (raw.subject.identity ?? raw.subject.digest)?.sha256 ?? '', // presence checked in assertReaResult
     format: format === 'asar' ? 'asar' : 'directory',
     // Any Electron process counts: an archive can hold only the renderer half (e.g. Obsidian's obsidian.asar).
     appKind: nodes.some((n) => n.kind === 'process') ? 'electron' : 'javascript',

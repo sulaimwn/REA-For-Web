@@ -35,7 +35,8 @@ export async function collectAndroidBundle(options: AndroidSessionOptions): Prom
   try {
     onProgress('JADX is decompiling the APK');
     const pkg = await session.call('inspect_android_package', { path });
-    const digest = (pkg as { subject?: { digest?: { sha256?: unknown } } } | null)?.subject?.digest?.sha256;
+    const subject = (pkg as { subject?: { identity?: { sha256?: unknown }; digest?: { sha256?: unknown } } } | null)?.subject;
+    const digest = (subject?.identity ?? subject?.digest)?.sha256;
     const search = (await session.call('search_android_classes', { path, query: '' })) as { normalized_result?: { matches?: unknown[] } };
     const isApp = androidAppClassFilter(pkg);
     const topLevel = (search.normalized_result?.matches ?? []).filter((c): c is string => typeof c === 'string' && isApp(c));

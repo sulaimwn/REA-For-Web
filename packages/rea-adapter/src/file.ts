@@ -5,6 +5,18 @@ import { adaptReaResult, ReaOutputError, type AdapterOptions } from './index.js'
 import { assertManagedArtifact, NOT_MANAGED_MESSAGE } from './managed.js';
 import { tmpdir } from 'node:os';
 
+// REA 7 defaults to summaries for large results on these commands. Request
+// full output within the caller's byte cap, without a retained cache copy.
+const detailCommands = new Set([
+  'analyze-javascript-application', 'extract-artifact', 'analyze-web-bundle',
+  'inspect-managed-artifact', 'inspect-managed-members',
+]);
+
+export function reaOutputArgs(command: string): string[] {
+  const detail = detailCommands.has(command) ? ['--detail', 'complete'] : [];
+  return [...detail, '--no-retain', '--format', 'json'];
+}
+
 /** Reads a finalized, private REA output file as JSON, with a byte cap. */
 async function readReaJson(path: string, maxBytes: number): Promise<unknown> {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {

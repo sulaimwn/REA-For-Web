@@ -5,7 +5,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { publishTourFile } from './tour-data.mjs';
 
-const REA_VERSION = '6.4.0';
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
 const out = new URL('../public/projects/', import.meta.url);
 
@@ -26,7 +25,7 @@ const DEMOS = [
   {
     slug: 'tiny-electron',
     title: 'Tiny Electron sample',
-    file: 'tiny-electron.rea-6.4.0.json',
+    file: 'tiny-electron.asar.rea-7.2.0.json',
     blurb: 'A 7-file hand-written app with a known answer key.',
   },
   {
@@ -39,25 +38,25 @@ const DEMOS = [
   {
     slug: 'tiny-dotnet',
     title: 'Tiny .NET sample',
-    file: 'tiny-dotnet.rea-6.4.0.json',
+    file: 'tiny-dotnet.rea-7.2.0.json',
     blurb: 'A hand-written C# program: types, methods, its call graph and three calls into native code.',
   },
   {
     slug: 'tiny-native',
     title: 'Tiny Windows .exe',
-    file: 'tiny-native.rea-6.4.0.json',
+    file: 'tiny-native.rea-7.2.0.json',
     blurb: 'A hand-written C program read with Ghidra: its functions, the Windows APIs each one calls, a URL, a file and a registry key.',
   },
   {
     slug: 'tiny-linux',
     title: 'Tiny Linux program',
-    file: 'tiny-linux.rea-6.4.0.json',
+    file: 'tiny-linux.rea-7.2.0.json',
     blurb: 'The same idea as a Linux ELF, read with Ghidra: its functions, the C library calls each one makes, a URL and two files.',
   },
   {
     slug: 'tiny-android',
     title: 'Tiny Android app',
-    file: 'tiny-android.rea-6.4.0.json',
+    file: 'tiny-android.rea-7.2.0.json',
     blurb: 'A hand-written APK read with JADX: its activity, service, receiver and provider, permissions, and the WebView’s JavaScript bridge.',
   },
   // Real-world samples (T031): small open-source apps; sources and checksums in fixtures/sample-apps/real-world.md.
@@ -101,8 +100,10 @@ function publishTours(slug, project) {
 
 mkdirSync(out, { recursive: true });
 const index = DEMOS.map(({ slug, title, file, blurb, note, targetName }) => {
+  const reaVersion = /\.rea-(\d+\.\d+\.\d+)\.json$/u.exec(file)?.[1];
+  if (!reaVersion) throw new Error(`Missing REA version in fixture name: ${file}`);
   const raw = JSON.parse(readFileSync(new URL(file, samples), 'utf8'));
-  const project = toStudioProject(raw, { reaVersion: REA_VERSION, ...(targetName ? { targetName } : {}) });
+  const project = toStudioProject(raw, { reaVersion, ...(targetName ? { targetName } : {}) });
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
   const trim = raw._fixture_trim?.graph;
   const tours = publishTours(slug, project);

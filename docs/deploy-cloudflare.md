@@ -11,8 +11,8 @@ credentials on that service, not the Cloudflare frontend.
 
 **What goes live:** the demos, the explorer, `/open` (local mode) and Ask (the
 configured free tier plus bring your own key). Verify a real free question after
-deploying the AI binding. **Not yet:** uploading apps to the site. That needs the analysis
-worker hosted somewhere (Cloudflare Containers or a small server); it's a separate step.
+deploying the AI binding. Public uploads go to the separately hosted Linux service at
+`uploads.reaforweb.com`. See the [disk upload guide](public-disk-uploads.md).
 
 ## One-time setup (about 15 minutes, all in your browser)
 
@@ -100,6 +100,4 @@ exact limits.
   host does. It needs internet access but no local credentials. A direct request
   to the preview's own `/api/ask/free` still returns 503 without a binding.
   Forks deployed on other domains use their own endpoint and AI binding.
-- Pinned: Next.js `16.3.8`, `@opennextjs/cloudflare@1.20.10`, `wrangler@4.148.0`.
-  Next.js `16.4.0` currently fails in the adapter runtime
-  ([upstream issue #1448](https://github.com/opennextjs/opennextjs-cloudflare/issues/1448)).
+- Pinned: Next.js `16.5.3`, `@opennextjs/cloudflare@1.21.2`, `wrangler@4.176.0`.

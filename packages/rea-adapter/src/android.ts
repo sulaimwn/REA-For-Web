@@ -34,7 +34,7 @@ import type { AdapterOptions, AdapterReport } from './index.js';
 interface Envelope {
   error?: unknown;
   evidence_id?: string;
-  subject?: { name?: string; digest?: { sha256?: string } };
+  subject?: { name?: string; identity?: { sha256?: string; format?: string }; digest?: { sha256?: string } };
   normalized_result?: unknown;
   confidence?: string;
   authority?: string;
@@ -101,7 +101,7 @@ export function adaptAndroidBundle(raw: unknown, options: AdapterOptions): { pro
   const b = raw as Record<string, unknown>;
   const pkgEnv = b['inspect_android_package'] as Envelope | undefined;
   const pkg = (pkgEnv?.normalized_result ?? null) as PackageResult | null;
-  const sha256 = pkgEnv?.subject?.digest?.sha256;
+  const sha256 = (pkgEnv?.subject?.identity ?? pkgEnv?.subject?.digest)?.sha256;
   if (!pkgEnv || !pkg || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(sha256)) {
     throw new ReaOutputError('Android analysis bundle has no package inspection with a digest');
   }
@@ -244,14 +244,16 @@ export function adaptAndroidBundle(raw: unknown, options: AdapterOptions): { pro
       methodNodeId.set(key, node.id);
       methodsOf.set(className, [...(methodsOf.get(className) ?? []), node]);
       contains(classNodeId.get(className) as string, node.id, evidence);
-      if (failed) {
+      // In REA 7.2 an inspection can succeed and explicitly report no body.
+      // Keep the missing behavior visible without fabricating a tool failure.
+      if (failed || decompiled?.body_status === 'not_available') {
         const gapEvidence: Evidence = { ...evidence, extractor: 'inspect_android_method',
           limitations: [...evidence.limitations, 'REA could not establish this method’s bytecode body. Method metadata remains available; its behavior is unknown.'] };
         const gapId = id(`method-body-gap:${key}`);
         addNode({ id: gapId, kind: 'analysis-gap', label: `${simple}.${m.name}: body unavailable`, path: 'classes.dex',
           operation: 'inspect_android_method', origin: rea, evidence: [gapEvidence],
-          failure: { code: 'execution_failure', category: 'execution_failure', retryable: false,
-            message: 'REA could not establish one selected method’s disassembly; its body is unavailable.' } });
+          failure: failed ? { code: 'execution_failure', category: 'execution_failure', retryable: false,
+            message: 'REA could not establish one selected method’s disassembly; its body is unavailable.' } : null });
         contains(node.id, gapId, gapEvidence);
       }
     }

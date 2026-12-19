@@ -29,7 +29,7 @@ import type { ReaProps } from './rea-types.js';
 interface Envelope {
   evidence_id?: string;
   operation?: string;
-  subject?: { name?: string; digest?: { sha256?: string }; format?: string; architecture?: string | null };
+  subject?: { name?: string; identity?: { sha256?: string; format?: string }; digest?: { sha256?: string }; format?: string; architecture?: string | null };
   normalized_result?: unknown;
   confidence?: string;
   authority?: string;
@@ -78,7 +78,7 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
   const overview = b['binary_overview'] as Envelope | undefined;
   const procedures = (b['list_procedures'] as Envelope | undefined)?.normalized_result;
   const strings = (b['list_strings'] as Envelope | undefined)?.normalized_result;
-  const sha256 = overview?.subject?.digest?.sha256;
+  const sha256 = (overview?.subject?.identity ?? overview?.subject?.digest)?.sha256;
   if (!overview || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(sha256) || !Array.isArray(procedures)) {
     throw new ReaOutputError('Native analysis bundle has no binary overview with a digest, or no procedure list');
   }
@@ -89,7 +89,7 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
   const program = options.targetName ?? (overview.subject?.name ?? 'program').split(/[\\/]/u).pop() ?? 'program';
   // Only formats established by real fixtures are mapped. Missing or unfamiliar
   // metadata must not become a guessed Windows format or a prototype property.
-  const reaFormat = overview.subject?.format;
+  const reaFormat = overview.subject?.identity?.format ?? overview.subject?.format;
   const format = reaFormat === 'pe' || reaFormat === 'elf' ? reaFormat : reaFormat === 'mach-o' ? 'macho' : null;
   if (!format) {
     throw new ReaOutputError('Native analysis bundle has no supported, recorded binary format');

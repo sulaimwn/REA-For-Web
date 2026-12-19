@@ -34,7 +34,7 @@ export const MANAGED_OPERATION = 'project_managed_application_graph';
 interface Envelope {
   evidence_id?: string;
   operation?: string;
-  subject?: { name?: string; digest?: { sha256?: string }; format?: string };
+  subject?: { name?: string; identity?: { sha256?: string; format?: string }; digest?: { sha256?: string }; format?: string };
   normalized_result?: ReaProps;
 }
 
@@ -45,7 +45,7 @@ export function isManagedBundle(raw: unknown): boolean {
 
 export const NOT_MANAGED_MESSAGE =
   'This is a native program, not .NET: REA found no .NET metadata in it. REA analyzes native code with Ghidra: ' +
-  'set GHIDRA_INSTALL_DIR to an extracted Ghidra 12.1.x release (with JDK 21) and run again (see docs/targets.md).';
+  'set GHIDRA_INSTALL_DIR to an extracted Ghidra 12.2 release (with JDK 25) and run again (see docs/targets.md).';
 
 /**
  * Checks `rea inspect-managed-artifact` output before the other managed commands run:
@@ -98,7 +98,7 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
     throw new ReaOutputError('Managed projection has no graph with nodes and edges');
   }
-  const sha256 = projection.subject?.digest?.sha256;
+  const sha256 = (projection.subject?.identity ?? projection.subject?.digest)?.sha256;
   if (typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/iu.test(sha256)) {
     throw new ReaOutputError('Managed projection has no valid subject.digest.sha256');
   }

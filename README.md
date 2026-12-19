@@ -10,7 +10,7 @@ components, or trace a native program's function calls. Select a node to see
 where a finding came from, then ask a question about the connections.
 
 Built on [morluto/rea](https://github.com/morluto/rea), the reverse-engineering
-engine behind the analysis. The analyzer runs **REA 6.8.0**.
+engine behind the analysis. The analyzer runs **REA 7.2.0**.
 
 ![An Electron app analyzed with REA 6.5.0: its preload bridge, IPC channels and evidence inspector](docs/screenshots/electron-evidence.jpg)
 
@@ -57,7 +57,7 @@ profile.
 
 ## Follow the evidence
 
-- **Connected views:** start with the overview, search by name or file, then follow a node's neighborhood.
+- **Connected views:** search by name, evidence file or exact node ID. Combine words such as `save channel preload`, filter by kind, or press Enter to open the first match. Large result lists and findings have page controls.
 - **Inspectable findings:** nodes and links carry locations, observed/inferred state, categorical confidence and analysis limitations.
 - **Source-map recovery:** browse original source files when an app ships source maps, separately from its shipped files and bundled modules.
 - **Visible gaps:** partial coverage and unresolved facts stay visible. “Not found” does not establish absence.
@@ -66,8 +66,10 @@ profile.
 ## Ask questions about the map
 
 Ask searches the current analysis, reads evidence and follows relationships before
-answering. Citations select the corresponding nodes; the graph can show the parts
-used in the answer.
+answering. Click a citation to open the Inspector, then switch back to Ask to
+continue reading. **Check sources** lists the map's own names and available
+locations for cited nodes. Missing nodes are marked inline. A link confirms
+that the node exists, but you still need to check the claim against its evidence.
 
 For example, on Tiny Electron:
 
@@ -131,9 +133,9 @@ additional tools:
 
 | Target | Local requirement |
 | --- | --- |
-| Native Windows | Ghidra and JDK 21; set `GHIDRA_INSTALL_DIR`. |
-| Linux / macOS programs | Ghidra and JDK 21 on Linux or macOS; set `GHIDRA_INSTALL_DIR`. |
-| Android | JADX headless MCP 0.7.1 JAR and a full JDK 17+ (not a JRE); set `REA_JADX_MCP_JAR`. |
+| Native Windows | Ghidra 12.2 and JDK 25; set `GHIDRA_INSTALL_DIR`. |
+| Linux / macOS programs | Ghidra 12.2 and JDK 25 on Linux or macOS; set `GHIDRA_INSTALL_DIR`. |
+| Android | JADX headless MCP 0.8.0 JAR and a full JDK 17+ (not a JRE); set `REA_JADX_MCP_JAR`. |
 | Website URL | An installed Chrome browser; the CLI creates a temporary profile. |
 
 Local analysis runs with your user account's permissions. For containerized
@@ -210,7 +212,7 @@ JavaScript maps within those budgets. Native views show collected functions and
 relationships, rather than a complete recovered source codebase. The graph is
 not a complete runtime dataflow model.
 
-REA 6.8.0 supports more capabilities than this website currently exposes.
+REA 7.2.0 supports more capabilities than this website currently exposes.
 Upstream support for a format or tool does not automatically make it available
 through public uploads. The supported-target table above describes this project.
 

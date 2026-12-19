@@ -72,6 +72,7 @@ export interface ReaResult {
   operation: string;
   subject: {
     name?: string;
+    identity?: { sha256?: string; format?: string };
     digest?: { sha256?: string };
     format?: string;
   };
