@@ -3,15 +3,13 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WORKER_USER } from '../apps/worker/dist/limits.js';
 import { assertEngine } from '../apps/worker/dist/run-analysis.js';
+import { workerNodeImage as image } from './worker-node-image.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const image = (await readFile(join(root, 'apps/worker/Dockerfile'), 'utf8')).split(/\s/u)[1];
-assert.match(image ?? '', /^node:[a-zA-Z0-9._-]+@sha256:[a-f0-9]{64}$/u);
 assert.equal(WORKER_USER, '1000:1000', 'Update this ownership regression if the reviewed sandbox identity changes.');
 const limits = join(root, 'apps/worker/dist/limits.js');
 const identity = join(root, 'apps/worker/dist/queue-identity.js');
@@ -56,7 +54,7 @@ const probe = `
 `;
 try {
   assertEngine(JSON.parse(await docker(['info', '--format', '{{json .}}'])));
-  await docker(['image', 'inspect', image]); // The build caches its pinned base; do not pull on a test's behalf.
+  await docker(['image', 'inspect', image]); // The caller prepares this image. The probe stays offline.
   await docker(['volume', 'create', '--label', `${label}=${id}`, volume]);
   created = true;
   // A root administrative helper sets up only this test volume's inert inode.
