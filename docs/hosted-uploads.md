@@ -304,9 +304,17 @@ The normal Cloudflare CI remains unchanged.
 disposable Docker volume, using the worker's pinned Node base image and inert
 bytes. It checks that a mismatched queue UID is rejected, a private mode-600 file
 owned by that UID is unreadable to the fixed sandbox user, and matching UID 1000
-restores access without changing permissions. Build the standard worker image
-first so its pinned base is cached; the check never pulls an image or connects to
-R2/Redis. It removes only its own labeled test containers and volume.
+restores access without changing permissions. BuildKit can cache the worker base
+without making it available to Docker Engine. Pull the exact Dockerfile pin
+before running the check, as the worker CI does.
+
+```sh
+docker pull "$(node scripts/worker-node-image.mjs)"
+npm run test:worker-identity
+```
+
+The check itself never pulls an image or connects to R2 or Redis. It removes
+only its own labeled test containers and volume.
 
 Primary references: [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/),
 [Compose services](https://docs.docker.com/reference/compose-file/services/),
