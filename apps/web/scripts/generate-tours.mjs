@@ -8,24 +8,21 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { askProject } from '@rea-studio/ask';
-import { toStudioProject } from '@rea-studio/rea-adapter';
 import { projectFingerprint } from './tour-data.mjs';
 
 const MODEL = 'claude-opus-5-5';
-const samples = new URL('../../../fixtures/samples/', import.meta.url);
+const projects = new URL('../public/projects/', import.meta.url);
 const outDir = new URL('../tours/', import.meta.url);
 
 /** Curated questions per demo. Keep them answerable from what REA actually recovered. */
 const TOURS = {
   'tiny-electron': {
-    file: 'tiny-electron.rea-6.4.0.json',
     questions: [
       'How does a note get saved, from the Save button to the file on disk?',
       'What does the preload script expose to the web page, and what does each part do?',
     ],
   },
   'github-desktop': {
-    file: 'github-desktop-3.6.5.trimmed.rea-6.4.0.json',
     questions: [
       'What does GitHub Desktop keep in localStorage, and which code reads or writes it?',
       'What native modules does it ship, and what are they likely for?',
@@ -33,7 +30,6 @@ const TOURS = {
     ],
   },
   'vscode-core': {
-    file: 'vscode-core-1.141.0.trimmed.rea-6.4.0.json',
     questions: [
       'What windows does VS Code create, and what do its preload scripts expose?',
       'What IPC channels does the browser-view preload use, and in which direction?',
@@ -52,16 +48,10 @@ mkdirSync(outDir, { recursive: true });
 let totalCost = 0;
 let costKnown = true;
 
-for (const [slug, { file, questions }] of Object.entries(TOURS)) {
+for (const [slug, { questions }] of Object.entries(TOURS)) {
   if (only.length && !only.includes(slug)) continue;
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync(new URL(file, samples), 'utf8'));
-  } catch {
-    console.warn(`skip ${slug}: fixture ${file} not found`);
-    continue;
-  }
-  const project = toStudioProject(raw, { reaVersion: '6.4.0' });
+  // The pretours script builds exactly the map whose fingerprint is published.
+  const project = JSON.parse(readFileSync(new URL(`${slug}.json`, projects), 'utf8'));
   const tours = [];
   for (const question of questions) {
     const steps = [];
