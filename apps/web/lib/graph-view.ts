@@ -228,13 +228,31 @@ function layoutHub(ix: ProjectIndex, focusId: string, ids: Set<string>, edges: S
   return out;
 }
 
-export function buildView(ix: ProjectIndex, focus: Focus): ViewGraph {
+export interface GraphFilters {
+  kind: string;
+  state: string;
+  confidence: string;
+}
+
+export function buildView(ix: ProjectIndex, focus: Focus, filters?: GraphFilters): ViewGraph {
   const { ids, hidden, basis }: { ids: Set<string>; hidden: number; basis?: string } =
     focus.mode === 'overview'
       ? overviewIds(ix)
       : focus.mode === 'set'
         ? { ids: new Set(focus.ids.filter((id) => ix.byId.has(id))), hidden: 0 }
         : neighborhoodIds(ix, focus.id);
+
+  // Filter the current drawing only. Match both evidence conditions on the
+  // same record. A link survives only if both endpoints remain visible.
+  if (filters) {
+    for (const id of ids) {
+      const node = ix.byId.get(id);
+      if (!node || (filters.kind && node.kind !== filters.kind) ||
+          ((filters.state || filters.confidence) && !node.evidence.some(e =>
+            (!filters.state || e.state === filters.state) &&
+            (!filters.confidence || e.confidence === filters.confidence)))) ids.delete(id);
+    }
+  }
 
   // Collapse parallel REA edges (same endpoints + relation) into one drawn edge.
   const groups = new Map<string, StudioEdge[]>();

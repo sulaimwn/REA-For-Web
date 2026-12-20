@@ -35,7 +35,7 @@ export function OpenProject() {
   if (project) {
     return (
       <ProjectBoundary onReset={() => setProject(null)}>
-      <ProjectExplorer
+      <ProjectExplorer localFile
         project={project}
         title={project.target.name}
         note="Opened from a file on this computer. Nothing was uploaded"

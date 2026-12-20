@@ -12,9 +12,9 @@ where a finding came from, then ask a question about the connections.
 Built on [morluto/rea](https://github.com/morluto/rea), the reverse-engineering
 engine behind the analysis. The analyzer runs **REA 7.2.0**.
 
-![An Electron app analyzed with REA 6.5.0: its preload bridge, IPC channels and evidence inspector](docs/screenshots/electron-evidence.jpg)
+![Tiny Electron in REA 7.2.0 showing the notesApi bridge, IPC channels and Inspector](docs/screenshots/electron-evidence.jpg)
 
-*A real upload of the included Tiny Electron sample. The inspector separates
+*The Tiny Electron demo with the preload bridge selected. The Inspector separates
 observed evidence from inferred connections and Studio heuristics.*
 
 ## Try it
@@ -31,6 +31,28 @@ Prefer to look around first? Try [GitHub Desktop](https://reaforweb.com/explore/
 [Binary Eye for Android](https://reaforweb.com/explore/binary-eye).
 These are pre-analyzed samples; some intentionally cover a subset of the app.
 Their explorer headers retain the REA version used to collect them.
+
+## Explore a map
+
+Open [Tiny Electron](https://reaforweb.com/explore/tiny-electron), press **Ctrl+K**
+(**⌘K** on Mac) and type `notesApi`. Use ↑ and ↓ to choose the bridge, then
+press Enter to see its neighbors. Esc closes the palette. You can also open
+**Commands** to switch to Ask or Inspector.
+
+![Dark mode command palette showing nodes that match notes](docs/screenshots/commands.jpg)
+
+- **Back and Forward** revisit selections, neighborhoods and cited groups.
+  Demo links preserve these views across reloads. Local file previews keep
+  navigation in memory and leave the address bar unchanged.
+- **Filters** narrow the nodes in the current graph by kind, evidence state and
+  confidence. Search and Inspector still cover the full project. Choose
+  **Clear filters** to restore the drawing.
+- **Resize** either side panel on wide screens by dragging its divider or
+  focusing it and pressing ← or →. Double-click or press Enter to reset.
+  Your browser remembers panel widths when local storage is available.
+- **Uploads** accept a single dropped file or a file chosen in the picker.
+  Elapsed time is shown during transfer and analysis. If a status check loses
+  its connection, use **Retry status check** in the same tab to resume polling.
 
 ## Supported targets
 
@@ -78,7 +100,7 @@ For example, on Tiny Electron:
 
 ![A real Claude answer tracing notesApi.save through the preload bridge and notes:save channel to its main-process handler, with clickable evidence citations and the matching graph](docs/screenshots/ask-save-flow.jpg)
 
-*An actual Ask response on the uploaded sample, with five cited nodes. The answer
+*An earlier REA 6.5.0 upload with a real Ask response and five cited nodes. The answer
 identifies inferred links and explicitly leaves uninspected behavior unresolved.*
 
 - **Free Ask:** Llama 3.3 70B for demos, uploaded apps and local previews, with usage limits and no API key required. Inference runs on the site's Cloudflare service; the map's tools run in your browser.
@@ -152,6 +174,15 @@ npm run typecheck
 npm test --workspaces --if-present
 npm run build
 npm start                           # serve the production build
+```
+
+After `npm run build`, run the browser checks from the repository root.
+Playwright starts its own production server on loopback port 3217. The tests
+use the demo fixtures and simulate Ask and upload requests.
+
+```sh
+npx playwright install chromium
+npm run test:browser -w @rea-studio/web
 ```
 
 The web app rebuilds its demo projects from committed fixtures before development
