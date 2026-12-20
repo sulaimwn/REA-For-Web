@@ -13,6 +13,7 @@ import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { displayName, KIND_META, type ProjectIndex, type Tour } from '../lib/project';
 import { createFreeChat } from '../lib/free-ask-transport.ts';
+import type { Workspace } from './useWorkspace';
 import { AnswerMarkdown } from './AnswerMarkdown';
 
 const KEY_STORAGE = 'rea-studio:anthropic-api-key';
@@ -124,7 +125,7 @@ function AnswerBody({ ix, answer, citations, onSelect, onShowNodes }: Omit<Props
   );
 }
 
-export function AskPanel({ ix, tours = [], onSelect, onShowNodes }: Props) {
+export function AskPanel({ ix, tours = [], onSelect, onShowNodes, workspace }: Props & { workspace: Workspace | null }) {
   const { project } = ix;
   const [apiKey, setApiKey] = useState(readStoredKey);
   const [draftKey, setDraftKey] = useState('');
@@ -371,6 +372,12 @@ export function AskPanel({ ix, tours = [], onSelect, onShowNodes }: Props) {
           {result.toolCalls === 0 && <p role="note" className="answer__missing">The model answered without looking up this project.</p>}
           <AnswerBody ix={ix} answer={result.answer} citations={result.citedNodeIds} onSelect={onSelect} onShowNodes={onShowNodes} />
           <p className="muted ask__fine">{result.footnote}</p>
+          {workspace && (workspace.records.answers.some(a => a.question === asked && a.answer === result.answer)
+            ? <p role="status">Conversation saved in {workspace.privateJob ? 'this tab' : 'this browser'}.</p>
+            : <button className="btn" onClick={() => workspace.change(r => ({
+                ...r, answers: [{ question: asked, answer: result.answer, toolCalls: result.toolCalls,
+                  truncated: result.truncated, footnote: result.footnote }, ...r.answers],
+              }))}>Save conversation</button>)}
         </>
       )}
     </div>

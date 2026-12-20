@@ -6,7 +6,7 @@ import { displayName, isUnlikelyEndpoint, KIND_META, KIND_ORDER, type ProjectInd
 import { indexSearch, searchNodes } from '../lib/node-search';
 import { KindGlyph } from './KindGlyph';
 
-const CATEGORY_KIND: Record<FindingCategory, StudioNodeKind> = {
+export const CATEGORY_KIND: Record<FindingCategory, StudioNodeKind> = {
   processes: 'process',
   windows: 'window',
   ipc: 'ipc-channel',
@@ -26,7 +26,7 @@ const CATEGORY_KIND: Record<FindingCategory, StudioNodeKind> = {
   permissions: 'android-permission',
 };
 
-const CATEGORY_LABEL: Record<FindingCategory, string> = {
+export const CATEGORY_LABEL: Record<FindingCategory, string> = {
   processes: 'Processes',
   windows: 'Windows',
   ipc: 'IPC channels',

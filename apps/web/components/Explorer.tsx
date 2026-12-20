@@ -12,6 +12,8 @@ import { useExplorerHistory } from './useExplorerHistory';
 import { GraphPane } from './GraphPane';
 import { AskPanel } from './AskPanel';
 import { Inspector } from './Inspector';
+import { Bookmark, Overview, Saved } from './Workspace';
+import { useWorkspace } from './useWorkspace';
 import { Sidebar } from './Sidebar';
 import { RepositoryLinks } from './SiteChrome';
 
@@ -75,7 +77,10 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
   const ix = useMemo(() => indexProject(project), [project]);
   const panes = usePaneSizes();
   const { selectedId, focus, visit, move, canBack, canForward } = useExplorerHistory(ix, !embedded && !localFile);
-  const [sideTab, setSideTab] = useState<'inspector' | 'ask'>('inspector');
+  const workspace = useWorkspace(project.id, title, !embedded);
+  const tabs = embedded ? ['inspector', 'ask'] as const : ['overview', 'inspector', 'ask', 'saved'] as const;
+  const [chosenTab, setSideTab] = useState<typeof tabs[number] | null>(null);
+  const sideTab = chosenTab ?? (embedded || selectedId ? 'inspector' : 'overview');
   const [filterOpen, setFilterOpen] = useState(false);
   const setFocus = (focus: Focus) => visit(prev => ({ ...prev, focus }));
   const showAnswerNodes = useCallback((ids: string[]) => {
@@ -120,6 +125,8 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
         {!embedded && <CommandPalette ix={ix} onSelect={selectAndFocus} actions={{
           'Architecture overview': () => setFocus({ mode: 'overview' }),
           'Graph filters': () => setFilterOpen(true),
+          'Project overview and export': () => setSideTab('overview'),
+          'Saved work and recent projects': () => setSideTab('saved'),
           'Open Inspector': () => setSideTab('inspector'),
           'Open Ask': () => setSideTab('ask'),
           ...(selectedId ? { 'Focus selected node': () => selectAndFocus(selectedId) } : {}),
@@ -154,17 +161,25 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
         {!embedded && <PaneDivider side="right" panes={panes} />}
         <div className="side">
           <div className="tabs side__tabs" role="tablist" aria-label="Details">
-            {(['inspector', 'ask'] as const).map((t) => (
+            {tabs.map((t) => (
               <button key={t} ref={t === 'inspector' ? inspectorTab : null} type="button" role="tab" aria-selected={sideTab === t} className={`tab ${sideTab === t ? 'tab--on' : ''}`} onClick={() => setSideTab(t)}>
-                {t === 'inspector' ? 'Inspector' : 'Ask'}
+                {t[0]!.toUpperCase() + t.slice(1)}
               </button>
             ))}
           </div>
+          {workspace.error && <p role="alert" className="error">{workspace.error}</p>}
+          {!embedded && <div className="side__panel" hidden={sideTab !== 'overview'}>
+            <Overview ix={ix} title={title} note={note} workspace={workspace} onSelect={selectAndFocus} />
+          </div>}
+          {!embedded && <div className="side__panel" hidden={sideTab !== 'saved'}>
+            <Saved ix={ix} workspace={workspace} onSelect={selectAndFocus} onShowNodes={showAnswerNodes} />
+          </div>}
           <div ref={inspector} className="side__panel" hidden={sideTab !== 'inspector'}>
+            {selectedId && !embedded && <Bookmark key={selectedId} id={selectedId} workspace={workspace} />}
             <Inspector ix={ix} node={selectedId ? ix.byId.get(selectedId) ?? null : null} onSelect={selectAndFocus} onFocus={setFocus} />
           </div>
           <div className="side__panel" hidden={sideTab !== 'ask'}>
-            <AskPanel ix={ix} tours={tours} onSelect={inspectCitation} onShowNodes={showAnswerNodes} />
+            <AskPanel workspace={embedded ? null : workspace} ix={ix} tours={tours} onSelect={inspectCitation} onShowNodes={showAnswerNodes} />
           </div>
         </div>
       </div>

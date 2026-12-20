@@ -104,11 +104,18 @@ test('a cited answer opens evidence and restores the cited graph after reload', 
   await page.getByRole('tab', { name: 'Ask' }).click();
   await page.getByLabel('Question').fill('Show the save channel');
   await button(page, 'Ask').click();
+  await button(page, 'Save conversation').click();
+  await expect(page.getByText(/Conversation saved/)).toBeVisible();
   await button(page, 'Citation 0').click();
   await expect(page.locator('.inspector__title')).toContainText('notes:save');
   await page.reload();
   await expect(page.getByText('Nodes in the answer')).toBeVisible();
   await expect(page.locator('.react-flow__node')).toHaveCount(ids.length);
+  await page.getByRole('tab', { name: 'Saved' }).click();
+  await page.getByText('Show the save channel', { exact: true }).click();
+  await button(page, 'Show cited nodes').click();
+  await button(page, 'Delete conversation').click();
+  await expect(page.getByText('Ask conversations · 0')).toBeVisible();
 });
 
 test('invalid files stay local and a lost status check can resume without re-upload', async ({ page }) => {
@@ -131,4 +138,54 @@ test('invalid files stay local and a lost status check can resume without re-upl
   await button(page, 'Retry status check').click();
   await expect(page.getByRole('heading', { name: 'Analysis timed out' })).toBeVisible();
   expect(uploads).toBe(1);
+});
+
+test('overview, annotated bookmarks, export and recent projects', async ({ page }) => {
+  await page.goto(tiny);
+  const overview = page.getByRole('region', { name: 'Project overview' });
+  await expect(overview.getByText('Analysis coverage')).toBeVisible();
+  await button(page, 'Remember project').click();
+  await overview.getByRole('button', { name: 'Bridge APIs' }).click();
+  await page.getByRole('button', { name: /Bookmark and add/ }).click();
+  const note = 'Check the sample </pre><strong>here</strong>';
+  await page.getByLabel('Note (optional)').fill(note);
+  await button(page, 'Save bookmark').click();
+  await page.reload();
+  await page.getByRole('tab', { name: 'Saved' }).click();
+  await expect(page.getByRole('region', { name: 'Saved work' }).getByText(note, { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await overview.getByText('Export report').click();
+  for (const format of ['Markdown', 'HTML']) {
+    const pending = page.waitForEvent('download');
+    await button(page, format).click();
+    const download = await pending;
+    const data = readFileSync(await download.path(), 'utf8');
+    expect(data).toContain('window.notesApi');
+    expect(data).toContain(format === 'HTML' ? '&lt;/pre&gt;&lt;strong&gt;' : '    ' + note);
+    expect(data).not.toContain('rea-job:');
+  }
+  await page.goto('/explore/tiny-android');
+  await expect(overview.getByText(/partial coverage/).first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Saved' }).click();
+  await expect(page.getByText('Bookmarks · 0')).toBeVisible();
+  await page.getByRole('link', { name: 'Tiny Electron sample' }).click();
+  await page.getByRole('tab', { name: 'Saved' }).click();
+  await button(page, 'Remove').click();
+  await button(page, 'Clear recent projects').click();
+  await expect(page.getByText('Bookmarks · 0')).toBeVisible();
+});
+
+test('upload bookmarks and recent projects stay in the job session', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('rea-job:sample', 'test-token'));
+  await page.route('**/api/jobs/sample', route => route.fulfill({ json: { status: 'succeeded' } }));
+  await page.route('**/api/jobs/sample/project', route => route.fulfill({ json: project }));
+  await page.goto('/jobs/sample');
+  await button(page, 'Remember project').click();
+  await page.getByRole('region', { name: 'Project overview' }).getByRole('button', { name: 'Bridge APIs' }).click();
+  await page.getByRole('button', { name: /Bookmark and add/ }).click();
+  await button(page, 'Save bookmark').click();
+  await page.reload();
+  await page.getByRole('tab', { name: 'Saved' }).click();
+  await expect(page.getByText('Bookmarks · 1')).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('rea:workspace:')))).toEqual([]);
 });

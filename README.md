@@ -55,6 +55,25 @@ press Enter to see its neighbors. Esc closes the palette. You can also open
   Elapsed time is shown during transfer and analysis. If a status check loses
   its connection, use **Retry status check** in the same tab to resume polling.
 
+## Save and export your work
+
+- **Overview** shows counts for the entire project, coverage by category,
+  collection limits and unresolved findings. The graph may draw a smaller subset.
+  Select a linked category to inspect its first mapped node.
+- **Inspector** lets you bookmark a node and attach a note. In **Ask**, choose
+  **Save conversation** to keep a question, answer and its citations.
+- **Saved** reopens bookmarks and cited groups. Choose **Remember project** in
+  Overview to add a name to the 12 most recently remembered projects. Local
+  files must be selected again. Clearing the list leaves notes and answers intact.
+- **Export report** in Overview downloads Markdown or standalone HTML with
+  the findings, coverage, bookmarks, notes and saved answers. Review the
+  contents for private details before sharing.
+
+Demo and local preview saves use browser storage on this device. Uploaded
+project saves stay in the original tab's session. No app files, project JSON,
+job tokens or API key settings are included in workspace saves or exports.
+Anyone using the same browser profile may see saved notes and answers.
+
 ## Supported targets
 
 | Target | Public upload | What you can explore |
