@@ -502,3 +502,31 @@ button { font: inherit; color: inherit; }
 .dropzone:focus-within { outline: 2px solid var(--select); }
 .dropzone__title, .job-name { max-width: 100%; overflow-wrap: anywhere; }
 .upload-form [role=status]:empty { display: none; }
+
+/* Project overview and saved evidence */
+.side__tabs { gap: clamp(10px, 1.2vw, 18px); overflow-x: auto; }
+.workspace { padding: 16px; overflow-wrap: anywhere; }
+.workspace h3 { font-size: 18px; margin: 0 0 2px; }
+.workspace h4 { margin: 22px 0 8px; padding-top: 10px; border-top: 1px solid var(--rule-strong); }
+.workspace p, .bookmark p { margin: 5px 0 10px; }
+.workspace summary { color: var(--link); cursor: pointer; }
+.workspace .muted, .workspace small { color: var(--ink-3); font-size: 12.5px; }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--rule); border: 1px solid var(--rule); }
+.metrics div { padding: 10px 12px; background: var(--canvas); }
+.metrics dt { color: var(--ink-2); font-size: 12px; }
+.metrics dd { margin: 2px 0 0; font: 600 20px var(--mono); }
+.coverage-row { padding: 6px 0; }
+.coverage-row details { font-size: 12px; }
+.meter { height: 4px; margin: 4px 0; background: var(--surface-2); }
+.meter span { display: block; height: 100%; background: var(--f-system); }
+.work-line, .work-actions { display: flex; align-items: baseline; gap: 12px; }
+.work-line { justify-content: space-between; }
+.work-line > :last-child { flex-shrink: 0; }
+.work-actions { flex-wrap: wrap; align-items: center; }
+.work-note { overflow-wrap: anywhere; white-space: pre-wrap; }
+.saved-entry { margin: 10px 0; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.bookmark { padding: 10px 16px; background: var(--canvas); border-bottom: 1px solid var(--rule); }
+.bookmark textarea { display: block; margin: 6px 0; resize: vertical; }
+
+.report { padding: 9px 11px; border: 1px solid var(--rule); background: var(--canvas); }
+.report summary { font-weight: 600; }
