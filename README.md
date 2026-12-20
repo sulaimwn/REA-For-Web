@@ -45,8 +45,9 @@ press Enter to see its neighbors. Esc closes the palette. You can also open
   Demo links preserve these views across reloads. Local file previews keep
   navigation in memory and leave the address bar unchanged.
 - **Filters** narrow the nodes in the current graph by kind, evidence state and
-  confidence. Search and Inspector still cover the full project. Choose
-  **Clear filters** to restore the drawing.
+  confidence. Filters stay active as you move between neighborhoods. If a
+  filter hides the focused node, choose **Clear filters**. Search and Inspector
+  still cover the full project.
 - **Resize** either side panel on wide screens by dragging its divider or
   focusing it and pressing ← or →. Double-click or press Enter to reset.
   Your browser remembers panel widths when local storage is available.

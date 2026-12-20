@@ -57,7 +57,8 @@ test('filter combination, empty view and reset keep sidebar search available', a
   await page.getByRole('combobox', { name: 'Evidence' }).selectOption('inferred');
   await expect(page.getByText(/No nodes match/)).toBeVisible();
   await page.getByRole('searchbox').fill('notesApi');
-  await expect(page.locator('.node-list__item').first()).toBeVisible();
+  await page.locator('.node-list__item').first().click();
+  await expect(page.getByText(/Filters hide the focused node/)).toBeVisible();
   await button(page, 'Clear filters').click();
   await expect(page.locator('.react-flow__node').first()).toBeVisible();
 });

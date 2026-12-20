@@ -40,6 +40,7 @@ export function GraphPane({ back, forward, filterOpen, setFilterOpen, ix, focus,
   const view = useMemo(() => buildView(ix, focus, filters), [ix, focus, filters]);
   const nodes = useMemo(() => view.nodes.map((n) => ({ ...n, selected: n.id === selectedId })), [view, selectedId]);
   const focusNode = focus.mode === 'node' ? ix.byId.get(focus.id) : undefined;
+  const hiddenFocus = count > 0 && focus.mode === 'node' && !nodes.some(node => node.id === focus.id);
   const token = JSON.stringify(filters) + (focus.mode === 'overview' ? 'overview' : focus.mode === 'set' ? `set:${focus.ids.join(',')}` : focus.id);
 
   return (
@@ -123,7 +124,11 @@ export function GraphPane({ back, forward, filterOpen, setFilterOpen, ix, focus,
           </ReactFlow>
         </ReactFlowProvider>
       )}
-      <p className="graph-pane__hint">{count ? 'Filtering nodes in this view. Search and Inspector still show the full project.' : 'Click a node to inspect it. Double-click to see its neighborhood.'}</p>
+      <p className="graph-pane__hint" role="status">
+        {hiddenFocus ? 'Filters hide the focused node. Clear filters to see its full neighborhood.'
+          : count ? 'Filtering nodes in this view. Search and Inspector still show the full project.'
+          : 'Click a node to inspect it. Double-click to see its neighborhood.'}
+      </p>
     </section>
   );
 }
