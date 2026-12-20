@@ -5,6 +5,7 @@
 // only the conversation is sent to the site's /api/ask/free route. The route owns the system prompt and
 // the tool list, so it can't be used as a general-purpose free chatbot. Loads no Anthropic SDK code.
 import type { StudioProject } from '@rea-studio/schema';
+import { ipcAnswer } from './ipc.js';
 import { citedNodeIds } from './cite.js';
 import { indexGraph, type ProjectGraph } from './graph.js';
 import { ASK_SYSTEM_PROMPT, STEP_LIMIT_NOTE } from './prompt.js';
@@ -45,7 +46,7 @@ export function freeAskTools() {
 /** The free model's system prompt: Ask's, plus the plain-JSON tool-result convention it uses. */
 export const FREE_ASK_SYSTEM_PROMPT = `${ASK_SYSTEM_PROMPT}
 
-Tool results arrive as messages with role "tool", in the order you called the tools. Long results are cut short and say so.`;
+Tool results arrive as messages with role "tool", in the order you called the tools. Long results are cut short and say so. A node ID is never a filename. Use the evidence location for files. A bridge member, channel and handler are distinct nodes and need separate citations. If a restricted search is empty, try its API name without a kind filter and follow the returned edges before concluding that evidence is missing.`;
 
 export interface FreeAskOptions {
   chat: FreeChat;
@@ -92,6 +93,12 @@ export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResul
   const question = opts.question.trim();
   if (!question) throw new Error('Ask a question first.');
   if (question.length > FREE_ASK_LIMITS.maxQuestionChars) throw new Error(`Keep free questions under ${FREE_ASK_LIMITS.maxQuestionChars} characters.`);
+  opts.signal?.throwIfAborted();
+  const direct = ipcAnswer(graph, question);
+  if (direct) {
+    opts.onStep?.({ type: 'tool', name: 'ipc_evidence', input: {} });
+    return { answer: direct, citedNodeIds: citedNodeIds(direct, graph), toolCalls: 1, model: 'local-ipc' };
+  }
   const messages: FreeMessage[] = [{ role: 'user', content: question }];
   let toolCalls = 0;
   let budgetReached = false;

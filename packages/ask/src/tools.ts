@@ -140,7 +140,10 @@ function search(g: ProjectGraph, query: string, kind: string) {
     hits.push({ n, score });
   }
   hits.sort((a, b) => a.score - b.score || nodeName(a.n).length - nodeName(b.n).length);
-  return { total: hits.length, matches: hits.slice(0, 25).map((h) => nodeRef(h.n)) };
+  return { total: hits.length, matches: hits.slice(0, 25).map(({ n }) => {
+    const evidence = n.evidence.find(e => e.location);
+    return { ...nodeRef(n), ...(evidence ? { at: evidenceRef(evidence).at } : {}) };
+  }) };
 }
 
 function getNode(g: ProjectGraph, id: string) {

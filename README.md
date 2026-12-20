@@ -127,10 +127,11 @@ identifies inferred links and explicitly leaves uninspected behavior unresolved.
 - **Use Claude:** optionally supply your own Anthropic API key in Ask. Requests go directly from your browser to Anthropic. The UI shows token usage and an estimated API cost; API billing is separate from a Claude chat subscription. Keys are kept in the browser session unless you choose “Remember on this device,” and can be removed with “Forget key.”
 - **Use an MCP client:** connect to `https://reaforweb.com/api/mcp` for the public demos, or run the local MCP server over your own project files. See the [MCP guide](docs/mcp.md).
 
-Asking a question sends your question and the analysis context the model reads
-to the selected provider. Free Ask routes through the site and Cloudflare;
-Claude requests go to Anthropic. Model answers can be wrong: use the citations
-and evidence inspector to check them.
+Free Ask can answer a specific Electron IPC question directly in the browser
+when the graph uniquely links the named channel or bridge member to handler
+evidence. These answers are labeled **Local IPC evidence**. Other questions
+send the question and relevant analysis context to the selected provider.
+Use the citations and Inspector to verify model answers.
 
 ## Upload limits and privacy
 
@@ -204,6 +205,10 @@ use the demo fixtures and simulate Ask and upload requests.
 npx playwright install chromium
 npm run test:browser -w @rea-studio/web
 ```
+
+After deploying the website, run `npm run test:live -w @rea-studio/web` to
+check the real Tiny Electron demo, answer text and clickable citations against
+the sample. This uses the public site and never uploads a file.
 
 The web app rebuilds its demo projects from committed fixtures before development
 and production builds. After editing a shared package while the dev server is
