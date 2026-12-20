@@ -83,7 +83,14 @@ test("real Docker/REA directory and ASAR analysis", { timeout: 180_000 }, async 
     assert.equal(project.schemaVersion, "0.1.0");
     assert.equal(project.id, output.projectId);
     assert.equal(project.target.name, "tiny-electron");
-    assert.equal(project.nodes.filter(n => n.kind === "process").length, 3);
+    // REA 7.2 records two distinct observations for the same renderer entry.
+    const processes = project.nodes.filter(n => n.kind === "process");
+    assert.deepEqual(processes.map(n => [n.role, n.path, n.mechanism]).sort(), [
+      ["main", "src/main/main.js", "package.json:main"],
+      ["preload", "src/preload.js", "BrowserWindow:webPreferences.preload"],
+      ["renderer", "src/renderer/index.html", "call:win.loadFile"],
+      ["renderer", "src/renderer/index.html", "html-script-entrypoint"],
+    ]);
     assert.equal(project.nodes.filter(n => n.kind === "ipc-channel").length, 3);
     assert.ok(project.findings.every(f => f.status !== "confirmed-absent"));
     assert.equal(output.reaVersion, "7.2.0");
