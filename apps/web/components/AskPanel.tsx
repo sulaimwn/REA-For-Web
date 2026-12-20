@@ -62,6 +62,8 @@ function stepLabel(s: AskStep): string {
   if (s.type === 'answering') return 'Writing the answer';
   const input = (s.input ?? {}) as Record<string, string>;
   switch (s.name) {
+    case 'ipc_evidence':
+      return 'Checked the IPC map and handler evidence locally';
     case 'project_overview':
       return 'Reading the project overview';
     case 'search_nodes':
@@ -223,7 +225,7 @@ export function AskPanel({ ix, tours = [], onSelect, onShowNodes, workspace }: P
       let answer: Answer;
       if (model === 'free') {
         const r = await askProjectFree({ chat: createFreeChat(window.location.origin), project: ix, question: text, signal: controller.signal, onStep });
-        answer = { ...r, footnote: `${FREE_ASK_MODEL_LABEL} · ${r.toolCalls} ${r.toolCalls === 1 ? 'lookup' : 'lookups'} · free tier`, truncated: false };
+        answer = { ...r, footnote: r.model === 'local-ipc' ? 'Local IPC evidence · no model request' : `${FREE_ASK_MODEL_LABEL} · ${r.toolCalls} ${r.toolCalls === 1 ? 'lookup' : 'lookups'} · free tier`, truncated: false };
       } else {
         const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
         const r: AskResult = await askProject({ client, project: ix, question: text, model, signal: controller.signal, onStep });
@@ -302,8 +304,8 @@ export function AskPanel({ ix, tours = [], onSelect, onShowNodes, workspace }: P
       {!apiKey && showKeyForm && keyForm}
       {model === 'free' && !asked && (
         <p className="muted ask__fine">
-          Free questions use an open model this site runs on Cloudflare, limited per visitor and per day. Your question and
-          the analysis details it looks up are sent to this site and Cloudflare; nothing is stored.
+          Specific IPC lookups can be answered locally. Other free questions and the analysis details they use
+          go to this site and Cloudflare, subject to usage limits. Save answers only on a trusted device.
         </p>
       )}
 

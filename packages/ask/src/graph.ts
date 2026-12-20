@@ -82,7 +82,9 @@ export function searchableText(n: StudioNode): string {
   const parts: string[] = [n.kind, nodeName(n), n.label];
   if ('path' in n && typeof n.path === 'string') parts.push(n.path);
   if (n.kind === 'module') parts.push(...n.exportNames);
-  if (n.kind === 'bridge-api') parts.push(...n.members);
+  if (n.kind === 'bridge-api') {
+    for (const member of n.members) parts.push(member, nodeName(n) + '.' + member);
+  }
   if (n.kind === 'endpoint' || n.kind === 'storage') parts.push(n.mechanism);
   if (n.kind === 'managed-type') parts.push(...n.fields);
   if (n.kind === 'native-import') parts.push(n.library, n.entryPoint, n.managedName ?? '');

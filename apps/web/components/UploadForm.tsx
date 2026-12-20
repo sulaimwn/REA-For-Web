@@ -32,6 +32,16 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
     setRetry(false);
     setFile(problem ? null : next);
   }
+  // The native picker can receive a file before React attaches onChange.
+  // Consume it once on hydration, using the same validation as a later pick.
+  const picker = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = picker.current;
+    if (input?.files?.length) {
+      choose(input.files);
+      input.value = '';
+    }
+  }, []);
   const controller = useRef<AbortController | null>(null);
   const challengeContainer = useRef<HTMLDivElement | null>(null);
   const [canCancel, setCanCancel] = useState(false);
@@ -138,7 +148,7 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
         onDragOver={e => { e.preventDefault(); setDragging(!busy); }}
         onDragLeave={() => setDragging(false)}
         onDrop={e => { e.preventDefault(); setDragging(false); choose(e.dataTransfer.files); }}>
-        <input id="app-file" type="file" accept={UPLOAD_ACCEPT} disabled={busy} aria-label="Choose an application file"
+        <input ref={picker} id="app-file" type="file" accept={UPLOAD_ACCEPT} disabled={busy} aria-label="Choose an application file"
           onChange={e => { choose(e.target.files); e.target.value = ''; }} />
         <span className="dropzone__title">{file ? file.name : 'Drop an application here'}</span>
         <span className="muted">{file
