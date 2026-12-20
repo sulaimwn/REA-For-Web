@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test",
     "demo-data": "node scripts/build-demo-projects.mjs",
     "predev": "npm run demo-data",
     "dev": "next dev",
@@ -38,6 +39,7 @@
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "1.21.2",
+    "@playwright/test": "1.66.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "wrangler": "4.176.0"

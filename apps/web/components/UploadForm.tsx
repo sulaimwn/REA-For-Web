@@ -10,6 +10,7 @@ import {
   type UploadTicket,
 } from '@rea-studio/pipeline/contracts';
 import { useRouter } from 'next/navigation';
+import { Elapsed } from './Elapsed';
 import { uploadFile } from '../lib/upload-file';
 import { requestUploadChallenge } from '../lib/upload-challenge';
 
@@ -17,6 +18,20 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
   const [file, setFile] = useState<File | null>(null),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [started, setStarted] = useState(0);
+  const [retry, setRetry] = useState(false);
+  function choose(files: FileList | null) {
+    if (busy || !files?.length) return;
+    const next = files[0]!;
+    const problem = files.length !== 1 ? 'Choose one app at a time.'
+      : !uploadKind(next.name) ? UPLOAD_FILE_ERROR
+      : !next.size ? 'This file is empty. Choose a different file.'
+      : next.size > MAX_UPLOAD_BYTES ? 'This file exceeds 512 MiB. Choose a smaller file.' : '';
+    setMessage(problem);
+    setRetry(false);
+    setFile(problem ? null : next);
+  }
   const controller = useRef<AbortController | null>(null);
   const challengeContainer = useRef<HTMLDivElement | null>(null);
   const [canCancel, setCanCancel] = useState(false);
@@ -25,14 +40,9 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
   const router = useRouter();
   async function start() {
     if (!file || controller.current) return;
-    if (
-      !uploadKind(file.name) ||
-      file.size < 1 ||
-      file.size > MAX_UPLOAD_BYTES
-    ) {
-      setMessage(UPLOAD_FILE_ERROR);
-      return;
-    }
+    setStarted(Date.now());
+    setMessage('Preparing file…');
+    setRetry(false);
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
@@ -61,6 +71,8 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
         challengeToken = await requestUploadChallenge(challengeContainer.current, publicSiteKey, abort.signal);
       }
       abort.signal.throwIfAborted();
+      setMessage('Requesting an upload slot…');
+      setProgress(null);
       const common = {
         'Content-Type': 'application/json',
       };
@@ -84,7 +96,7 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
       await uploadFile(ticket.uploadUrl, ticket.headers, file, abort.signal, (loaded, total) => {
         if (controller.current !== abort) return;
         setProgress({ phase: 'uploading', loaded, total });
-        setMessage(`Uploading… ${Math.floor((loaded / total) * 100)}% (${(loaded / 1024 / 1024).toFixed(1)} of ${(total / 1024 / 1024).toFixed(1)} MB)`);
+        setMessage(`Uploading… ${Math.floor((loaded / total) * 100)}% (${(loaded / 1024 / 1024).toFixed(1)} of ${(total / 1024 / 1024).toFixed(1)} MiB)`);
       });
       abort.signal.throwIfAborted();
       setProgress(null);
@@ -99,14 +111,16 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
         throw new Error(
           (await queued.json()).error ?? 'Could not start analysis.',
         );
+      try { sessionStorage.setItem('rea-start:' + ticket.jobId, String(Date.now())); } catch { /* Optional timer. */ }
       router.push(`/jobs/${ticket.jobId}`);
     } catch (error) {
       if (controller.current !== abort) return;
+      setRetry(!abort.signal.aborted);
       setMessage(
         abort.signal.aborted
           ? 'Upload cancelled.'
           : error instanceof Error
-            ? error.message
+            ? error instanceof TypeError ? 'Connection interrupted. Check your connection and try again.' : error.message
             : 'Upload failed.',
       );
     } finally {
@@ -120,20 +134,19 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
   }
   return (
     <section className="upload-form" aria-label="Upload an app">
-      <label htmlFor="app-file">Choose an application file</label>
-      <input
-        id="app-file"
-        type="file"
-        accept={UPLOAD_ACCEPT}
-        disabled={busy}
-        onChange={(event) => {
-          setFile(event.target.files?.[0] ?? null);
-          setMessage('');
-          setProgress(null);
-        }}
-      />
+      <label className={dragging ? 'dropzone dropzone--over' : 'dropzone'}
+        onDragOver={e => { e.preventDefault(); setDragging(!busy); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={e => { e.preventDefault(); setDragging(false); choose(e.dataTransfer.files); }}>
+        <input id="app-file" type="file" accept={UPLOAD_ACCEPT} disabled={busy} aria-label="Choose an application file"
+          onChange={e => { choose(e.target.files); e.target.value = ''; }} />
+        <span className="dropzone__title">{file ? file.name : 'Drop an application here'}</span>
+        <span className="muted">{file
+          ? (file.size < 1024 ? file.size + ' bytes' : (file.size / 1048576).toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' MiB') + (busy ? '' : ' · Choose another file')
+          : 'or click to choose a file'}</span>
+      </label>
       <p className="muted">
-        Electron .asar, Windows .exe/.dll, Android .apk, Linux .elf/.so, or single-architecture macOS .macho/.dylib files up to 512 MB. The uploaded app is
+        Electron .asar, Windows .exe/.dll, Android .apk, Linux .elf/.so, or single-architecture macOS .macho/.dylib files up to 512 MiB. The uploaded app is
         never run.
       </p>
       {publicSiteKey ? <div ref={challengeContainer} aria-label="Upload security check" /> : null}
@@ -143,7 +156,7 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
         disabled={!file || busy}
         onClick={() => void start()}
       >
-        Analyze app
+        {busy ? 'Working…' : retry ? 'Retry upload' : 'Analyze app'}
       </button>
       {busy && canCancel && (
         <button
@@ -157,6 +170,7 @@ export function UploadForm({ publicSiteKey }: { publicSiteKey?: string | undefin
       <p role="status" aria-live="polite">
         {message}
       </p>
+      {busy && <Elapsed since={started} />}
       {busy && progress && (
         <progress className="upload-progress" value={progress.loaded} max={progress.total}
           aria-label={progress.phase === 'preparing' ? 'Preparing file progress' : 'File upload progress'} />

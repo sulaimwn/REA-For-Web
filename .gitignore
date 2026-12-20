@@ -33,3 +33,7 @@ apps/web/public/projects/
 deploy/linux/*.env
 deploy/linux/secrets/
 .host-test-*/
+
+# Browser test output
+apps/web/test-results/
+apps/web/playwright-report/

@@ -6,6 +6,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Focus } from '../lib/graph-view';
 import { indexProject, type DemoEntry, type Tour } from '../lib/project';
+import { CommandPalette } from './CommandPalette';
+import { PaneDivider, usePaneSizes } from './PaneDivider';
+import { useExplorerHistory } from './useExplorerHistory';
 import { GraphPane } from './GraphPane';
 import { AskPanel } from './AskPanel';
 import { Inspector } from './Inspector';
@@ -64,53 +67,37 @@ interface ProjectExplorerProps {
   tours?: Tour[];
   /** Shown inside another page (the landing): no site name, no URL syncing, fills its container. */
   embedded?: boolean;
+  localFile?: boolean;
 }
 
 /** The three-pane explorer for an already-loaded StudioProject. */
-export function ProjectExplorer({ project, title, note = null, actions, tours = [], embedded = false }: ProjectExplorerProps) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [focus, setFocus] = useState<Focus>({ mode: 'overview' });
-  const [sideTab, setSideTab] = useState<'inspector' | 'ask'>('inspector');
-  const showAnswerNodes = useCallback((ids: string[]) => {
-    if (ids.length) setFocus({ mode: 'set', ids, label: 'Nodes in the answer' });
-    else setFocus((previous) => previous.mode === 'set' ? { mode: 'overview' } : previous);
-  }, []);
+export function ProjectExplorer({ project, title, note = null, actions, tours = [], embedded = false, localFile = false }: ProjectExplorerProps) {
   const ix = useMemo(() => indexProject(project), [project]);
-
-  // Shareable links: ?node=<selected id>&focus=<neighborhood id> restore the view.
-  const [restored, setRestored] = useState(false);
-  useEffect(() => {
-    if (restored || embedded) return;
-    const params = new URLSearchParams(window.location.search);
-    const node = params.get('node');
-    const focusId = params.get('focus');
-    if (node && ix.byId.has(node)) setSelectedId(node);
-    if (focusId && ix.byId.has(focusId)) setFocus({ mode: 'node', id: focusId });
-    setRestored(true);
-  }, [ix, restored, embedded]);
-  useEffect(() => {
-    if (!restored) return;
-    const params = new URLSearchParams();
-    if (selectedId) params.set('node', selectedId);
-    if (focus.mode === 'node') params.set('focus', focus.id);
-    const query = params.toString();
-    window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
-  }, [restored, selectedId, focus]);
+  const panes = usePaneSizes();
+  const { selectedId, focus, visit, move, canBack, canForward } = useExplorerHistory(ix, !embedded && !localFile);
+  const [sideTab, setSideTab] = useState<'inspector' | 'ask'>('inspector');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const setFocus = (focus: Focus) => visit(prev => ({ ...prev, focus }));
+  const showAnswerNodes = useCallback((ids: string[]) => {
+    visit(prev => {
+      if (ids.length) return { ...prev, focus: { mode: 'set', ids, label: 'Nodes in the answer' } };
+      return prev.focus.mode === 'set' ? { ...prev, focus: { mode: 'overview' } } : prev;
+    });
+  }, [visit]);
   const inspector = useRef<HTMLDivElement>(null);
   const inspectorTab = useRef<HTMLButtonElement>(null);
-  const select = useCallback((id: string) => {
-    setSelectedId(id);
+  const select = useCallback((id: string, zoom = false) => {
+    visit(prev => ({ selectedId: id, focus: zoom ? { mode: 'node', id } : prev.focus }));
     setSideTab('inspector');
     if (inspector.current) inspector.current.scrollTop = 0;
-  }, []);
+  }, [visit]);
   const inspectCitation = useCallback((id: string) => {
     select(id);
     inspectorTab.current?.focus({ preventScroll: true });
     inspectorTab.current?.scrollIntoView({ block: 'nearest' });
   }, [select]);
   const selectAndFocus = useCallback((id: string) => {
-    select(id);
-    setFocus({ mode: 'node', id });
+    select(id, true);
   }, [select]);
 
   const a = project.analysis;
@@ -130,6 +117,15 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
           <span className="muted">{APP_KIND_LABEL[project.target.appKind]}</span>
           <span className={`status ${complete ? 'status--complete' : 'status--partial'}`}>{complete ? 'Complete analysis' : 'Partial analysis'}</span>
         </div>
+        {!embedded && <CommandPalette ix={ix} onSelect={selectAndFocus} actions={{
+          'Architecture overview': () => setFocus({ mode: 'overview' }),
+          'Graph filters': () => setFilterOpen(true),
+          'Open Inspector': () => setSideTab('inspector'),
+          'Open Ask': () => setSideTab('ask'),
+          ...(selectedId ? { 'Focus selected node': () => selectAndFocus(selectedId) } : {}),
+          ...(canBack ? { 'Go back': () => move(-1) } : {}),
+          ...(canForward ? { 'Go forward': () => move(1) } : {}),
+        }} />}
         {actions}
         {!embedded && <RepositoryLinks />}
         <div className="topbar__meta num">
@@ -150,9 +146,12 @@ export function ProjectExplorer({ project, title, note = null, actions, tours = 
         </div>
       )}
 
-      <div className="panes">
+      <div className="panes" style={embedded ? undefined : panes.style}>
         <Sidebar ix={ix} selectedId={selectedId} onSelect={selectAndFocus} />
-        <GraphPane ix={ix} focus={focus} selectedId={selectedId} onSelect={select} onFocus={setFocus} />
+        {!embedded && <PaneDivider side="left" panes={panes} />}
+        <GraphPane ix={ix} filterOpen={filterOpen} setFilterOpen={setFilterOpen}
+          back={canBack ? () => move(-1) : null} forward={canForward ? () => move(1) : null} focus={focus} selectedId={selectedId} onSelect={select} onFocus={setFocus} />
+        {!embedded && <PaneDivider side="right" panes={panes} />}
         <div className="side">
           <div className="tabs side__tabs" role="tablist" aria-label="Details">
             {(['inspector', 'ask'] as const).map((t) => (
