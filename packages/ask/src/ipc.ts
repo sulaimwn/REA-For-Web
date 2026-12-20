@@ -20,8 +20,13 @@ function referenceable(node: StudioNode) {
 /** Resolve a specific Electron channel/registration question locally. A
  * shared method name alone does not establish which channel a bridge uses. */
 export function ipcAnswer(g: ProjectGraph, question: string): string | null {
-  if (g.project.target.appKind !== 'electron' ||
-      !/\b(?:ipc|channels?|handl(?:e|es|ers?|ed)|invokes?|sends?|registration)\b/iu.test(question)) return null;
+  if (g.project.target.appKind !== 'electron') return null;
+  // Only answer identification requests. A question about what a handler
+  // writes, or a comparison mentioning a channel, still needs the model.
+  const lookup = /\b(?:which|what)\s+(?:(?:ipc|source|main|process|main-process)\s+)*(?:channel|file|handler)\b/iu;
+  const registration = /\b(?:where (?:is|does)|who handles|locate|find|identify|trace)\b.*\b(?:ipc|channel|handles?|handler|registered)\b/iu;
+  if ((!lookup.test(question) && !registration.test(question)) ||
+      /\b(?:compare|contrast|versus|vs|why|how|explain|behavior|payload|writes?|returns?|stores?)\b/iu.test(question)) return null;
   const tokens = new Set(question.match(/[\w$]+(?:[.:\-/][\w$]+)*/gu) ?? []);
   const channels = new Map<string, StudioNode>();
   const paths = [];

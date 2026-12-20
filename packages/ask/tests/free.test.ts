@@ -149,7 +149,8 @@ describe('IPC evidence in Free Ask', () => {
     assert.match(search('notes:save', 'ipc-handler')[0].at, /src\/main\/main.js:17/);
   });
   it('does not assume a missing member, unrelated question or ambiguous channel pair', async () => {
-    for (const question of ['What channel does window.notesApi.missing invoke?', 'Compare notes:list and notes:save handlers', 'Explain notes:save']) {
+    for (const question of ['What channel does window.notesApi.missing invoke?', 'Compare notes:list and notes:save handlers',
+      'What data does the notes:save handler write to disk?', 'Compare notes:save and notes:missing handlers', 'Explain notes:save']) {
       assert.equal((await askProjectFree({ question, project: graph, chat })).answer, 'model fallback');
     }
     const project = structuredClone(graph.project);
