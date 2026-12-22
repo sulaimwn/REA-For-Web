@@ -42,14 +42,19 @@ async function readReaJson(path: string, maxBytes: number): Promise<unknown> {
   }
 }
 
-/** REA's own explanation from a failed command's JSON output (`{ error, code, message }`), if it has one. */
+/**
+ * REA's own explanation from a failed command's JSON output, if it has one.
+ * REA 7 reports `{ code, message, details: { reason } }`; older versions also set `error`.
+ */
 export async function reaErrorMessage(path: string, maxBytes: number): Promise<string | null> {
   try {
-    const raw = (await readReaJson(path, maxBytes)) as { error?: unknown; message?: unknown; code?: unknown } | null;
-    if (!raw || typeof raw !== 'object' || raw.error === undefined) return null;
+    const raw = (await readReaJson(path, maxBytes)) as { message?: unknown; code?: unknown; details?: { reason?: unknown } | null } | null;
+    if (!raw || typeof raw !== 'object') return null;
     const message = typeof raw.message === 'string' ? raw.message : null;
     const code = typeof raw.code === 'string' ? raw.code : null;
-    return [message, code && `(${code})`].filter(Boolean).join(' ') || null;
+    const reason = typeof raw.details?.reason === 'string' ? raw.details.reason : null;
+    const label = [code, reason].filter(Boolean).join(': ');
+    return [message, label && `(${label})`].filter(Boolean).join(' ') || null;
   } catch {
     return null; // No usable output: the caller reports the exit code alone.
   }
