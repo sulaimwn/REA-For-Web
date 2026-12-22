@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
-import { adaptReaFile, extractedArtifactRoot } from '../src/file.js';
+import { adaptReaFile, extractedArtifactRoot, reaErrorMessage } from '../src/file.js';
 import { adaptReaResult, ReaOutputError } from '../src/index.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -77,4 +77,24 @@ test('extraction cleanup accepts only REA folders directly under the system temp
     await assert.rejects(extractedArtifactRoot(path, options.maxBytes), ReaOutputError);
   }
   await assert.rejects(extractedArtifactRoot(path, 1), ReaOutputError);
+});
+
+test('a failed REA command keeps its reason, with or without the older `error` field', async t => {
+  const temp = await mkdtemp(join(repo, '.worker-test-'));
+  t.after(async () => {
+    assert.equal(dirname(temp), repo);
+    await rm(temp, { recursive: true, force: true });
+  });
+  const path = join(temp, 'result.json');
+  const read = async (value: unknown) => {
+    await writeFile(path, JSON.stringify(value));
+    return reaErrorMessage(path, options.maxBytes);
+  };
+  // Fields REA 7.2.0 printed for analyze-web-bundle against a closed port (message shortened).
+  assert.equal(await read({
+    code: 'provider_unavailable', category: 'unavailable', message: 'Could not reach the endpoint.',
+    details: { operation: 'analyze_web_bundle', reason: 'endpoint_unreachable' },
+  }), 'Could not reach the endpoint. (provider_unavailable: endpoint_unreachable)');
+  assert.equal(await read({ error: 'failed', code: 'old_code', message: 'Old shape.' }), 'Old shape. (old_code)');
+  assert.equal(await read({}), null);
 });

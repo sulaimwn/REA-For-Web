@@ -173,7 +173,9 @@ describe('rea-studio analyze', () => {
 
 describe('rea-studio analyze <website> (T021)', () => {
   const chrome = findChrome();
-  it('captures a page served locally and maps its scripts and requests', { skip: chrome ? false : 'Chrome is not installed' }, async () => {
+  // The deploy workflow runs this in its own job, so a browser problem can't block the website.
+  const skip = process.env['REA_SKIP_BROWSER_CAPTURE'] === '1' ? 'REA_SKIP_BROWSER_CAPTURE is set' : chrome ? false : 'Chrome is not installed';
+  it('captures a page served locally and maps its scripts and requests', { skip }, async () => {
     // A tiny site on 127.0.0.1: one inline script and one external script that calls fetch().
     const server = createServer((req, res) => {
       if (req.url === '/') {

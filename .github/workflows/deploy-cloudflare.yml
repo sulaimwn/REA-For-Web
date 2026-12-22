@@ -16,9 +16,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Exercise the CLI's real browser capture on Windows, with Chrome's sandbox
-  # enabled. Keep the Linux production build and its secrets in a separate job.
+  # Types and tests that must pass before the website deploys.
   verify:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.22.1'
+          cache: npm
+      - name: Install workspace dependencies without package scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build shared packages
+        run: npm run build:packages
+      - name: Check types
+        run: npm run typecheck
+      - name: Test all workspaces except live browser capture
+        env:
+          REA_SKIP_BROWSER_CAPTURE: '1'
+        run: npm test --workspaces --if-present
+
+  # The CLI's real browser capture, on Windows with Chrome's sandbox enabled. The website
+  # doesn't use this code, so a failure here marks the run red without blocking the deploy.
+  cli-capture:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -40,10 +63,8 @@ jobs:
           $chrome = node -p "require('playwright').chromium.executablePath()"
           if (-not (Test-Path -LiteralPath $chrome -PathType Leaf)) { throw 'Chrome for Testing is missing' }
           "CHROME_PATH=$chrome" >> $env:GITHUB_ENV
-      - name: Check types
-        run: npm run typecheck
-      - name: Test all workspaces
-        run: npm test --workspaces --if-present
+      - name: Test the CLI, including website capture
+        run: npm test --workspace=rea-studio
 
   deploy:
     needs: verify
