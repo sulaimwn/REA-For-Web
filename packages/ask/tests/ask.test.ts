@@ -54,6 +54,13 @@ describe('ask tools', () => {
     assert.ok(call(tiny, 'project_overview').keyLinks.length > 0);
   });
 
+  it('the overview lists an Android app’s permissions (T080)', () => {
+    const android = indexGraph(project('tiny-android.rea-6.4.0.json'));
+    const expected = android.project.nodes.flatMap((n) => (n.kind === 'android-permission' ? [n.name] : [])).sort();
+    assert.ok(expected.length > 0);
+    assert.deepEqual(call(android, 'project_overview').keyParts['android-permission'].map((n: { name: string }) => n.name).sort(), expected);
+  });
+
   it('get_node returns facts and located evidence', () => {
     const n = call(tiny, 'get_node', { id: idOf(tiny, 'notes:save', 'ipc-channel') });
     assert.equal(n.facts.resolution, 'literal');

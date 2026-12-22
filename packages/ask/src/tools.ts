@@ -129,10 +129,12 @@ function overview(g: ProjectGraph) {
 
 /** Kinds that say what an app is made of, in the order a reader would meet them. */
 const KEY_KINDS: StudioNode['kind'][] = [
-  'android-component', 'process', 'window', 'bridge-api', 'ipc-channel', 'endpoint', 'storage', 'worker',
+  'android-component', 'android-permission', 'process', 'window', 'bridge-api', 'ipc-channel', 'endpoint', 'storage', 'worker',
   'native-addon', 'managed-type', 'native-function', 'native-import', 'external-module',
 ];
 const KEY_PARTS_PER_KIND = 4;
+/** Permission names are short, and questions about them usually need the whole list. */
+const KEY_PERMISSIONS = 16;
 const KEY_LINKS = 12;
 const MAX_KEY_NAME = 120;
 
@@ -151,7 +153,7 @@ function keyParts(g: ProjectGraph) {
     const names = new Set<string>();
     const nodes = g.project.nodes.filter((n) => n.kind === kind && !isUnlikely(n))
       .sort((a, b) => entry(b) - entry(a) || resolved(b) - resolved(a) || degree(b) - degree(a))
-      .filter((n) => !names.has(nodeName(n)) && names.add(nodeName(n))).slice(0, KEY_PARTS_PER_KIND);
+      .filter((n) => !names.has(nodeName(n)) && names.add(nodeName(n))).slice(0, kind === 'android-permission' ? KEY_PERMISSIONS : KEY_PARTS_PER_KIND);
     if (nodes.length === 0) continue;
     parts[kind] = nodes.map((n) => ({ id: n.id, name: shortName(n) }));
     for (const n of nodes) chosen.set(n.id, n);
