@@ -75,7 +75,7 @@ Details for a task go under its heading below the table.
 | T073 | Fix live IPC answers, upload readiness and production verification | codex | done | T072 |
 | T074 | Stream readable JSON from stored upload results on Next 16.5 | codex | done | T073 |
 | T075 | Use a reproducible Chrome build for CI website capture | codex | done | T074 |
-| T076 | Run the browser-dependent checks on Windows before Linux deployment | codex | in progress | T075 |
+| T076 | Run the browser-dependent checks on Windows before Linux deployment | codex | review | T075 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |
