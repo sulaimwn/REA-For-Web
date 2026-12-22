@@ -26,7 +26,6 @@ describe('free Ask tier loop', () => {
   it('runs the requested tools in this process and returns the cited answer', async () => {
     const steps: string[] = [];
     const { chat, seen } = scripted([
-      { name: 'project_overview', arguments: {} },
       { name: 'search_nodes', arguments: { query: 'notes:save', kind: 'ipc-channel' } },
     ], `Notes are saved over [notes:save](node:${channel}) and [a made-up node](node:nope).`);
     const r = await askProjectFree({ chat, project: tiny, question: 'How are notes saved?', onStep: (s) => steps.push(s.type === 'tool' ? s.name : s.type) });
@@ -41,9 +40,9 @@ describe('free Ask tier loop', () => {
   });
 
   it('stops calling tools after the round limit and asks for a final answer', async () => {
-    const { chat, seen } = scripted(Array.from({ length: 20 }, () => ({ name: 'search_nodes', arguments: { query: 'no-such-node' } })), 'Done.');
+    const { chat, seen } = scripted(Array.from({ length: 20 }, (_, i) => ({ name: 'search_nodes', arguments: { query: `no-such-node-${i}` } })), 'Done.');
     const r = await askProjectFree({ chat, project: tiny, question: 'Tour?' });
-    assert.equal(r.toolCalls, FREE_ASK_LIMITS.maxToolRounds);
+    assert.equal(r.toolCalls, FREE_ASK_LIMITS.maxToolRounds + 1, 'the opening overview plus each round');
     assert.equal(seen.at(-1)!.final, true);
     assert.match(seen.at(-1)!.messages.at(-1)!.content, /tool-call limit/u);
     // Everything sent fits the route's limits.
@@ -65,6 +64,7 @@ describe('free Ask tier loop', () => {
 
   it('keeps multi-tool replies inside every request limit before asking for a final answer', async () => {
     const seen: { messages: FreeMessage[]; final: boolean }[] = [];
+    let n = 0;
     const chat: FreeChat = async (request) => {
       seen.push({ messages: request.messages.map((m) => ({ ...m })), final: request.final });
       assert.ok(request.messages.length <= FREE_ASK_LIMITS.maxMessages, `${request.messages.length} messages`);
@@ -72,7 +72,7 @@ describe('free Ask tier loop', () => {
       assert.ok(request.messages.reduce((n, m) => n + wireBytes(m.content), 0) <= FREE_ASK_LIMITS.maxTotalBytes);
       for (const m of request.messages) assert.ok(m.content.length <= FREE_ASK_LIMITS.maxMessageChars);
       return request.final ? { response: 'Done.', tool_calls: [] } : {
-        response: '', tool_calls: Array.from({ length: 3 }, () => ({ name: 'search_nodes', arguments: { query: 'no-such-node' } })),
+        response: '', tool_calls: Array.from({ length: 3 }, () => ({ name: 'search_nodes', arguments: { query: `no-such-node-${n++}` } })),
       };
     };
     const r = await askProjectFree({ chat, project: tiny, question: 'Tour?' });
@@ -83,10 +83,18 @@ describe('free Ask tier loop', () => {
   it('fits several full-size tool results in one free answer', async () => {
     const project = structuredClone(tiny.project);
     project.target.name = 'n'.repeat(5_000);
+    let n = 0;
     const chat: FreeChat = async (request) => request.final ? { response: 'Done.', tool_calls: [] }
-      : { response: '', tool_calls: [{ name: 'project_overview', arguments: {} }] };
+      : { response: '', tool_calls: [{ name: 'project_overview', arguments: { n: n++ } }] };
     const r = await askProjectFree({ chat, project, question: 'Tour?' });
-    assert.equal(r.toolCalls, FREE_ASK_LIMITS.maxToolRounds);
+    assert.equal(r.toolCalls, FREE_ASK_LIMITS.maxToolRounds + 1);
+  });
+
+  it('stops when the model only repeats itself (T078)', async () => {
+    const { chat, seen } = scripted(Array.from({ length: 20 }, () => ({ name: 'search_nodes', arguments: { query: 'external server', kind: 'endpoint' } })), 'Done.');
+    const r = await askProjectFree({ chat, project: tiny, question: 'What servers does it use?' });
+    assert.equal(r.toolCalls, 2, 'the overview and one search');
+    assert.deepEqual(seen.map((s) => s.final), [false, false, true]);
   });
 
   it('bounds multilingual and escaped tool results, and refuses oversized model arguments', async () => {
@@ -100,7 +108,7 @@ describe('free Ask tier loop', () => {
         assert.ok(new TextEncoder().encode(JSON.stringify(request)).byteLength < 64 * 1024);
         for (const m of request.messages) assert.ok(m.content.length <= FREE_ASK_LIMITS.maxMessageChars);
         return request.final ? { response: 'Done.', tool_calls: [] } : {
-          response: '', tool_calls: Array.from({ length: 3 }, () => ({ name: 'project_overview', arguments: {} })),
+          response: '', tool_calls: Array.from({ length: 3 }, (_, i) => ({ name: 'project_overview', arguments: { n: rounds * 3 + i } })),
         };
       };
       assert.equal((await askProjectFree({ chat, project, question: 'Tour?' })).answer, 'Done.');
@@ -114,7 +122,7 @@ describe('free Ask tier loop', () => {
         : { response: '', tool_calls: [{ name: 'search_nodes', arguments: { query: 'x'.repeat(10_000) } }] };
     };
     const result = await askProjectFree({ chat: oversized, project: tiny, question: 'Tour?' });
-    assert.equal(result.toolCalls, 0);
+    assert.equal(result.toolCalls, 1, 'only the opening overview');
     assert.equal(requests, 2);
   });
 

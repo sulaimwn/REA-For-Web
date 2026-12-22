@@ -1,5 +1,5 @@
 // Indexing and display helpers over a StudioProject. UI code only; no REA types here.
-import type { StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
+import type { FindingCoverage, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
 
 export interface DemoEntry {
   slug: string;
@@ -179,4 +179,9 @@ export function basename(path: string): string {
 /** An REA endpoint candidate Studio's `endpoint-shape` heuristic judged unlikely (T012). Hidden by default, never removed. */
 export function isUnlikelyEndpoint(n: StudioNode): boolean {
   return n.kind === 'endpoint' && n.assessment?.verdict === 'unlikely';
+}
+
+/** The number to show for a finding. Endpoints leave out the unlikely candidates; the notes still give both totals (T078). */
+export function findingCount(ix: Pick<ProjectIndex, 'byKind'>, f: FindingCoverage): number {
+  return f.category === 'endpoints' ? (ix.byKind.get('endpoint') ?? []).filter((n) => !isUnlikelyEndpoint(n)).length : f.count;
 }

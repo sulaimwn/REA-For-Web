@@ -2,7 +2,7 @@
 
 import type { FindingCategory, StudioNode, StudioNodeKind } from '@rea-studio/schema';
 import { useMemo, useRef, useState } from 'react';
-import { displayName, isUnlikelyEndpoint, KIND_META, KIND_ORDER, type ProjectIndex } from '../lib/project';
+import { displayName, findingCount, isUnlikelyEndpoint, KIND_META, KIND_ORDER, type ProjectIndex } from '../lib/project';
 import { indexSearch, searchNodes } from '../lib/node-search';
 import { KindGlyph } from './KindGlyph';
 
@@ -34,7 +34,7 @@ export const CATEGORY_LABEL: Record<FindingCategory, string> = {
   'native-addons': 'Native add-ons',
   storage: 'Storage keys',
   workers: 'Workers',
-  endpoints: 'Endpoint candidates',
+  endpoints: 'Likely endpoints',
   imports: 'Imports',
   'source-files': 'Recovered source files',
   types: 'Types',
@@ -218,7 +218,7 @@ export function Sidebar({ ix, selectedId, onSelect }: Props) {
                         <KindGlyph kind={kind} />
                         <span className="finding__label">{CATEGORY_LABEL[f.category]}</span>
                         <span className="flag">{f.unresolvedCount > 0 ? `${f.unresolvedCount} unresolved` : ''}</span>
-                        <span className="finding__count">{f.status === 'found' ? f.count : 'not found'}</span>
+                        <span className="finding__count">{f.status === 'found' ? findingCount(ix, f) : 'not found'}</span>
                       </button>
                       {on && f.notes.length > 0 && (
                         <ul className="finding__notes">

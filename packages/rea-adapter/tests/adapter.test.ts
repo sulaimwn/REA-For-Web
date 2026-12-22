@@ -481,6 +481,14 @@ describe('endpoint-shape rule', () => {
     assert.equal(v('/api/v1/items', 'call:fetch'), 'plausible');
     assert.equal(v('/api/v1/items', 'call:client.request'), 'plausible');
   });
+  it('accepts paths passed to HTTP client methods, but not lookups that look alike (T078)', () => {
+    assert.equal(v('/v1/messages', 'call:_client.post'), 'plausible');
+    assert.equal(v('/v1/organizations/me?beta=true', 'call:_client.get'), 'plausible');
+    assert.equal(v('/users', 'call:axios.delete'), 'plausible');
+    assert.equal(v('/users', 'call:routeCache.get'), 'unlikely');
+    assert.equal(v('/users', 'call:seen.delete'), 'unlikely');
+    assert.equal(v('name', 'call:_client.post'), 'unlikely');
+  });
   it('rejects lookups, bare words, empty values and paths outside requests', () => {
     assert.equal(v('content-length', 'call:headers.get'), 'unlikely');
     assert.equal(v('', 'call:c.delete'), 'unlikely');

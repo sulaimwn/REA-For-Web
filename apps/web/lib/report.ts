@@ -1,6 +1,6 @@
 import { citedNodeIds } from '@rea-studio/ask';
 import type { Records } from '../components/useWorkspace';
-import { displayName, KIND_META, type ProjectIndex } from './project';
+import { displayName, findingCount, KIND_META, type ProjectIndex } from './project';
 
 export function reportSections(ix: ProjectIndex, title: string, records: Records, note: string | null) {
   const { analysis: a, nodes, edges, target, findings } = ix.project;
@@ -18,7 +18,7 @@ export function reportSections(ix: ProjectIndex, title: string, records: Records
       a.coverage.truncated && 'Collection was truncated.',
       ...a.coverage.limits.map(l => l.name + ': ' + l.value + ' ' + l.unit),
       ...a.limitations, ...a.omitted.map(value => 'Omitted: ' + value)].filter(Boolean).join('\n')],
-    ['Findings', findings.map(f => [f.category, f.status, f.count, f.coverage + ' coverage',
+    ['Findings', findings.map(f => [f.category, f.status, findingCount(ix, f), f.coverage + ' coverage',
       f.unresolvedCount + ' unresolved', ...f.notes].join(' · ')).join('\n')],
     ['Bookmarks and notes', records.bookmarks.map(b => [describe(b.id), b.note].filter(Boolean).join('\n')).join('\n\n')],
     ['Saved Ask conversations', records.answers.map(a => [a.question, a.answer, a.footnote,

@@ -13,6 +13,10 @@ const METHOD_AND_PATH = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S*$/u;
 const PATH = /^\/[A-Za-z0-9_-]/u;
 /** `call:fetch`, `call:request`, `call:l.fetch`, `call:octokit.request`: functions that make requests. */
 const REQUEST_CALL = /^call:(?:[\w$]+\.)*(fetch|request)$/u;
+/** `call:_client.post`, `call:axios.put`: methods that send a body; maps and headers have no such methods. */
+const SEND_CALL = /^call:(?:[\w$]+\.)+(post|put|patch)$/u;
+/** `call:_client.get`, `call:axios.delete`: `.get`/`.delete` also exist on maps, so the receiver must look like an HTTP client. */
+const CLIENT_CALL = /^call:(?:[\w$]+\.)*[\w$]*(?:client|axios|http|api)\.(get|delete|head)$/iu;
 /** `call:XA.CODES.get`, `call:headers.get`, `call:n.delete`: lookups in maps, headers or env. */
 const LOOKUP_CALL = /^call:(?:[\w$]+\.)+(get|set|has|delete)$/u;
 
@@ -21,7 +25,8 @@ const LOOKUP_CALL = /^call:(?:[\w$]+\.)+(get|set|has|delete)$/u;
  * passed to a `.get(...)`-like call as a candidate, so most are map keys, header names or
  * environment variables (87 of 89 in GitHub Desktop). Agreed rule (T012, `endpoint-shape`):
  * plausible when the value is an http(s)/ws(s) URL or `METHOD /path`, or a `/path` passed to
- * a fetch/request call; otherwise unlikely. It never changes REA's node, value or evidence.
+ * a fetch/request call or an HTTP client method (T078: `_client.post('/v1/messages')`);
+ * otherwise unlikely. It never changes REA's node, value or evidence.
  */
 export function assessEndpoint(n: Pick<EndpointNode, 'value' | 'mechanism'>): EndpointAssessment {
   const value = n.value.trim();
@@ -31,6 +36,8 @@ export function assessEndpoint(n: Pick<EndpointNode, 'value' | 'mechanism'>): En
   if (scheme) return verdict('plausible', `A ${scheme.toLowerCase()}:// URL${fn ? ` passed to ${fn}` : ''}.`);
   if (METHOD_AND_PATH.test(value)) return verdict('plausible', `An HTTP method and path${fn ? ` passed to ${fn}` : ''}.`);
   if (fn && PATH.test(value)) return verdict('plausible', `A path passed to ${fn}.`);
+  const clientMethod = (SEND_CALL.exec(n.mechanism) ?? CLIENT_CALL.exec(n.mechanism))?.[1];
+  if (clientMethod && PATH.test(value)) return verdict('plausible', `A path passed to an HTTP client's .${clientMethod}().`);
   if (value === '') return verdict('unlikely', 'An empty string.');
   const lookup = LOOKUP_CALL.exec(n.mechanism)?.[1];
   if (lookup) return verdict('unlikely', `A key passed to .${lookup}(), like a map, header or environment lookup, not a network request.`);

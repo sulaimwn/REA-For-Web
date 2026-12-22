@@ -18,14 +18,14 @@ export const ASK_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'project_overview',
     description:
-      'Summary of the analyzed app: name, version, coverage, findings per category (found / not-found, counts, unresolved counts, notes), IPC summary and node counts by kind. Call this first.',
+      'Summary of the analyzed app: name, version, coverage, the main parts with their node ids and how they link, findings per category (found / not-found, counts, unresolved counts, notes), IPC summary and node counts by kind. Call this first.',
     input_schema: obj({}, []),
     strict: true,
   },
   {
     name: 'search_nodes',
     description:
-      'Find nodes whose name, path, label, exports or members contain every word of the query (case-insensitive). Optionally restrict to one node kind. Returns up to 25 matches with ids.',
+      'Find nodes whose name, path, label, exports or members contain every word of the query (case-insensitive). Optionally restrict to one node kind. Returns up to 25 matches with ids. An empty query with a kind lists that kind. When nothing matches, `closest` lists what the app does have.',
     input_schema: obj(
       {
         query: { type: 'string', description: 'Words to match, e.g. "clipboard" or "settings store".' },
@@ -107,10 +107,13 @@ function rootId(g: ProjectGraph): string | undefined {
 
 function overview(g: ProjectGraph) {
   const p = g.project;
+  const key = keyParts(g);
   const counts: Record<string, number> = {};
   for (const n of p.nodes) counts[n.kind] = (counts[n.kind] ?? 0) + 1;
   return {
     app: p.target,
+    keyParts: key.parts,
+    keyLinks: key.links,
     analysis: {
       engine: `${p.analysis.engine.package}@${p.analysis.engine.version}`,
       coverage: p.analysis.coverage.status,
@@ -124,9 +127,62 @@ function overview(g: ProjectGraph) {
   };
 }
 
+/** Kinds that say what an app is made of, in the order a reader would meet them. */
+const KEY_KINDS: StudioNode['kind'][] = [
+  'android-component', 'process', 'window', 'bridge-api', 'ipc-channel', 'endpoint', 'storage', 'worker',
+  'native-addon', 'managed-type', 'native-function', 'native-import', 'external-module',
+];
+const KEY_PARTS_PER_KIND = 4;
+const KEY_LINKS = 12;
+const MAX_KEY_NAME = 120;
+
+const isUnlikely = (n: StudioNode) => n.kind === 'endpoint' && n.assessment?.verdict === 'unlikely';
+const shortName = (n: StudioNode) => { const name = nodeName(n); return name.length > MAX_KEY_NAME ? `${name.slice(0, MAX_KEY_NAME)}…` : name; };
+
+/** The most connected parts of each main kind, with ids, so an answer can cite them without searching first. */
+function keyParts(g: ProjectGraph) {
+  const degree = (n: StudioNode) => (g.outgoing.get(n.id)?.length ?? 0) + (g.incoming.get(n.id)?.length ?? 0);
+  const entry = (n: StudioNode) => ('entryPoint' in n && n.entryPoint === true ? 1 : 0);
+  // Channels and keys whose names REA couldn't resolve say little, so they go last.
+  const resolved = (n: StudioNode) => ((n.kind === 'ipc-channel' && n.channel === null) || (n.kind === 'storage' && n.name === null) ? 0 : 1);
+  const parts: Record<string, { id: string; name: string }[]> = {};
+  const chosen = new Map<string, StudioNode>();
+  for (const kind of KEY_KINDS) {
+    const names = new Set<string>();
+    const nodes = g.project.nodes.filter((n) => n.kind === kind && !isUnlikely(n))
+      .sort((a, b) => entry(b) - entry(a) || resolved(b) - resolved(a) || degree(b) - degree(a))
+      .filter((n) => !names.has(nodeName(n)) && names.add(nodeName(n))).slice(0, KEY_PARTS_PER_KIND);
+    if (nodes.length === 0) continue;
+    parts[kind] = nodes.map((n) => ({ id: n.id, name: shortName(n) }));
+    for (const n of nodes) chosen.set(n.id, n);
+  }
+  const links = new Set<string>();
+  for (const e of g.project.edges) {
+    if (links.size >= KEY_LINKS) break;
+    const from = chosen.get(e.source);
+    const to = chosen.get(e.target);
+    if (from && to && from !== to) links.add(`${shortName(from)} ${e.relation} ${shortName(to)}`);
+  }
+  return { parts, links: [...links] };
+}
+
+const CLOSEST = 10;
+/** After an empty search: nodes sharing any word, then the most useful nodes of the requested kind. */
+function closest(g: ProjectGraph, words: string[], kind: string) {
+  const ranked = g.project.nodes
+    .filter((n) => n.kind !== 'analysis-gap' && !isUnlikely(n))
+    .map((n) => {
+      const text = searchableText(n);
+      return { n, shared: words.filter((w) => w.length > 2 && text.includes(w)).length, sameKind: n.kind === kind };
+    })
+    .filter((r) => r.shared > 0 || r.sameKind)
+    .sort((a, b) => Number(b.sameKind) - Number(a.sameKind) || b.shared - a.shared);
+  return ranked.slice(0, CLOSEST).map(({ n }) => ({ ...nodeRef(n), name: shortName(n) }));
+}
+
 function search(g: ProjectGraph, query: string, kind: string) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return { error: 'Empty query.' };
+  if (words.length === 0 && kind === 'any') return { error: 'Empty query.' };
   const q = query.trim().toLowerCase();
   const hits: { n: StudioNode; score: number }[] = [];
   for (const n of g.project.nodes) {
@@ -140,9 +196,18 @@ function search(g: ProjectGraph, query: string, kind: string) {
     hits.push({ n, score });
   }
   hits.sort((a, b) => a.score - b.score || nodeName(a.n).length - nodeName(b.n).length);
+  if (hits.length === 0) {
+    const near = closest(g, words, kind);
+    return {
+      total: 0, matches: [],
+      note: near.length ? 'No node contains all of those words. That does not mean the app lacks it. Do not repeat this search; check `closest` instead.'
+        : 'No match. That does not mean the app lacks it.',
+      closest: near,
+    };
+  }
   return { total: hits.length, matches: hits.slice(0, 25).map(({ n }) => {
     const evidence = n.evidence.find(e => e.location);
-    return { ...nodeRef(n), ...(evidence ? { at: evidenceRef(evidence).at } : {}) };
+    return { ...nodeRef(n), ...(isUnlikely(n) ? { unlikelyEndpoint: true } : {}), ...(evidence ? { at: evidenceRef(evidence).at } : {}) };
   }) };
 }
 
