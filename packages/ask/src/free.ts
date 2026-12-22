@@ -7,7 +7,7 @@
 import type { StudioProject } from '@rea-studio/schema';
 import { ipcAnswer } from './ipc.js';
 import { citedNodeIds } from './cite.js';
-import { indexGraph, type ProjectGraph } from './graph.js';
+import { indexGraph, nodeName, type ProjectGraph } from './graph.js';
 import { ASK_SYSTEM_PROMPT, STEP_LIMIT_NOTE } from './prompt.js';
 import { ASK_TOOLS, runAskTool } from './tools.js';
 
@@ -50,7 +50,9 @@ Tool results arrive as messages with role "tool", in the order you called the to
 
 The project overview is already in the conversation, so don't call it again. Its keyParts hold the main nodes with their ids, and keyLinks say how they connect. If they answer the question, answer straight away; otherwise look up only what is missing. Never repeat a call. The endpoint keyParts are the likely servers and routes the app contacts.
 
-Write for someone who has never seen this app. Explain what each part does and how the parts connect, in plain sentences. For a tour, start with what the app is, then follow it from startup to what the user sees. Do not list raw counts, statuses or JSON field names. Cite at least one node as [name](node:<id>) whenever you mention a part. Never write "node:" without an id from a tool result.`;
+Write for someone who has never seen this app. Explain what each part does and how the parts connect, in plain sentences. For a tour, start with what the app is, then follow it from startup to what the user sees. Do not list raw counts, statuses or JSON field names. Cite at least one node as [name](node:<id>) whenever you mention a part. Copy ids exactly, e.g. [src/main.js](node:n3), and never write "node:" without an id from a tool result.
+
+When the question asks what something is for and the evidence doesn't say, give the likely purpose from its name and call it a guess. Write a Gaps line only for something missing that affects this answer; leave out unrelated gaps.`;
 
 export interface FreeAskOptions {
   chat: FreeChat;
@@ -92,6 +94,50 @@ function fit(text: string, maxChars: number, maxBytes: number): string {
   return `${text.slice(0, low)}${CUT_NOTE}`;
 }
 
+/**
+ * Short stand-ins (`n1`, `n2`) for node ids. REA ids carry 64 hex digits, which the free model sometimes
+ * miscopies, turning a correct citation into "node not found" (T079). They also cost most of its context.
+ */
+function shortIds(graph: ProjectGraph) {
+  const toShort = new Map<string, string>();
+  const toReal = new Map<string, string>();
+  const shorten = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(shorten);
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => {
+      if (key !== 'id' || typeof v !== 'string' || !graph.byId.has(v)) return [key, shorten(v)];
+      let short = toShort.get(v);
+      if (!short) {
+        short = `n${toShort.size + 1}`;
+        toShort.set(v, short);
+        toReal.set(short, v);
+      }
+      return [key, short];
+    }));
+  };
+  return {
+    /** Runs a tool call that uses short ids; the result uses them too. */
+    run(name: string, args: Record<string, unknown>): string {
+      const real = Object.fromEntries(Object.entries(args).map(([key, v]) =>
+        [key, /^(?:id|from_id|to_id)$/u.test(key) && typeof v === 'string' ? toReal.get(v) ?? v : v]));
+      return JSON.stringify(shorten(JSON.parse(runAskTool(graph, name, real))));
+    },
+    /** Puts real ids back into the answer's links. A wrong id is repaired only if the link text names exactly one node the model saw. */
+    restore(answer: string): string {
+      const byName = new Map<string, string | null>();
+      for (const id of toShort.keys()) {
+        const name = nodeName(graph.byId.get(id)!);
+        byName.set(name, byName.has(name) ? null : id);
+      }
+      return answer.replace(/\[([^\]\n]*)\]\(node:([^)\n]*)\)/gu, (link, label: string, id: string) => {
+        const target = id.trim().replace(/^node:/u, '');
+        const real = toReal.get(target) ?? (graph.byId.has(target) ? target : byName.get(label.replace(/[`*]/gu, '').trim()));
+        return real ? `[${label}](node:${real})` : link;
+      });
+    },
+  };
+}
+
 export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResult> {
   const graph = 'byId' in opts.project ? opts.project : indexGraph(opts.project);
   const question = opts.question.trim();
@@ -104,11 +150,12 @@ export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResul
     return { answer: direct, citedNodeIds: citedNodeIds(direct, graph), toolCalls: 1, model: 'local-ipc' };
   }
   const messages: FreeMessage[] = [{ role: 'user', content: question }];
+  const ids = shortIds(graph);
   // Every question starts from the overview. Left to choose, the free model often searches for words from the
   // question ("external server"), finds nothing and concludes that the app has none (T078).
   opts.onStep?.({ type: 'tool', name: 'project_overview', input: {} });
   messages.push({ role: 'assistant', content: JSON.stringify({ name: 'project_overview', arguments: {} }) });
-  messages.push({ role: 'tool', content: fit(runAskTool(graph, 'project_overview', {}), FREE_ASK_LIMITS.maxMessageChars, FREE_ASK_LIMITS.maxTotalBytes / 2) });
+  messages.push({ role: 'tool', content: fit(ids.run('project_overview', {}), FREE_ASK_LIMITS.maxMessageChars, FREE_ASK_LIMITS.maxTotalBytes / 2) });
   const callKey = (name: string, args: unknown) => JSON.stringify([name, args]);
   const made = new Set([callKey('project_overview', {})]);
   let toolCalls = 1;
@@ -124,7 +171,7 @@ export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResul
     const calls = final ? [] : reply.tool_calls.filter((c) => typeof c.name === 'string' && c.name.length <= 64);
     if (calls.length === 0) {
       opts.onStep?.({ type: 'answering' });
-      const answer = reply.response.trim();
+      const answer = ids.restore(reply.response.trim());
       if (!answer) throw new Error('The free model returned no answer. Try a more specific question.');
       return { answer, citedNodeIds: citedNodeIds(answer, graph), toolCalls, model: FREE_ASK_MODEL };
     }
@@ -150,7 +197,7 @@ export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResul
       toolCalls++;
       // Workers AI's documented convention: the chosen call as the assistant turn, then its result.
       messages.push({ role: 'assistant', content: assistant });
-      messages.push({ role: 'tool', content: fit(runAskTool(graph, call.name, call.arguments),
+      messages.push({ role: 'tool', content: fit(ids.run(call.name, call.arguments),
         Math.min(FREE_ASK_LIMITS.maxMessageChars, roomChars), roomBytes) });
     }
   }
