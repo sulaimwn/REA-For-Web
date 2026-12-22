@@ -79,6 +79,7 @@ Details for a task go under its heading below the table.
 | T077 | Show REA 7.2's failure reason in the CLI; stop the CLI capture test from blocking website deploys | claude | done | T076 |
 | T078 | Human request: fix wrong free Ask answers, count only likely endpoints, let agents push | claude | done | T077 |
 | T079 | Give free Ask short node ids so its citations can't be garbled | claude | done | T078 |
+| T080 | Include Android permissions in Ask's overview | claude | done | T079 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |
