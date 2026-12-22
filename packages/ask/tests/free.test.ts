@@ -36,7 +36,8 @@ describe('free Ask tier loop', () => {
     const last = seen.at(-1)!.messages;
     assert.deepEqual(last.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant', 'tool']);
     assert.deepEqual(JSON.parse(last[3]!.content), { name: 'search_nodes', arguments: { query: 'notes:save', kind: 'ipc-channel' } });
-    assert.equal(JSON.parse(last[4]!.content).matches[0].id, channel);
+    assert.match(JSON.parse(last[4]!.content).matches[0].id, /^n\d+$/u);
+    assert.ok(!last.some((m) => m.content.includes(channel)), 'the model never sees the long id');
   });
 
   it('stops calling tools after the round limit and asks for a final answer', async () => {
@@ -88,6 +89,20 @@ describe('free Ask tier loop', () => {
       : { response: '', tool_calls: [{ name: 'project_overview', arguments: { n: n++ } }] };
     const r = await askProjectFree({ chat, project, question: 'Tour?' });
     assert.equal(r.toolCalls, FREE_ASK_LIMITS.maxToolRounds + 1);
+  });
+
+  it('translates short ids both ways, and repairs a wrong id only from an exact, unique name (T079)', async () => {
+    let round = 0;
+    const chat: FreeChat = async ({ messages }) => {
+      const overview = JSON.parse(messages[2]!.content) as { keyParts: Record<string, { id: string; name: string }[]> };
+      const save = overview.keyParts['ipc-channel']!.find((n) => n.name === 'notes:save')!.id;
+      if (round++ === 0) return { response: '', tool_calls: [{ name: 'get_node', arguments: { id: save } }] };
+      assert.equal(JSON.parse(messages[4]!.content).name, 'notes:save');
+      return { response: `[Saving](node:${save}), [notes:list](node:jag_node_garbled), [Something else](node:n999)`, tool_calls: [] };
+    };
+    const r = await askProjectFree({ chat, project: tiny, question: 'How are notes saved?' });
+    assert.deepEqual(r.citedNodeIds.map((id) => tiny.byId.get(id)?.label), ['notes:save', 'notes:list']);
+    assert.match(r.answer, /\[Something else\]\(node:n999\)/u);
   });
 
   it('stops when the model only repeats itself (T078)', async () => {
