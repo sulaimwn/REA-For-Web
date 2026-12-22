@@ -31,6 +31,13 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build shared packages
         run: npm run build:packages
+      - name: Install the lockfile-matched Chrome for Testing for CLI website capture
+        run: |
+          npx playwright install --no-shell chromium
+          chrome="$(node -p "require('playwright').chromium.executablePath()")"
+          test -x "$chrome"
+          "$chrome" --version
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Check types and tests before deploying
         run: |
           npm run typecheck
