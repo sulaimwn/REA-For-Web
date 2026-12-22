@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { uploadProjectResponse } from '../../../../../lib/upload-project-response';
 import {
   jobToken,
   uploadError,
@@ -12,14 +12,7 @@ export async function GET(
   try {
     const { id } = await params,
       stream = await uploads().project(id, jobToken(request));
-    return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Encoding': 'gzip',
-        'Cache-Control': 'private, no-store',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
+    return uploadProjectResponse(stream);
   } catch (error) {
     return uploadError(error);
   }
