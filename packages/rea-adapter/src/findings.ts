@@ -11,7 +11,7 @@ export function endpointNotes(endpoints: Extract<StudioNode, { kind: 'endpoint' 
   const plausible = endpoints.filter((e) => e.assessment?.verdict === 'plausible').length;
   const unlikely = endpoints.filter((e) => e.assessment?.verdict === 'unlikely').length;
   return [
-    `${plausible} look${plausible === 1 ? 's' : ''} like real network endpoints (Studio heuristic)`,
+    `${plausible} look${plausible === 1 ? 's' : ''} like ${plausible === 1 ? 'a real network endpoint' : 'real network endpoints'} (Studio heuristic)`,
     ...(unlikely > 0 ? [`${unlikely} unlikely REA candidates (map keys, header names, env variables) are hidden by default`] : []),
   ];
 }

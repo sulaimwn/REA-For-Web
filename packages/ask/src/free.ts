@@ -46,7 +46,11 @@ export function freeAskTools() {
 /** The free model's system prompt: Ask's, plus the plain-JSON tool-result convention it uses. */
 export const FREE_ASK_SYSTEM_PROMPT = `${ASK_SYSTEM_PROMPT}
 
-Tool results arrive as messages with role "tool", in the order you called the tools. Long results are cut short and say so. A node ID is never a filename. Use the evidence location for files. A bridge member, channel and handler are distinct nodes and need separate citations. If a restricted search is empty, try its API name without a kind filter and follow the returned edges before concluding that evidence is missing.`;
+Tool results arrive as messages with role "tool", in the order you called the tools. Long results are cut short and say so. A node ID is never a filename. Use the evidence location for files. A bridge member, channel and handler are distinct nodes and need separate citations. If a restricted search is empty, try its API name without a kind filter and follow the returned edges before concluding that evidence is missing.
+
+The project overview is already in the conversation, so don't call it again. Its keyParts hold the main nodes with their ids, and keyLinks say how they connect. If they answer the question, answer straight away; otherwise look up only what is missing. Never repeat a call. The endpoint keyParts are the likely servers and routes the app contacts.
+
+Write for someone who has never seen this app. Explain what each part does and how the parts connect, in plain sentences. For a tour, start with what the app is, then follow it from startup to what the user sees. Do not list raw counts, statuses or JSON field names. Cite at least one node as [name](node:<id>) whenever you mention a part. Never write "node:" without an id from a tool result.`;
 
 export interface FreeAskOptions {
   chat: FreeChat;
@@ -100,7 +104,14 @@ export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResul
     return { answer: direct, citedNodeIds: citedNodeIds(direct, graph), toolCalls: 1, model: 'local-ipc' };
   }
   const messages: FreeMessage[] = [{ role: 'user', content: question }];
-  let toolCalls = 0;
+  // Every question starts from the overview. Left to choose, the free model often searches for words from the
+  // question ("external server"), finds nothing and concludes that the app has none (T078).
+  opts.onStep?.({ type: 'tool', name: 'project_overview', input: {} });
+  messages.push({ role: 'assistant', content: JSON.stringify({ name: 'project_overview', arguments: {} }) });
+  messages.push({ role: 'tool', content: fit(runAskTool(graph, 'project_overview', {}), FREE_ASK_LIMITS.maxMessageChars, FREE_ASK_LIMITS.maxTotalBytes / 2) });
+  const callKey = (name: string, args: unknown) => JSON.stringify([name, args]);
+  const made = new Set([callKey('project_overview', {})]);
+  let toolCalls = 1;
   let budgetReached = false;
   for (let round = 0; ; round++) {
     opts.signal?.throwIfAborted();
@@ -117,7 +128,13 @@ export async function askProjectFree(opts: FreeAskOptions): Promise<FreeAskResul
       if (!answer) throw new Error('The free model returned no answer. Try a more specific question.');
       return { answer, citedNodeIds: citedNodeIds(answer, graph), toolCalls, model: FREE_ASK_MODEL };
     }
-    for (const call of calls.slice(0, 3)) {
+    const fresh = calls.slice(0, 3).filter((c) => {
+      const key = callKey(c.name, c.arguments);
+      return !made.has(key) && made.add(key);
+    });
+    // Only repeats: another round would return the same results, so ask for the answer.
+    if (fresh.length === 0) budgetReached = true;
+    for (const call of fresh) {
       const assistant = JSON.stringify({ name: call.name, arguments: call.arguments });
       const totalChars = messages.reduce((n, m) => n + m.content.length, 0);
       const totalBytes = messages.reduce((n, m) => n + bytes(m.content), 0);

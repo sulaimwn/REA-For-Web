@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { citedNodeIds } from '@rea-studio/ask';
-import { displayName, type ProjectIndex } from '../lib/project';
+import { displayName, findingCount, isUnlikelyEndpoint, type ProjectIndex } from '../lib/project';
 import { downloadReport, reportSections } from '../lib/report';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import { CATEGORY_KIND, CATEGORY_LABEL } from './Sidebar';
@@ -23,7 +23,7 @@ export function Overview({ ix, title, workspace, onSelect, note }: Props & { not
     ['Nodes', project.nodes.length], ['Links', project.edges.length],
     ['Unresolved', unresolved], ['Analysis gaps', gaps.length],
   ] as const;
-  const peak = Math.max(1, ...findings.map(f => f.count));
+  const peak = Math.max(1, ...findings.map(f => findingCount(ix, f)));
   const remembered = workspace.recent.some(r => r.key === workspace.key);
   return <section className="workspace" aria-label="Project overview">
     <h3>{title}</h3>
@@ -57,14 +57,16 @@ export function Overview({ ix, title, workspace, onSelect, note }: Props & { not
     <h4>Findings by category</h4>
     <p className="muted">Select a category to inspect its first mapped node.</p>
     {findings.map(f => {
-      const first = byKind.get(CATEGORY_KIND[f.category])?.[0];
+      const nodes = byKind.get(CATEGORY_KIND[f.category]) ?? [];
+      const first = nodes.find(n => !isUnlikelyEndpoint(n)) ?? nodes[0];
+      const count = findingCount(ix, f);
       const label = CATEGORY_LABEL[f.category];
       return <div className="coverage-row" key={f.category}>
         <div className="work-line">
           {first ? <button className="link" onClick={() => onSelect(first.id)}>{label}</button> : label}
-          <span className="num">{f.count.toLocaleString()}</span>
+          <span className="num">{count.toLocaleString()}</span>
         </div>
-        <div className="meter"><span style={{ width: (100 * f.count / peak) + '%' }} /></div>
+        <div className="meter"><span style={{ width: (100 * count / peak) + '%' }} /></div>
         <small>{f.coverage} coverage{f.status !== 'found' && ' · ' + f.status.replaceAll('-', ' ')}
           {f.unresolvedCount > 0 && ' · ' + f.unresolvedCount + ' unresolved'}</small>
         {f.notes.length > 0 && <details><summary>Details</summary>{f.notes.map((line, i) => <p key={i}>{line}</p>)}</details>}

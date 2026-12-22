@@ -40,6 +40,20 @@ describe('ask tools', () => {
     assert.equal(call(tiny, 'search_nodes', { query: 'notes save nonexistent', kind: 'any' }).total, 0);
   });
 
+  it('the overview and an empty search both lead to GitHub Desktop’s real endpoints (T078)', () => {
+    const real = ['POST /gists', 'https://central.github.com/api/usage/desktop'];
+    const names = (list: { name: string }[]) => list.map((n) => n.name).sort();
+    const o = call(ghd, 'project_overview');
+    assert.deepEqual(names(o.keyParts.endpoint), real);
+    assert.ok(JSON.stringify(o).length < 6_000, 'fits one free-tier message uncut');
+    // The search a live free answer made four times before saying the app contacts no servers.
+    const miss = call(ghd, 'search_nodes', { query: 'external server', kind: 'endpoint' });
+    assert.equal(miss.total, 0);
+    assert.deepEqual(names(miss.closest.filter((n: { kind: string }) => n.kind === 'endpoint')), real);
+    assert.equal(call(ghd, 'search_nodes', { query: '', kind: 'endpoint' }).total, 89);
+    assert.ok(call(tiny, 'project_overview').keyLinks.length > 0);
+  });
+
   it('get_node returns facts and located evidence', () => {
     const n = call(tiny, 'get_node', { id: idOf(tiny, 'notes:save', 'ipc-channel') });
     assert.equal(n.facts.resolution, 'literal');

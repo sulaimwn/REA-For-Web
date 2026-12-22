@@ -50,7 +50,6 @@ Native/APK/ELF/Mach-O analysis requires the native image on the trusted analysis
      checkout with `git merge --no-ff`, resolving any `TASKS.md` conflict by keeping
      every task's latest row. Set the task to `done` in the merge.
    - Run the full checks on `main` after merging. If they fail, fix forward right away.
-   - Never push. The human pushes from GitHub Desktop.
    - Trivial doc/process-only changes (no code) can be merged without review.
 
 ## Conventions
