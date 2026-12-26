@@ -61,7 +61,7 @@ export function typeName(n: StudioNode): string {
       return ({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' } as Record<string, string>)[n.storageKind] ?? 'Saved data';
     case 'worker': return 'Worker';
     case 'link-scheme': return 'App link';
-    case 'package': return 'Package';
+    case 'package': return n.path === '' ? 'Library' : 'Package';
     case 'file': return n.path === '' ? 'App' : n.fileKind === 'html' ? 'Page file' : 'File';
     case 'module': return n.bundler ? 'Bundled module' : 'File';
     case 'external-module': return isNodeBuiltin(n.specifier) ? 'Node.js module' : 'Imported module';
@@ -72,7 +72,7 @@ export function typeName(n: StudioNode): string {
     case 'managed-type': return 'Class';
     case 'managed-method': return n.pinvoke ? 'Native method' : 'Method';
     case 'native-import': return 'System function';
-    case 'external-member': return 'Library method';
+    case 'external-member': return n.feature === undefined ? 'Library method' : 'Android method';
     case 'native-function': return 'Function';
     case 'android-component':
       return { activity: 'Screen', service: 'Service', receiver: 'Receiver', provider: 'Data provider' }[n.componentType];
@@ -104,6 +104,7 @@ export const TYPE_MEANING: Record<string, string> = {
   'Saved data': 'Something the app stores.',
   Worker: 'Code that runs in the background on its own thread.',
   Package: 'A package inside the app.',
+  Library: 'Other people’s code that came with the app, in the same file.',
   App: 'The app as a whole.',
   File: 'A file shipped with the app.',
   'Page file': 'An HTML file shipped with the app.',
@@ -119,6 +120,7 @@ export const TYPE_MEANING: Record<string, string> = {
   'Native method': 'A .NET method that hands its work to a native library.',
   'System function': 'A function the program borrows from the operating system or a shared library.',
   'Library method': 'A method from .NET or another library that the program calls.',
+  'Android method': 'A method of Android, of Java or of a library inside, that the app’s code calls.',
   Function: 'A function in the program, found by reading its machine code.',
   Screen: 'An activity: one screen of the app.',
   Service: 'Runs without a screen of its own.',

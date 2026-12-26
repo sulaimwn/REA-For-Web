@@ -7,12 +7,14 @@ interface Tables {
   dotnet: typeof import('./names/dotnet.js');
   node: typeof import('./names/node.js');
   android: typeof import('./names/android.js');
+  androidParts: typeof import('./names/android-parts.js');
 }
 const LOAD: { [K in keyof Tables]: () => Promise<Tables[K]> } = {
   native: () => import('./names/native.js'), dotnet: () => import('./names/dotnet.js'), node: () => import('./names/node.js'), android: () => import('./names/android.js'),
+  androidParts: () => import('./names/android-parts.js'),
 };
 const NEEDS: Record<AppKind, readonly (keyof Tables)[]> = {
-  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet'], native: ['native'], android: ['android'],
+  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet'], native: ['native'], android: ['android', 'androidParts'],
 };
 const loaded: Partial<Tables> = {};
 

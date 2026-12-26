@@ -15,10 +15,10 @@ export class Draft {
     this.seen = { state: 'observed', confidence: 'exact', authority: 'artifact-bytes', extractor: FIRST_LOOK, location: { kind: 'artifact-path', file: app.name }, limitations: [] };
   }
   /** Links that are met again count their places. */
-  link(source: string, relation: Relation, target: string, basis: string, details: StudioEdge['details'] = {}): void {
+  link(source: string, relation: Relation, target: string, basis: string, details: StudioEdge['details'] = {}, evidence: Evidence = this.seen): void {
     const id = `${source} ${relation} ${target}`;
     const known = this.edges.get(id);
-    if (!known) { this.edges.set(id, { id, source, target, relation, evidence: this.seen, origin: seenBy(basis), details }); return; }
+    if (!known) { this.edges.set(id, { id, source, target, relation, evidence, origin: seenBy(basis), details }); return; }
     if (known.details.callSites !== undefined) known.details.callSites = known.details.callSites! + (details.callSites ?? 1);
     if (details.event) known.details.event ??= details.event;
     if (details.mechanism && !known.details.mechanism?.split(' / ').includes(details.mechanism)) known.details.mechanism = [known.details.mechanism, details.mechanism].filter(Boolean).join(' / ');

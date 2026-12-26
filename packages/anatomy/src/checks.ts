@@ -89,11 +89,11 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
   if (kind === 'native') {
     const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
-    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'isn’t' : 'aren’t'} part of the system. REA hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
+    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'isn’t' : 'aren’t'} part of the system. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
   }
   if (kind === 'dotnet') {
     const odd = nodesOf(ix, 'native-import').filter((i) => i.library && !isSystemLibrary(i.library));
-    if (odd.length) out.push({ id: 'other-dlls', title: 'Part of it is in other files', ids: odd.map((i) => i.id), text: say`It calls ${list(odd.map((i) => say`${ref(i.entryPoint, [i.id])} in ${ref(basename(i.library), [i.id])}`), 3)}. REA hasn’t read ${new Set(odd.map((i) => i.library.toLowerCase())).size === 1 ? 'that file' : 'those files'} here.` });
+    if (odd.length) out.push({ id: 'other-dlls', title: 'Part of it is in other files', ids: odd.map((i) => i.id), text: say`It calls ${list(odd.map((i) => say`${ref(i.entryPoint, [i.id])} in ${ref(basename(i.library), [i.id])}`), 3)}. ${capital(ix.reader)} hasn’t read ${new Set(odd.map((i) => i.library.toLowerCase())).size === 1 ? 'that file' : 'those files'} here.` });
   }
   // Addresses the app opens itself for are links it recognizes, not places it sends things to.
   const opened = new Set(nodesOf(ix, 'android-component').flatMap((c) => c.opens ?? []));

@@ -1,0 +1,480 @@
+// A map of an Android app from its APK alone, in the browser and without REA: what its manifest declares, and what the
+// code behind each of those parts leads to. The app is unpacked in memory and never run.
+import type { AndroidComponentNode, Evidence, ManagedTypeNode, StudioNode, StudioProject } from '@rea-studio/schema';
+import { manifestComponents, permissionLimits } from '../android-manifest.js';
+import { assessEndpoint } from '../heuristics.js';
+import { featureOf, featureOfField, featureOfText } from './android-features.js';
+import { libraryOf } from './android-libraries.js';
+import { DexApp, type Known, type Spot, type Watch } from './dex-app.js';
+import { Dex, FLAG } from './dex.js';
+import { Draft, found, seenBy, type LookedAt } from './program.js';
+import { everyElement, readXml, Resources, VALUE, written, type Xml } from './resources.js';
+import { Zip, type Source } from './zip.js';
+
+const MB = 1024 * 1024;
+/** What a map can hold and still be read by a person, and what a browser can hold in memory. */
+const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000 };
+
+/** An address that somebody could go to: `https://images` is only the start of one. */
+const WEB = /^(?:https?|wss?):\/\/(?:[^\s/?#]*\w\.\w|localhost\b|\[)/iu;
+const TABLE = /^\s*CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"'[]?([\w$.]+)/iu;
+const STARTS = /^(?:startActivity\w*|startActivities|startService|startForegroundService|bindService|sendBroadcast\w*|sendOrderedBroadcast\w*|launch|getActivity|getActivities|getService|getForegroundService|getBroadcast)$/u;
+const VERB = /^(?:retrofit2|retrofit)\.http\.(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)$/u;
+
+/** `com.example.Main$onCreate$1` is a piece of `com.example.Main` that the compiler made a class of its own. */
+export function writtenIn(name: string): string {
+  const dot = name.lastIndexOf('.') + 1;
+  const lambda = /^-\$\$Lambda\$(\w+)\$/u.exec(name.slice(dot));
+  if (lambda) return name.slice(0, dot) + lambda[1];
+  const pieces = name.slice(dot).split('$');
+  let n = pieces[0] === '' ? 2 : 1;
+  while (n < pieces.length && /^[A-Z]\w*$/u.test(pieces[n]!) && !/^(?:Companion|DefaultImpls|WhenMappings|EntriesMappings|Lambda|Creator|CREATOR)$/u.test(pieces[n]!)) n++;
+  return name.slice(0, dot) + pieces.slice(0, n).join('$');
+}
+/** The function that a made-up one was written in: `lambda$onCreate$0` and `onCreate$lambda$0` are pieces of `onCreate`. */
+function madeFrom(name: string): string | null {
+  const from = /^lambda\$(.+)\$\d+$/u.exec(name)?.[1] ?? /^(.+?)\$lambda[$-]\d/u.exec(name)?.[1] ?? /^access\$([a-z]\w*)$/iu.exec(name)?.[1] ?? /^(.+)\$(?:default|suspendImpl)$/u.exec(name)?.[1] ?? /^-\$\$Nest\$s?m(\w+)$/u.exec(name)?.[1];
+  return from === undefined ? null : from === 'new' ? '<init>' : from === 'static' ? '<clinit>' : from;
+}
+const isCut = (name: string) => { const last = name.slice(name.lastIndexOf('.') + 1); return !name.includes('.') || /^[a-z]{1,2}\d?(?:\$|$)/iu.test(last) || /^X\.\w{3,4}(?:\$|$)/u.test(name); };
+const dotted = (name: string) => name.replaceAll('$', '.');
+
+/** Null when it isn't an Android app, or holds no code. */
+export async function lookAtAndroid(source: Source, app: LookedAt): Promise<StudioProject | null> {
+  const zip = await Zip.open(source);
+  const packed = await zip?.read('AndroidManifest.xml', 16 * MB);
+  const manifest = packed && readXml(packed);
+  if (!zip || !manifest || manifest.name !== 'manifest') return null;
+  const table = await zip.read('resources.arsc', 200 * MB).then((b) => b && Resources.open(b));
+  const files = [...zip.files.keys()];
+  const dexes: Dex[] = [];
+  let size = 0;
+  const lists = files.filter((n) => /^classes\d*\.dex$/u.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  for (const name of lists.slice(0, MOST.dex)) {
+    size += zip.files.get(name)!.size;
+    const bytes = size > MOST.dexBytes ? null : await zip.read(name, MOST.dexBytes);
+    if (bytes) dexes.push(...Dex.all(bytes));
+  }
+  if (!dexes.length) return null;
+
+  // --- what the manifest says
+  const said = (e: Xml | undefined, name: string) => written(e?.attributes.get(name), table);
+  const elements = [...everyElement(manifest)];
+  const one = (name: string) => manifest.children.find((e) => e.name === name);
+  const [application, sdk] = [one('application'), one('uses-sdk')];
+  const id = said(manifest, 'package') ?? app.name.replace(/\.apk$/iu, '');
+  const full = (name: string) => (name.startsWith('.') ? `${id}${name}` : name.includes('.') ? name : `${id}.${name}`);
+  const text = asText(manifest, table);
+  const components = manifestComponents(text, id);
+  const titles = new Map<string, string>();
+  const label = said(application, 'label');
+  for (const e of elements) {
+    const [name, title] = [said(e, e.name === 'activity-alias' ? 'targetActivity' : 'name'), said(e, 'label')];
+    if (/^(?:activity|activity-alias|service|receiver)$/u.test(e.name) && name && title && title !== label && !title.startsWith('@')) titles.set(full(name), title.replace(/\s+/gu, ' ').trim().slice(0, 80));
+  }
+
+  // --- whose the classes are
+  const self = libraryOf(`${id}.X`);
+  const library = (name: string) => { const l = libraryOf(name); return l === self ? null : l; };
+  const code = new DexApp(dexes, (name) => library(name) !== null);
+  const roots = new Set([`${id}.`]);
+  const above = (name: string) => { const parts = name.split('.').slice(0, -1); return parts.length > 1 ? `${parts.slice(0, 3).join('.')}.` : null; };
+  for (const c of components) if (library(c.className) === null && !isCut(c.className)) { const root = above(c.className); if (root) roots.add(root); }
+  const isOwn = (name: string) => [...roots].some((r) => name.startsWith(r));
+
+  // --- what the code does
+  interface Finding { at: Spot; id: string; make: () => StudioNode; relation: 'calls' | 'persists_to' | 'exposes' | 'loads' | 'references'; basis: string; mechanism: string }
+  const findings: Finding[] = [];
+  const d = new Draft(app);
+  const seen = { evidence: [d.seen], origin: seenBy('Read from the app’s own files.') };
+  const typeOf = (known: Known | undefined) => (known && (known.is === 'class' || known.is === 'made' || known.is === 'one') ? known.type : -1);
+  const textOf = (known: Known | undefined) => (known?.is === 'text' ? known.text : null);
+  const store = (at: Spot, kind: string, name: string | null, call: string) => {
+    if (name !== null && (name === '' || name.length > 200)) return;
+    findings.push({ at, id: `storage:${kind}:${name ?? '?'}`, relation: 'persists_to', basis: 'The function opens it by this name.', mechanism: call,
+      make: () => ({ ...seen, id: `storage:${kind}:${name ?? '?'}`, kind: 'storage', label: name ?? '(name not read)', storageKind: kind, name, mechanism: `call:${call}` }) });
+  };
+  const address = (at: Spot, value: string, mechanism: string) => {
+    const assessment = assessEndpoint({ value, mechanism });
+    if (assessment.verdict === 'unlikely' || value.length > 500) return;
+    findings.push({ at, id: `address:${value}`, relation: mechanism === 'call:WebView.loadUrl' ? 'loads' : 'calls', basis: 'The function names this address.', mechanism,
+      make: () => ({ ...seen, id: `address:${value}`, kind: 'endpoint', label: value, endpointKind: /^[A-Z]+ \//u.test(value) ? 'route' : 'network', value, mechanism, assessment }) });
+  };
+  const feature = (at: Spot, is: string, owner: string, name: string) => {
+    const key = `use:${owner}.${name}`;
+    findings.push({ at, id: key, relation: 'calls', basis: 'The function’s code calls it.', mechanism: 'invoke', make: () => ({ ...seen, id: key, kind: 'external-member', label: `${dotted(owner)}.${name}`, declaringType: dotted(owner), name, parameterTypes: [], returnType: null, feature: is }) });
+  };
+  const bridges: { at: Spot; name: string; type: number }[] = [];
+  const opens: { at: Spot; type: number }[] = [];
+  const tables: { at: Spot; name: string }[] = [];
+  const libraries: { at: Spot; name: string }[] = [];
+  const parts = new Map(components.map((c) => [code.type(c.className), c]));
+  const opened = (at: Spot, type: number) => { if (parts.has(type)) opens.push({ at, type }); };
+  const named = (at: Spot, name: string | null) => { if (name) opened(at, code.type(full(name))); };
+  const watches: Watch[] = [
+    { name: 'getSharedPreferences', takes: /\(java\.lang\.String,int\)$/u, take: (a, at) => store(at, 'shared-preferences', textOf(a[1]), 'getSharedPreferences') },
+    { name: 'getDefaultSharedPreferences', take: (_, at) => store(at, 'shared-preferences', `${id}_preferences`, 'getDefaultSharedPreferences') },
+    { name: 'openOrCreateDatabase', takes: /\(java\.lang\.String,int,/u, take: (a, at) => store(at, 'sqlite', textOf(a[1]), 'openOrCreateDatabase') },
+    { name: '<init>', takes: /^android\.database\.sqlite\.SQLiteOpenHelper\(/u, take: (a, at) => store(at, 'sqlite', textOf(a[2]), 'SQLiteOpenHelper') },
+    { name: 'databaseBuilder', takes: /\(android\.content\.Context,java\.lang\.Class,java\.lang\.String\)$/u, take: (a, at) => store(at, 'sqlite', textOf(a[2]), 'Room.databaseBuilder') },
+    { name: 'openFileOutput', take: (a, at) => store(at, 'file', textOf(a[1]), 'openFileOutput') },
+    { name: 'openFileInput', take: (a, at) => store(at, 'file', textOf(a[1]), 'openFileInput') },
+    { name: 'addJavascriptInterface', takes: /\(java\.lang\.Object,java\.lang\.String\)$/u, take: (a, at) => { const name = textOf(a[2]); if (name) bridges.push({ at, name, type: typeOf(a[1]) }); } },
+    { name: 'loadUrl', takes: /^android\.webkit\.WebView\(java\.lang\.String/u, take: (a, at) => { const url = textOf(a[1]); if (url) page(at, url); } },
+    { name: '<init>', takes: /^android\.content\.(?:Intent|ComponentName)\((?:.*,)?java\.lang\.Class\)$/u, take: (a, at) => opened(at, typeOf(a.find((x) => x?.is === 'class'))) },
+    { name: 'setClass', takes: /^android\.content\.Intent\(/u, take: (a, at) => opened(at, typeOf(a[2])) },
+    { name: 'setClassName', takes: /^android\.content\.Intent\(/u, take: (a, at) => named(at, textOf(a[2])) },
+    { name: '<init>', takes: /^android\.content\.ComponentName\(.*,java\.lang\.String\)$/u, take: (a, at) => named(at, textOf(a[2])) },
+    { name: 'loadLibrary', takes: /^java\.lang\.System\(/u, take: (a, at) => { const name = textOf(a[0]); if (name) libraries.push({ at, name }); } },
+    { name: '<init>', takes: /^java\.net\.(?:Socket|InetSocketAddress)\(java\.lang\.String,int\)$/u, take: (a, at) => { const [host, port] = [textOf(a[1]), a[2]]; if (host && /^[\w-]+(?:\.[\w-]+)+$/u.test(host)) address(at, `tcp://${host}${port?.is === 'number' ? `:${port.number}` : ''}`, 'call:Socket'); } },
+  ];
+  const page = (at: Spot, url: string) => {
+    const asset = /^(?:file:\/\/\/android_asset\/|https:\/\/appassets\.androidplatform\.net\/assets\/)([^?#]+)/u.exec(url)?.[1];
+    if (!asset) { address(at, url, 'call:WebView.loadUrl'); return; }
+    const path = `assets/${asset}`;
+    findings.push({ at, id: `file:${path}`, relation: 'loads', basis: 'The function shows it in a web view.', mechanism: 'WebView.loadUrl', make: () => ({ ...seen, id: `file:${path}`, kind: 'file', label: path, path, fileKind: /\.html?$/iu.test(path) ? 'html' : 'other', bytes: zip.files.get(path)?.size ?? null, parseStatus: null, analysisIssue: null }) });
+  };
+  const permissions = new Map(elements.filter((e) => /^uses-permission/u.test(e.name)).map((e) => said(e, 'name')).filter((n): n is string => n !== null).map((n) => [n, `permission:${n}`]));
+  const asks: { at: Spot; name: string }[] = [];
+  /** Texts kept apart from the code, by the number the code names them with. */
+  const numbered = new Map<number, string | null>();
+  const resourceText = (n: number) => {
+    let known = numbered.get(n);
+    if (known === undefined) { const v = table?.name(n)?.startsWith('string/') ? table.settle(table.value(n) ?? undefined) : null; numbered.set(n, known = v?.type === VALUE.text && v.text && WEB.test(v.text) ? v.text : null); }
+    return known;
+  };
+  code.read({
+    telling: (outside, name) => featureOf(outside, name) !== null, watches,
+    onCall: (callee, outside, at) => feature(at, featureOf(outside, code.name(callee))!, outside, code.name(callee)),
+    onField: (type, name, at) => { const is = featureOfField(type, name); if (is) feature(at, is, type, name); },
+    onText: (value, at) => {
+      if (value.length < 4) return;
+      if (WEB.test(value)) address(at, value, 'string-literal');
+      else if (permissions.has(value)) asks.push({ at, name: value });
+      else if (TABLE.test(value)) { const name = TABLE.exec(value)![1]!; if (!/^(?:android_metadata|room_master_table|sqlite_\w+|if)$/iu.test(name)) tables.push({ at, name }); }
+      else { const f = featureOfText(value); if (f) feature(at, f.feature, f.name.split('.').slice(0, -1).join('.') || f.name, f.name.split('.').at(-1)!); }
+    },
+    onNumber: (n, at) => { if (n >>> 24 === 0x7f) { const value = resourceText(n); if (value) address(at, value, 'string-resource'); } },
+  });
+
+  // --- where the pieces that the compiler made were written
+  const homes = new Map<number, number>();
+  const realType = new Map<number, number>();
+  const typeHome = (t: number): number => {
+    let h = realType.get(t);
+    if (h === undefined) { const name = code.types[t]!; const real = writtenIn(name); h = real === name ? t : code.type(real); if (h < 0 || !code.isInApp(h)) h = t; realType.set(t, h); }
+    return h;
+  };
+  /** The function a person wrote that this one is a piece of: itself, for most. */
+  const home = (f: number, depth = 0): number => {
+    const known = homes.get(f);
+    if (known !== undefined) return known;
+    homes.set(f, f);
+    const type = code.typeOf[f]!;
+    const real = typeHome(type);
+    let out = f;
+    const inClass = (t: number, name: string | null | undefined) => (name ? code.own(t).find((g) => g !== f && code.codeOf[g] && code.name(g) === name) : undefined);
+    if (real === type) {
+      const name = code.name(f);
+      const short = /^access\$\d+$|^-\$\$Nest\$/u.test(name) ? [...code.callsOf(f)].map((call) => call >> 1).find((g) => code.typeOf[g] === type && code.codeOf[g]) : undefined;
+      const from = inClass(type, madeFrom(name)) ?? short;
+      if (from !== undefined && depth < 8) out = home(from, depth + 1);
+    } else {
+      const users = code.usersOf(type).filter((g) => code.typeOf[g] !== type);
+      const from = users.find((g) => typeHome(code.typeOf[g]!) === real) ?? inClass(real, code.types[type]!.split('$').find((p, i) => i > 0 && /^[a-z]\w*$/u.test(p))) ?? users[0];
+      if (from !== undefined && depth < 8) out = home(from, depth + 1);
+    }
+    homes.set(f, out);
+    return out;
+  };
+
+  // --- the app, its parts and what they ask for
+  const kotlin = files.some((n) => n.startsWith('kotlin/') || /\.kotlin_module$/u.test(n));
+  d.nodes.push({ ...seen, id: 'apk', kind: 'file', label: app.name, path: '', fileKind: 'other', bytes: source.size, parseStatus: 'complete', analysisIssue: null });
+  d.nodes.push({ ...seen, id: 'app', kind: 'package', label: id, name: id, version: said(manifest, 'versionName'), path: 'AndroidManifest.xml', main: components.find((c) => c.launcher)?.className ?? null });
+  d.link('apk', 'contains', 'app', 'The manifest names it.');
+  const inManifest: Evidence = { ...d.seen, location: { kind: 'artifact-path', file: 'AndroidManifest.xml' } };
+  const limits = permissionLimits(text);
+  for (const [name, key] of permissions) {
+    d.nodes.push({ ...seen, evidence: [inManifest], id: key, kind: 'android-permission', label: name.replace(/^android\.permission\./u, ''), name, maxSdkVersion: limits.get(name) ?? null });
+    d.link('app', 'contains', key, 'The manifest asks for it.');
+  }
+  const typeIds = new Map<number, string>();
+  for (const c of components) {
+    const [key, type] = [`part:${c.className}`, code.type(c.className)];
+    if (type >= 0) { if (typeIds.has(type)) continue; typeIds.set(type, key); }
+    const title = titles.get(c.className);
+    const node: AndroidComponentNode = {
+      ...seen, evidence: [inManifest], id: key, kind: 'android-component', label: c.className.split('.').pop()!, componentType: c.componentType, className: c.className, exported: c.exported, intentActions: c.intentActions,
+      authorities: c.authorities, launcher: c.launcher, ...(c.permission === undefined ? {} : { permission: c.permission }), opens: c.opens, ...(title ? { title } : {}),
+    };
+    d.nodes.push(node);
+    d.link('app', 'contains', key, 'The manifest declares it.');
+  }
+
+  // --- how to show a class, a function and a place in the code
+  const first = said(application, 'name');
+  const firstType = first ? code.type(full(first)) : -1;
+  let types = 0, functions = 0;
+  const sourceOf = (type: number) => { const s = code.sourceFile(type); return s && /^[\w$-]+\.(?:java|kt|kts|scala|groovy)$/u.test(s) ? s : null; };
+  const typeNode = (type: number): string => {
+    const known = typeIds.get(type);
+    if (known) return known;
+    const name = code.types[type]!;
+    const key = `class:${dotted(name)}`;
+    typeIds.set(type, key);
+    types++;
+    const dot = name.lastIndexOf('.');
+    const base = code.base(type);
+    const file = sourceOf(type);
+    const node: ManagedTypeNode = {
+      ...seen, evidence: [{ ...d.seen, location: { kind: 'artifact-path', file: 'classes.dex' } }], id: key, kind: 'managed-type', label: dotted(name.slice(dot + 1)), fullName: dotted(name), namespace: dot > 0 ? name.slice(0, dot) : '', name: dotted(name.slice(dot + 1)),
+      compilerGenerated: /(?:^|\$)(?:R|BuildConfig)(?:\$|$)|_(?:Impl|Factory|MembersInjector|HiltModules)$|Binding(?:Impl)?$/u.test(name.slice(dot + 1)), fields: [],
+      ...(base && base !== 'java.lang.Object' ? { extends: dotted(base) } : {}), ...(file ? { sourceFile: file } : {}), ...(type === firstType ? { runsFirst: true } : {}), ...(isCut(name) ? { renamed: true } : {}),
+    };
+    d.nodes.push(node);
+    const outer = name.includes('$', dot + 1) ? code.type(name.slice(0, name.lastIndexOf('$'))) : -1;
+    d.link(outer >= 0 && code.isRead[outer] ? typeNode(outer) : 'app', 'contains', key, 'The class is in the app.');
+    return key;
+  };
+  const functionIds = new Map<string, string>();
+  const launcher = components.find((c) => c.launcher)?.className;
+  const functionNode = (f: number): string => {
+    const type = code.typeOf[f]!;
+    const [owner, name] = [typeNode(type), code.name(f)];
+    const key = `code:${dotted(code.types[type]!)}#${name}`;
+    if (!functionIds.has(key)) {
+      functionIds.set(key, key);
+      functions++;
+      const file = sourceOf(type);
+      const line = file && code.codeOf[f] ? code.line({ fn: f, at: 0 }) : null;
+      d.nodes.push({ ...seen, ...(file && line ? { evidence: [{ ...d.seen, location: place(file, line) }] } : {}), id: key, kind: 'managed-method', label: `${dotted(code.types[type]!.split('.').pop()!)}.${name}`, declaringType: dotted(code.types[type]!), name, ilSize: null, pinvoke: (code.flagsOf[f]! & FLAG.native) !== 0, entryPoint: name === 'onCreate' && code.types[type] === launcher });
+      d.link(owner, 'contains', key, 'The function is in the class.');
+    }
+    return key;
+  };
+  const evidenceAt = (at: Spot): Evidence => {
+    const file = sourceOf(typeHome(code.typeOf[at.fn]!)) ?? sourceOf(code.typeOf[at.fn]!);
+    const line = file ? code.line(at) : null;
+    return file && line ? { ...d.seen, location: place(file, line) } : d.seen;
+  };
+
+  if (firstType >= 0 && code.isRead[firstType]) typeNode(firstType);
+
+  // --- from each part to everything its code can get to
+  const partTypes = [...parts.keys()].filter((t) => t >= 0 && code.isInApp(t) && code.isRead[t]);
+  const near = code.reach(partTypes);
+  const start = firstType >= 0 && code.isRead[firstType] ? code.reach([firstType]) : null;
+  const walked = new Set<string>();
+  const mayBe: Evidence = { ...d.seen, state: 'inferred', confidence: 'medium' };
+  /** Puts the way from a part to a function on the map. False: nothing seen leads there. */
+  const lead = (f: number): boolean => {
+    const from = near.from(f);
+    const ways = from.length ? from.map((root) => near.way(f, root)) : start?.from(f).map((root) => start.way(f, root)) ?? [];
+    for (const way of ways) {
+      if (functions > MOST.functions) break;
+      for (let i = 1; i < way.length; i++) {
+        const [from, to] = [home(way[i - 1]!), home(way[i]!)];
+        const key = `${from} ${to}`;
+        if (from === to || walked.has(key)) continue;
+        walked.add(key);
+        const isPlain = code.isPlain(way[i - 1]!, way[i]!);
+        d.link(functionNode(from), 'calls', functionNode(to), isPlain ? 'The function’s code calls it.' : 'The function makes or calls something that may run it.', { mechanism: isPlain ? 'invoke' : 'new' }, isPlain ? d.seen : mayBe);
+      }
+    }
+    return ways.length > 0;
+  };
+  const isShown = (f: number) => { const name = code.types[code.typeOf[home(f)]!]!; return isOwn(name) || parts.has(code.typeOf[home(f)]!) || code.typeOf[home(f)] === firstType; };
+
+  const made = new Set<string>();
+  let left = 0;
+  for (const x of findings) {
+    const reached = isShown(x.at.fn) || near.from(x.at.fn).length > 0 || (start?.from(x.at.fn).length ?? 0) > 0;
+    if (!made.has(x.id)) {
+      // Code that nothing seen leads to may never run, but the addresses in it are still in the app.
+      if (!reached && !x.id.startsWith('address:')) continue;
+      if (x.id.startsWith('address:') && made.size > MOST.addresses * 4) { left++; continue; }
+      made.add(x.id);
+      d.nodes.push(x.make());
+    }
+    if (!reached || functions > MOST.functions || types > MOST.types) { if (reached) left++; continue; }
+    const from = functionNode(home(x.at.fn));
+    d.link(from, x.relation, x.id, x.basis, { mechanism: x.mechanism }, evidenceAt(x.at));
+    lead(x.at.fn);
+  }
+  for (const { at, name } of asks) if (isShown(at.fn) || near.from(at.fn).length) { d.link(functionNode(home(at.fn)), 'references', permissions.get(name)!, 'The function names this permission.', { mechanism: 'permission name' }, evidenceAt(at)); lead(at.fn); }
+  for (const { at, type } of opens) {
+    const from = home(at.fn);
+    if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue;
+    if (code.typeOf[from] === type) continue;
+    const how = [...new Set([...code.callsOf(at.fn)].map((call) => code.name(call >> 1)).filter((n) => STARTS.test(n)))];
+    d.link(functionNode(from), 'invokes', typeIds.get(type)!, how.length ? 'The function makes an Intent for it, and starts something.' : 'The function makes an Intent for it.', { mechanism: how[0] ?? 'Intent' }, evidenceAt(at));
+    lead(at.fn);
+  }
+
+  // --- web pages inside that may call the app
+  for (const { at, name, type } of bridges) {
+    const key = `bridge:${name}`;
+    const members = new Map<string, number>();
+    for (let t = type, i = 0; t >= 0 && i < 16; t = code.superOf[t]!, i++) {
+      const at = code.place(t);
+      if (!at) break;
+      for (const [row, marks] of at.dex.marks(at.row).methods) if (marks.some((m) => at.dex.type(m.type) === 'Landroid/webkit/JavascriptInterface;')) { const n = at.dex.text(at.dex.methodText(row)); const f = code.own(t).find((g) => code.name(g) === n); if (!members.has(n) && f !== undefined) members.set(n, f); }
+    }
+    const known = d.nodes.find((n) => n.id === key);
+    if (!known) d.nodes.push({ ...seen, id: key, kind: 'bridge-api', label: `window.${name}`, apiKey: name, world: 'android-webview', members: [...members.keys()], unknownMemberCount: members.size ? 0 : 1 });
+    d.link(functionNode(home(at.fn)), 'exposes', key, 'The function offers it to the pages in a web view.', { mechanism: 'addJavascriptInterface' }, evidenceAt(at));
+    lead(at.fn);
+    for (const [member, f] of members) if (code.isRead[code.typeOf[f]!]) d.link(key, 'calls', functionNode(f), 'The function is marked for pages to call.', { mechanism: `window.${name}.${member}` });
+  }
+
+  // --- databases and the tables made in them
+  const stored = d.nodes.filter((n): n is Extract<StudioNode, { kind: 'storage' }> => n.kind === 'storage' && n.storageKind === 'sqlite');
+  if (tables.length) {
+    const whose = new Map<number, Set<string>>();
+    for (const { at, name } of tables) { if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue; const t = typeHome(code.typeOf[at.fn]!); (whose.get(t) ?? whose.set(t, new Set()).get(t)!).add(name); }
+    for (const [type, names] of whose) {
+      const holder = typeIds.get(type);
+      const opensIt = stored.filter((s) => [...d.edges.values()].some((e) => e.target === s.id && holder !== undefined && d.edges.has(`${holder} contains ${e.source}`)));
+      const at = opensIt.length === 1 ? opensIt[0]! : stored.length === 1 && whose.size === 1 ? stored[0]! : null;
+      if (at) { at.tables = [...new Set([...at.tables ?? [], ...names])].slice(0, 200); if (at.name === null) at.label = at.tables.slice(0, 3).join(', '); continue; }
+      const key = `storage:sqlite:tables:${code.types[type]}`;
+      d.nodes.push({ ...seen, id: key, kind: 'storage', label: [...names].slice(0, 3).join(', '), storageKind: 'sqlite', name: null, mechanism: 'sql:CREATE TABLE', tables: [...names].slice(0, 200) });
+      const from = tables.find((x) => typeHome(code.typeOf[x.at.fn]!) === type)!.at;
+      d.link(functionNode(home(from.fn)), 'persists_to', key, 'The function makes these tables.', { mechanism: 'CREATE TABLE' }, evidenceAt(from));
+      lead(from.fn);
+    }
+  }
+
+  // --- the app's own classes
+  const own = [...code.classes()].filter((t) => typeHome(t) === t && isOwn(code.types[t]!));
+  const written1 = own.flatMap((t) => code.own(t)).filter((f) => code.codeOf[f] && home(f) === f && !isEmptyStart(code, f) && !(code.flagsOf[f]! & FLAG.synthetic));
+  const whole = written1.length <= MOST.ownFunctions;
+  if (whole) {
+    for (const f of written1) functionNode(f);
+    const isListed = new Set(written1);
+    for (const f of allPieces(code, own, typeHome)) {
+      const from = home(f);
+      if (!isListed.has(from)) continue;
+      for (const call of code.callsOf(f)) { const all = code.answers(call); for (const g of all) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), all.length === 1 ? 'The function’s code calls it.' : 'The function’s code calls something that may be this.', { mechanism: 'invoke' }, all.length === 1 ? d.seen : mayBe); } }
+      for (const t of code.usesOf(f)) if (!typeIds.has(t) || !parts.has(t)) for (const g of code.awaited(t)) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), 'The function makes something whose code this is, to be called later.', { mechanism: 'new' }, mayBe); }
+    }
+  }
+
+  // --- libraries, native code and what it was made with
+  const inside = new Map<string, number>();
+  for (const dex of dexes) for (let c = 0; c < dex.classes; c++) { const l = library(plain(dex.type(dex.classType(c)))); if (l) inside.set(l, (inside.get(l) ?? 0) + 1); }
+  const versions = await libraryVersions(zip, files);
+  for (const [name, classes] of [...inside].sort((a, b) => b[1] - a[1]).slice(0, MOST.libraries)) {
+    d.nodes.push({ evidence: [{ ...d.seen, state: 'inferred', confidence: 'high' }], origin: seenBy('Its classes go by this library’s name.'), id: `library:${name}`, kind: 'package', label: name, name, version: versions.get(name) ?? null, path: '', main: null, classes });
+    d.link('app', 'contains', `library:${name}`, 'Its classes are in the app.');
+  }
+  const native = nativeFiles(files);
+  for (const path of native) { d.nodes.push({ ...seen, id: `file:${path}`, kind: 'file', label: path.split('/').pop()!, path, fileKind: 'other', bytes: zip.files.get(path)!.size, parseStatus: null, analysisIssue: null }); d.link('app', 'contains', `file:${path}`, 'It’s in the app.'); }
+  for (const { at, name } of libraries) {
+    const path = native.find((p) => p.endsWith(`/lib${name}.so`));
+    if (!path || !(isShown(at.fn) || near.from(at.fn).length)) continue;
+    d.link(functionNode(home(at.fn)), 'loads', `file:${path}`, 'The function loads it.', { mechanism: 'System.loadLibrary' }, evidenceAt(at));
+    lead(at.fn);
+  }
+
+  const all = own.length;
+  const cut = [...code.classes()].filter((t) => isCut(code.types[t]!)).length;
+  const isCutApp = cut > all;
+  const truncated = left > 0 || functions > MOST.functions || !whole || dexes.length < lists.length;
+  const coverage = truncated ? 'partial' : 'complete';
+  const count = (kind: StudioNode['kind']) => d.nodes.filter((n) => n.kind === kind).length;
+  const n = (x: number) => x.toLocaleString('en-US');
+  const launched = components.find((c) => c.launcher)?.className;
+  const project = d.project({
+    target: { name: id, version: said(manifest, 'versionName'), format: 'apk', appKind: 'android', about: label && label !== id && !label.startsWith('@') ? { productName: label.replace(/\s+/gu, ' ').trim().slice(0, 100) } : {} },
+    limitations: [
+      'REA had no part in this map. This site read the app’s manifest and its compiled code by itself.',
+      ...(isCutApp ? [`Most of the app’s classes had their names cut to a letter or two when it was built: ${n(cut)} of them.`] : []),
+      ...(whole ? [] : ['The app has too many functions to show them all. This map has the ones that reach outside or open another part, and the ways that lead to them.']),
+      'A way through the code says that it can get there, not that it does. Calls that are worked out while the app runs, by name or by number, stay out of sight.',
+      'The code of well-known libraries inside wasn’t followed.',
+    ],
+    truncated,
+    findings: [
+      found('components', components.length, 'complete', [`${components.filter((c) => c.exported).length} declared exported (access can also depend on permissions)`, ...(launched ? [`Launcher: ${launched.split('.').pop()}`] : [])]),
+      found('permissions', permissions.size, 'complete', [`minSdk ${said(sdk, 'minSdkVersion') ?? 'not given'}, targetSdk ${said(sdk, 'targetSdkVersion') ?? 'not given'}`]),
+      found('bridge-apis', count('bridge-api'), coverage, []),
+      found('endpoints', count('endpoint'), coverage, ['Addresses written in the code or its texts']),
+      found('storage', count('storage'), coverage, ['Names that the code opens them by']),
+      found('types', count('managed-type'), coverage, [`${n(all)} classes of the app’s own; components are listed as components`, ...(isCutApp ? [`${n(cut)} classes have cut names`] : [])]),
+      found('methods', count('managed-method'), coverage, []),
+    ],
+  });
+  const sources = own.map(sourceOf).filter((s) => s !== null);
+  const by = madeOf(files, inside, kotlin || sources.filter((s) => s.endsWith('.kt')).length > sources.length / 3 ? 'Kotlin' : sources.length > 0 ? 'Java' : null);
+  return by ? { ...project, target: { ...project.target, madeWith: by } } : project;
+}
+
+const place = (file: string, line: number): Evidence['location'] => ({ kind: 'source-range', file, start: { line, column: 0 }, end: { line, column: 0 } });
+const plain = (type: string) => type.slice(1, -1).replaceAll('/', '.');
+
+/** A constructor that only calls the one above it says nothing. */
+function isEmptyStart(code: DexApp, f: number): boolean {
+  if (code.name(f) !== '<init>') return false;
+  const at = code.place(code.typeOf[f]!);
+  return at !== null && at.dex.view.getUint32(code.codeOf[f]! + 12, true) <= 4;
+}
+/** The functions of these classes, and of the pieces the compiler cut from them. */
+function* allPieces(code: DexApp, own: readonly number[], typeHome: (t: number) => number): Generator<number> {
+  const isOwn = new Set(own);
+  for (const t of code.classes()) if (isOwn.has(typeHome(t))) yield* code.own(t);
+}
+
+/** The manifest as REA's words for it are read, so that both are understood by the same rules. */
+function asText(x: Xml, table: Resources | null, depth = 0): string {
+  if (!/^[\w.:-]+$/u.test(x.name) || depth > 32) return '';
+  const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const attributes = [...x.attributes].map(([name, v]) => { const text = written(v, table); return /^\w+$/u.test(name) && text !== null ? ` android:${name}="${safe(text)}"` : ''; }).join('');
+  return x.children.length ? `<${x.name}${attributes}>${x.children.map((c) => asText(c, table, depth + 1)).join('')}</${x.name}>` : `<${x.name}${attributes}/>`;
+}
+
+/** Its machine code, for one kind of processor: the others hold the same. */
+function nativeFiles(files: readonly string[]): string[] {
+  const all = files.filter((n) => /^lib\/[^/]+\/[^/]+\.so$/u.test(n));
+  const kinds = [...new Set(all.map((n) => n.split('/')[1]!))];
+  const kind = ['arm64-v8a', 'armeabi-v7a', 'x86_64'].find((k) => kinds.includes(k)) ?? kinds[0];
+  return all.filter((n) => n.split('/')[1] === kind).slice(0, 400);
+}
+
+/** Build tools leave the version of some libraries beside the code. */
+async function libraryVersions(zip: Zip, files: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const names: [RegExp, string][] = [
+    [/^META-INF\/androidx\.room_room-runtime\.version$/u, 'Room'], [/^META-INF\/androidx\.work_work-runtime\.version$/u, 'WorkManager'], [/^META-INF\/androidx\.navigation_navigation-runtime(?:-android)?\.version$/u, 'Jetpack Navigation'],
+    [/^META-INF\/androidx\.camera_camera-core\.version$/u, 'CameraX'], [/^META-INF\/androidx\.compose\.runtime_runtime(?:-android)?\.version$/u, 'Jetpack Compose'], [/^META-INF\/com\.google\.android\.material_material\.version$/u, 'Material Components'],
+    [/^META-INF\/kotlinx_coroutines_core\.version$/u, 'Kotlin coroutines'], [/^META-INF\/com\.google\.dagger_dagger\.version$/u, 'Dagger'], [/^firebase-analytics\.properties$/u, 'Google Analytics'], [/^play-services-measurement\.properties$/u, 'Google Analytics'],
+    [/^firebase-messaging\.properties$/u, 'Firebase Cloud Messaging'], [/^firebase-crashlytics\.properties$/u, 'Firebase Crashlytics'], [/^firebase-common\.properties$/u, 'Firebase'], [/^firebase-config\.properties$/u, 'Firebase Remote Config'],
+    [/^play-services-ads\.properties$/u, 'AdMob'], [/^play-services-maps\.properties$/u, 'Google Maps'], [/^play-services-basement\.properties$/u, 'Google Play services'], [/^billing\.properties$/u, 'Google Play Billing'], [/^play-services-cast\.properties$/u, 'Google Cast'],
+  ];
+  for (const file of files) {
+    const name = /\.(?:version|properties)$/u.test(file) ? names.find(([p]) => p.test(file))?.[1] : undefined;
+    if (!name || out.has(name)) continue;
+    const text = new TextDecoder().decode((await zip.read(file, 4_096)) ?? new Uint8Array());
+    const version = (/^version=(.+)$/mu.exec(text)?.[1] ?? text).trim();
+    if (/^\d[\w.+-]{0,30}$/u.test(version)) out.set(name, version);
+  }
+  return out;
+}
+
+/** What the app was built with, where that says more than `an Android app`. */
+function madeOf(files: readonly string[], inside: ReadonlyMap<string, number>, language: 'Kotlin' | 'Java' | null): string | null {
+  const has = (p: RegExp) => files.some((n) => p.test(n));
+  if (has(/^lib\/[^/]+\/libflutter\.so$/u) || (inside.get('Flutter') ?? 0) > 100) return 'Flutter';
+  if (has(/^lib\/[^/]+\/lib(?:unity|il2cpp)\.so$/u)) return 'Unity';
+  if (has(/^lib\/[^/]+\/lib(?:UE4|Unreal)\.so$/u)) return 'Unreal Engine';
+  if (has(/^lib\/[^/]+\/libgodot_android\.so$/u)) return 'Godot';
+  if (has(/^lib\/[^/]+\/libcocos/u)) return 'Cocos2d-x';
+  if (has(/^assets\/index\.android\.bundle$/u) || has(/^lib\/[^/]+\/libreactnative/u)) return 'React Native';
+  if (has(/^assets\/capacitor\.config\.json$/u)) return 'Capacitor';
+  if (has(/^assets\/www\/cordova\.js$/u) || inside.has('Cordova')) return 'Cordova';
+  if (has(/^(?:assemblies\/|lib\/[^/]+\/lib(?:monodroid|xamarin-app)\.so$)/u)) return has(/Microsoft\.Maui/u) ? '.NET MAUI' : '.NET for Android';
+  if (has(/^lib\/[^/]+\/libQt[56]Core/u)) return 'Qt';
+  for (const name of ['NativeScript', 'Titanium', 'Kivy', 'Delphi', 'App Inventor', 'B4A', 'Codename One', 'libGDX', 'Solar2D', 'GameMaker', 'Defold', 'Ren\'Py']) if ((inside.get(name) ?? 0) > 5) return name;
+  return (inside.get('Jetpack Compose') ?? 0) > 100 ? 'Kotlin and Jetpack Compose' : language;
+}

@@ -176,11 +176,12 @@ export function displayName(n: StudioNode): string {
     case 'native-import':
       return n.entryPoint;
     case 'external-member':
-      return memberName(n.name, n.declaringType ? shortType(n.declaringType) : null);
+      // Android keeps some of the phone's lists behind a fixed value rather than a method.
+      return n.feature !== undefined && /^[A-Z][A-Z\d_]+$/u.test(n.name) ? `${n.declaringType ? `${shortType(n.declaringType)}.` : ''}${n.name}` : memberName(n.name, n.declaringType ? shortType(n.declaringType) : null);
     case 'native-function':
       return n.name;
     case 'android-component':
-      return shortType(n.className);
+      return shortType(n.className).replaceAll('$', '.');
     case 'android-permission':
       return n.name.replace(/^android\.permission\./u, '');
   }

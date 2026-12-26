@@ -75,7 +75,7 @@ function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
     const { androidLibraryOf } = table('android');
     const app = nodesOf(ix, 'package')[0]?.name ?? '';
     // The app may itself be one of these libraries' own apps.
-    const self = androidLibraryOf(`${app}.X`)?.name;
+    const self = androidLibraryOf(`${app}.X`)?.name ?? (app.startsWith('com.google.') ? androidLibraryOf('com.google.android.libraries.X')?.name : undefined);
     return (n) => {
       const name = n.kind === 'android-component' ? n.className : n.kind === 'managed-type' ? n.fullName : n.kind === 'managed-method' ? n.declaringType : null;
       if (name === null || (app && name.startsWith(`${app}.`))) return null;
