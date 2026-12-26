@@ -33,8 +33,8 @@ const HANDS_BACK = /^(?:__importDefault|__importStar|__toESM|__toCommonJS|__toMo
 const text = (s: string): Value => ({ t: 'text', text: s });
 /** Nothing with a name is longer. A text that doubles itself 25 times over would be more than JavaScript can hold. */
 const LONGEST = 10_000;
-/** `node:fs` and `fs` are one module. */
-const bare = (specifier: string) => specifier.replace(/^node:/u, '');
+/** `node:fs` and `fs` are one module. A few of Node.js's own go by a name that a package has too, and need the `node:`. */
+export const bare = (specifier: string) => (/^node:(?:sea|sqlite|test)\b/u.test(specifier) ? specifier : specifier.replace(/^node:/u, ''));
 
 export class Values {
   private readonly known = new Map<Js, Value | null>();

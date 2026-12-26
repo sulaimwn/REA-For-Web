@@ -9,8 +9,8 @@ export const BRIDGE_MEMBER_READ = 'bridge-member-read';
 export const ENDPOINT_SHAPE = 'endpoint-shape';
 
 const URL_SCHEME = /^(https?|wss?):\/\/[^\s/]+/iu;
-/** Names for kinds of XML document. They look like addresses, but nothing is fetched from them. */
-const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|schemas\.[\w.-]+(?:[/#]|$)|(?:www\.)?tempuri\.org(?:\/|$)|purl\.(?:oclc\.)?org\/|ns\.[\w-]+\.com\/|xml\.(?:org|apache\.org)\/|xmlns\.|docs\.oasis-open\.org\/|relaxng\.org\/|(?:www\.)?topografix\.com\/GPX\/|xmlpull\.org\/|schema\.org(?:\/|$)|javax\.xml\.|iptc\.org\/std\/|dashif\.org\/|(?:www\.)?(?:aiim|npes)\.org\/|[^/?#]+\/(?:[^?#]*\/)?(?:ns|xmlns)(?:[/#]|$))/iu;
+/** Names for kinds of document, most of them XML. They look like addresses, but nothing is fetched from them. */
+const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|schemas\.[\w.-]+(?:[/#]|$)|(?:www\.)?tempuri\.org(?:\/|$)|json-schema\.org\/|ogp\.me\/ns|purl\.(?:oclc\.)?org\/|ns\.[\w-]+\.com\/|xml\.(?:org|apache\.org)\/|xmlns\.|docs\.oasis-open\.org\/|relaxng\.org\/|(?:www\.)?topografix\.com\/GPX\/|xmlpull\.org\/|schema\.org(?:\/|$)|javax\.xml\.|iptc\.org\/std\/|dashif\.org\/|(?:www\.)?(?:aiim|npes)\.org\/|[^/?#]+\/(?:[^?#]*\/)?(?:ns|xmlns)(?:[/#]|$))/iu;
 /** `http://winscp.net/schema/session/1.0`. The same with https is as likely an address of an API. */
 const SCHEMA = /^http:\/\/[^/?#]+\/(?:[^?#]*\/)?schemas?\/[^?]+$/iu;
 /** Something to go to: `example.com`, `localhost`, `127.0.0.1`, `[::1]`. `http://%s` is a pattern, and `https://images` the start of an address. */
@@ -41,7 +41,7 @@ export function assessEndpoint(n: Pick<EndpointNode, 'value' | 'mechanism'>): En
   const fn = REQUEST_CALL.exec(n.mechanism)?.[1];
   const verdict = (v: EndpointAssessment['verdict'], basis: string): EndpointAssessment => ({ verdict: v, heuristic: ENDPOINT_SHAPE, basis });
   const scheme = URL_SCHEME.exec(value)?.[1];
-  if (scheme && !fn && (XML_NAMESPACE.test(value) || SCHEMA.test(value))) return verdict('unlikely', 'The name of a kind of XML document, written like an address.');
+  if (scheme && !fn && (XML_NAMESPACE.test(value) || SCHEMA.test(value))) return verdict('unlikely', 'The name of a kind of document, written like an address.');
   if (scheme && !fn && /^(?:string-literal|string-resource|string reference)$/u.test(n.mechanism) && !HOST.test(value)) return verdict('unlikely', 'It starts like an address, but names no server.');
   if (GOOGLE_SCOPE.test(value)) return verdict('unlikely', 'Google’s name for a kind of access to an account, written like an address.');
   if (scheme) return verdict('plausible', `A ${scheme.toLowerCase()}:// URL${fn ? ` passed to ${fn}` : ''}.`);

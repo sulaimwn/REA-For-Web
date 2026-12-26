@@ -42,6 +42,7 @@ it('says what code does by the function it calls', () => {
   assert.equal(memberDoing('electron', 'app.quit')?.does, 'quits the app');
   assert.equal(memberDoing('child_process', 'spawn')?.does, 'starts another program');
   assert.equal(memberDoing('path', 'join'), null, 'nothing worth a sentence');
+  assert.deepEqual(['session.defaultSession.cookies.get', 'session.defaultSession.cookies.set', 'session.defaultSession.clearCache', 'session.defaultSession.getUserAgent', 'session.defaultSession.setProxy'].map((m) => memberDoing('electron', m)?.does), ['reads cookies', 'changes cookies', 'clears data that web pages kept', 'reads web settings', 'changes web settings']);
   assert.ok(memberDoing('fs', 'writeFile')!.rank < memberDoing('fs', 'existsSync')!.rank);
 });
 

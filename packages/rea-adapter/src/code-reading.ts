@@ -15,12 +15,15 @@ import { Doing, type Outside } from './js/doing.js';
 import type { Code, Finder, Found, Range } from './js/finder.js';
 import type { Js } from './js/scope.js';
 import type { Asks, Keeps, MessageCall } from './js/sinks.js';
+import { bare as moduleName } from './js/values.js';
 import { Originals } from './originals.js';
 
 export const CODE_READING = 'code-reading';
 /** An app can have thousands, most of them made by a generator. A map of that many tells nobody anything. */
 const MOST = { messages: 1_500, settings: 400, addresses: 400, bridge: 400 };
 
+/** Names kept for examples, and what people write in their place. */
+const PLACEHOLDER = /^\w+:\/\/(?:[\w-]+\.)*(?:example\.(?:com|org|net|edu)|(?:my-?(?:app|site|domain|server|company|api)|your-?\w+|foo|bar|foobar|domain|website|some-?\w+)\.\w+)(?=[:/?#]|$)/iu;
 const quoted = (name: string) => `“${name}”`;
 const CALL: Record<string, string> = { 'renderer invoke': 'ipcRenderer.invoke', 'renderer send': 'ipcRenderer.send', 'renderer send-sync': 'ipcRenderer.sendSync', 'renderer on': 'ipcRenderer.on', 'main handle': 'ipcMain.handle', 'main on': 'ipcMain.on', 'main send': 'webContents.send' };
 const callOf = ({ sink }: Found) => (sink.what === 'message' ? CALL[`${sink.side} ${sink.operation}`]! : sink.by);
@@ -122,12 +125,12 @@ class Merge {
   /** REA says which files it couldn't read. In a map without REA, this does. */
   private marked(nodes: StudioNode[]): StudioNode[] {
     if (!isOwn(this.project)) return nodes;
-    const [skipped, read] = [new Set(this.read.skipped), new Set(this.read.files.map((f) => f.path))];
-    return nodes.map((n) => (n.kind !== 'file' ? n : skipped.has(n.path) ? { ...n, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: 'This site had no room left to read this file.', retryable: false } } : read.has(n.path) ? { ...n, parseStatus: 'complete' as const } : n));
+    const [skipped, odd, read] = [new Set(this.read.skipped), new Set(this.read.odd), new Set(this.read.files.map((f) => f.path))];
+    return nodes.map((n) => (n.kind !== 'file' ? n : skipped.has(n.path) ? { ...n, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: 'This site had no room left to read this file.', retryable: false } } : odd.has(n.path) ? { ...n, analysisIssue: { code: 'odd', category: 'syntax', message: 'This site couldn’t make sense of this file’s code.', retryable: false } } : read.has(n.path) ? { ...n, parseStatus: 'complete' as const } : n));
   }
   private analysis(): StudioProject['analysis'] {
     const { analysis } = this.project;
-    const [read, lost] = [this.read.files.length, this.read.skipped.length];
+    const [read, lost] = [this.read.files.length, this.read.skipped.length + this.read.odd.length];
     return isOwn(this.project) ? { ...analysis, coverage: { ...analysis.coverage, status: lost ? 'partial' : 'complete' }, filesWithAnalysisIssues: lost, statistics: { ...analysis.statistics, parsedJavascriptFiles: read, parseFailures: lost } } : analysis;
   }
 
@@ -294,6 +297,18 @@ class Merge {
       }
       if (!this.known.has(`calls ${f.at.file} ${value}`)) this.link(file, 'calls', ids.get(value)!, f.at, basis, { mechanism });
     }
+    // Servers that are only written somewhere in the code say whom the app may talk to, when nothing shows how it does.
+    const asked = [...ids.keys()];
+    for (const { value, at } of this.read.named) {
+      const file = this.fileId.get(at.file);
+      const start = value.replace(/…$/u, '');
+      if (!file || asked.some((a) => a === value || (start.length > 12 && a.startsWith(start)))) continue;
+      const assessment = assessEndpoint({ value, mechanism: 'string-literal' });
+      if (assessment.verdict === 'unlikely' || PLACEHOLDER.test(value)) continue;
+      const basis = `The code holds the text ${quoted(value)}.`;
+      this.add({ id: `read:address:${value}`, kind: 'endpoint', label: value, endpointKind: 'network', value, mechanism: 'string-literal', assessment: { ...assessment, basis }, evidence: [seenAt(at, CODE_READING, 'high', 'The code names it. Nothing here shows that it’s asked.')], origin: readOrigin(basis) });
+      this.link(file, 'calls', `read:address:${value}`, at, basis, { mechanism: 'string-literal' });
+    }
   }
 
   private readonly modules = new Map<string, string>();
@@ -405,5 +420,4 @@ class Merge {
   }
 }
 
-const moduleName = (specifier: string) => specifier.replace(/^node:/u, '');
 const NODE_MODULES = new Set(['assert', 'async_hooks', 'buffer', 'child_process', 'cluster', 'console', 'constants', 'crypto', 'dgram', 'diagnostics_channel', 'dns', 'domain', 'events', 'fs', 'http', 'http2', 'https', 'inspector', 'module', 'net', 'original-fs', 'os', 'path', 'perf_hooks', 'process', 'punycode', 'querystring', 'readline', 'repl', 'sea', 'sqlite', 'stream', 'string_decoder', 'test', 'timers', 'tls', 'tty', 'url', 'util', 'v8', 'vm', 'wasi', 'worker_threads', 'zlib']);

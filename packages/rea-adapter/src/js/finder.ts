@@ -37,7 +37,9 @@ export interface Used { module: string; feature: string; at: Range }
 /** `win.loadFile('index.html')`: a page of the app's own that a window is told to show. */
 export interface ShownPage { at: Range; path: string; by: 'loadFile' | 'loadURL' }
 /** What a preload script puts under `window`. */
-export interface Bridge { key: string; at: Range; members: string[]; value: Value }
+export interface Bridge { key: string; at: Range; members: string[]; /** Null when the code puts it together in a way this can't follow. */ value: Value | null }
+/** A web address that's written in the code. Nothing says that it's asked. */
+export interface NamedAddress { value: string; at: Range }
 /** The page calls a function of a bridge. */
 export interface BridgeCall { key: string; member: string; at: Range }
 
@@ -70,6 +72,8 @@ type Call = JsFile['calls'][number];
 const ROUNDS = 6;
 const LONGEST_TEXT = 300;
 const ADDRESS = /^(?:https?|wss?):\/\/(?:[\w-]+\.)*[\w-]+(?::\d+)?(?:[/?#]|$)/iu;
+/** The computer itself, where a server runs while an app is being made. */
+const LOCAL = /^\w+:\/\/(?:localhost|127\.|0\.0\.0\.0|\[::1\])/iu;
 /** The window settings that say something about safety or how the page runs. */
 export const WINDOW_SETTINGS = [
   'contextIsolation', 'nodeIntegration', 'nodeIntegrationInWorker', 'nodeIntegrationInSubFrames', 'sandbox', 'webSecurity', 'allowRunningInsecureContent', 'webviewTag',
@@ -82,8 +86,12 @@ export class Finder {
   readonly helpers = new Map<string, Helper>();
   readonly windows: OpenedWindow[] = [];
   readonly pages: ShownPage[] = [];
-  /** Files worth reading that weren't: too big for the room there is, or not JavaScript as this knows it. */
+  /** Files worth reading that weren't: there was no room for them. */
   skipped: string[] = [];
+  /** Files that aren't JavaScript as this knows it. */
+  odd: string[] = [];
+  /** Addresses written in the app's own scripts, those of files that weren't read any further included. */
+  named: NamedAddress[] = [];
   readonly used: Used[] = [];
   /** What each file loads by name, each name once. */
   readonly loads: { specifier: string; at: Range }[] = [];
@@ -216,6 +224,13 @@ export class Finder {
     return text === null ? [] : [text];
   }
 
+  /** Each address that an expression may stand for: `beta ? 'https://beta.example.com' : 'https://example.com'` is two. */
+  private addressesOf(e: Js | undefined, scope: Scope, file: JsFile, by: string, depth = 0): string[] {
+    if (e?.type === 'Identifier' && depth < 4) { const b = scope.find(e['name']); if (b?.init && b.writes === 0 && !b.path.length && b.kind !== 'param' && b.kind !== 'loop' && b.init.type === 'ConditionalExpression') return this.addressesOf(b.init, b.scope, file, by, depth + 1); }
+    if (e?.type === 'ConditionalExpression' && depth < 4) return [...new Set([...this.addressesOf(e['consequent'], scope, file, by, depth + 1), ...this.addressesOf(e['alternate'], scope, file, by, depth + 1)])];
+    const text = this.address(e, scope, file, by);
+    return text === null ? [] : [text];
+  }
   /** An address as far as the code settles it: `https://api.example.com/users/…`. */
   private address(e: Js | undefined, scope: Scope, file: JsFile, by: string, depth = 0): string | null {
     if (!e || depth > 6) return null;
@@ -240,6 +255,8 @@ export class Finder {
       const b = scope.find(e['name']);
       return b && b.init && b.writes === 0 && !b.path.length && b.kind !== 'param' && b.kind !== 'loop' ? this.address(b.init, b.scope, file, by, depth + 1) : null;
     }
+    if (e.type === 'LogicalExpression' && e['operator'] !== '&&') return next(e['left']) ?? next(e['right']);
+    if (e.type === 'ConditionalExpression') { const both = [next(e['consequent']), next(e['alternate'])].filter((x) => x !== null); return both.find((x) => !LOCAL.test(x)) ?? both[0] ?? null; }
     const pieces = piecesOf(e);
     return pieces.length ? pieces.map((p) => (typeof p === 'string' ? p : next(p) || '…')).join('').replace(/…+/gu, '…') : null;
   }
@@ -276,8 +293,7 @@ export class Finder {
         // Whatever it's called with, this much of the address is certain.
         if (sink.what === 'address' && ADDRESS.test(from.before)) { this.add(sink, `${from.before}…${from.after}`, c, scope, file); this.unfinished.add(this.found.at(-1)!); }
       } else if (sink.what === 'address') {
-        const text = this.address(args[0], scope, file, sink.by);
-        if (text) this.add(sink, text, c, scope, file);
+        for (const text of this.addressesOf(args[0], scope, file, sink.by)) this.add(sink, text, c, scope, file);
       } else for (const text of this.texts(args[0], scope, file)) this.add(sink, text, c, scope, file, { handler: registers ? this.functionAt(args[1], scope, file) : null });
       return;
     }
@@ -331,7 +347,7 @@ export class Finder {
     const args: Js[] = method === 'exposeInMainWorld' ? c['arguments'] : c['arguments'].slice(1);
     const key = textOf(this.values.of(args[0], scope, file));
     const value = this.values.of(args[1], scope, file);
-    if (key === null || !value || this.bridges.some((b) => b.key === key)) return;
+    if (key === null || this.bridges.some((b) => b.key === key)) return;
     const members: string[] = [];
     const walk = (v: Value | null, name: string, depth: number) => {
       if (v?.t === 'function') { const code = v.by ?? v.node; if (!this.members.has(code)) this.members.set(code, name ? `${key}.${name}` : key); if (name) members.push(name); return; }

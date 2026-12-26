@@ -1,11 +1,11 @@
 // The app's own JavaScript, as far as its map needs it: which files to read, and how they import each other.
 import type { AppFiles } from '../excerpts.js';
-import { Finder } from './finder.js';
-import { readFile, type JsFile } from './scope.js';
+import { Finder, type NamedAddress } from './finder.js';
+import { placesIn, readFile, type JsFile } from './scope.js';
 import type { Modules } from './values.js';
 
 /** Reading takes about a third of a second and 60 MB for every million characters, and `room` is how many there are. `looked`: characters of files that are only looked through. */
-export const LIMITS = { room: 14_000_000, files: 600, looked: 200_000_000 };
+export const LIMITS = { room: 14_000_000, files: 8_000, looked: 200_000_000, addresses: 400, addressesOfOne: 20 };
 /** What a file has to mention to be worth reading: first the messages between page and app, then the rest, and modules that others share. */
 const TELLS = [/\b(?:ipcRenderer|ipcMain|webContents|exposeInMainWorld|exposeInIsolatedWorld|BrowserWindow)\b|\.ipc\.(?:handle|on)\(/u, /\b(?:localStorage|electron|electron-store|WebSocket|EventSource|fetch)\b|\bhttps?:\/\/|\bexports\.modules\s*=|\bwebpackChunk/u];
 const EXPOSES = /\bexposeIn(?:MainWorld|IsolatedWorld)\(\s*(?:\d+\s*,\s*)?["'`]([\w$]+)["'`]/gu;
@@ -27,8 +27,26 @@ export function resolveIn(paths: ReadonlySet<string>, from: string, specifier: s
 
 const isRelative = (specifier: string) => /^\.{0,2}\//u.test(specifier);
 
-/** Lets a browser draw and answer in between: one file can take a second. */
-const pause = () => new Promise<void>((go) => { setTimeout(go); });
+/** Lets a browser draw and answer in between: one file can take a second. After thousands of small ones, a pause each would take longer than they do. */
+const pauses = () => { let last = performance.now(); return async () => { if (performance.now() - last < 40) return; await new Promise<void>((go) => { setTimeout(go); }); last = performance.now(); }; };
+
+/** An address between quotes, up to where something is filled in: `https://api.example.com/users/${id}`. */
+const WRITTEN = /["'`]((?:https?|wss?):\/\/(?:[\w-]+\.)+[a-z][\w-]*[a-z\d](?::\d+)?(?:[/?#][^\s"'`\\<>{}|^]*)?)(\$\{|["'`])/giu;
+/** The addresses that a script holds as texts, each once, and not too many of one server: some hold a list of a thousand pictures. */
+function* writtenIn(path: string, text: string, seen: Map<string, number>, known: Set<string>): Generator<NamedAddress> {
+  let place: ReturnType<typeof placesIn> | null = null;
+  for (const m of text.matchAll(WRITTEN)) {
+    if (known.size >= LIMITS.addresses) return;
+    const isOpen = m[2] !== m[0][0];
+    // What's asked for can be a key, and says nothing about whom the app talks to.
+    const value = `${m[1]!.replace(/\$$/u, '').replace(/[?#].*$/su, '')}${isOpen ? '…' : ''}`;
+    const server = /^\w+:\/\/([^/]+)/u.exec(value)?.[1]?.toLowerCase();
+    if (!server || value.length > 300 || known.has(value) || (seen.get(server) ?? 0) >= LIMITS.addressesOfOne) continue;
+    known.add(value); seen.set(server, (seen.get(server) ?? 0) + 1);
+    place ??= placesIn(text);
+    yield { value, at: { file: path, start: place(m.index), end: place(m.index + m[1]!.length + 2) } };
+  }
+}
 
 /** `room`: how many characters of code there's memory for. `onRead`: called as it goes on, with the characters read and those to read. */
 export interface Reading { room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
@@ -43,15 +61,17 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
   const longest = room * 0.75;
   const all = new Set(paths);
   const read = new Map<string, JsFile | null>();
-  const skipped = new Set<string>();
+  const [skipped, odd] = [new Set<string>(), new Set<string>()];
+  const pause = pauses();
   let total = 0;
   const load = async (path: string): Promise<JsFile | null> => {
-    if (read.has(path) || read.size >= LIMITS.files) return null;
+    if (read.has(path)) return null;
+    if (read.size >= LIMITS.files) { skipped.add(path); return null; }
     const text = await files.read(path);
     if (text === null || text.length > longest || total + text.length > room) { skipped.add(path); return null; }
     total += text.length;
     const file = readFile(path, text);
-    if (!file) skipped.add(path);
+    if (!file) odd.add(path);
     read.set(path, file);
     await pause();
     return file;
@@ -60,11 +80,15 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
   const found: { path: string; size: number; rank: number }[] = [];
   const keys = new Set(bridges);
   const quiet: string[] = [];
+  const named: NamedAddress[] = [];
+  const [servers, addresses] = [new Map<string, number>(), new Set<string>()];
   let looked = 0;
   for (const path of [...paths].sort((a, b) => Number(starts.has(b)) - Number(starts.has(a)))) {
-    if (looked > LIMITS.looked) break;
+    if (looked > LIMITS.looked) { if (IS_SCRIPT.test(path)) skipped.add(path); continue; }
     const text = IS_SCRIPT.test(path) ? await files.read(path) : null;
     looked += text?.length ?? 0;
+    if (text !== null) for (const a of writtenIn(path, text, servers, addresses)) named.push(a);
+    await pause();
     if (text === null || text.length > longest) { if (text !== null || starts.has(path)) skipped.add(path); continue; }
     for (const [, name] of text.matchAll(EXPOSES)) keys.add(name!);
     const rank = starts.has(path) ? 0 : TELLS[0]!.test(text) ? 1 : TELLS[1]!.test(text) ? 3 : null;
@@ -104,6 +128,8 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
     siblings: (of) => texts.filter((f) => f !== of && folder(f) === folder(of)),
   };
   const finder = new Finder(texts, modules, keys).run();
-  finder.skipped = [...skipped].filter((p) => !texts.some((f) => f.path === p));
+  finder.skipped = [...skipped].filter((p) => !read.get(p));
+  finder.odd = [...odd];
+  finder.named = named;
   return finder;
 }

@@ -261,14 +261,35 @@ function addonsOf(ix: ProjectIndex, parts: PartIndex): NodeOf<'native-addon'>[][
   return [...by.values()].sort((x, y) => rank(x) - rank(y) || x[0]!.path.localeCompare(y[0]!.path));
 }
 
+/** Written in the code, where nothing shows that it's asked. */
+const isOnlyWritten = (e: NodeOf<'endpoint'>) => e.mechanism === 'string-literal';
+/** The servers whose addresses are only written somewhere in the code, those with the most first. Servers that the code is seen to ask aren't told twice. */
+function writtenServers(ix: ProjectIndex, ours: (n: StudioNode) => boolean): [server: string, NodeOf<'endpoint'>[]][] {
+  const serverOf = (e: NodeOf<'endpoint'>) => /^\w+:\/\/(?:www\.)?([^/?#…]+)/iu.exec(e.value)?.[1]?.toLowerCase() ?? e.value;
+  const all = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && ours(e));
+  const asked = new Set(all.filter((e) => !isOnlyWritten(e)).map(serverOf));
+  const by = new Map<string, NodeOf<'endpoint'>[]>();
+  for (const e of all) if (isOnlyWritten(e) && !asked.has(serverOf(e))) pushTo(by, serverOf(e), e);
+  // Most apps talk to servers with their own name. The rest are links to other people's pages as often as not.
+  const { name, about } = ix.project.target;
+  const own = [name, about?.productName ?? ''].flatMap((s) => s.toLowerCase().replace(/\.\w+$/u, '').split(/[^a-z\d]+/u)).filter((w) => w.length > 3 && !/^(?:desktop|electron|client|studio|beta|core|main|resources)$/u.test(w));
+  const isOwn = (server: string) => own.some((w) => server.includes(w));
+  return [...by].sort((x, y) => Number(isOwn(y[0])) - Number(isOwn(x[0])) || y[1].length - x[1].length || x[0].localeCompare(y[0]));
+}
+
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
 function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
   const ownIds = new Set(own.flatMap(idsOf));
   const ours = inOwnCode(parts);
-  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && ours(e));
+  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !isOnlyWritten(e) && ours(e));
   if (addresses.length) {
     const card = b.card(lane, { id: 'addresses', title: 'Web addresses', note: 'named in the code', family: 'system' });
     for (const e of addresses) b.row(card, { id: e.id, label: shownAddress(e.value), ids: [e.id] });
+  }
+  const servers = writtenServers(ix, ours);
+  if (servers.length) {
+    const card = b.card(lane, { id: 'servers', title: servers.length === 1 ? 'Another server' : 'Other servers', note: 'written somewhere in the code', family: 'system', quiet: true });
+    for (const [server, found] of servers) b.row(card, { id: `server:${server}`, label: server, detail: found.length > 1 ? count(found.length, 'address', 'addresses') : null, ids: found.map((e) => e.id) });
   }
   const links = nodesOf(ix, 'link-scheme').filter((l) => parts.partOf.get(l.id)!.owner === null);
   if (links.length) {
@@ -633,11 +654,13 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const rest = pages.filter((p) => !shown.includes(p));
   const windowIds = windows.map((w) => w.id);
   const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
-  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${file(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(file), 3)}`);
+  const shared = new Set(pages.map((p) => p.name).filter((name, i, all) => all.indexOf(name) !== i));
+  const page = (p: Part) => (shared.has(p.name) && p.where ? ref(`${p.where.split('/').at(-1)}/${p.name}`, idsOf(p)) : file(p));
+  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${page(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(page), 3)}`);
   const { description } = ix.project.target.about ?? {};
   if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
   out.push(say`It’s made with Electron: web pages, plus a main process that can use the whole computer.`);
-  if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(file), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
+  if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(page), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
   if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);
 
   // A bridge in the preload script's own world is out of the page's sight.
@@ -712,8 +735,11 @@ const uniqueRefs = (refs: Phrase[]) => {
 function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const out: Sentence[] = [];
   const own = inOwnCode(parts);
-  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && own(e));
-  if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
+  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !isOnlyWritten(e) && own(e));
+  const servers = writtenServers(ix, own);
+  const names = (found: typeof servers) => list(found.map(([server, es]) => ref(server, es.map((e) => e.id))), 4);
+  if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.${servers.length ? say` ${servers.length === 1 ? 'Another server is' : `${capital(count(servers.length, 'other server'))} are`} written somewhere in it: ${names(servers)}.` : ''}`);
+  else if (servers.length) out.push(say`${servers.length === 1 ? 'One server is' : `${capital(count(servers.length, 'server'))} are`} written somewhere in its code: ${names(servers)}. ${capital(ix.reader)} didn’t find where it asks ${servers.length === 1 ? 'it' : 'them'}.`);
   const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null && own(x));
   const databases = stored.filter((x) => x.storageKind === 'sqlite');
   if (databases.length) out.push(say`It keeps data in ${databases.length === 1 ? 'the database' : 'the databases'} ${list(databases.map((x) => ref(x.name!, [x.id])), 3)}.`);

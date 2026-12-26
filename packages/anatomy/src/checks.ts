@@ -39,7 +39,11 @@ function unreadChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const files = [...new Set(nodesOf(ix, 'file').filter((f) => f.analysisIssue).map((f) => parts.partOf.get(f.id)!))].filter((p) => p.owner === null).sort((x, y) => weight(x) - weight(y));
   const central = files.filter((p) => weight(p) < 3);
   if (!central.length) return [];
-  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ran out of room on ${list(central.map((p) => ref(p.name, [p.id])), 3)}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
+  // Code that isn't JavaScript as we know it is another trouble than too much of it.
+  const isOdd = (p: Part) => p.nodes.some((n) => n.kind === 'file' && n.analysisIssue?.category === 'syntax');
+  const [odd, big] = [central.filter(isOdd), central.filter((p) => !isOdd(p))];
+  const names = (found: Part[]) => list(found.map((p) => ref(p.name, [p.id])), 3);
+  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ${big.length ? say`ran out of room on ${names(big)}` : ''}${big.length && odd.length ? ' and ' : ''}${odd.length ? say`couldn’t make sense of the code in ${names(odd)}` : ''}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
 }
 
 /** Things an Electron app does that this map can't follow, or that open it up more than usual. */
