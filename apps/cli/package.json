@@ -13,11 +13,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
-    "preanalyze": "node check-node.mjs && npm run build --workspace=@rea-studio/schema && npm run build --workspace=@rea-studio/rea-adapter && tsc -p tsconfig.json",
+    "preanalyze": "node check-node.mjs && npm run precompare",
     "analyze": "node dist/cli.js analyze",
+    "precompare": "npm run build --workspace=@rea-studio/schema && npm run build --workspace=@rea-studio/anatomy && npm run build --workspace=@rea-studio/rea-adapter && tsc -p tsconfig.json",
+    "compare": "node dist/cli.js compare",
     "test": "npm run preanalyze && tsc -p tsconfig.tests.json && node --test dist-tests/tests/*.test.js"
   },
   "dependencies": {
+    "@rea-studio/anatomy": "0.0.0",
     "@rea-studio/rea-adapter": "0.0.0",
     "@rea-studio/schema": "0.0.0",
     "rea-agents": "7.2.0"

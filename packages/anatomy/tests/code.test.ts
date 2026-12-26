@@ -37,8 +37,11 @@ describe('code behind a place', () => {
   it('shows a stretch of a line that’s too long, with dots where it’s cut', () => {
     const min = codeIn({ excerpts: [excerpt('main.js', 2, 'x=1;ipcMain.handle("save",s);y=2', { column: 5_000, cut: true })] });
     assert.deepEqual(min(at('main.js', 2, 5_004, 2, 5_028)), {
-      file: 'main.js', line: 2, cut: false, lines: [{ number: null, before: '…x=1;', hit: 'ipcMain.handle("save",s)', after: ';y=2…' }],
+      file: 'main.js', line: 2, laid: true, cut: false, lines: [{ number: null, before: '', hit: 'ipcMain.handle("save", s)', after: ';' }],
     });
+    // As it is, where it can't be laid out.
+    const odd = codeIn({ excerpts: [excerpt('main.js', 2, 'x=1)};y=2', { column: 5_000, cut: true })] });
+    assert.deepEqual(odd(at('main.js', 2, 5_003, 2, 5_005)), { file: 'main.js', line: 2, cut: false, lines: [{ number: null, before: '…x=1', hit: ')}', after: ';y=2…' }] });
     assert.equal(min(at('main.js', 2, 4_000, 2, 4_010)), null, 'nothing for a place outside it');
   });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -217,5 +217,62 @@ describe('rea-studio analyze <website> (T021)', () => {
     assert.match(r.stderr, /couldn't load http.*ERR_CONNECTION_REFUSED/);
     assert.doesNotMatch(r.stderr, /    at /, 'no stack trace');
     assert.throws(() => readFileSync(out));
+  });
+});
+
+describe('rea-studio compare', () => {
+  const samples = fileURLToPath(new URL('../../../../fixtures/sample-apps', import.meta.url));
+  /** The tiny app after an update: one more message, one address more, and another version number. */
+  const updated = join(work, 'updated');
+  cpSync(tiny, updated, { recursive: true });
+  const change = (file: string, by: (text: string) => string) => { const path = join(updated, file); const was = readFileSync(path, 'utf8').replaceAll('\r\n', '\n'); writeFileSync(path, by(was)); assert.notEqual(by(was), was); };
+  change('package.json', (t) => t.replace('"version": "1.0.0"', '"version": "1.1.0"'));
+  change('src/main/main.js', (t) => `${t}\nipcMain.handle('notes:share', () => require('electron').net.fetch('https://stats.example.org/seen'));\n`);
+
+  it('says what an update changed, down to the line', () => {
+    const json = join(work, 'changes.json');
+    const r = run('compare', tiny, updated, '--lines', '--json', json);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^tiny-electron 1\.0\.0 -> tiny-electron 1\.1\.0\n/u);
+    assert.match(r.stdout, /\nMessages between page and app\n\+ notes:share\n/u);
+    assert.match(r.stdout, /\n\+ stats\.example\.org\/seen\n/u);
+    assert.match(r.stdout, /\n--- src\/main\/main\.js\n\+\+\+ src\/main\/main\.js\n@@ [^\n]+ @@\n(?: [^\n]*\n)+(?:\+[^\n]*\n)+/u);
+    const kept = JSON.parse(readFileSync(json, 'utf8')) as { sections: { id: string }[] };
+    assert.deepEqual(kept.sections.map((s) => s.id).sort(), ['addresses', 'files', 'messages']);
+    assert.match(run('compare', tiny, updated, '--json', json).stderr, /already exists/u);
+  });
+
+  it('ends with code 2 when something new is there that’s watched for', () => {
+    const watched = run('compare', tiny, updated, '--fail-on', 'messages,stored');
+    assert.equal(watched.status, 2, watched.stderr);
+    assert.match(watched.stderr, /New, and watched for \(messages\): notes:share/u);
+    assert.equal(run('compare', tiny, updated, '--fail-on', 'stored').status, 0);
+    // Turned round, it's gone, and that's no reason to stop.
+    assert.equal(run('compare', updated, tiny, '--fail-on', 'messages').status, 0);
+  });
+
+  it('reads an app as a folder, an archive, a program or a saved map', () => {
+    const installed = join(work, 'Notes');
+    mkdirSync(join(installed, 'resources'), { recursive: true });
+    cpSync(join(samples, 'tiny-electron.asar'), join(installed, 'resources', 'app.asar'));
+    const same = run('compare', join(samples, 'tiny-electron.asar'), installed);
+    assert.equal(same.status, 0, same.stderr);
+    assert.match(same.stdout, /this is the very same file/u);
+    const program = join(samples, 'tiny-dotnet/TinyNotes.exe');
+    assert.match(run('compare', program, program).stdout, /this is the very same file/u);
+    assert.match(run('compare', tinyApk, join(samples, 'field-notes/field-notes.apk')).stdout, /These look like two different apps/u);
+  });
+
+  it('says what’s wrong with what it was given', () => {
+    const bad = (...args: string[]) => { const r = run('compare', ...args); assert.equal(r.status, 1); return r.stderr; };
+    assert.match(bad(tiny), /^Usage: rea-studio compare/u);
+    assert.match(bad(tiny, join(work, 'nowhere')), /^Not found: /u);
+    assert.match(bad(tiny, work), /No app was found in /u);
+    assert.match(bad(tiny, updated, '--fail-on', 'colors'), /doesn’t know colors\. It knows permissions, /u);
+    const text = join(work, 'notes.txt');
+    writeFileSync(text, 'nothing to run');
+    assert.match(bad(tiny, text), /couldn’t be read: it’s damaged, cut short, or no program/u);
+    writeFileSync(text, '{"some":"json"}');
+    assert.match(bad(tiny, text), /isn’t a map that this version can read/u);
   });
 });

@@ -113,7 +113,7 @@ describe('packed code that says where it was written', () => {
     const { codeIn, codeText } = await import('../src/index.js');
     const find = codeIn(ix.project);
     assert.deepEqual([codeText(find(step.range)!), find(step.range)!.written], ['answer(\'save\', saveNote)', true]);
-    assert.deepEqual([codeText(find(step.range, { shipped: true })!), find(step.range, { shipped: true })!.written], ['x("save",y)…', undefined]);
+    assert.deepEqual([codeText(find(step.range, { shipped: true })!), find(step.range, { shipped: true })!.written], ['x("save", y)…', undefined]);
   });
 
   it('knows a package by where it was written, though it’s packed into one of the app’s own files', async () => {

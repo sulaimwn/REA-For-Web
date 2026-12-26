@@ -1,6 +1,7 @@
 // The app's own code behind a claim, cut to the lines that matter, from the excerpts kept with the analysis.
 import type { CodeExcerpt, EvidenceLocation, StudioProject } from '@rea-studio/schema';
 import { visible } from './text.js';
+import { unfold } from './unfold.js';
 
 export type SourceRange = Extract<EvidenceLocation, { kind: 'source-range' }>;
 
@@ -17,6 +18,8 @@ export interface Snippet {
   line: number;
   /** The code as its authors wrote it, from the app's own source map, rather than the code that runs. */
   written?: true;
+  /** Packed code, laid out for reading: white space was added, and nothing else. */
+  laid?: true;
   lines: CodeLine[];
   /** More of the same place isn't shown: it is longer than what was kept or asked for. */
   cut: boolean;
@@ -25,6 +28,10 @@ export interface Snippet {
 /** The most characters of one line that are shown beside a place, and of the place itself. Packed code is one endless line. */
 const MOST_BESIDE = 90;
 const MOST_HIT = 420;
+/** Longer lines are packed code. */
+const PACKED = 400;
+/** Of packed code that's laid out: lines before the place, and all lines, at first and once more is asked for. */
+const LAID = { brief: [1, 8], wide: [6, 60] } as const;
 
 /** `lines`: the most lines of the place itself. `around`: lines before and after it. `shipped`: only the code that runs. */
 export type FindCode = (at: SourceRange | null | undefined, options?: { lines?: number; around?: number; shipped?: boolean }) => Snippet | null;
@@ -53,6 +60,12 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
     const { from, lines } = piece;
     const first = start.line - from.line;
     const last = Math.min(end.line - from.line, lines.length - 1, first + most - 1);
+    const long = lines[first]!;
+    if (long.length > PACKED || (first === 0 && from.column > 0) || (from.cut && first === lines.length - 1)) {
+      const shift = first === 0 ? from.column : 0;
+      const laid = unfold(long, [start.column - shift, end.line === start.line ? end.column - shift : long.length], { isStart: shift === 0, isEnd: !(from.cut && first === lines.length - 1) });
+      if (laid) return laidOut(at, laid, around > 0 ? LAID.wide : [LAID.brief[0], Math.max(LAID.brief[1], most)]);
+    }
     const shown: CodeLine[] = [];
     for (let i = Math.max(0, first - around); i <= Math.min(lines.length - 1, last + around); i++) {
       const text = lines[i]!;
@@ -77,6 +90,18 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
     return { file: at.file, line: start.line, ...(at.map === undefined ? {} : { written: true as const }), lines: shown, cut: end.line - from.line > last };
   };
   return (at, { lines = 6, around = 0, shipped = false } = {}) => (at ? (at.original && !shipped ? find(at.original, lines, around) : null) ?? find({ file: at.file, start: at.start, end: at.end }, lines, around) : null);
+}
+
+function laidOut(at: Pick<SourceRange, 'file' | 'start'> & { map?: string }, { lines, first }: NonNullable<ReturnType<typeof unfold>>, [before, most]: readonly [number, number]): Snippet {
+  const from = Math.max(0, first - before);
+  const shown = lines.slice(from, from + most).map((l): CodeLine => ({ number: null, ...l }));
+  const margin = Math.min(...shown.map((l) => /^ */u.exec(l.before)![0].length));
+  for (const l of shown) dedent(l, margin);
+  if (from > 0) shown[0]!.before = shown[0]!.before.replace(/^ */u, '$&…');
+  const isCut = from + most < lines.length;
+  if (isCut) shown.at(-1)!.after += ' …';
+  for (const l of shown) Object.assign(l, { before: visible(l.before), hit: visible(l.hit), after: visible(l.after) });
+  return { file: at.file, line: at.start.line, ...(at.map === undefined ? {} : { written: true as const }), laid: true, lines: shown, cut: isCut };
 }
 
 function dedent(l: CodeLine, by: number) {

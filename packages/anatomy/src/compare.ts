@@ -53,7 +53,7 @@ export interface Comparison {
   isOneApp: boolean;
   /** Some classes lost their names when the app was built. */
   isCut: boolean;
-  /** Kinds that a map of this app only has the most telling ones of. Two such lists can't be held against each other. */
+  /** Kinds that a map of this app only has the most telling ones of, by their ids. Two such lists can't be held against each other. */
   tooMany: string[];
   sections: Section[];
   /** How many things of these kinds both have. */
@@ -232,6 +232,9 @@ const ONLY_NUMBER = /(^|\/)\d+(?=\.\w+$)/u;
 const WORDS = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*\d{0,2}$|^[a-z-]+$/u;
 const plainFile = (path: string): string => path.replace(HEX, '$1*').replace(ONLY_NUMBER, '$1*').replace(EIGHT, (whole, before: string, end: string) => (WORDS.test(end) ? whole : `${before}*`));
 
+/** Everything that's compared, by its short name. */
+export const COMPARED: readonly { id: string; title: string }[] = KINDS.map(({ id, title }) => ({ id, title }));
+
 /** Which of two releases came first, by their numbers. 0 when those don't say. */
 export function compareVersions(a: string | null, b: string | null): number {
   const parts = (v: string | null) => /\d+(?:\.\d+)*/u.exec(v ?? '')?.[0].split('.').map(Number) ?? null;
@@ -257,8 +260,8 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
   const tooMany: string[] = [];
   let [shared, differ] = [0, 0];
   const plain = ({ label, note, code, ids, big, text }: Known): Item => ({ label, note, code, ids, ...(big ? { big } : {}), ...(text ? { text } : {}) });
-  for (const { id, title, noun, of, isWhole = () => true } of KINDS) {
-    if (!isWhole(a) || !isWhole(b)) { if (id !== 'packages') tooMany.push(noun[1]); continue; }
+  for (const { id, title, of, isWhole = () => true } of KINDS) {
+    if (!isWhole(a) || !isWhole(b)) { tooMany.push(id); continue; }
     const [old, now, here] = [gather(a, of), gather(b, of), seen && gather(seen, of)];
     const at = (key: string, x: Known): Known => (here ? { ...x, ids: here.get(key)?.ids ?? [] } : x);
     const added = [...now].filter(([key]) => !old.has(key)).map(([key, x]) => plain(at(key, x)));
@@ -302,7 +305,7 @@ export function doubtsAbout({ before: a, after: b, isOneApp, isCut, tooMany }: C
     ...(a.reader !== b.reader ? ['REA made one of these maps and this site made the other. They read different things, so some of this may be about them and not about the app. Dropping both versions here compares like with like.']
       : a.made !== b.made ? [`${a.reader === 'REA' ? 'Two releases of REA' : 'Two releases of this site'} made these maps, and the newer one may read more. Something that seems new could then have been there all along. Reading both versions again settles it.`] : []),
     ...(a.isPart || b.isPart ? [`${a.isPart && b.isPart ? 'Neither was' : `The ${a.isPart ? 'older' : 'newer'} one wasn’t`} read in full, so something may only seem to be new or gone.`] : []),
-    ...(tooMany.length ? [`An app this big has more ${plainText(list(tooMany.map((x) => x.replace('named ', ''))))} than a map shows, so those are only counted here.`] : []),
+    ...(tooMany.length ? [`An app this big has more ${plainText(list(KINDS.filter((k) => tooMany.includes(k.id) && k.id !== 'packages').map((k) => k.noun[1].replace('named ', ''))))} than a map shows, so those are only counted here.`] : []),
     ...(isCut && !tooMany.includes('classes') ? ['Names that were cut when the app was built change with every version, so classes without a name of their own are left out.'] : []),
   ];
 }

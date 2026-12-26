@@ -13,6 +13,10 @@
       "types": "./dist/compare.d.ts",
       "import": "./dist/compare.js"
     },
+    "./unfold": {
+      "types": "./dist/unfold.d.ts",
+      "import": "./dist/unfold.js"
+    },
     "./lines": {
       "types": "./dist/lines.d.ts",
       "import": "./dist/lines.js"

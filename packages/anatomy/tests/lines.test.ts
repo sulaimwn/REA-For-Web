@@ -1,7 +1,7 @@
 // Changed lines have to rebuild the new text from the old one, whatever was edited.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { editsBetween, isPacked, linesOf, type Edited } from '../src/lines.js';
+import { editsBetween, isPacked, linesOf, patchText, type Edited } from '../src/lines.js';
 
 /** The old text with these edits made. Stumbles over any line or number that isn't right. */
 function made(before: string, { hunks }: Edited): string[] {
@@ -47,6 +47,11 @@ describe('changed lines', () => {
     assert.equal(told(editsBetween('', 'a\nb\n')), '@1,1\n+a\n+b');
     assert.equal(told(editsBetween('a\nb', '')), '@1,1\n-a\n-b');
     assert.deepEqual(editsBetween('a\r\nb\r\n', 'a\nb'), { added: 0, gone: 0, hunks: [], more: 0 }, 'the way lines end is no change to them');
+  });
+
+  it('can be told the way git does', () => {
+    assert.equal(patchText('a.ts', 'a.ts', editsBetween('one\ntwo\nthree', 'one\n2\nthree\nfour')), '--- a.ts\n+++ a.ts\n@@ -1,3 +1,4 @@\n one\n-two\n+2\n three\n+four\n');
+    assert.equal(patchText(null, 'a.ts', editsBetween('', 'one')), '--- /dev/null\n+++ a.ts\n@@ -0,0 +1,1 @@\n+one\n');
   });
 
   it('stop where nobody would read on, and say so', () => {

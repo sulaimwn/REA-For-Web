@@ -110,6 +110,14 @@ export function editsBetween(before: string, after: string): Edited {
   return finish(edited, now, cut);
 }
 
+/** In the form that `git diff` prints. Null for a file that isn't there. */
+export function patchText(before: string | null, after: string | null, { hunks, more }: Edited): string {
+  const far = (h: Hunk, sign: '+' | '-') => h.lines.filter((l) => l.sign !== (sign === '+' ? '-' : '+')).length;
+  // A side without any lines starts before the first one.
+  const start = (n: number, lines: number) => `${lines ? n : n - 1},${lines}`;
+  return [`--- ${before ?? '/dev/null'}`, `+++ ${after ?? '/dev/null'}`, ...hunks.flatMap((h) => [`@@ -${start(h.before, far(h, '-'))} +${start(h.after, far(h, '+'))} @@`, ...h.lines.map((l) => `${l.sign}${l.text}`)]), ...(more ? ['(There’s more of it.)'] : []), ''].join('\n');
+}
+
 /** Adds the lines that follow each stretch, and cuts one that alone is longer than there's room for. */
 function finish(edited: Edited, now: readonly string[], cut: (text: string) => string): Edited {
   edited.hunks.forEach((h, k) => {

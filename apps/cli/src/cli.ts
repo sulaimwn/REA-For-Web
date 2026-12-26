@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// rea-studio compare <older> <newer>: see compare.ts.
 // rea-studio analyze <app>: runs REA's static analysis on this machine (JavaScript/
 // Electron apps, Windows programs, Android APKs; websites load in a browser), converts the result with @rea-studio/rea-adapter,
 // and writes a .studio.json file the website opens locally (/open). Nothing is
@@ -17,6 +18,7 @@ import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/n
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
 import { findChrome, openPage } from './browser.js';
+import { compare, COMPARE_USAGE } from './compare.js';
 import { pipeBoundedOutput } from './output.js';
 
 const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>] [--no-recover]
@@ -34,7 +36,9 @@ const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>
   --no-recover     Skip re-analyzing files whose relationships REA's whole-app
                    result budget dropped (faster, less complete for big apps).
 
-Then open the file at /open on the REA for Web site. It stays on your machine.`;
+Then open the file at /open on the REA for Web site. It stays on your machine.
+
+${COMPARE_USAGE}`;
 
 /** What kind of REA analysis the input needs. */
 type TargetKind = 'javascript' | 'managed' | 'elf' | 'macho' | 'android' | 'web';
@@ -375,9 +379,10 @@ async function main() {
   }
 }
 
-main().catch((e: unknown) => {
+const [command, ...rest] = process.argv.slice(2);
+(command === 'compare' ? compare(rest).then((code) => { process.exitCode = code; }) : main()).catch((e: unknown) => {
   // Adapter errors explain the input (e.g. "This is a native program, not .NET"); no stack needed.
-  const plain = e instanceof CliError || (e instanceof Error && e.name === 'ReaOutputError');
+  const plain = e instanceof CliError || (e instanceof Error && /^(?:ReaOutputError|CompareError)$/u.test(e.name));
   process.stderr.write(`${plain ? (e as Error).message : e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
   process.exitCode = 1;
 });
