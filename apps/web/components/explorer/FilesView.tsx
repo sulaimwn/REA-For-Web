@@ -34,7 +34,8 @@ function squash(d: Dir): Dir {
   return at;
 }
 
-export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: string | null; onPart: (id: string) => void }) {
+/** `picked`: every node of the picked part. A file can be a process and a module as well. */
+export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: ReadonlySet<string>; onPart: (id: string) => void }) {
   const shipped = useMemo(() => treeOf(nodesOf(ix, 'file').filter((f) => f.path !== '').map((node) => ({ path: node.path, node }))), [ix]);
   const sources = useMemo(() => treeOf(nodesOf(ix, 'source-file').map((node) => ({ path: node.path, node }))), [ix]);
   return (
@@ -59,7 +60,7 @@ export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: st
 
 const MANY = 40;
 
-function Folder({ dir, depth, picked, onPart }: { dir: Dir; depth: number; picked: string | null; onPart: (id: string) => void }) {
+function Folder({ dir, depth, picked, onPart }: { dir: Dir; depth: number; picked: ReadonlySet<string>; onPart: (id: string) => void }) {
   const [all, setAll] = useState(false);
   const dirs = [...dir.dirs.values()].map(squash).sort((a, b) => a.name.localeCompare(b.name));
   const files = [...dir.files].sort((a, b) => a.name.localeCompare(b.name));
@@ -75,9 +76,9 @@ function Folder({ dir, depth, picked, onPart }: { dir: Dir; depth: number; picke
         </li>
       ))}
       {shown.map((f) => (
-        <li key={f.node.id}><button type="button" className={`tree__file code${f.node.id === picked ? ' is-picked' : ''}`} onClick={() => onPart(f.node.id)}>{f.name}</button></li>
+        <li key={f.node.id}><button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={() => onPart(f.node.id)}>{f.name}</button></li>
       ))}
-      {files.length > shown.length && <li><button type="button" className="act small" onClick={() => setAll(true)}>Show {files.length - shown.length} more files here</button></li>}
+      {files.length > shown.length && <li><button type="button" className="act small" onClick={() => setAll(true)}>Show {files.length - shown.length === 1 ? 'one more file' : `${(files.length - shown.length).toLocaleString('en-US')} more files`} here</button></li>}
     </ul>
   );
 }

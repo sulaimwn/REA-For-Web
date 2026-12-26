@@ -1,5 +1,5 @@
 import tiny from '../public/projects/tiny-electron.preview.json';
-import { REPO_URL, SiteFooter, SiteHeader } from '../components/site/Chrome';
+import { REA_REPO_URL, REPO_URL, SiteFooter, SiteHeader } from '../components/site/Chrome';
 import { CopyLine } from '../components/site/CopyLine';
 import { HeroMap } from '../components/site/HeroMap';
 import { ThumbMap } from '../components/site/Thumb';
@@ -24,7 +24,7 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and points to the line of code behind everything it says. Your app is only read, never run.</p>
+            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and says where in the app it found each thing. For Electron apps, that’s the line of code itself. An open-source analyzer called <a href={REA_REPO_URL}>REA</a> reads your app. It never runs it.</p>
             <div className="hero__go">
               <a className="btn btn--main" href="/upload">Upload an app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
@@ -39,8 +39,8 @@ export default function HomePage() {
           <ul className="examples">
             {known.map((d, i) => <Example key={d.slug} demo={d} wide={i < 2} />)}
           </ul>
-          <p className="samples">We also wrote the same small notes app five times over, so you can check every line of its map against the source:{' '}
-            {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}.
+          <p className="samples">We also wrote the same small notes app five times over, for{' '}
+            {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
         </section>
 
@@ -51,7 +51,7 @@ export default function HomePage() {
             <thead><tr><th scope="col">Kind of app</th><th scope="col">File</th><th scope="col">Where it usually is</th></tr></thead>
             <tbody>
               <tr>
-                <th scope="row">Electron apps <span>Discord, Slack, Obsidian and many more</span></th>
+                <th scope="row">Electron apps <span>desktop programs made of web pages, such as Discord, Slack and Obsidian</span></th>
                 <td className="code">app.asar</td>
                 <td><p>Windows: right-click the app’s shortcut, open its file location, then look in <span className="code">resources</span>.</p><p>Mac: right-click the app, choose Show Package Contents, then <span className="code">Contents/Resources</span>.</p></td>
               </tr>
@@ -92,9 +92,10 @@ export default function HomePage() {
             <h2>What happens to your file</h2>
             <ul>
               <li>It’s read inside a sealed container with no network. Nothing in it is ever started.</li>
-              <li>The file is deleted once it’s been read. The map stays on the server, and only the browser tab that uploaded it can open it.</li>
+              <li>The file is deleted once it’s been read. The map stays on the server, and can hold lines of the app’s code.</li>
+              <li>Only the browser tab that uploaded a file can open its map, for a day. Save it if you want to keep it. Someone who uploads the very same file gets the same map.</li>
               <li>Three uploads a day from one network, one app at a time. Large apps can take many minutes.</li>
-              <li>Rather keep it to yourself? <a href="/open">Analyze it on your own computer</a> and open the result here. Nothing is uploaded.</li>
+              <li>Rather keep it to yourself? <a href="/open">Analyze it on your own computer</a> and open the result here, without uploading anything.</li>
             </ul>
           </section>
         </div>

@@ -62,7 +62,7 @@ To keep an app entirely to yourself, analyze it on your own computer.
 
 ## On your own computer
 
-You need [Node.js](https://nodejs.org) 24.22.1 or newer (22.23.4 or newer in the 22 line also works). For an Electron app, REA's own command is enough:
+You need [Node.js](https://nodejs.org) 24 (24.22.1 or newer) or 26 (26.12.1 or newer). In the 22 line, 22.23.4 or newer also works. For an Electron app, REA's own command is enough:
 
 ```sh
 npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain

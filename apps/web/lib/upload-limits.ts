@@ -15,7 +15,8 @@ export async function askLimits(api: string, signal: AbortSignal): Promise<Uploa
     if (!response.ok) return null;
     const said = await response.json() as Partial<UploadLimits>;
     const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-    return { perDay: number(said.perDay), left: number(said.left), siteKey: typeof said.siteKey === 'string' ? said.siteKey : null };
+    const by = (['hour', 'network', 'site', 'month'] as const).find((b) => b === said.by);
+    return { perDay: number(said.perDay), left: number(said.left), ...(by ? { by } : {}), siteKey: typeof said.siteKey === 'string' ? said.siteKey : null };
   } catch {
     return null;
   } finally {
@@ -29,8 +30,19 @@ export function resetTime(now = new Date()): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export function limitWords({ perDay, left }: UploadLimits): string | null {
+/** How many are left, by whichever count runs out first. An older server doesn't say which that is. */
+export function limitWords({ perDay, left, by }: UploadLimits): string | null {
   if (perDay === null || left === null) return null;
-  if (left === 0) return `No uploads are left on this network today. People on the same Wi-Fi or mobile carrier share them. They come back at ${resetTime()}.`;
-  return `This network gets ${perDay} uploads a day, and ${left === perDay ? 'none are used yet' : left === 1 ? 'one is left' : `${left} are left`}. Cancelled and failed ones count too.`;
+  const again = `At ${resetTime()} the day starts over.`;
+  if (left === 0) {
+    switch (by) {
+      case 'hour': return 'This network has sent a lot of uploads in one hour. Try again a little later.';
+      case 'network': return `No uploads are left on this network today. People on the same Wi-Fi or mobile carrier share them. ${again}`;
+      case 'site': return `The site has taken all the uploads it can today. ${again}`;
+      case 'month': return 'The site has taken all the uploads it can this month. They start again on the 1st.';
+      default: return `No uploads are left for now. This network and the whole site each get a limited number. ${again}`;
+    }
+  }
+  if (by === 'site' || by === 'month') return `The site can take ${left === 1 ? 'one more upload' : `${left} more uploads`} ${by === 'site' ? 'today' : 'this month'}. Cancelled and failed ones count too.`;
+  return `This network gets ${perDay} uploads a day, and ${left >= perDay ? 'none are used yet' : left === 1 ? 'one is left' : `${left} are left`}. Cancelled and failed ones count too.`;
 }

@@ -2,31 +2,30 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { citedNodeIds, parseAnswer, parseInline } from '../src/answer.js';
-import { directAnswer } from '../src/direct.js';
+import { directAnswer as answerFor } from '../src/direct.js';
 import { indexApp, type AppIndex } from '../src/tools.js';
 import { app } from './apps.js';
 
+/** The words of an answer. */
+const directAnswer = (a: AppIndex, question: string) => answerFor(a, question)?.answer ?? null;
 let tiny: AppIndex;
 const others: AppIndex[] = [];
 before(async () => {
   tiny = await app('tiny-electron.asar.rea-7.2.0.json');
-  for (const file of ['github-desktop-3.6.5.trimmed.rea-6.4.0.json', 'binaryeye-1.75.5.rea-6.4.0.json', 'tiny-dotnet.rea-7.2.0.json', 'jq-1.8.2-windows.rea-6.4.0.json']) others.push(await app(file));
+  for (const file of ['github-desktop-3.6.5.trimmed.rea-6.4.0.json', 'binaryeye-1.75.5.rea-6.4.0.json', 'tiny-dotnet.rea-7.2.0.json', 'jq-1.8.2-windows.rea-6.4.0.json', 'tiny-android.rea-7.2.0.json', 'tiny-linux.rea-7.2.0.json', 'vscode-core-1.141.0.trimmed.rea-6.4.0.json', 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json']) others.push(await app(file));
 });
 
 describe('the suggested questions', () => {
-  it('get answers that only link real parts and leave nothing undefined', () => {
-    let answered = 0;
+  it('are all answered by the page itself, linking only real parts and leaving nothing undefined', () => {
     for (const a of [tiny, ...others]) for (const question of a.anatomy.questions) {
       const answer = directAnswer(a, question);
-      if (answer === null) continue; // goes to the model
-      answered++;
+      assert.ok(answer !== null, `${a.about.title}: “${question}” would go to a model`);
       assert.doesNotMatch(answer, /undefined|null|NaN|\[object/u, question);
       const links = [...answer.matchAll(/\]\(node:([^)]+)\)/gu)].map((m) => m[1]!);
       assert.ok(links.length > 0, question);
       for (const id of links) assert.ok(a.ix.byId.has(id), `${question} links ${id}`);
       assert.ok(citedNodeIds(answer, a.ix).length > 0);
     }
-    assert.ok(answered >= 10, `${answered} answered`);
   });
 });
 
@@ -83,6 +82,23 @@ describe('what is stored', () => {
     assert.match(answer, /^- git-hook-env-shell: written by renderer\.js at `renderer\.js:2`; read by renderer\.js/mu);
     assert.match(answer, /REA found no code that writes .*git-trace/u);
   });
+});
+
+describe('permissions', () => {
+  it('come with what they mean, and what in the app goes with them', async () => {
+    const WHY = 'Why might it need the permissions it asks for?';
+    const small = plain(directAnswer(await app('tiny-android.rea-7.2.0.json'), WHY));
+    assert.match(small, /\*\*These are granted without asking:\*\*\n- internet: its code connects with .*openConnection.*\n- start with the phone: the phone starts BootReceiver/u);
+    const eye = plain(directAnswer(await app('binaryeye-1.75.5.rea-6.4.0.json'), WHY));
+    assert.match(eye, /\*\*Android asks the user before the app gets these:\*\*(?:\n- .*)*\n- camera/u);
+    assert.match(eye, /precise location, up to Android 9/u);
+  });
+});
+
+it('names the path an answer retells, so the map can follow it', () => {
+  const save = tiny.anatomy.paths.find((p) => p.title === 'notesApi.save()')!;
+  for (const question of ['What happens when the page calls notesApi.save()?', 'Which file handles notes:save?']) assert.equal(answerFor(tiny, question)?.path, save.id, question);
+  assert.equal(answerFor(tiny, 'How is this app put together?')?.path, undefined);
 });
 
 describe('windows', () => {

@@ -1,17 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Preview } from '../../lib/preview';
 import { Mat } from '../Mat';
 import { Code } from '../explorer/Code';
 import { Words } from '../explorer/Words';
 
-/** What each path in the sample app is, in the words of someone using it. */
-const STORY: Record<string, string> = { 'notesApi.save()': 'Save a note', 'notesApi.list()': 'Show the list', 'notesApi.quit()': 'Quit the app' };
+/** What pressing Save does in the sample app, in the words of someone using it. Its third function isn't called by its page. */
+const STORY: Record<string, string> = { 'notesApi.save()': 'keeps the note', 'notesApi.list()': 'reads the list again' };
 
 /** The sample app's real map. Pick something the app does and follow it through the parts. */
 export function HeroMap({ preview }: { preview: Preview }) {
-  const paths = preview.paths;
+  const paths = useMemo(() => preview.paths.filter((p) => p.title in STORY), [preview]);
   const [on, setOn] = useState<string | null>(null);
   // Starts by itself once, so the first thing a visitor sees is a message crossing the app.
   useEffect(() => {
@@ -22,9 +22,9 @@ export function HeroMap({ preview }: { preview: Preview }) {
   return (
     <div className="hero-map">
       <div className="hero-map__bar">
-        <p><strong>A small notes app.</strong> Follow what happens when you</p>
+        <p><strong>A small notes app.</strong> When you press Save, it</p>
         <div className="hero-map__picks" role="group" aria-label="Follow">
-          {paths.map((p) => <button key={p.id} type="button" className="hero-map__pick" aria-pressed={p.id === on} onClick={() => setOn(p.id)}>{STORY[p.title] ?? p.title}</button>)}
+          {paths.map((p) => <button key={p.id} type="button" className="hero-map__pick" aria-pressed={p.id === on} onClick={() => setOn(p.id)}>{STORY[p.title]}</button>)}
         </div>
       </div>
       <Mat name="Map of a small notes app" lanes={preview.lanes} wires={preview.wires} paths={paths} following={path ?? null} />

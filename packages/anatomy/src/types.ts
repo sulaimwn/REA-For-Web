@@ -125,6 +125,8 @@ export interface PathStep {
   where: string | null;
   /** The exact place, to look its code up. */
   range?: SourceRange;
+  /** The card or row of the file its code is in, when that's drawn. */
+  file?: string;
   certainty: Certainty;
 }
 

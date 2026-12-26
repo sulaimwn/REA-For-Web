@@ -3,8 +3,8 @@ import type { FailureCode, JobStatus } from '@rea-studio/pipeline/contracts';
 
 const n = (value: number) => value.toLocaleString('en-US');
 
-/** A step of the analysis. `done` and `of` are there when the analyzer counts. */
-export interface Doing { words: string; done?: number; of?: number }
+/** A step of the analysis. When the analyzer counts, `count` says where it is and `done` of `of` draws it. The words stay the same all through a step, so they're read out once. */
+export interface Doing { words: string; count?: string; done?: number; of?: number }
 
 /**
  * The analyzer names its phases and writes a line for each. Those are for its developers, so this page says the same
@@ -16,7 +16,7 @@ export function doing(progress: JobStatus['progress']): Doing | null {
   const count = /(\d+)\/(\d+)/u.exec(said);
   const [done, of] = [Number(count?.[1]), Number(count?.[2])];
   if (/^(?:process_javascript_artifact_metadata|parse_javascript_source)$/u.test(phase) || /^(?:Parsing and projecting|Processing metadata for) /u.test(said))
-    return count ? { words: `Reading the code: file ${n(done)} of ${n(of)}`, done, of } : { words: 'Reading the code' };
+    return { words: 'Reading the code', ...(count ? { count: `file ${n(done)} of ${n(of)}`, done, of } : {}) };
   if (/^javascript_worker_/u.test(phase)) return null;
   if (phase === 'parse_javascript_sources') return { words: 'Reading the code' };
   if (phase === 'analyze_javascript_application' || phase === 'read_javascript_artifacts') return { words: 'Listing the app’s files' };
@@ -24,7 +24,7 @@ export function doing(progress: JobStatus['progress']): Doing | null {
   if (/^(?:validate|create|seal|hash)_/u.test(phase)) return { words: 'Checking the evidence and saving the map' };
   if (/^Reading the program's headers/u.test(said)) return { words: 'Finding out what kind of program this is' };
   if (/^Reading \.NET metadata/u.test(said)) return { words: 'Reading its classes, methods and calls' };
-  if (/^call graph: /u.test(said) && count) return { words: `Following which function calls which: ${n(done)} of ${n(of)}`, done, of };
+  if (/^call graph: /u.test(said) && count) return { words: 'Following which function calls which', count: `${n(done)} of ${n(of)}`, done, of };
   if (/Ghidra/u.test(said)) return { words: 'Taking the machine code apart. This is the longest step' };
   const classes = /^decompiling methods of (\d+) classes$/u.exec(said);
   if (classes) return { words: `Reading the code of ${n(Number(classes[1]))} classes. This is the longest step` };

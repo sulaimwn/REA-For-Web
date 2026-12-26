@@ -1,7 +1,7 @@
 import { displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
 import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings';
-import { groupNotes, reasonWords } from '../../lib/notes';
+import { groupNotes, plainNote, reasonWords } from '../../lib/notes';
 
 /** What REA couldn't see, so nobody mistakes a blank for a "no". */
 export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: string | null; onPart: (id: string) => void }) {
@@ -31,7 +31,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
               <td className="num">{foundWords(ix, f)}</td>
               <td>
                 {f.unresolvedCount > 0 && <p>{f.unresolvedCount.toLocaleString('en-US')} seen but not readable.</p>}
-                {f.notes.map((n) => <p key={n}>{n}</p>)}
+                {f.notes.map((n) => <p key={n}>{plainNote(n)}</p>)}
                 {f.coverage !== 'complete' && f.notes.length === 0 && f.unresolvedCount === 0 && <p>Only part of the app could be checked.</p>}
               </td>
             </tr>

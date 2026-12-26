@@ -74,7 +74,7 @@ describe('Electron apps', () => {
     const inside = 'node_modules/ask-box/lib/index.js';
     const a = await app('electron', [...main, window('w', inside, [{ name: 'nodeIntegration', status: 'literal', value: true, expression: null }, { name: 'contextIsolation', status: 'literal', value: false, expression: null }]),
       { id: 'db', kind: 'storage', storageKind: 'sqlite', name: 'cache.db', mechanism: 'call:new Database', at: inside }, { id: 'e', kind: 'endpoint', endpointKind: 'network', value: 'https://ask.example/api', mechanism: 'call:fetch', at: inside }]);
-    assert.equal(words(a), 'It starts in main.js.');
+    assert.equal(words(a), 'It’s made with Electron: web pages, plus a main process that can use the whole computer.\nIt starts in main.js.');
     assert.deepEqual(a.lanes.flatMap((l) => l.cards).filter((c) => c.title === 'Inside packages').flatMap((c) => c.rows.map((r) => [r.label, r.detail])), [['window in index.js', 'ask-box'], ['ask.example/api', 'ask-box'], ['cache.db', 'ask-box']]);
     assert.match(checks(a), /The window opened at index\.js:1 in the package ask-box turns on nodeIntegration/u);
   });

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { findInDroppedFolder, identifyUpload } from '../lib/identify-upload.ts';
+import { findInDroppedFolder, identifyUpload, pickedFolder } from '../lib/identify-upload.ts';
 import { asar, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
 const sample = (path) => readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url));
@@ -122,6 +122,35 @@ describe('a dropped folder', () => {
     assert.equal(inside['src/f249.js'], 'file 249');
   });
 
+  it('sends only what the analyzer reads: never hidden files, keys, data or a project’s tools', async () => {
+    const found = await find(folder('notes', {
+      'package.json': '{"name":"notes","main":"src/main.js","dependencies":{"both":"1"},"devDependencies":{"electron":"1","@types/node":"1","both":"1"}}',
+      '.env': 'KEY=hunter2', '.git': { config: 'password' }, 'customers.csv': 'Ada', 'notes.db': 'x', 'logo.png': 'x', 'id_rsa': 'x', 'server.pem': 'x',
+      'service-account.json': '{}', 'secrets.js': 'x', 'tokens.prod.json': '{}', 'styles.css': 'a{}',
+      src: { 'main.js': 'one', '.secret.js': 'x', 'secretary.js': 'two', 'page.html': '<p>', 'main.js.map': '{}' },
+      node_modules: { electron: { 'index.js': 'x' }, '@types': { node: { 'index.d.ts': 'x' } }, both: { 'index.js': 'three' }, used: { 'index.js': 'four', 'readme.md': 'x', build: { 'a.node': 'five', 'a.obj': 'x' } } },
+      pictures: { 'a.png': 'x' },
+    }));
+    assert.deepEqual(Object.keys(found.inside), ['node_modules/both/index.js', 'node_modules/used/build/a.node', 'node_modules/used/index.js', 'package.json', 'src/main.js', 'src/main.js.map', 'src/page.html', 'src/secretary.js', 'styles.css']);
+    assert.deepEqual(found.packed.sent, Object.keys(found.inside), 'the list people see is the list that goes');
+    assert.deepEqual(found.packed.kept, ['.env', '.git/', 'customers.csv', 'id_rsa', 'logo.png', 'node_modules/@types/node/', 'node_modules/electron/', 'node_modules/used/build/a.obj', 'node_modules/used/readme.md', 'notes.db', 'pictures/a.png', 'secrets.js', 'server.pem', 'service-account.json', 'src/.secret.js', 'tokens.prod.json']);
+    const bytes = String(await bytesOf(found.file));
+    for (const secret of ['hunter2', 'password', 'Ada']) assert.ok(!bytes.includes(secret), secret);
+  });
+
+  it('works the same when it was picked with a button', async () => {
+    const files = { 'package.json': PACKAGE, 'main.js': 'one', '.env': 'KEY=1', lib: { deep: { 'a.js': 'two' } } };
+    const flat = (tree, path) => Object.entries(tree).flatMap(([n, v]) => (typeof v === 'string' || Buffer.isBuffer(v) ? [Object.defineProperty(file(Buffer.from(v), n), 'webkitRelativePath', { value: `${path}/${n}` })] : flat(v, `${path}/${n}`)));
+    const [picked, dropped] = [await find(pickedFolder(flat(files, 'notes'))), await find(folder('notes', files))];
+    assert.deepEqual(picked.packed, dropped.packed);
+    assert.ok((await bytesOf(picked.file)).equals(await bytesOf(dropped.file)));
+    const installed = { 'Notes.exe': 'x', resources: { 'app.asar': asar({ 'package.json': PACKAGE, 'main.js': 'one', 'a.node': UNPACKED, 'gone.node': UNPACKED }), 'app.asar.unpacked': { 'a.node': 'native bytes' } } };
+    const found = await find(pickedFolder(flat(installed, 'Notes')));
+    assert.equal(found.inside['a.node'], 'native bytes');
+    assert.deepEqual(found.missing, ['gone.node']);
+    assert.equal(pickedFolder([]), null);
+  });
+
   it('is nothing we can use when there’s no app in it', async () => {
     assert.equal(await findInDroppedFolder(folder('Photos', { 'a.png': 'x', 2026: { 'b.png': 'y' } })), null);
   });
@@ -132,7 +161,7 @@ describe('an archive that keeps files beside it', () => {
   it('needs its folder where the server can’t read it alone', async () => {
     const found = await identifyUpload(partial);
     assert.deepEqual([found.id, found.verdict], ['asar-unpacked', 'stop']);
-    assert.match(found.message, /Drag the whole resources folder/u);
+    assert.match(found.message, /Pick the whole resources folder/u);
   });
   it('is fine elsewhere, and says what the folder would add', async () => {
     const found = await identifyUpload(partial, { unpackedAsarSupported: true });

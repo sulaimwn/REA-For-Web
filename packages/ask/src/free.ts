@@ -138,8 +138,8 @@ export class FreeConversation {
     signal?.throwIfAborted();
     const direct = directAnswer(this.app, question);
     if (direct) {
-      this.turns.push({ question, answer: direct });
-      return { answer: direct, cites: citedNodeIds(direct, this.app.ix), lookups: 0, model: FROM_THE_MAP, truncated: false };
+      this.turns.push({ question, answer: direct.answer });
+      return { ...direct, cites: citedNodeIds(direct.answer, this.app.ix), lookups: 0, model: FROM_THE_MAP, truncated: false };
     }
     const messages = this.opening(question);
     const made = new Set<string>();

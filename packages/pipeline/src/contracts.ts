@@ -29,6 +29,8 @@ export type UploadLimits = {
   /** Uploads one network gets a day (UTC), or null when nobody is counting. */
   perDay: number | null;
   left: number | null;
+  /** Which count runs out first: this network's for the hour or the day, or everyone's for the day or the month. Older servers don't say. */
+  by?: 'hour' | 'network' | 'site' | 'month';
   /** The bot check's public key, when the server uses one. */
   siteKey: string | null;
 };

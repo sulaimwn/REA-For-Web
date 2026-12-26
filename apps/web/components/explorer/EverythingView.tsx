@@ -1,4 +1,4 @@
-import { isUnlikelyEndpoint, type Part, type PartIndex } from '@rea-studio/anatomy';
+import { isUnlikelyEndpoint, ownerWords, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { findParts, indexParts, listable } from '../../lib/find';
 import { Name } from '../Name';
@@ -7,9 +7,9 @@ import { Shape } from '../Shape';
 const PAGE = 60;
 
 /** Every part REA found, searchable. Nothing is left out: packages and unlikely addresses are a tick away. */
-export function EverythingView({ parts, picked, onPart }: { parts: PartIndex; picked: string | null; onPart: (id: string) => void }) {
+export function EverythingView({ ix, parts, picked, onPart }: { ix: ProjectIndex; parts: PartIndex; picked: string | null; onPart: (id: string) => void }) {
   const all = useMemo(() => listable(parts), [parts]);
-  const index = useMemo(() => indexParts(all), [all]);
+  const index = useMemo(() => indexParts(all, ix), [all, ix]);
   const [query, setQuery] = useState('');
   const [type, setType] = useState('');
   const [others, setOthers] = useState(false);
@@ -51,11 +51,11 @@ export function EverythingView({ parts, picked, onPart }: { parts: PartIndex; pi
         <table className="table">
           <thead><tr><th scope="col">Name</th><th scope="col">What it is</th><th scope="col" className="table__where">Where</th><th scope="col" className="table__num">Links</th></tr></thead>
           <tbody>
-            {list.slice(0, shown).map((p) => (
-              <tr key={p.id} className={picked !== null && p.nodes.some((n) => n.id === picked) ? 'is-picked' : undefined}>
-                <td><button type="button" className="table__name code" onClick={() => onPart(p.id)}><Name>{p.name}</Name></button></td>
+            {list.slice(0, shown).map((p) => [p, picked !== null && p.nodes.some((n) => n.id === picked)] as const).map(([p, here]) => (
+              <tr key={p.id} className={here ? 'is-picked' : undefined}>
+                <td><button type="button" className="table__name code" aria-current={here || undefined} onClick={() => onPart(p.id)}><Name>{p.name}</Name></button></td>
                 <td><span className="table__type"><Shape family={p.family} />{p.type}{isUnlikelyEndpoint(p.nodes[0]!) && <span className="muted">, unlikely</span>}</span></td>
-                <td className="table__where code"><Name>{p.where ?? ''}</Name>{p.owner && <span className="table__owner"> {p.owner}</span>}</td>
+                <td className="table__where code"><Name>{p.where ?? ''}</Name>{p.owner && <span className="table__owner"> {ownerWords(ix, p)}</span>}</td>
                 <td className="table__num num">{links(p)}</td>
               </tr>
             ))}

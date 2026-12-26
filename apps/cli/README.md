@@ -6,8 +6,8 @@ REA for Web project file you can open in the browser. Nothing is uploaded.
 For an Electron app you may not need this: the site also opens the file that REA's
 own command writes. This tool reads the other kinds of app too, reads the largest
 files of big Electron apps a second time to find more, and keeps the lines of code behind
-what it found, so the map can show them. It needs Node.js 24.22.1 or newer
-(or 22.23.4 or newer in the 22 line) and says so if yours is older.
+what it found, so the map can show them. It needs Node.js 24
+(24.22.1 or newer) or 26 (26.12.1 or newer), and says so if yours won't do. In the 22 line, 22.23.4 or newer works too.
 
 ```sh
 # from the repository root

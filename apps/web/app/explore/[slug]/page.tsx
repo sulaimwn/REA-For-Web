@@ -30,5 +30,5 @@ export default async function ExplorePage({ params }: { params: Promise<Params> 
   const file = await readExampleFile(`${slug}.preview.json`);
   if (!file) throw new Error(`No preview for ${slug}. Run npm run demo-data.`);
   const preview = JSON.parse(file) as Preview;
-  return <DemoExplorer key={slug} demo={{ slug, title: demo.title, sample: demo.sample }} preview={preview} />;
+  return <DemoExplorer key={slug} demo={{ slug, title: demo.title, what: demo.what, source: demo.source, sample: demo.sample }} preview={preview} />;
 }

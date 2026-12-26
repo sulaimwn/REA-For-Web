@@ -7,6 +7,8 @@ export interface AskAnswer {
   lookups: number;
   model: string;
   truncated: boolean;
+  /** The path through the app this answer retells, step by step. */
+  path?: string;
   /** Null when the price isn't known; undefined for answers that cost the visitor nothing. */
   costUsd?: number | null;
 }

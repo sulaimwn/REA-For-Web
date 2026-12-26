@@ -23,8 +23,8 @@ export interface Identified {
   title: string;
   /** What to do about it. */
   message: string;
-  /** Which "find your file" section helps. */
-  help?: 'windows' | 'windows-store' | 'macos' | 'linux' | 'android' | 'dotnet' | 'local';
+  /** Which "find your file" section helps, or what to do instead: analyze it at home, open it as a map, or pick its folder. */
+  help?: 'windows' | 'windows-store' | 'macos' | 'linux' | 'android' | 'dotnet' | 'local' | 'map' | 'folder';
   file?: File;
   fixes?: { label: string; run: () => Promise<File> }[];
 }
@@ -125,8 +125,8 @@ async function inspectAsar(file: File, head: DataView, options: IdentifyOptions)
   if (scripts === 0)
     return { verdict: 'stop', id: 'asar-no-scripts', title: 'There’s no app code in this archive', message: 'It holds only data files. Look for the file named app.asar in the app’s resources folder.', help: 'windows' };
   if (unpacked > 0 && !options.unpackedAsarSupported)
-    return { verdict: 'stop', id: 'asar-unpacked', title: 'We need the folder, not just this file', message: `This app keeps ${count(unpacked)} ${unpacked === 1 ? 'file' : 'files'} next to app.asar, in app.asar.unpacked. Drag the whole resources folder onto this page instead.`, help: 'windows' };
-  return { verdict: 'ok', id: 'asar', file: sent, title: 'Electron app', message: `${files - unpacked === 1 ? 'One file, a script.' : `${count(files - unpacked)} files, ${scripts === 1 ? 'one of them a script' : `${count(scripts)} of them scripts`}.`}${unpacked ? ` The app keeps ${count(unpacked)} more beside it, in app.asar.unpacked. Drop the whole resources folder here to include ${unpacked === 1 ? 'it' : 'them'}.` : ''}` };
+    return { verdict: 'stop', id: 'asar-unpacked', title: 'We need the folder, not just this file', message: `This app keeps ${count(unpacked)} ${unpacked === 1 ? 'file' : 'files'} next to app.asar, in app.asar.unpacked. Pick the whole resources folder instead, or drag it onto this page.`, help: 'folder' };
+  return { verdict: 'ok', id: 'asar', file: sent, title: 'Electron app', message: `${files - unpacked === 1 ? 'One file, a script.' : `${count(files - unpacked)} files, ${scripts === 1 ? 'one of them a script' : `${count(scripts)} of them scripts`}.`}${unpacked ? ` The app keeps ${count(unpacked)} more beside it, in app.asar.unpacked. Pick the whole resources folder, or drop it here, to include ${unpacked === 1 ? 'it' : 'them'}.` : ''}` };
 }
 
 // ---------------------------------------------------------------- Windows programs
@@ -369,7 +369,7 @@ async function inspectOther(file: File, head: DataView): Promise<Identified> {
   if (/^(?:7z\xbc\xaf\x27\x1c|Rar!\x1a\x07|\x1f\x8b|\xfd7zXZ\0|BZh)/u.test(start)) return stop('archive', 'This is a compressed archive', 'Unpack it, then pick the app’s own file from inside.');
   const tail = await read(file, file.size - Math.min(512, file.size), 512);
   if (text(tail, 0, 4) === 'koly') return stop('dmg', 'This is a macOS disk image', 'Open it, copy the app to your Applications folder, then pick the file inside it.', 'macos');
-  if (/^\s*\{/u.test(start) && /"schemaVersion"/u.test(text(head, 0, 4096))) return stop('studio-json', 'This is a finished map', 'Open it on the “Open a map” page instead of uploading it.', 'local');
+  if (/^\s*\{/u.test(start) && /"schemaVersion"/u.test(text(head, 0, 4096))) return stop('studio-json', 'This is a finished map', 'There’s nothing to upload: this site can open it as it is.', 'map');
   return stop('unknown', 'We don’t recognize this file', 'Pick an app’s own program file. The guide below shows where to find it.');
 }
 
@@ -385,7 +385,10 @@ export interface Found {
   file: File;
   /** Files the app lists but the folder doesn't have. They're left out, so tell the visitor. */
   missing: string[];
+  /** For an app folder that was packed here: the files that went in, and the ones that stay on the visitor's disk. */
+  packed?: Packed;
 }
+export interface Packed { sent: string[]; kept: string[] }
 
 /**
  * For a dropped folder (a macOS .app is a folder too): the file worth uploading, or null.
@@ -397,7 +400,7 @@ export interface Found {
 export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDepth = 5): Promise<Found | null> {
   const newestFirst = (a: FileSystemEntry, b: FileSystemEntry) => b.name.localeCompare(a.name, 'en', { numeric: true });
   const isAppFolder = async (dir: FileSystemDirectoryEntry) => (await listFolder(dir)).some((e) => e.isFile && e.name === 'package.json');
-  if (await isAppFolder(root)) return { file: await packFolder(root, `${root.name}.asar`), missing: [] };
+  if (await isAppFolder(root)) return packFolder(root, `${root.name}.asar`);
   let level = [root];
   for (let depth = 0; depth <= maxDepth && level.length; depth++) {
     const next: FileSystemDirectoryEntry[] = [];
@@ -414,7 +417,7 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
         return outside ? mergeUnpacked(chosen, outside as FileSystemDirectoryEntry) : { file: chosen, missing: [] };
       }
       const folder = /^resources$/iu.test(dir.name) ? (named(/^app$/iu, true) as FileSystemDirectoryEntry | undefined) : undefined;
-      if (folder && (await isAppFolder(folder))) return { file: await packFolder(folder, `${root.name}.asar`), missing: [] };
+      if (folder && (await isAppFolder(folder))) return packFolder(folder, `${root.name}.asar`);
       next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]));
     }
     level = next;
@@ -469,24 +472,85 @@ export async function mergeUnpacked(archive: File, folder: FileSystemDirectoryEn
   return { file: asarFile(tree, [packed, ...added], archive.name), missing };
 }
 
+/** The files the analyzer reads. Everything else in a folder says nothing about how the app works. */
+const READ = /\.(?:[cm]?jsx?|[cm]?tsx?|json|html?|css|map|node|wasm|asar)$/iu;
+/** A project folder also holds things nobody means to hand over: `.env`, `.git`, keys, and data with a telling name. */
+const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?account|private[-_ ]?key|id_rsa)[^/]*\.(?:json|map|html?)$|^(?:secrets?|credentials?|passwords?)(?:\.[\w-]+)?\.[cm]?[jt]sx?$/iu;
+
 /**
  * Packs an app folder into the .asar format the analyzer reads. File contents are referenced, not read.
+ * Only what the analyzer can use goes in; the rest is named, so a visitor sees what leaves their computer.
  * Sorted by name, so the same folder always gives the same bytes and can reuse an earlier result.
  */
-export async function packFolder(root: FileSystemDirectoryEntry, name: string): Promise<File> {
+export async function packFolder(root: FileSystemDirectoryEntry, name: string): Promise<Found> {
   const contents: File[] = [];
+  const packed: Packed = { sent: [], kept: [] };
   let offset = 0;
-  const walk = async (dir: FileSystemDirectoryEntry): Promise<Record<string, AsarEntry>> => {
+  const manifest = (await listFolder(root)).find((e) => e.isFile && e.name === 'package.json');
+  let tools: string[] = [];
+  try {
+    const { devDependencies, dependencies } = JSON.parse(await (await openFile(manifest!)).text()) as Record<string, object | undefined>;
+    tools = Object.keys(devDependencies ?? {}).filter((d) => !Object.hasOwn(dependencies ?? {}, d)).map((d) => `node_modules/${d}`);
+  } catch { /* no list of tools to leave out */ }
+  const walk = async (dir: FileSystemDirectoryEntry, path: string): Promise<Record<string, AsarEntry>> => {
     const files: Record<string, AsarEntry> = {};
     for (const entry of (await listFolder(dir)).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (entry.isDirectory) { files[entry.name] = { files: await walk(entry as FileSystemDirectoryEntry) }; continue; }
+      const at = `${path}${entry.name}`;
+      if (entry.isDirectory) {
+        // Named as a whole: a project's tools and its history are thousands of files.
+        if (entry.name.startsWith('.') || tools.includes(at)) { packed.kept.push(`${at}/`); continue; }
+        const inside = await walk(entry as FileSystemDirectoryEntry, `${at}/`);
+        if (Object.keys(inside).length) files[entry.name] = { files: inside };
+        continue;
+      }
+      if (!READ.test(entry.name) || PRIVATE.test(entry.name)) { packed.kept.push(at); continue; }
       const file = await openFile(entry);
       files[entry.name] = { size: file.size, offset: String(offset) };
       offset += file.size;
       contents.push(file);
+      packed.sent.push(at);
     }
     return files;
   };
-  const tree = { files: await walk(root) };
-  return asarFile(tree, contents, name);
+  const tree = { files: await walk(root, '') };
+  return { file: asarFile(tree, contents, name), missing: [], packed };
+}
+
+type PickedTree = Map<string, PickedTree | File>;
+
+function folderEntry(name: string, tree: PickedTree): FileSystemDirectoryEntry {
+  const entry = (n: string, v: PickedTree | File): unknown => (v instanceof Map ? folderEntry(n, v) : { name: n, isFile: true, isDirectory: false, file: (ok: (f: File) => void) => ok(v) });
+  const find = (path: string) => path.split('/').filter(Boolean).reduce<PickedTree | File | undefined>((at, step) => (at instanceof Map ? at.get(step) : undefined), tree);
+  const give = (folders: boolean) => (path: string, _options: object, ok: (e: unknown) => void, no: (e: DOMException) => void) => {
+    const v = find(path);
+    if (v !== undefined && v instanceof Map === folders) ok(entry(path.split('/').at(-1)!, v));
+    else no(new DOMException('Not found', 'NotFoundError'));
+  };
+  return {
+    name, isFile: false, isDirectory: true, getFile: give(false), getDirectory: give(true),
+    createReader: () => {
+      let left = [...tree].map(([n, v]) => entry(n, v));
+      return { readEntries: (ok: (e: unknown[]) => void) => { const all = left; left = []; ok(all); } };
+    },
+  } as unknown as FileSystemDirectoryEntry;
+}
+
+/** A folder picked with a button, in the shape a dropped one has, so both are searched the same way. Null when nothing is in it. */
+export function pickedFolder(files: Iterable<File>): FileSystemDirectoryEntry | null {
+  const tree: PickedTree = new Map();
+  let top: string | null = null;
+  for (const file of files) {
+    const names = file.webkitRelativePath.split('/');
+    if (names.length < 2) continue;
+    top ??= names[0]!;
+    let at = tree;
+    for (const name of names.slice(1, -1)) {
+      const known = at.get(name);
+      const next: PickedTree = known instanceof Map ? known : new Map();
+      at.set(name, next);
+      at = next;
+    }
+    at.set(names.at(-1)!, file);
+  }
+  return top === null ? null : folderEntry(top, tree);
 }

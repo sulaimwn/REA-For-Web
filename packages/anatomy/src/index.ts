@@ -4,6 +4,7 @@ import { buildAndroid } from './android.js';
 import { buildChecks } from './checks.js';
 import { buildDotnet } from './dotnet.js';
 import { buildElectron, buildJavascript, type Built } from './electron.js';
+import { knownPurpose } from './known.js';
 import { buildNative } from './native.js';
 import { buildParts, type PartIndex } from './parts.js';
 import { displayName, indexProject, isUnlikelyEndpoint, nodesOf, type ProjectIndex } from './project.js';
@@ -34,6 +35,17 @@ const BUILDERS: Record<AppKind, (ix: ProjectIndex, parts: PartIndex) => Built> =
  */
 export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexProject(project), parts: PartIndex = buildParts(ix)): Anatomy {
   const { b, paths, summary } = BUILDERS[project.target.appKind](ix, parts);
+  // Where each step's code is, so following a path shows the file as well.
+  const files = new Map<string, string>();
+  for (const p of parts.parts) for (const n of p.nodes) {
+    if (n.kind !== 'process' && n.kind !== 'file' && n.kind !== 'module') continue;
+    const at = p.nodes.map((x) => b.places.get(x.id)).find((x) => x !== undefined);
+    if (at !== undefined && !files.has(n.path)) files.set(n.path, at);
+  }
+  for (const s of paths.flatMap((p) => p.steps)) {
+    const file = s.range && files.get(s.range.file);
+    if (file && file !== s.at && file !== s.from) s.file = file;
+  }
   return {
     appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places,
   };
@@ -52,10 +64,10 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   if (nodesOf(ix, 'android-permission').length) out.push('Why might it need the permissions it asks for?');
   if (nodesOf(ix, 'window').length) out.push('How are its windows set up?');
   if (nodesOf(ix, 'storage').length) out.push('What does it store, and which code writes it?');
-  const addon = nodesOf(ix, 'native-addon').find((n) => own(n.id));
+  const addon = nodesOf(ix, 'native-addon').find((n) => own(n.id) && knownPurpose(displayName(n)) !== null);
   if (addon) out.push(`What is ${displayName(addon)} likely to be for?`);
   if (kind === 'native') out.push('What does it do with files and the network?');
   if (kind === 'dotnet') out.push('Which of its methods touch files or the network?');
-  if (kind === 'web') out.push('Which libraries is this page built with?');
+  if (kind === 'web' && nodesOf(ix, 'external-module').length) out.push('Which libraries is this page built with?');
   return [...new Set(out)].slice(0, 5);
 }

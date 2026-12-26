@@ -5,6 +5,10 @@ import type { Thumb } from './preview';
 export interface DemoEntry {
   slug: string;
   title: string;
+  /** What the app is, for people who have never heard of it. */
+  what: string;
+  /** The folder under fixtures/sample-apps with its source code, for the apps we wrote ourselves. */
+  source: string | null;
   /** One or two sentences for the examples list. */
   blurb: string;
   name: string;

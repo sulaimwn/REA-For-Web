@@ -15,6 +15,9 @@ export async function ready(page: Page) {
   await expect(page.locator('.explorer:not([aria-busy])')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('region', { name: /^Map of / })).toBeVisible();
 }
+/** The file inputs lie over the green box, which names them with whatever it says at the time. */
+export const appFile = (page: Page) => page.locator('#app-file');
+export const mapFile = (page: Page) => page.locator('#map-file');
 export const button = (page: Page | Locator, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 export const details = (page: Page) => page.getByRole('complementary', { name: 'Details' });
 /** A row or card on the map. */

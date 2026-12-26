@@ -23,6 +23,7 @@
   --wash: #f1f6f3;
   --line: #d9e4de;
   --line-2: #aebfb6;
+  --field: #7b9086;
   --ink: #0f1f19;
   --ink-2: #3d5249;
   --ink-3: #5a6f65;
@@ -57,6 +58,7 @@
   --wash: #1a2320;
   --line: #2a3631;
   --line-2: #4a5b54;
+  --field: #6b8078;
   --ink: #e9f0ec;
   --ink-2: #b7c6bf;
   --ink-3: #91a39b;
@@ -78,6 +80,10 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 72px; }
+/* On small screens the bar has two rows and there's one more at the bottom; whatever the keyboard reaches stays clear of both */
+@media (max-width: 1200px) { html { scroll-padding-bottom: 76px; } }
+@media (max-width: 700px) { html { scroll-padding-top: 104px; } }
+@media (max-height: 500px) { html { scroll-padding-top: 12px; } }
 body { margin: 0; min-height: 100dvh; background: var(--paper); color: var(--ink); font: 400 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.12; font-weight: 750; letter-spacing: -0.012em; text-wrap: balance; }
 p { margin: 0; text-wrap: pretty; }
@@ -116,7 +122,7 @@ button:disabled { cursor: default; }
 .act:hover { text-decoration-thickness: 2px; }
 
 .field {
-  width: 100%; min-height: 40px; padding: 8px 12px; border: 1.5px solid var(--line-2); border-radius: var(--radius); background: var(--paper);
+  width: 100%; min-height: 40px; padding: 8px 12px; border: 1.5px solid var(--field); border-radius: var(--radius); background: var(--paper);
 }
 .field::placeholder { color: var(--ink-3); opacity: 1; }
 .field:focus { outline: 2.5px solid var(--link); outline-offset: -1px; }
@@ -141,6 +147,11 @@ select.field { padding-right: 6px; }
 .sample { display: inline-block; flex: none; width: 26px; height: 0; border-top: 2px solid currentColor; vertical-align: middle; }
 .sample--inferred { border-top-style: dashed; }
 .sample--heuristic { border-top-style: dotted; border-top-width: 3px; }
+
+@media (forced-colors: active) {
+  [aria-pressed='true'], .shape { forced-color-adjust: none; }
+  .btn[aria-pressed='true'] { background: Highlight; color: HighlightText; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

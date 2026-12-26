@@ -1,18 +1,18 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { asar } from '../tests/apps.ts';
-import { button, noErrors, ready, tiny } from './site';
+import { appFile, button, noErrors, ready, tiny } from './site';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const APP = { name: 'app.asar', mimeType: '', buffer: asar({ 'package.json': '{"name":"notes","main":"main.js"}', 'main.js': 'require("electron")' }) };
-const pick = (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => page.getByLabel('Choose an app’s file').setInputFiles(file);
+const pick = (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => appFile(page).setInputFiles(file);
 const ticket = { jobId: ID, jobToken: 't'.repeat(64), uploadUrl: '/bytes', headers: {}, expiresAt: '' };
 
 /** The upload server, played by the test. `jobs` answers one status request after another; the last one repeats. */
-async function server(page: Page, { left = 3, jobs = [{ status: 'queued' }] as (object | 'lost')[], create = (r: Route) => r.fulfill({ status: 201, json: ticket }) } = {}) {
+async function server(page: Page, { left = 3, by = undefined as string | undefined, jobs = [{ status: 'queued' }] as (object | 'lost')[], create = (r: Route) => r.fulfill({ status: 201, json: ticket }) } = {}) {
   const calls: string[] = [];
   let asked = 0;
   await page.route('**/api/uploads', (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: { perDay: 3, left, siteKey: null } });
+    if (r.request().method() === 'GET') return r.fulfill({ json: { perDay: 3, left, by, siteKey: null } });
     calls.push('ticket');
     return create(r);
   });
@@ -39,7 +39,9 @@ test('an app goes from the picked file to its map, telling where it is on the wa
   await button(page, 'Upload and map it').click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
   await expect(page.getByText('2 apps are ahead of yours.', { exact: false })).toBeVisible();
-  await expect(page.getByText('Reading the code: file 2 of 276…')).toBeVisible();
+  await expect(page.getByText('Reading the code… file 2 of 276')).toBeVisible();
+  // Read out once per step, without the numbers.
+  await expect(page.getByRole('status')).toHaveText('Reading the code…');
   await expect(page.getByRole('progressbar', { name: 'This step' })).toHaveAttribute('max', '276');
   await ready(page);
   await expect(page).toHaveTitle(/your map is ready/);
@@ -77,7 +79,7 @@ test('lost answers never send the file twice', async ({ page }) => {
 });
 
 test('when the network’s uploads are used up, it says so before anyone waits', async ({ page }) => {
-  await server(page, { left: 0 });
+  await server(page, { left: 0, by: 'network' });
   await page.goto('/upload');
   await pick(page, APP);
   await expect(page.getByText('No uploads are left on this network today.', { exact: false })).toBeVisible();
@@ -99,7 +101,7 @@ test('a failed analysis says why and what helps', async ({ page }) => {
   await server(page, { jobs: [{ status: 'failed', errorCode: 'timeout', error: 'This app exceeded the analysis time limit.', progress: { phase: 'native', message: 'call graph: 400/90000 functions' } }] });
   await page.goto(`/jobs/${ID}`);
   await expect(page.getByRole('heading', { name: 'This app took too long' })).toBeVisible();
-  await expect(page.getByText('Following which function calls which: 400 of 90,000', { exact: false })).toBeVisible();
+  await expect(page.getByText('Following which function calls which, 400 of 90,000', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Analyze it on your own computer' })).toBeVisible();
 });
 

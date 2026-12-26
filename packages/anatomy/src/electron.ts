@@ -218,7 +218,9 @@ function messages(all: Message[], b: MapBuilder, lane: Lane) {
   const unnamed = own.filter((c) => c.name === null);
   if (unnamed.length) {
     const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the code passes the name in a variable', family: 'gap' });
-    for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', alone: 'a message without a name', detail: acts(c), ids: c.ids, unresolved: true });
+    const byFile = new Map<string, Message[]>();
+    for (const c of unnamed) pushTo(byFile, whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', c);
+    for (const [file, found] of byFile) b.row(card, { id: found[0]!.id, label: file, alone: found.length === 1 ? 'a message without a name' : `${found.length} messages without a name`, detail: [...new Set(found.flatMap((c) => acts(c).split(', ')))].join(', '), ids: found.flatMap((c) => c.ids), unresolved: true });
   }
   const byOwner = new Map<string, Message[]>();
   for (const c of all) if (c.owner !== null) pushTo(byOwner, c.owner, c);
@@ -242,9 +244,15 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
     if (file) pushTo(byFile, file, h);
   }
   const addHandlers = (card: Card, list: NodeOf<'ipc-handler'>[]) => {
-    for (const h of [...list].sort((x, y) => startLine(x) - startLine(y))) {
+    // Without a name, two on one line of packed code can't be told apart. They share a row.
+    const rows = new Map<string, NodeOf<'ipc-handler'>[]>();
+    const labelOf = (h: NodeOf<'ipc-handler'>) => h.channel ?? `${h.operation}(${h.channelExpression ?? '…'})`;
+    for (const h of [...list].sort((x, y) => startLine(x) - startLine(y))) pushTo(rows, h.channel === null ? `${labelOf(h)} ${lineOf(h.evidence) ?? h.id}` : h.id, h);
+    for (const same of rows.values()) {
+      const h = same[0]!;
+      const line = lineOf(h.evidence);
       // On its card the message is what tells rows apart. From the message itself, the place is.
-      b.row(card, { id: h.id, label: h.channel ?? `${h.operation}(${h.channelExpression ?? '…'})`, alone: `${card.title}${lineOf(h.evidence) ?? ''}`, detail: lineOf(h.evidence), ids: [h.id], unresolved: h.channel === null });
+      b.row(card, { id: h.id, label: labelOf(h), alone: `${card.title}${line ?? ''}`, detail: same.length > 1 ? `${line}, ${same.length} times` : line, ids: same.map((x) => x.id), unresolved: h.channel === null });
     }
   };
   if (s.main) {
@@ -684,6 +692,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const windowIds = windows.map((w) => w.id);
   const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
   const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${file(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(file), 3)}`);
+  out.push(say`It’s made with Electron: web pages, plus a main process that can use the whole computer.`);
   if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(file), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
   if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);
 

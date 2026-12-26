@@ -1,7 +1,8 @@
 import type { Anatomy, Part, PartIndex, ProjectIndex } from '@rea-studio/anatomy';
 import { citedNodeIds } from '@rea-studio/ask/tools';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { downloadReport, reportSections } from '../../lib/report';
+import { useSay } from '../Say';
 import type { Workspace } from '../useWorkspace';
 import { Answer } from './Answer';
 
@@ -20,9 +21,14 @@ interface Props {
 export function Notebook({ ix, parts, anatomy, title, about, workspace, onPart, onCite }: Props) {
   const { records, change, recent, key, privateJob, remember, clearRecent } = workspace;
   const saved = recent.some((r) => r.key === key);
+  const say = useSay();
+  const heading = useRef<HTMLHeadingElement>(null);
+  /** The button that was pressed goes with what it removed, so the focus goes to the top of the list. */
+  const removed = (what: string) => { say(what); heading.current?.focus({ preventScroll: true }); };
   return (
     <div className="notebook">
-      <h2 className="panel__title">Notes</h2>
+      <h2 className="panel__title" tabIndex={-1} data-focus="" ref={heading}>Notes</h2>
+      {workspace.error && <p role="alert" className="notice notice--bad">{workspace.error}</p>}
       <p className="muted small">{privateJob ? 'Kept in this browser tab only, until you close it.' : 'Kept in this browser, on this device.'}</p>
 
       {records.bookmarks.length === 0 && records.answers.length === 0 && <p>Pick a part and choose <strong>Add a note</strong>, or keep an answer from Ask. They collect here.</p>}
@@ -35,7 +41,7 @@ export function Notebook({ ix, parts, anatomy, title, about, workspace, onPart, 
                 <li key={b.id}>
                   {part ? <button type="button" className="act code" onClick={() => onPart(b.id)}>{part.name}</button> : <span className="muted">A part this version of the app doesn’t have</span>}
                   {b.note && <p className="notes__text">{b.note}</p>}
-                  <button type="button" className="act small" onClick={() => change((r) => ({ ...r, bookmarks: r.bookmarks.filter((x) => x.id !== b.id) }))}>Remove</button>
+                  <button type="button" className="act small" onClick={() => { if (change((r) => ({ ...r, bookmarks: r.bookmarks.filter((x) => x.id !== b.id) }))) removed('Note removed'); }}>Remove</button>
                 </li>
               );
             })}
@@ -54,7 +60,7 @@ export function Notebook({ ix, parts, anatomy, title, about, workspace, onPart, 
                 <p className="muted small">{a.footnote}{a.truncated && ', cut short'}</p>
                 <div className="row">
                   {ids.length > 0 && <button type="button" className="btn btn--small" onClick={() => onCite(ids)}>Show on the map</button>}
-                  <button type="button" className="act small" onClick={() => change((r) => ({ ...r, answers: r.answers.filter((x) => x.question !== a.question || x.answer !== a.answer) }))}>Delete</button>
+                  <button type="button" className="act small" onClick={() => { if (change((r) => ({ ...r, answers: r.answers.filter((x) => x.question !== a.question || x.answer !== a.answer) }))) removed('Answer deleted'); }}>Delete</button>
                 </div>
               </details>
             );
@@ -101,10 +107,23 @@ export function NoteEditor({ workspace, part }: { workspace: Workspace; part: Pa
     else drafts.set(key, text);
     showDraft(text);
   };
+  const say = useSay();
+  const [failed, setFailed] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  /** The form goes away when it's done, so the focus goes to the button that opens it again. */
+  const finished = useRef(false);
+  useEffect(() => {
+    if (draft === null && finished.current) button.current?.focus();
+    finished.current = false;
+  }, [draft]);
+  const finish = () => {
+    finished.current = true;
+    setDraft(null);
+  };
   if (draft === null) {
     return (
       <>
-        <button type="button" className="btn btn--small" onClick={() => setDraft(saved?.note ?? '')}>{saved ? 'Edit note' : 'Add a note'}</button>
+        <button ref={button} type="button" className="btn btn--small" onClick={() => setDraft(saved?.note ?? '')}>{saved ? 'Edit note' : 'Add a note'}</button>
         {saved && <p className="notes__text part__note">{saved.note || 'Marked, with no note.'}</p>}
       </>
     );
@@ -112,14 +131,19 @@ export function NoteEditor({ workspace, part }: { workspace: Workspace; part: Pa
   return (
     <form className="note-form" onSubmit={(e) => {
       e.preventDefault();
-      if (workspace.change((r) => ({ ...r, bookmarks: [{ id, note: draft.trim() }, ...r.bookmarks.filter((b) => b.id !== id)] }))) setDraft(null);
+      const kept = workspace.change((r) => ({ ...r, bookmarks: [{ id, note: draft.trim() }, ...r.bookmarks.filter((b) => b.id !== id)] }));
+      setFailed(!kept);
+      if (!kept) return;
+      say('Note saved');
+      finish();
     }}>
       <label htmlFor="part-note">Your note</label>
       <textarea id="part-note" className="field" rows={3} maxLength={5000} value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus />
       <div className="row">
         <button type="submit" className="btn btn--main btn--small">Save note</button>
-        <button type="button" className="act small" onClick={() => setDraft(null)}>Cancel</button>
+        <button type="button" className="act small" onClick={finish}>Cancel</button>
       </div>
+      {failed && workspace.error && <p role="alert" className="notice notice--bad small">{workspace.error}</p>}
     </form>
   );
 }

@@ -231,9 +231,11 @@ export class UploadControl {
   async limits(identity?: string): Promise<UploadLimits> {
     await this.ready();
     const hosted = this.config.hostedLocal === true;
+    const counted = identity ? await uploadsLeft(this.redis, this.config.prefix, identity, hosted) : null;
     return {
-      perDay: identity ? uploadCeilings(hosted).networkDay : null,
-      left: identity ? await uploadsLeft(this.redis, this.config.prefix, identity, hosted) : null,
+      perDay: counted && uploadCeilings(hosted).networkDay,
+      left: counted && counted.left,
+      ...(counted ? { by: counted.by } : {}),
       siteKey: this.config.publicChallenge?.siteKey ?? null,
     };
   }

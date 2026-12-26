@@ -10,6 +10,6 @@ export function supportsRea(version) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && !supportsRea(process.versions.node)) {
-  console.error(`This needs Node.js 24.22.1 or newer, and you have ${process.versions.node}. (In the 22 line, 22.23.4 or newer works too.)\nGet it from https://nodejs.org, then run the command again.`);
+  console.error(`This needs Node.js 24 (24.22.1 or newer) or 26 (26.12.1 or newer), and you have ${process.versions.node}. In the 22 line, 22.23.4 or newer works too.\nGet it from https://nodejs.org, then run the command again.`);
   process.exit(1);
 }

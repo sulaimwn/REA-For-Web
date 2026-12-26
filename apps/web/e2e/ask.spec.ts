@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, details, idOf, ready, TINY } from './site';
+import { button, details, idOf, mapFile, onMap, ready, TINY, TINY_FILE } from './site';
 
 const ask = async (page: import('@playwright/test').Page, question: string) => {
   const input = page.getByLabel(/^(?:Follow-up question|Question)$/);
@@ -44,8 +44,8 @@ test('a free answer links its evidence, marks it on the map and can be kept', as
   await expect(page).toHaveURL(/cite=/);
   await button(page, 'Keep this answer').click();
   await page.reload();
-  await expect(page.getByText('Showing what the answer cites.')).toBeVisible();
-  await expect(page.getByTitle('notes:save', { exact: true }).first()).toHaveClass(/is-lit/);
+  await expect(page.getByText('Showing one part together.')).toBeVisible();
+  await expect(onMap(page, 'notes:save').first()).toHaveClass(/is-lit/);
   await page.getByRole('tab', { name: /^Notes/ }).click();
   await panel.getByText('Tell me how saving travels').click();
   await button(page, 'Delete').click();

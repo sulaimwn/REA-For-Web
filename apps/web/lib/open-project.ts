@@ -1,5 +1,5 @@
 // Reads a StudioProject JSON file chosen by the user. Runs in the browser only; the file is never uploaded.
-import { COVERAGE_STATUSES, FINDING_CATEGORIES, NODE_KINDS, RELATIONS, STUDIO_SCHEMA_VERSION, type StudioEdge, type StudioNode, type StudioProject } from '@rea-studio/schema';
+import { CONFIDENCE_LEVELS, COVERAGE_STATUSES, EVIDENCE_STATES, FINDING_CATEGORIES, NODE_KINDS, RELATIONS, STUDIO_SCHEMA_VERSION, type StudioEdge, type StudioNode, type StudioProject } from '@rea-studio/schema';
 
 /** Larger than any analysis we've measured (GitHub Desktop's project is 4.5 MB). */
 export const MAX_PROJECT_BYTES = 512 * 1024 * 1024;
@@ -52,7 +52,9 @@ const SHAPES: Record<StudioNode['kind'], Record<string, (v: unknown) => boolean>
 
 const point = (v: unknown) => object(v) && number(v['line']) && number(v['column']);
 const location = (v: unknown) => v === null || (object(v) && text(v['file']) && (v['kind'] !== 'source-range' || (point(v['start']) && point(v['end']))));
-const evidence = (v: unknown) => object(v) && text(v['state']) && text(v['confidence']) && text(v['extractor']) && location(v['location'] ?? null) && texts(v['limitations']);
+/** The page has a word and a look for each of these, and none for anything else. */
+const one = (known: readonly unknown[]) => (v: unknown) => known.includes(v);
+const evidence = (v: unknown) => object(v) && one(EVIDENCE_STATES)(v['state']) && one(CONFIDENCE_LEVELS)(v['confidence']) && text(v['extractor']) && location(v['location'] ?? null) && texts(v['limitations']);
 const origin = (v: unknown) => object(v) && text(v['source']);
 
 const goodNode = (n: unknown): n is StudioNode => object(n) && text(n['id']) && n['id'] !== '' && text(n['label']) && (NODE_KINDS as readonly unknown[]).includes(n['kind']) &&

@@ -1,4 +1,4 @@
-import { isUnlikelyEndpoint, TYPE_MEANING, whereOf, type Anatomy, type Part, type PartIndex, type PartLink, type SourceRange } from '@rea-studio/anatomy';
+import { capital, count, isUnlikelyEndpoint, ownerWords, purposeOf, TYPE_MEANING, whereOf, type Anatomy, type Card, type Part, type PartIndex, type PartLink, type ProjectIndex, type Row, type SourceRange } from '@rea-studio/anatomy';
 import type { Evidence } from '@rea-studio/schema';
 import { useContext, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
@@ -10,6 +10,7 @@ import { CodeAt, CodeContext } from './Code';
 
 interface Props {
   part: Part;
+  ix: ProjectIndex;
   parts: PartIndex;
   anatomy: Pick<Anatomy, 'paths' | 'places'>;
   appKind: string;
@@ -24,7 +25,7 @@ interface Props {
 }
 
 /** One part: what it is, where it sits in the flow, what it's joined to, and how REA knows. */
-export function PartDetails({ part, parts, anatomy, appKind, anchor = null, around, onPart, onAround, onClose, note }: Props) {
+export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, around, onPart, onAround, onClose, note }: Props) {
   const facts = factsOf(part, appKind);
   const ids = new Set(part.nodes.map((n) => n.id));
   const through = anatomy.paths.filter((p) => p.steps.some((s) => s.ids.some((id) => ids.has(id))));
@@ -37,6 +38,8 @@ export function PartDetails({ part, parts, anatomy, appKind, anchor = null, arou
   const out = parts.outgoing.get(part.id) ?? [];
   const evidence = part.nodes.flatMap((n) => n.evidence);
   const meaning = TYPE_MEANING[part.type];
+  const purpose = part.nodes.map((n) => purposeOf(ix, n)).find((x) => x !== null);
+  const owner = ownerWords(ix, part);
   const find = useContext(CodeContext);
   const follows = paths.length > 0 && paths.length <= 3;
   // A file's record covers the whole file, which says nothing that its name doesn't.
@@ -46,16 +49,16 @@ export function PartDetails({ part, parts, anatomy, appKind, anchor = null, arou
     <article className="part" aria-label={part.name}>
       <div className="part__kind">
         <Shape family={part.family} />
-        <span>{part.type}{part.owner && <> from {part.owner}</>}</span>
+        <span>{part.type}{owner && `, ${owner}`}</span>
         <button type="button" className="act part__close" onClick={onClose}>Close</button>
       </div>
-      <h2 className="part__name code"><Name>{own.length ? `${part.name}.${member}()` : part.name}</Name></h2>
+      <h2 className="part__name code" tabIndex={-1} data-focus=""><Name>{own.length ? `${part.name}.${member}()` : part.name}</Name></h2>
       {part.where && <p className="part__where code"><Name>{part.where}</Name></p>}
-      {meaning && <p className="part__meaning">{meaning}</p>}
+      {(meaning || purpose) && <p className="part__meaning">{[meaning, purpose].filter(Boolean).join(' ')}</p>}
       {guess?.source === 'studio-heuristic' && <p className="notice small">This is this site’s own guess, not something REA reported. {guess.basis}</p>}
       <div className="part__actions">
         {(into.length > 0 || out.length > 0) && (
-          <button type="button" className="btn btn--small" aria-pressed={around} onClick={() => onAround(!around)}>{around ? 'Back to the whole app' : 'Show what’s around it'}</button>
+          <button type="button" className="btn btn--small" onClick={() => onAround(!around)}>{around ? 'Back to the whole app' : 'Show what’s around it'}</button>
         )}
         {note}
       </div>
@@ -99,6 +102,35 @@ export function PartDetails({ part, parts, anatomy, appKind, anchor = null, arou
   );
 }
 
+/** A row that stands for several parts, such as "start a part by its name": all of them, to pick from. */
+export function GroupDetails({ row, found, onPart, onClose }: { row: Row | Card; found: Part[]; onPart: (id: string) => void; onClose: () => void }) {
+  const [shown, setShown] = useState(60);
+  const name = 'label' in row ? row.label : row.title;
+  return (
+    <article className="part" aria-label={name}>
+      <div className="part__kind">
+        <span>{capital(count(found.length, 'part'))} on one row</span>
+        <button type="button" className="act part__close" onClick={onClose}>Close</button>
+      </div>
+      <h2 className={`part__name${row.code ? ' code' : ''}`} tabIndex={-1} data-focus="">{row.code ? <Name>{name}</Name> : name}</h2>
+      <div className="links">
+        <ul>
+          {found.slice(0, shown).map((p) => (
+            <li key={p.id}>
+              <button type="button" className="links__item" onClick={() => onPart(p.id)}>
+                <Shape family={p.family} />
+                <span className="links__name code"><Name>{p.name}</Name></span>
+                <span className="links__type">{p.type}{p.where && <> in <span className="code"><Name>{p.where}</Name></span></>}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {found.length > shown && <button type="button" className="act small" onClick={() => setShown(shown + 200)}>Show {Math.min(200, found.length - shown)} more</button>}
+      </div>
+    </article>
+  );
+}
+
 const placeKey = (at: SourceRange) => `${at.file}:${at.start.line}:${at.start.column}`;
 /** One of several records that start at the same place: the longest, which shows the most. */
 function distinct(places: SourceRange[]): SourceRange[] {
@@ -138,9 +170,9 @@ function LinkGroup({ words, group, side, parts, onPart }: { words: string; group
           return (
             <li key={other.id}>
               <button type="button" className="links__item" onClick={() => onPart(other.id)}>
-                <span className={`sample sample--${link.certainty}`} title={CERTAINTY[link.certainty]} />
+                <span className={`sample sample--${link.certainty}`} aria-hidden="true" />
                 <span className="links__name code"><Name>{other.name}</Name></span>
-                <span className="links__type">{other.type}{link.edges.length > 1 && ` ×${link.edges.length}`}{isUnlikelyEndpoint(other.nodes[0]!) && ', unlikely'}</span>
+                <span className="links__type">{other.type}{link.edges.length > 1 && ` ×${link.edges.length}`}{isUnlikelyEndpoint(other.nodes[0]!) && ', unlikely'}{link.certainty === 'heuristic' && ', this site’s guess'}{link.certainty === 'inferred' && <span className="sr-only">, worked out by REA</span>}</span>
                 {at && <span className="links__where code">{at.slice(at.lastIndexOf('/') + 1)}</span>}
               </button>
             </li>
@@ -157,7 +189,6 @@ function LinkGroup({ words, group, side, parts, onPart }: { words: string; group
   );
 }
 
-export const CERTAINTY = { observed: 'Seen in the code', inferred: 'Worked out by REA', heuristic: 'This site’s guess' } as const;
 const STATE: Record<Evidence['state'], string> = { observed: 'Seen in the app', inferred: 'Worked out from the app', unavailable: 'Not available' };
 const CONFIDENCE: Record<Evidence['confidence'], string> = { exact: 'exact', high: 'high confidence', medium: 'medium confidence', low: 'low confidence', unknown: 'confidence not graded' };
 
@@ -170,7 +201,7 @@ function EvidenceList({ records }: { records: Evidence[] }) {
         {records.slice(0, shown).map((e, i) => {
           const loc = e.location;
           return (
-            <li key={i} className={`evidence__item evidence__item--${e.state}`}>
+            <li key={i} className="evidence__item">
               <p>{STATE[e.state]}{loc && <> at <span className="code">{loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}` : loc.file}</span></>}</p>
               <p className="muted small">{CONFIDENCE[e.confidence]}, from <span className="code">{e.extractor}</span></p>
               {e.limitations.length > 0 && (
@@ -183,7 +214,7 @@ function EvidenceList({ records }: { records: Evidence[] }) {
           );
         })}
       </ul>
-      {shown < records.length && <button type="button" className="act small" onClick={() => setShown(shown + 20)}>Show {Math.min(20, records.length - shown)} more of {records.length - shown}</button>}
+      {shown < records.length && <button type="button" className="act small" onClick={() => setShown(shown + 20)}>Show {records.length - shown > 20 ? `20 more of ${(records.length - shown).toLocaleString('en-US')}` : `${records.length - shown} more`}</button>}
     </>
   );
 }

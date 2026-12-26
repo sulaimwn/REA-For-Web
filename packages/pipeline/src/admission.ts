@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { Redis } from 'ioredis';
 import type { Queue } from 'bullmq';
-import { PipelineError, SIGNED_UPLOAD_SECONDS, UPLOAD_TTL_SECONDS } from './contracts.js';
+import { PipelineError, SIGNED_UPLOAD_SECONDS, UPLOAD_TTL_SECONDS, type UploadLimits } from './contracts.js';
 
 export const UPLOAD_BUSY_MESSAGE = 'Upload queue is busy. Try again later.';
 export const MAX_PENDING_UPLOADS = 20;
@@ -18,13 +18,17 @@ function counters(prefix: string, identity: string) {
   };
 }
 
-/** How many uploads a network can still start now. Only reads, so a page can say so before anyone waits for a file. */
-export async function uploadsLeft(redis: Redis, prefix: string, identity: string, hosted: boolean): Promise<number> {
+/** How many uploads a network can still start now, and which count that's by. Only reads, so a page can say so before anyone waits for a file. */
+export async function uploadsLeft(redis: Redis, prefix: string, identity: string, hosted: boolean): Promise<{ left: number; by: NonNullable<UploadLimits['by']> }> {
   const max = uploadCeilings(hosted);
   const keys = counters(prefix, identity);
   const names = ['networkHour', 'networkDay', 'day', 'month'] as const;
+  const by = { networkHour: 'hour', networkDay: 'network', day: 'site', month: 'month' } as const;
   const used = await redis.mget(names.map((n) => keys[n]));
-  return Math.max(0, Math.min(...names.map((n, i) => max[n] - Number(used[i] ?? 0))));
+  const left = names.map((n, i) => ({ left: Math.max(0, max[n] - Number(used[i] ?? 0)), by: by[n] }));
+  // When two are equally low, the one that lasts longest: an hour's wait doesn't help someone whose day is used up.
+  const LASTING = ['month', 'network', 'site', 'hour'];
+  return left.sort((a, b) => a.left - b.left || LASTING.indexOf(a.by) - LASTING.indexOf(b.by))[0]!;
 }
 
 /** Called only with the dedicated proxy's overwritten socket-peer header. */

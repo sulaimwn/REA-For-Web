@@ -95,6 +95,10 @@
 .found h2 { margin: 0; font-size: 23px; }
 .found p { margin-top: 4px; }
 .found--warn, .found--stop { border-color: var(--warn); }
+.upload:focus { outline: none; }
+.upload__folder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.upload__files { max-height: 300px; margin: 8px 0; padding: 8px 12px; overflow: auto; background: var(--wash); border-radius: var(--radius); font-size: 14.5px; overflow-wrap: anywhere; }
+.found details { margin-top: 6px; }
 .upload__name { margin-top: 10px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .upload__problem { margin-top: 18px; }
 .upload__limits { margin-top: 14px; color: var(--ink-3); font-size: 15.5px; }

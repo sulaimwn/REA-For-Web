@@ -22,7 +22,7 @@ describe('the overview', () => {
 
   it('tells the app in plain words, with links ready to copy', () => {
     const text = read(tiny);
-    assert.match(text, /^tiny-electron 1\.0\.0 is a desktop app built with Electron/u);
+    assert.match(text, /^tiny-electron 1\.0\.0 is a desktop app\..*\n\nSUMMARY\n- It’s made with Electron: web pages, plus a main process that can use the whole computer\./u);
     assert.match(text, /It starts in \[main\.js\]\(node:n\d+\)/u);
     assert.match(text, /notesApi\.save\(\): .*calls.*→.*sends.*→.*answers/u);
     assert.ok(!/jag_node_[0-9a-f]{64}/u.test(text), 'long ids waste a small model’s room');

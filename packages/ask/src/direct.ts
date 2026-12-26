@@ -1,6 +1,6 @@
 // Questions the map can answer by itself: instantly, always with evidence, and without spending anyone's
 // allowance. Anything it can't answer exactly goes to the model.
-import { importPurposes, isUnlikelyEndpoint, knownPurpose, memberPurpose, nodesOf, plainText, PURPOSES, whereOf, type Anatomy, type MemberPurpose, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
+import { importPurposes, isUnlikelyEndpoint, knownPurpose, memberPurpose, nodesOf, permissionMeaning, plainText, PURPOSES, upTo, whereOf, type Anatomy, type MemberPurpose, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
 import type { Evidence, StudioNode } from '@rea-studio/schema';
 import { cleanLabel } from './brief.js';
 import type { AppIndex } from './tools.js';
@@ -126,14 +126,53 @@ function reaching(app: AppIndex, wanted: Purpose[]): string | null {
   return `${lines.join('\n')}\n\nThis is judged by the names of the functions they borrow. A program can also look functions up while it runs, which wouldn’t show here.${partly(app)}`;
 }
 
+/** What each permission means, in the words the map uses, and what in the app plainly goes with it. */
+function permissions(app: AppIndex): string | null {
+  const { ix, parts } = app;
+  const asked = nodesOf(ix, 'android-permission').map((n) => ({ n, m: permissionMeaning(n.name) }));
+  if (!asked.length) return null;
+  const connects = app.anatomy.lanes.flatMap((l) => l.cards).find((c) => c.id === 'network')?.rows.flatMap((r) => r.ids).map((id) => ix.byId.get(id)!) ?? [];
+  const woken = nodesOf(ix, 'android-component').filter((c) => c.intentActions.includes('android.intent.action.BOOT_COMPLETED'));
+  const goesWith = (name: string): string => {
+    const [ids, says] = name === 'android.permission.INTERNET' ? [connects, 'its code connects with'] : name === 'android.permission.RECEIVE_BOOT_COMPLETED' ? [woken, 'the phone starts'] : [[], ''];
+    const named = [...new Set((ids as StudioNode[]).map((n) => partLink(parts.partOf.get(n.id)!)))];
+    return named.length ? `: ${says} ${all(named.slice(0, 3))}` : '';
+  };
+  const line = ({ n, m }: (typeof asked)[number]) => `- ${link(m?.label ?? n.name, n.id)}${upTo(n.maxSdkVersion) ? `, ${upTo(n.maxSdkVersion)}` : ''}${goesWith(n.name)}`;
+  const group = (title: string, found: typeof asked) => (found.length ? `**${title}**\n${capped(found.map(line), 14)}` : '');
+  return [
+    group('Android asks the user before the app gets these:', asked.filter((p) => p.m?.sensitive && !p.m.reserved)),
+    group('These are granted without asking:', asked.filter((p) => p.m && !p.m.sensitive && !p.m.reserved)),
+    group('Only apps from the phone’s maker get these:', asked.filter((p) => p.m?.reserved)),
+    group('This site doesn’t know these:', asked.filter((p) => !p.m)),
+    'A permission says what the app may do, not what it does with it. Libraries inside an app often ask for some of their own.',
+  ].filter(Boolean).join('\n\n');
+}
+
+function libraries(app: AppIndex): string | null {
+  const found = nodesOf(app.ix, 'external-module');
+  if (!found.length) return null;
+  return `REA recognised ${found.length === 1 ? 'one library' : `${found.length} libraries`} in the page’s scripts:\n\n${capped(usedBy(app, found, (n) => (n.kind === 'external-module' ? n.specifier : '')), 12)}\n\nMany libraries leave no name behind once a page is packed, so there may be more.${partly(app)}`;
+}
+
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
+/** `path`: the answer retells this path, so the map can follow it. */
+export interface DirectAnswer { answer: string; path?: string }
+
 /** An exact answer from the map, as Markdown with links to parts, or null. */
-export function directAnswer(app: AppIndex, question: string): string | null {
+export function directAnswer(app: AppIndex, question: string): DirectAnswer | null {
   const q = question.trim();
+  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What does ${p.title} do?`)) ?? askedMessage(app, q);
+  if (path) return { answer: followed(app, path), path: path.id };
+  const answer = fromTheMap(app, q);
+  return answer === null ? null : { answer };
+}
+
+function fromTheMap(app: AppIndex, q: string): string | null {
   if (same(q, 'How is this app put together?')) return overview(app);
-  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What does ${p.title} do?`));
-  if (path) return followed(app, path);
+  if (same(q, 'Why might it need the permissions it asks for?')) return permissions(app);
+  if (same(q, 'Which libraries is this page built with?')) return libraries(app);
   if (same(q, 'Which servers does it mention, and from which code?')) return servers(app);
   if (same(q, 'What does it store, and which code writes it?')) return stored(app);
   if (same(q, 'How are its windows set up?')) return windows(app);
@@ -145,14 +184,14 @@ export function directAnswer(app: AppIndex, question: string): string | null {
     const purpose = knownPurpose(name);
     if (purpose) return `${link(name, addon.id)} is probably for ${purpose}, judging by its name. It’s a native add-on: compiled code that the app’s JavaScript loads. REA doesn’t look inside those.`;
   }
-  return messageAnswer(app, q);
+  return null;
 }
 
 /**
  * "Which file handles notes:save?" A question that only asks where a named message is sent or answered, when the
  * map has exactly one answer. Questions about what the code does with it still go to the model.
  */
-function messageAnswer(app: AppIndex, question: string): string | null {
+function askedMessage(app: AppIndex, question: string): Path | null {
   const { ix, anatomy } = app;
   if (ix.project.target.appKind !== 'electron') return null;
   const lookup = /\b(?:which|what)\s+(?:(?:ipc|source|main|process|main-process)\s+)*(?:channel|message|file|handler)\b/iu;
@@ -166,8 +205,7 @@ function messageAnswer(app: AppIndex, question: string): string | null {
   });
   const paths = named.length ? anatomy.paths.filter((p) => p.steps.some((s) => s.ids.some((id) => named.some((c) => c.id === id)))) : viaMember;
   const answered = paths.filter((p) => p.steps.some((s) => / answers /u.test(plainText(s.text))));
-  if (named.length > 1 || answered.length !== 1) return null;
-  return followed(app, answered[0]!);
+  return named.length > 1 || answered.length !== 1 ? null : answered[0]!;
 }
 
 export type { Anatomy };

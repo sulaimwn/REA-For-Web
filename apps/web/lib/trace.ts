@@ -37,12 +37,15 @@ export function light(anchors: Iterable<string>, lanes: readonly Lane[], wires: 
 }
 
 /** Every place a path passes on the map. */
+export const placesOn = (path: Path) => [...spots(path), ...path.steps.flatMap((s) => (s.file ? [s.file] : []))];
+
+/** The places a path goes to and from. */
 export const spots = (path: Path) => path.steps.flatMap((s) => [s.from, s.at]).filter((id): id is string => id !== null);
 
-/** Following a path lights every place it passes and the wires between them. */
+/** Following a path lights every place it passes, the files its code is in, and the wires it runs along. */
 export function lightPath(path: Path, lanes: readonly Lane[], wires: readonly Wire[]): Light {
   const along = new Set(hopsOf(path, lanes, wires).flatMap((h) => (h.wire ? [h.wire] : [])));
-  return { anchors: new Set(spots(path)), wires: along };
+  return { anchors: new Set(placesOn(path)), wires: along };
 }
 
 export interface Hop {
@@ -82,7 +85,9 @@ export function lightFrom(anchor: string, lanes: readonly Lane[], wires: readonl
     const starts = from.some((id) => mine.has(id));
     if (!starts && !to.some((id) => mine.has(id))) continue;
     on.add(w.id);
-    for (const id of starts ? to : from) anchors.add(id);
+    // A line to a card stands for some of its rows. Those are what it's joined to, not the rest of the card.
+    const [card, ...rows] = starts ? to : from;
+    for (const id of rows.length ? rows : [card!]) anchors.add(id);
     for (const id of starts ? from : to) if (mine.has(id)) anchors.add(id);
   }
   for (const id of light(anchors, lanes, wires).wires) on.add(id);

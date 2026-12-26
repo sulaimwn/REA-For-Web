@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { button, demos, details, fits, noErrors, onMap, ready, TINY, tiny, TINY_FILE } from './site';
+import { button, demos, details, fits, mapFile, noErrors, onMap, ready, TINY, tiny, TINY_FILE } from './site';
 
 for (const demo of demos) {
   test(`${demo.slug} opens, with its summary, its map and nothing broken`, async ({ page }) => {
@@ -136,7 +136,7 @@ test('a map from this computer stays off the address bar, and Back still works',
   const sent: string[] = [];
   page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
   await page.goto('/open');
-  await page.getByLabel('Choose a map file').setInputFiles(TINY_FILE);
+  await mapFile(page).setInputFiles(TINY_FILE);
   await ready(page);
   await onMap(page, 'window.notesApi').click();
   await expect(details(page).locator('.part__name')).toHaveText('window.notesApi');
@@ -152,7 +152,7 @@ test('the file REA’s own command writes opens as a map, without leaving the br
   page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
   await page.goto('/open');
   const result = readFileSync('../../fixtures/samples/tiny-electron.asar.rea-7.2.0.json', 'utf8');
-  await page.getByLabel('Choose a map file').setInputFiles({ name: 'my-app.rea.json', mimeType: 'application/json', buffer: Buffer.from(`{"evidence_format":2,"records":[${result}]}`) });
+  await mapFile(page).setInputFiles({ name: 'my-app.rea.json', mimeType: 'application/json', buffer: Buffer.from(`{"evidence_format":2,"records":[${result}]}`) });
   await ready(page);
   await expect(page.getByRole('heading', { level: 1, name: 'tiny-electron' })).toBeVisible();
   await expect(button(page, 'notesApi.save()')).toBeVisible();
@@ -163,12 +163,12 @@ test('the file REA’s own command writes opens as a map, without leaving the br
   await button(page, 'Open another').click();
   const map = { name: 'my-app.rea.json', mimeType: 'application/json', buffer: Buffer.from(result) };
   const app = { name: 'app.asar', mimeType: 'application/octet-stream', buffer: readFileSync('../../fixtures/sample-apps/tiny-electron.asar') };
-  await page.getByLabel('Choose a map file').setInputFiles([app, map]);
+  await mapFile(page).setInputFiles([app, map]);
   await ready(page);
   await button(page, 'notesApi.save()').click();
   await expect(details(page).locator('.source').last()).toContainText('fs.writeFileSync(file(), JSON.stringify(notes));');
   await button(page, 'Open another').click();
-  await page.getByLabel('Choose a map file').setInputFiles([app]);
+  await mapFile(page).setInputFiles([app]);
   await expect(page.getByRole('alert').filter({ hasText: 'app.asar is the app itself. Make its map first' })).toBeVisible();
   expect(sent).toEqual([]);
 });
@@ -227,10 +227,10 @@ test('notes on an uploaded app leave nothing behind in the browser', async ({ pa
 test('the front page’s map follows what you pick, and its examples lead to maps', async ({ page }) => {
   const clean = noErrors(page);
   await page.goto('/');
-  await button(page, 'Quit the app').click();
-  await expect(button(page, 'Quit the app')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.hero-map__steps')).toContainText('app:quit');
-  await expect(page.locator('.hero-map__steps .source').last()).toContainText("ipcMain.on('app:quit', () => app.quit());");
+  await button(page, 'reads the list again').click();
+  await expect(button(page, 'reads the list again')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.hero-map__steps')).toContainText('notes:list');
+  await expect(page.locator('.hero-map__steps .source').last()).toContainText('fs.readFileSync');
   await page.getByRole('link', { name: /^GitHub Desktop/ }).click();
   await expect(page).toHaveURL(/\/explore\/github-desktop$/);
   await ready(page);

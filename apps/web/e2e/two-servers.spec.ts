@@ -2,13 +2,13 @@
 // REA_UPLOAD_ORIGIN, as on Cloudflare. The upload server is played by the test; nothing here may reach the real one.
 import { expect, test, type Page } from '@playwright/test';
 import { asar, UNPACKED } from '../tests/apps';
-import { button, noErrors, ready, tiny } from './site';
+import { appFile, button, noErrors, ready, tiny } from './site';
 
 const UPLOADS = 'https://uploads.reaforweb.com';
 const ID = '22222222-2222-4222-8222-222222222222';
 const PACKAGE = '{"name":"notes","main":"main.js"}';
 const APP = { name: 'app.asar', mimeType: '', buffer: asar({ 'package.json': PACKAGE, 'main.js': 'require("electron")' }) };
-const pick = (page: Page) => page.getByLabel('Choose an app’s file').setInputFiles(APP);
+const pick = (page: Page) => appFile(page).setInputFiles(APP);
 test.use({ baseURL: 'http://127.0.0.1:3218' });
 test.beforeEach(async ({ context }) => { await context.route(`${UPLOADS}/**`, (r) => r.abort()); });
 
@@ -42,11 +42,12 @@ test('a file goes straight to the upload server, and its map comes back from the
 test('an upload server that doesn’t take files from here yet is handed the visitor, with the right file', async ({ page }) => {
   // An older release answers without letting this site read it, which the browser reports as a failed request.
   await page.goto('/upload');
+  await expect(page.getByText('files are sent from another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
   await pick(page);
   await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
-  const go = page.getByRole('link', { name: 'Go to the upload page' });
+  const go = page.getByRole('link', { name: 'Continue on uploads.reaforweb.com' });
   await expect(go).toHaveAttribute('href', `${UPLOADS}/upload?here`);
-  await expect(page.getByText('pick the same file there', { exact: false })).toBeVisible();
+  await expect(page.getByText('Pick the same one again on the next page.', { exact: false })).toBeVisible();
   await expect(button(page, 'Upload and map it')).toHaveCount(0);
 });
 

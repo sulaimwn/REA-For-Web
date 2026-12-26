@@ -1,6 +1,6 @@
 // What REA recorded about a part, as label and value pairs in plain words.
 import type { Part } from '@rea-studio/anatomy';
-import { isNodeBuiltin, upTo } from '@rea-studio/anatomy';
+import { bridgeFunctions, isNodeBuiltin, upTo } from '@rea-studio/anatomy';
 import type { StudioNode } from '@rea-studio/schema';
 
 export type Fact = [label: string, value: string];
@@ -18,6 +18,28 @@ const VARIANTS: Record<string, string> = {
 const ROLES: Record<string, string> = {
   'os-default-client': 'asks the system to open such links with this app', handler: 'answers them itself, for its own pages', interceptor: 'steps in for addresses that already exist', 'privileged-scheme': 'gives them extra rights in its pages',
 };
+/** What a window's settings do, for whoever hasn't met them. */
+const SETTINGS: Record<string, [on: string, off: string]> = {
+  contextIsolation: ['the page’s own code can’t touch the preload script', 'the page’s own code can reach what the preload script uses'],
+  nodeIntegration: ['the page’s code can use Node.js, and with it files and programs', 'the page’s code can’t use Node.js directly'],
+  nodeIntegrationInWorker: ['background workers can use Node.js', 'background workers can’t use Node.js'],
+  nodeIntegrationInSubFrames: ['pages inside the page can use Node.js or the preload script too', 'pages inside the page don’t get Node.js'],
+  sandbox: ['the page runs shut off from the rest of the computer', 'the page isn’t shut off from the rest of the computer'],
+  webSecurity: ['the usual rules between websites apply', 'the page may read data from other sites'],
+  allowRunningInsecureContent: ['a secure page may load code over plain http', 'a secure page can’t load code over plain http'],
+  webviewTag: ['pages may show other sites inside themselves', 'pages can’t show other sites inside themselves'],
+  javascript: ['pages may run code', 'pages can’t run code'],
+  devTools: ['the developer tools can be opened', 'the developer tools can’t be opened'],
+  backgroundThrottling: ['the page slows down when it’s out of sight', 'the page keeps full speed when it’s out of sight'],
+  spellcheck: ['spelling is checked', 'spelling isn’t checked'],
+  enableRemoteModule: ['the page can use the main process’s objects directly', 'the page can’t use the main process’s objects directly'],
+  experimentalFeatures: ['unfinished browser features are on', 'unfinished browser features are off'],
+  offscreen: ['the page is drawn without being shown', 'the page is drawn on screen'],
+};
+const setting = (name: string, on: boolean) => {
+  const says = Object.hasOwn(SETTINGS, name) ? SETTINGS[name]![on ? 0 : 1] : null;
+  return `${on ? 'on' : 'off'}${says ? `: ${says}` : ''}`;
+};
 const SENDS: Record<string, string> = { invoke: 'sends it and waits for an answer', send: 'sends it', 'send-sync': 'sends it and blocks until answered', on: 'listens for it', handle: 'answers it' };
 
 type Loose = [label: string, value: string | number | null | undefined];
@@ -27,9 +49,9 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'process':
       return [['File', n.path], ['Written as', n.declaredPath === n.path ? null : n.declaredPath], ['Found because', FOUND_BY[n.mechanism] ?? n.mechanism.replace(/^call:/u, 'code calls ')]];
     case 'window':
-      return [['Opened in', n.sourcePath], ['Preload script', n.preloadPath ?? 'none found'], ...n.webPreferences.filter((w) => w.name !== 'preload').map((w): Loose => [w.name, w.value === null ? w.expression ?? w.status : typeof w.value === 'boolean' ? (w.value ? 'on' : 'off') : String(w.value)])];
+      return [['Opened in', n.sourcePath], ['Preload script', n.preloadPath ?? 'none found'], ...n.webPreferences.filter((w) => w.name !== 'preload').map((w): Loose => [w.name, w.value === null ? w.expression ?? w.status : typeof w.value === 'boolean' ? setting(w.name, w.value) : String(w.value)])];
     case 'bridge-api':
-      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', n.members.map((m) => `${m}()`).join(', ') || 'functions REA couldn’t read'], ['Not resolved', n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
+      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', bridgeFunctions(n).map((m) => `${m}()`).join(', ') || 'functions REA couldn’t read'], ['Not resolved', n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
     case 'ipc-channel':
       return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', (u.variant && VARIANTS[u.variant]) ?? SENDS[u.operation] ?? u.operation])];
     case 'ipc-handler':

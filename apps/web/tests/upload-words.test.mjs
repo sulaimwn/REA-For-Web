@@ -11,15 +11,15 @@ describe('what the analysis is doing', () => {
   const cases = [
     ['analyze_javascript_application', 'Inventorying and parsing application artifacts', 'Listing the app’s files'],
     ['parse_javascript_sources', 'Processing 276 selected application files', 'Reading the code'],
-    ['parse_javascript_source', 'Parsing and projecting main.js (2/276)', 'Reading the code: file 2 of 276', [2, 276]],
-    ['process_javascript_artifact_metadata', 'Processing metadata for package.json (1/276)', 'Reading the code: file 1 of 276', [1, 276]],
+    ['parse_javascript_source', 'Parsing and projecting main.js (2/276)', 'Reading the code', [2, 276, 'file 2 of 276']],
+    ['process_javascript_artifact_metadata', 'Processing metadata for package.json (1/276)', 'Reading the code', [1, 276, 'file 1 of 276']],
     ['javascript_worker_parse', 'JavaScript worker parse: main.js', null],
     ['build_electron_application_graph', 'Constructing application and Electron boundary relationships', 'Working out how the parts connect'],
     ['hash_javascript_application_evidence', 'Hashing the complete application analysis Evidence', 'Checking the evidence and saving the map'],
     ['inspect', 'Reading the program\'s headers', 'Finding out what kind of program this is'],
     ['managed', 'Reading .NET metadata: types, methods, calls and native imports', 'Reading its classes, methods and calls'],
     ['native', 'Native program: Ghidra is importing and analyzing it', 'Taking the machine code apart. This is the longest step'],
-    ['native', 'call graph: 200/1667 functions', 'Following which function calls which: 200 of 1,667', [200, 1667]],
+    ['native', 'call graph: 200/1667 functions', 'Following which function calls which', [200, 1667, '200 of 1,667']],
     ['android', 'JADX is decompiling the app', 'Turning the app back into readable code'],
     ['android', 'decompiling methods of 500 classes', 'Reading the code of 500 classes. This is the longest step'],
     ['android', 'A method body is unavailable; preserving a partial map with an explicit gap', null],
@@ -30,7 +30,7 @@ describe('what the analysis is doing', () => {
     it(message, () => {
       const now = doing({ phase, message });
       assert.equal(now?.words ?? null, words);
-      assert.deepEqual(count ? [now.done, now.of] : [], count ?? []);
+      assert.deepEqual(now?.count ? [now.done, now.of, now.count] : [], count ?? []);
     });
   }
   it('says nothing about nothing', () => assert.equal(doing(undefined), null));
@@ -77,7 +77,8 @@ describe('how many uploads are left', () => {
 
   it('is read carefully: a server that doesn’t answer in our terms can’t take uploads from here', async () => {
     assert.deepEqual(await ask(Response.json({ perDay: 3, left: 2, siteKey: null })), { perDay: 3, left: 2, siteKey: null });
-    assert.deepEqual(await ask(Response.json({ perDay: 'many', left: Infinity, siteKey: 5 })), { perDay: null, left: null, siteKey: null });
+    assert.deepEqual(await ask(Response.json({ perDay: 3, left: 0, by: 'month', siteKey: null })), { perDay: 3, left: 0, by: 'month', siteKey: null });
+    assert.deepEqual(await ask(Response.json({ perDay: 'many', left: Infinity, by: 'magic', siteKey: 5 })), { perDay: null, left: null, siteKey: null });
     assert.equal(await ask(Response.json({}, { status: 405 })), null);
     assert.equal(await ask(new Response('<html>')), null);
     assert.equal(await ask(new TypeError('Failed to fetch')), null, 'what the browser says when the server shares nothing');
@@ -86,7 +87,14 @@ describe('how many uploads are left', () => {
     assert.equal(limitWords({ perDay: null, left: null, siteKey: null }), null);
     assert.match(limitWords({ perDay: 3, left: 3, siteKey: null }), /3 uploads a day, and none are used yet/u);
     assert.match(limitWords({ perDay: 3, left: 1, siteKey: null }), /one is left/u);
-    assert.match(limitWords({ perDay: 3, left: 0, siteKey: null }), /No uploads are left.*come back at \d/u);
+    assert.match(limitWords({ perDay: 3, left: 0, siteKey: null }), /No uploads are left for now\..*At \d+:00.* the day starts over\.$/u);
+    assert.match(limitWords({ perDay: 3, left: 0, by: 'network', siteKey: null }), /on this network today\..*the day starts over\.$/u);
+    assert.match(limitWords({ perDay: 3, left: 0, by: 'hour', siteKey: null }), /in one hour\. Try again a little later\.$/u);
+    assert.match(limitWords({ perDay: 3, left: 0, by: 'site', siteKey: null }), /^The site has taken all the uploads it can today\./u);
+    const month = limitWords({ perDay: 3, left: 0, by: 'month', siteKey: null });
+    assert.match(month, /this month/u);
+    assert.doesNotMatch(month, /the day starts over|network/u, 'tomorrow would not help');
+    assert.match(limitWords({ perDay: 3, left: 1, by: 'site', siteKey: null }), /^The site can take one more upload today\./u);
   });
 });
 

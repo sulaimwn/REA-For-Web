@@ -1,4 +1,4 @@
-import type { Part, PartIndex } from '@rea-studio/anatomy';
+import { isUnlikelyEndpoint, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { findParts, indexParts, listable } from '../../lib/find';
 import { Shape } from '../Shape';
@@ -7,14 +7,14 @@ export interface Action { name: string; run: () => void }
 const SHOWN = 40;
 
 /** Jump to any part or action from the keyboard: Ctrl K, or ⌘ K on a Mac. */
-export function Finder({ parts, actions, onPart }: { parts: PartIndex; actions: Action[]; onPart: (id: string) => void }) {
+export function Finder({ ix, parts, actions, onPart }: { ix: ProjectIndex; parts: PartIndex; actions: Action[]; onPart: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
   const [mac, setMac] = useState(false);
-  const index = useMemo(() => (open ? indexParts(listable(parts)) : []), [open, parts]);
+  const index = useMemo(() => (open ? indexParts(listable(parts), ix) : []), [open, parts, ix]);
   const found = useMemo(() => findParts(index, query), [index, query]);
   const q = query.trim().toLowerCase();
   const options: ({ part: Part } | { action: Action })[] = [
@@ -77,12 +77,12 @@ export function Finder({ parts, actions, onPart }: { parts: PartIndex; actions: 
           {options.map((o, i) => (
             <li key={'part' in o ? o.part.id : o.action.name} id={`${list}-${i}`} role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(i)}>
               {'part' in o ? (
-                <><Shape family={o.part.family} /><span className="finder__name code">{o.part.name}</span><span className="finder__type">{o.part.type}{o.part.where && <span className="code"> {o.part.where}</span>}</span></>
+                <><Shape family={o.part.family} /><span className="finder__name code">{o.part.name}</span><span className="finder__type">{o.part.type}{isUnlikelyEndpoint(o.part.nodes[0]!) && ', unlikely'}{o.part.where && <span className="code"> {o.part.where}</span>}</span></>
               ) : <span className="finder__action">{o.action.name}</span>}
             </li>
           ))}
         </ul>
-        <p className="finder__foot">{options.length === 0 ? 'Nothing matches. Try fewer words, or part of a file name.' : found.length > SHOWN ? `The first ${SHOWN} of ${found.length.toLocaleString('en-US')}. Everything lists them all.` : 'Arrow keys to move, Enter to open'}</p>
+        <p className="finder__foot" role="status">{options.length === 0 ? 'Nothing matches. Try fewer words, or part of a file name.' : found.length > SHOWN ? `The first ${SHOWN} of ${found.length.toLocaleString('en-US')}. Everything lists them all.` : 'Arrow keys to move, Enter to open'}</p>
       </dialog>
     </>
   );
