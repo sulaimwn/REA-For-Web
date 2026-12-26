@@ -1,7 +1,7 @@
 // What every first look at a compiled program shares: who says so, and an empty map to fill.
 import { STUDIO_SCHEMA_VERSION, type AboutTarget, type Evidence, type FindingCoverage, type Origin, type Relation, type StudioEdge, type StudioNode, type StudioProject, type TargetInfo } from '@rea-studio/schema';
+import { FIRST_LOOK, READER } from '../reader.js';
 
-export const FIRST_LOOK = 'first-look';
 export interface LookedAt { name: string; sha256: string }
 
 export const seenBy = (basis: string): Origin => ({ source: 'studio-heuristic', heuristic: FIRST_LOOK, basis });
@@ -34,7 +34,7 @@ export class Draft {
       schemaVersion: STUDIO_SCHEMA_VERSION, id: this.app.sha256,
       target: { ...rest, sha256: this.app.sha256, ...(about && Object.keys(about).length ? { about } : {}) },
       analysis: {
-        engine: { package: 'rea-for-web', version: '1', operation: FIRST_LOOK }, reaEvidenceId: '', coverage: { status: truncated ? 'partial' : 'complete', truncated, limits: [] }, limitations,
+        engine: READER, reaEvidenceId: '', coverage: { status: truncated ? 'partial' : 'complete', truncated, limits: [] }, limitations,
         statistics: { relevantFiles: 1, parsedJavascriptFiles: 0, parseFailures: 0, findings: this.nodes.length }, filesWithAnalysisIssues: 0, omitted: [],
       },
       findings, nodes: this.nodes, edges: [...this.edges.values()],

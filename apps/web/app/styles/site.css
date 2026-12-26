@@ -90,6 +90,7 @@
 .drop:has(input:focus-visible) { outline: 3px solid var(--link); outline-offset: 3px; }
 .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .drop input:disabled { cursor: default; }
+.drop--small { min-height: 150px; }
 .drop__title { font-size: 27px; font-weight: 750; line-height: 1.15; max-width: 100%; overflow-wrap: anywhere; }
 .drop__hint { color: var(--print-2); }
 /* An app held over a page without a box of its own */

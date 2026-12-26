@@ -449,6 +449,8 @@ export interface Found {
   missing: string[];
   /** For an app folder that was packed here: the files that went in, and the ones that stay on the visitor's disk. */
   packed?: Packed;
+  /** The release before this one, when both lay in the folder. */
+  older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
   prepared?: boolean;
 }
@@ -471,6 +473,41 @@ const compareVersions = (a: readonly number[], b: readonly number[]) => { for (l
 
 /** Android apps in a folder. There may be several, and only the visitor knows which one is meant. */
 const ANDROID = /\.(?:apk|apks|xapk|apkm|aab)$/iu;
+const SPLIT = /^(?:split_|config[._]).*\.apk$/iu;
+
+/**
+ * The parts of one Android app, as they're copied off a phone, in one file: base.apk, split_config.arm64_v8a.apk and so on.
+ * Null when these aren't that. Nothing is copied: the file points to where the parts are.
+ */
+export function partsTogether(files: readonly File[]): File | null {
+  const others = files.filter((f) => !SPLIT.test(f.name));
+  const bytes = files.reduce((n, f) => n + f.size, 0);
+  if (files.length < 2 || others.length !== 1 || !files.every((f) => /\.apk$/iu.test(f.name)) || bytes > 0xf0000000) return null;
+  const [out, list]: [BlobPart[], BlobPart[]] = [[], []];
+  let [at, listed] = [0, 0];
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name);
+    const [local, entry] = [new DataView(new ArrayBuffer(30 + name.length)), new DataView(new ArrayBuffer(46 + name.length))];
+    // What both headers say of a file: how it's stored, how big it is, and how long its name is.
+    const say = (v: DataView<ArrayBuffer>, mark: number, from: number) => { v.setUint32(0, mark); v.setUint16(from, 20, true); v.setUint16(from + 2, 0x800, true); v.setUint32(from + 14, f.size, true); v.setUint32(from + 18, f.size, true); v.setUint16(from + 22, name.length, true); };
+    say(local, 0x504b0304, 4);
+    say(entry, 0x504b0102, 6);
+    entry.setUint32(42, at, true);
+    new Uint8Array(local.buffer, 30).set(name);
+    new Uint8Array(entry.buffer, 46).set(name);
+    out.push(local.buffer, f);
+    list.push(entry.buffer);
+    at += local.byteLength + f.size;
+    listed += entry.byteLength;
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x504b0506);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, listed, true);
+  end.setUint32(16, at, true);
+  return new File([...out, ...list, end.buffer], `${stem(others[0]!.name)}.apks`, { type: 'application/octet-stream' });
+}
 
 /**
  * For a dropped folder (a macOS .app is a folder too): the file worth reading, or null.
@@ -486,7 +523,7 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
   const manifestOf = async (dir: FileSystemDirectoryEntry) => { const e = (await listFolder(dir)).find((x) => x.isFile && x.name === 'package.json'); return e ? (await openFile(e)).text() : null; };
   if ((await manifestOf(root)) !== null) return packFolder(root, `${root.name}.asar`);
   const phone = (await listFolder(root)).filter((e) => e.isFile && ANDROID.test(e.name)).sort(newestFirst);
-  if (phone.length) { const files = await Promise.all(phone.slice(0, 40).map(openFile)); return files.length === 1 ? { file: files[0]!, missing: [], prepared: false } : files; }
+  if (phone.length) { const files = await Promise.all(phone.slice(0, 40).map(openFile)); const whole = files.length === 1 ? files[0]! : partsTogether(files); return whole ? { file: whole, missing: [], prepared: false } : files; }
   /** Many keep every release in a folder that's named after it. */
   const released = (path: string) => /\d+(?:\.\d+)+(?!.*\d\.\d)/u.exec(path)?.[0].split('.').map(Number) ?? [];
   let level = [{ dir: root, path: '' }];
@@ -513,13 +550,14 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
       if (folder && manifest !== null) { apps.push({ version: said(manifest), changed: 0, take: () => packFolder(folder, `${root.name}.asar`) }); continue; }
       next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]).map((d) => ({ dir: d, path: `${path}/${d.name}` })));
     }
-    const newest = apps.map((app, i) => ({ app, i })).sort((a, b) => compareVersions(b.app.version, a.app.version) || b.app.changed - a.app.changed || a.i - b.i)[0]?.app;
+    const [newest, before] = apps.map((app, i) => ({ app, i })).sort((a, b) => compareVersions(b.app.version, a.app.version) || b.app.changed - a.app.changed || a.i - b.i).map(({ app }) => app);
     if (newest) {
       const found = await newest.take();
       // Discord's own app.asar only shows its start-up screen. The rest comes along as a module.
       const isStarter = (await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity })).id === 'asar-discord-bootstrap';
       const core = isStarter ? await deepFile(root, /^core\.asar$/iu, maxDepth) : null;
-      return core ? { file: core, missing: [] } : found;
+      if (core) return { file: core, missing: [] };
+      return before?.version.length && compareVersions(newest.version, before.version) > 0 ? { ...found, older: { version: before.version.join('.'), take: before.take } } : found;
     }
     level = next;
   }

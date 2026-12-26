@@ -9,7 +9,7 @@ import { REPO_URL } from '../site/Chrome';
 import { Explorer, Preview } from './Explorer';
 
 /** An example app. Its page arrives with the map drawn; the full project, with all the evidence, follows. */
-export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' | 'title' | 'what' | 'source' | 'sample'>; preview: PreviewData }) {
+export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' | 'title' | 'what' | 'source' | 'sample' | 'since'>; preview: PreviewData }) {
   const [project, setProject] = useState<StudioProject | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -26,7 +26,7 @@ export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' |
       .catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
   }, [demo.slug, preview.appKind, attempt]);
-  if (project) return <Explorer project={project} title={demo.title} what={demo.what} source={demo.source && `${REPO_URL}/tree/main/fixtures/sample-apps/${demo.source}`} note={demo.sample} address="link" actions={<a className="btn btn--small bar__extra" href="/upload">Map your own app</a>} />;
+  if (project) return <Explorer project={project} title={demo.title} what={demo.what} source={demo.source && `${REPO_URL}/tree/main/fixtures/sample-apps/${demo.source}`} note={demo.sample} address="link" changes={demo.since === null ? null : { since: demo.since, file: `/projects/${demo.slug}.changes.json` }} actions={<a className="btn btn--small bar__extra" href="/upload">Map your own app</a>} />;
   return (
     <Preview anatomy={preview} title={demo.title} what={demo.what} version={preview.version}>
       {failed ? (

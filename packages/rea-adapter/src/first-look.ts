@@ -5,14 +5,15 @@ import { STUDIO_SCHEMA_VERSION, type Evidence, type FileNode, type IpcSummary, t
 import { withAbout } from './about.js';
 import { javascriptAppKind } from './app-kind.js';
 import { withCodeReading } from './code-reading.js';
+import { contentsOf } from './contents.js';
 import { withExcerpts, type ListedFiles } from './excerpts.js';
 import { buildFindings } from './findings.js';
 import { pathIn, resolveIn, type Reading } from './js/app.js';
-import { Originals } from './originals.js';
+import { Originals, printOf } from './originals.js';
+import { FIRST_LOOK, READER } from './reader.js';
 
 export { asarFiles, type ListedFiles } from './excerpts.js';
 
-export const FIRST_LOOK = 'first-look';
 /** `files`: those of the app's own that get a place on the map. `pages`: those read for their scripts. The rest are bytes. */
 const MOST = { files: 4_000, pages: 100, packages: 400, sources: 6_000, page: 2_000_000, packageJson: 1_000_000, maps: 120_000_000 };
 
@@ -76,15 +77,16 @@ export async function firstLook(files: ListedFiles, app: { name: string; sha256:
     for (const path of new Set(asked)) link(`page:${f.path}`, 'loads', `file:${path}`, f.path, 'The page has a script tag for it.');
   }
 
+  const onMap = new Set(nodes.flatMap((n) => ('path' in n && n.path ? [n.path] : [])));
   const bare: StudioProject = {
     schemaVersion: STUDIO_SCHEMA_VERSION, id: app.sha256,
     target: { name: text(root['name']) ?? app.name, version: text(root['version']), sha256: app.sha256, format: app.format, appKind: javascriptAppKind(app.format, nodes) },
     analysis: {
-      engine: { package: 'rea-for-web', version: '1', operation: FIRST_LOOK }, reaEvidenceId: '', coverage: { status: 'complete', truncated: shown.length > listed.length, limits: [] },
+      engine: READER, reaEvidenceId: '', coverage: { status: 'complete', truncated: shown.length > listed.length, limits: [] },
       limitations: ['REA had no part in this map. This site read the app’s own code by itself, and left out the packages it ships with.'],
       statistics: { relevantFiles: own.length, parsedJavascriptFiles: 0, parseFailures: 0, findings: 0 }, filesWithAnalysisIssues: 0, omitted: [],
     },
-    findings: [], ipcSummary: summaryOf([]), nodes, edges,
+    findings: [], ipcSummary: summaryOf([]), nodes, edges, contents: contentsOf(all, (path) => onMap.has(path)),
   };
   const originals = new Originals(bare, files);
   // Trouble with one script may not cost the rest: without what the code says, the files, packages and pages are still a map.
@@ -105,11 +107,11 @@ async function sources(originals: Originals, maps: { path: string; bytes: number
     if (map.bytes > left || nodes.length >= MOST.sources) continue;
     left -= map.bytes;
     const seen = new Set<string>();
-    for (const { file, name, hasText } of await originals.sourcesOf(map.path)) {
+    for (const { file, name, text } of await originals.sourcesOf(map.path)) {
       if (seen.has(file) || nodes.length >= MOST.sources) continue;
       seen.add(file);
       const id = `source:${map.path}:${file}`;
-      nodes.push({ id, kind: 'source-file', label: file, path: file, originalName: name, sourceMapPath: map.path, contentAvailable: hasText, evidence: [seenIn(map.path)], origin: origin('The source map names it.') });
+      nodes.push({ id, kind: 'source-file', label: file, path: file, originalName: name, sourceMapPath: map.path, contentAvailable: text !== null, ...(text === null ? {} : printOf(text)), evidence: [seenIn(map.path)], origin: origin('The source map names it.') });
       edges.push({ id: `${FIRST_LOOK}:${id}`, source: `map:${map.path}`, target: id, relation: 'contains', evidence: seenIn(map.path), origin: origin('The source map names it.'), details: {} });
     }
   }

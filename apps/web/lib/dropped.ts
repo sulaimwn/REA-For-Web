@@ -2,12 +2,22 @@
 import type { Found } from './identify-upload';
 
 /** What was dropped: one folder, which a Mac app is too, or files. */
-export interface Dropped { folder: FileSystemDirectoryEntry | null; files: File[] }
+export interface Dropped {
+  folder: FileSystemDirectoryEntry | null;
+  files: File[];
+  /** A second one, dropped along with it: another version of the app. */
+  other?: Dropped;
+}
 
 /** Ask during the event: the browser forgets after it. */
 export function dropped({ dataTransfer }: { dataTransfer: DataTransfer | null }): Dropped {
-  const entry = dataTransfer?.items.length === 1 ? dataTransfer.items[0]?.webkitGetAsEntry?.() : null;
-  return { folder: entry?.isDirectory ? (entry as FileSystemDirectoryEntry) : null, files: [...(dataTransfer?.files ?? [])] };
+  const items = [...(dataTransfer?.items ?? [])];
+  const folders = items.map((item) => { const entry = item.webkitGetAsEntry?.(); return entry?.isDirectory ? (entry as FileSystemDirectoryEntry) : null; });
+  const one = (i: number): Dropped => { const file = folders[i] ? null : items[i]!.getAsFile(); return { folder: folders[i]!, files: file ? [file] : [] }; };
+  if (items.length === 1 && folders[0]) return one(0);
+  // Two files can be an app and its map. A folder is always an app of its own.
+  if (items.length === 2 && folders.some(Boolean)) return { ...one(0), other: one(1) };
+  return { folder: null, files: [...(dataTransfer?.files ?? [])] };
 }
 
 export interface InHand extends Dropped {
@@ -16,7 +26,7 @@ export interface InHand extends Dropped {
   /** Its first map is made, and now REA is to read it. */
   deeper?: boolean;
 }
-export const nameOf = ({ folder, files, found }: InHand) => folder?.name ?? found?.file.name ?? files.map((f) => f.name).join(' + ');
+export const nameOf = ({ folder, files, found, other }: InHand): string => [folder?.name ?? found?.file.name ?? files.map((f) => f.name).join(' + '), ...(other ? [nameOf(other)] : [])].join(' + ');
 
 // In this tab's memory only: going from page to page keeps it. After a release of the site the next page loads whole,
 // and what was in memory is gone. A note in the tab's own storage says that there was something.

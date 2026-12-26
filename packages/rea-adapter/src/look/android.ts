@@ -2,6 +2,7 @@
 // code behind each of those parts leads to. The app is unpacked in memory and never run.
 import type { AndroidComponentNode, Evidence, ManagedTypeNode, StudioNode, StudioProject } from '@rea-studio/schema';
 import { manifestComponents, permissionLimits } from '../android-manifest.js';
+import { contentsOf } from '../contents.js';
 import { assessEndpoint } from '../heuristics.js';
 import { asksAList, featureOf, featureOfField, featureOfText, isPhonesOwn, LOGGED_BY_LIBRARIES } from './android-features.js';
 import { isEverywhere, libraryOf } from './android-libraries.js';
@@ -15,7 +16,7 @@ import { Zip, type Source } from './zip.js';
 
 const MB = 1024 * 1024;
 /** What a map can hold and still be read by a person, and what a browser can hold in memory. */
-const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000, callers: 40, listed: 4_000, together: 60, parts: 60, partBytes: 1_024 * MB, libraryUses: 40, libraryAddresses: 20 };
+const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000, callers: 40, parts: 60, partBytes: 1_024 * MB, libraryUses: 40, libraryAddresses: 20 };
 
 /** An address that somebody could go to: `https://images` is only the start of one. */
 const WEB = /^(?:https?|wss?):\/\/(?:[^\s/?#]*\w\.\w|localhost\b|\[)/iu;
@@ -647,7 +648,8 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   // Told by its own classes alone: today's AndroidX leaves traces of Kotlin in every app.
   const inKotlin = sources.filter((s) => s.endsWith('.kt')).length / sources.length;
   const by = madeOf(files, inside, sources.length < 1 ? null : inKotlin > 2 / 3 ? 'Kotlin' : inKotlin < 1 / 3 ? 'Java' : 'Java and Kotlin');
-  return { ...project, ...(by ? { target: { ...project.target, madeWith: by } } : {}), contents: listed(outer) };
+  const onMap = new Set(project.nodes.flatMap((node) => (node.kind === 'file' && node.path ? [node.path] : [])));
+  return { ...project, ...(by ? { target: { ...project.target, madeWith: by } } : {}), contents: contentsOf([...outer.files].flatMap(([path, f]) => (path.endsWith('/') ? [] : [{ path, bytes: f.size }])), (path) => onMap.has(path)) };
 }
 
 /**
@@ -672,21 +674,6 @@ async function inOnePiece(zip: Zip): Promise<Zip> {
     if (more && [...more.files.keys()].some((n) => /^(?:classes\d*\.dex|lib\/|assets\/)/u.test(n))) { whole.add(more, name); whole.parts.push(name); }
   }
   return whole;
-}
-
-/** Everything in the archive, for the list of files. Folders with very many are one entry. */
-function listed(zip: Zip): { path: string; bytes: number; files?: number }[] {
-  const folders = new Map<string, { path: string; bytes: number }[]>();
-  for (const [name, f] of zip.files) {
-    if (name.endsWith('/')) continue;
-    const folder = name.slice(0, name.lastIndexOf('/') + 1);
-    const list = folders.get(folder);
-    const entry = { path: name.slice(0, 300), bytes: f.size };
-    if (list) list.push(entry); else folders.set(folder, [entry]);
-  }
-  const sum = (all: { bytes: number }[]) => all.reduce((n, f) => n + f.bytes, 0);
-  const out = [...folders].flatMap(([path, all]) => (path && all.length > MOST.together ? [{ path, bytes: sum(all), files: all.length }] : all));
-  return out.length <= MOST.listed ? out : [...folders].slice(0, MOST.listed).map(([path, all]) => ({ path, bytes: sum(all), files: all.length }));
 }
 
 /** Classes that nobody wrote: lists of the app's texts and pictures, and what Android's tools add. */

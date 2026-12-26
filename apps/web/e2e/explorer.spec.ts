@@ -80,6 +80,30 @@ test('an app that ships its source maps shows its code as it was written, and as
   await expect(page.locator('.hop:not(.hop--beside)')).not.toHaveCount(0);
 });
 
+test('an example says what its last update changed, and leads to the new parts', async ({ page }) => {
+  const clean = noErrors(page);
+  await page.goto('/explore/github-desktop');
+  await ready(page);
+  await button(page, 'What changed since 3.5.5?').click();
+  await expect(page).toHaveURL(/view=changes/);
+  const changes = page.getByRole('region', { name: 'What changed' });
+  await expect(changes.getByRole('heading', { name: 'From 3.5.5 to 3.6.3' })).toBeVisible();
+  await expect(changes.getByText('39 are new, 151 were changed and 4 are gone', { exact: false })).toBeVisible();
+  // The table leads to each list, and the list to the map's parts.
+  await changes.getByRole('row', { name: /^Messages between page and app/ }).getByRole('button').click();
+  await expect(changes.getByRole('heading', { name: /^Messages between page and app/ })).toBeFocused();
+  await changes.getByRole('listitem').filter({ hasText: 'New: get-exec-path' }).getByRole('button').click();
+  await expect(details(page).getByRole('heading', { name: 'get-exec-path' })).toBeVisible();
+  await expect(button(page, 'Compare with another')).toHaveCount(0);
+  await page.reload();
+  await expect(changes.getByRole('heading', { name: 'From 3.5.5 to 3.6.3' })).toBeVisible();
+  // One that came alone has nothing to compare with, whatever its address says.
+  await page.goto(`${TINY}?view=changes`);
+  await ready(page);
+  await expect(page.getByRole('tab', { name: 'What changed' })).toHaveCount(0);
+  clean();
+});
+
 test('the list of everything can be searched and narrowed, and opens parts', async ({ page }) => {
   await page.goto(TINY);
   await ready(page);

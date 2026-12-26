@@ -15,6 +15,8 @@ const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|s
 const SCHEMA = /^http:\/\/[^/?#]+\/(?:[^?#]*\/)?schemas?\/[^?]+$/iu;
 /** Something to go to: `example.com`, `localhost`, `127.0.0.1`, `[::1]`. `http://%s` is a pattern, and `https://images` the start of an address. */
 const HOST = /^\w+:\/\/(?:[^\s/@?#]*@)?(?:(?:(?:[\w-]+\.)+[\w-]*[a-z0-9]|localhost|\[[\da-f:.]+\])(?::\d+)?|[\w-]+:\d+)(?=[/?#]|$)/iu;
+/** Written for a person to put their own name in, or a name that's reserved for never being anybody's. */
+const MADE_UP_HOST = /^\w+:\/\/(?:example\.(?!(?:com|net|org|edu)(?:[/:?#]|$))|your[-_]?(?:app|company|domain|host|instance|name|org(?:anization)?|project|server|site|subdomain|team|tenant|workspace)\b|[\w.-]+\.invalid(?=[/:?#]|$))/iu;
 /** Google names what an app may do with an account like this. Nobody fetches it. */
 const GOOGLE_SCOPE = /^https:\/\/www\.googleapis\.com\/auth\/[\w.]+$/u;
 const METHOD_AND_PATH = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S*$/u;
@@ -43,6 +45,7 @@ export function assessEndpoint(n: Pick<EndpointNode, 'value' | 'mechanism'>): En
   const scheme = URL_SCHEME.exec(value)?.[1];
   if (scheme && !fn && (XML_NAMESPACE.test(value) || SCHEMA.test(value))) return verdict('unlikely', 'The name of a kind of document, written like an address.');
   if (scheme && !fn && /^(?:string-literal|string-resource|string reference)$/u.test(n.mechanism) && !HOST.test(value)) return verdict('unlikely', 'It starts like an address, but names no server.');
+  if (scheme && !fn && MADE_UP_HOST.test(value)) return verdict('unlikely', 'A made-up name, to show what an address looks like.');
   if (GOOGLE_SCOPE.test(value)) return verdict('unlikely', 'Google’s name for a kind of access to an account, written like an address.');
   if (scheme) return verdict('plausible', `A ${scheme.toLowerCase()}:// URL${fn ? ` passed to ${fn}` : ''}.`);
   if (METHOD_AND_PATH.test(value)) return verdict('plausible', `An HTTP method and path${fn ? ` passed to ${fn}` : ''}.`);

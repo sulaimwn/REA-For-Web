@@ -91,6 +91,21 @@ async function mapOf(file: string, text: string, files: AppFiles, listed: string
   return null;
 }
 
+/** How long a text is, and a short mark that's the same for the same text, however its lines end. For telling versions apart, not for security. */
+export function printOf(text: string): { lines: number; print: string } {
+  let [a, b, lines] = [0xdeadbeef, 0x41c6ce57, text.length ? 1 : 0];
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 13 && text.charCodeAt(i + 1) === 10) continue;
+    if (c === 10 && i + 1 < text.length) lines++;
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return { lines, print: (4294967296 * (2097151 & b) + (a >>> 0)).toString(36) };
+}
+
 /** One packed file with the map that says where it came from. */
 interface Packed { code: string; lines: number[]; path: string; parts: { from: Point; map: FlatMap }[] }
 const originalKey = (at: Pick<OriginalPlace, 'map' | 'file'>) => `${at.map}\0${at.file}`;
@@ -124,13 +139,13 @@ export class Originals {
   }
 
   /** The files a source map says a packed file was made from, by the names its authors gave them. */
-  async sourcesOf(map: string): Promise<{ file: string; name: string; hasText: boolean }[]> {
+  async sourcesOf(map: string): Promise<{ file: string; name: string; text: string | null }[]> {
     const known = [...this.packed.values()].find((p) => p?.path === map)?.parts;
     let parts = known;
     if (!parts) { try { parts = partsOf(JSON.parse(await this.files.read(map) ?? '')) ?? []; } catch { parts = []; } }
     return parts.flatMap(({ map: { sources, contents, root } }) => sources.flatMap((name, i) => {
       const file = name && sourcePath(name, root, map);
-      return file && !MADE_UP.test(file) ? [{ file, name, hasText: contents[i] !== null }] : [];
+      return file && !MADE_UP.test(file) ? [{ file, name, text: contents[i] ?? null }] : [];
     }));
   }
 

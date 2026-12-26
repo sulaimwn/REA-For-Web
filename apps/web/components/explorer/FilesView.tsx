@@ -5,24 +5,26 @@ import { megabytes } from '../../lib/sizes';
 
 /** `node`: the part of the map that a file is, if it's one. `of`: how many files a folder has that nobody needs to see one by one. */
 interface Entry { path: string; node: StudioNode | null; bytes?: number; of?: number }
-interface Dir { name: string; path: string; dirs: Map<string, Dir>; files: (Entry & { name: string })[]; count: number }
+interface Dir { name: string; path: string; dirs: Map<string, Dir>; files: (Entry & { name: string })[]; count: number; bytes: number }
 
 function treeOf(entries: Entry[]): Dir {
-  const root: Dir = { name: '', path: '', dirs: new Map(), files: [], count: 0 };
+  const root: Dir = { name: '', path: '', dirs: new Map(), files: [], count: 0, bytes: 0 };
   for (const entry of entries) {
-    const { path, of = 1 } = entry;
+    const { path, of = 1, bytes = 0 } = entry;
     const names = path.split('/').filter(Boolean);
     // Files that are only counted belong in their folder.
     if (entry.of) names.push('');
     let at = root;
     at.count += of;
+    at.bytes += bytes;
     for (const name of names.slice(0, -1)) {
       let next = at.dirs.get(name);
       if (!next) {
-        next = { name, path: `${at.path}${name}/`, dirs: new Map(), files: [], count: 0 };
+        next = { name, path: `${at.path}${name}/`, dirs: new Map(), files: [], count: 0, bytes: 0 };
         at.dirs.set(name, next);
       }
       next.count += of;
+      next.bytes += bytes;
       at = next;
     }
     at.files.push({ ...entry, name: names.at(-1) ?? basename(path) });
@@ -44,7 +46,8 @@ function squash(d: Dir): Dir {
 export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: ReadonlySet<string>; onPart: (id: string) => void }) {
   const { contents, target } = ix.project;
   const shipped = useMemo(() => {
-    const parts = new Map(nodesOf(ix, 'file').filter((f) => f.path !== '').map((node) => [node.path, node]));
+    // A package.json is a file and the package it's about. The file itself is what's meant here.
+    const parts = new Map<string, StudioNode>([...nodesOf(ix, 'package'), ...nodesOf(ix, 'source-map'), ...nodesOf(ix, 'native-addon'), ...nodesOf(ix, 'file')].flatMap((node) => (node.path && (contents || node.kind === 'file') ? [[node.path, node] as const] : [])));
     // The whole list, when the map has it. Otherwise only the files that are parts of the map are known.
     return treeOf(contents ? contents.map((c) => ({ path: c.path, node: parts.get(c.path) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })) : [...parts].map(([path, node]) => ({ path, node })));
   }, [ix, contents]);
@@ -60,7 +63,7 @@ export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: Re
       )}
       {shipped.count > 0 ? (
         <div>
-          <h2>Files in the app <span className="muted num">{shipped.count.toLocaleString('en-US')}</span></h2>
+          <h2>Files in the app <span className="muted num">{shipped.count.toLocaleString('en-US')}{shipped.bytes > 0 && `, ${megabytes(shipped.bytes)}`}</span></h2>
           <p className="muted small">{contents ? 'Everything that was shipped. The ones that are parts of the map can be opened.' : target.appKind === 'android' ? 'An Android app is an archive of many files. This map only knows the ones that its code points to.' : 'What was actually shipped.'}</p>
           <Folder dir={shipped} depth={0} picked={picked} onPart={onPart} />
         </div>
@@ -81,7 +84,7 @@ function Folder({ dir, depth, picked, onPart }: { dir: Dir; depth: number; picke
       {dirs.map((d) => (
         <li key={d.path}>
           <details open={depth === 0 && (dir.dirs.size === 1 || dir.count <= MANY)}>
-            <summary><span className="code">{d.name.replace(/^\//u, '')}</span> <span className="muted num">{d.count.toLocaleString('en-US')}</span></summary>
+            <summary><span className="code">{d.name.replace(/^\//u, '')}</span> <span className="muted num">{d.count.toLocaleString('en-US')}{d.bytes > 0 && `, ${megabytes(d.bytes)}`}</span></summary>
             <Folder dir={d} depth={depth + 1} picked={picked} onPart={onPart} />
           </details>
         </li>

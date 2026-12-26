@@ -508,5 +508,9 @@ describe('names of XML documents', () => {
     for (const value of ['https://api.example.com/schemas/v1', 'https://www.w3.org/', 'https://schemastore.org/json', 'https://example.com/2000/svg'])
       assert.equal(assessEndpoint({ value, mechanism: 'string-literal' }).verdict, 'plausible', value);
     assert.equal(assessEndpoint({ value: 'http://www.w3.org/2000/svg', mechanism: 'call:fetch' }).verdict, 'plausible');
+    // A place for somebody else's name, and names that are kept for nobody.
+    for (const value of ['https://example.ghe.com', 'https://your-domain.atlassian.net/x', 'https://yourcompany.sharepoint.com', 'http://attached-pdf.invalid/', 'https://a.b.invalid']) assert.equal(assessEndpoint({ value, mechanism: 'string-literal' }).verdict, 'unlikely', value);
+    for (const value of ['https://example.com/notes', 'https://yours.co', 'https://yourapps.io', 'https://invalid.org', 'https://examples.dev']) assert.equal(assessEndpoint({ value, mechanism: 'string-literal' }).verdict, 'plausible', value);
+    assert.equal(assessEndpoint({ value: 'https://example.ghe.com', mechanism: 'call:fetch' }).verdict, 'plausible');
   });
 });

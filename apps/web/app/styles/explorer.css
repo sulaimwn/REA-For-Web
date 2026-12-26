@@ -159,6 +159,29 @@ summary { cursor: pointer; }
 
 .files { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 32px 40px; }
 .files h2, .limits h2 { font-size: 22px; margin: 6px 0 6px; }
+/* Two versions side by side */
+.changes { max-width: 82ch; }
+.changes > h2 { margin-bottom: 8px; }
+.changes > h3 { margin: 30px 0 4px; }
+.changes > p { margin-bottom: 10px; }
+.changes__do { margin: 18px 0 4px; }
+.changes__table { margin: 22px 0 8px; border-collapse: collapse; }
+.changes__table th, .changes__table td { padding: 4px 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; }
+.changes__table thead th { border: 0; color: var(--ink-3); font-size: 14.5px; }
+.changes__table th + th, .changes__table td { width: 88px; padding-left: 12px; text-align: right; }
+.changes__table tbody th { padding-right: 20px; }
+.changes__n { font-weight: 600; }
+.changes__n::before, .change::before { margin-right: 2px; font-weight: 700; }
+.changes__kind { margin-top: 32px; }
+.changes__kind h3 { margin-bottom: 5px; scroll-margin-top: 16px; }
+.change { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 4px 0 4px 26px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.change::before { position: absolute; left: 4px; }
+.change--added::before { content: '+'; color: var(--link); }
+.change--gone::before { content: '−'; color: var(--warn); }
+.change--changed::before { content: '±'; color: var(--ink-3); }
+.change__note { font-size: 14.5px; color: var(--ink-3); }
+.changes__rest { margin-top: 26px; }
+
 .tree { margin-top: 8px; }
 .tree .tree { margin: 0 0 6px 7px; padding-left: 13px; border-left: 1px solid var(--line); }
 .tree summary { padding: 3px 0; overflow-wrap: anywhere; }
@@ -264,6 +287,9 @@ summary { cursor: pointer; }
   #view { scroll-margin-top: 28px; }
   .panel__body { padding: 16px 16px 40px; }
   .ask__form { margin: auto -16px -40px; padding: 12px 16px 16px; }
+  .changes__table { width: 100%; }
+  .changes__table th + th, .changes__table td { width: 1%; padding-left: 16px; white-space: nowrap; }
+  .changes__table tbody th { padding-right: 0; }
   .everything__bar { grid-template-columns: 1fr; }
   .table__where, .table__num { display: none; }
   .facts > div { grid-template-columns: 108px minmax(0, 1fr); }

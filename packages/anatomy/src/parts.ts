@@ -71,7 +71,7 @@ const RUNTIME_FUNCTION = new RegExp([
 export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name.replace(/(?:\.(?:part|cold|constprop|isra|lto_priv)(?:\.\d+)?)+$/u, ''));
 
 /** The package a file is kept in: `node_modules/react/index.js` is React's. */
-const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(path)?.[1] ?? null;
+export const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(path)?.[1] ?? null;
 
 /** Answers "whose code is this?" for every node of a project. */
 function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {

@@ -203,6 +203,10 @@ export interface SourceFileNode extends NodeBase<'source-file'> {
   originalName: string;
   sourceMapPath: string;
   contentAvailable: boolean;
+  /** How many lines its text has. Only in maps made without REA, and like `print` only when the map has the text. */
+  lines?: number;
+  /** A short mark of its text, the same for the same text. Two versions of an app can so be told apart file by file. */
+  print?: string;
 }
 
 /** A source map file or reference (REA `source-map`). */
@@ -804,8 +808,8 @@ export interface StudioProject {
   /** Code behind the evidence, sorted by place. Absent when the app's files weren't at hand, or aren't text. */
   excerpts?: CodeExcerpt[];
   /**
-   * Android: everything in the app's archive, most of which is no part of the map. A folder with very many files is one
-   * entry that ends in a slash and says how many. Only in maps made without REA.
+   * Electron and Android: everything that was shipped, most of which is no part of the map. A folder with very many
+   * files is one entry that ends in a slash and says how many. Only in maps made without REA.
    */
   contents?: { path: string; bytes: number; files?: number }[];
 }
