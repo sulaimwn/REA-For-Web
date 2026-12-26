@@ -48,8 +48,9 @@ for (const path of ['/', '/open', '/upload', '/explore/github-desktop', EXAMPLE]
 
 check('an example shows its map without running scripts', async () => {
   // Next also writes the map's words into the page's scripts, whether the map was drawn or not.
-  const html = (await page(EXAMPLE)).replace(/<script[\s>].*?<\/script>/gsu, '');
-  for (const part of ['Main process', 'notes:save', 'index.html']) must(html.includes(part), `“${part}” isn’t in the page`);
+  // Names are full of tags that say where they may wrap.
+  const words = (await page(EXAMPLE)).replace(/<script[\s>].*?<\/script>/gsu, '').replace(/<[^>]+>/gu, '');
+  for (const part of ['Main process', 'notes:save', 'index.html', 'window.notesApi']) must(words.includes(part), `“${part}” isn’t in the page`);
 });
 
 check('every example has its data', async () => {
