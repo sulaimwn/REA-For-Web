@@ -1,0 +1,84 @@
+// What REA recorded about a part, as label and value pairs in plain words.
+import type { Part } from '@rea-studio/anatomy';
+import { isNodeBuiltin } from '@rea-studio/anatomy';
+import type { StudioNode } from '@rea-studio/schema';
+
+export type Fact = [label: string, value: string];
+
+const size = (bytes: number | null) => (bytes === null ? null : bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} bytes`);
+const yes = (v: boolean | null, no = 'no') => (v === null ? null : v ? 'yes' : no);
+
+const FOUND_BY: Record<string, string> = {
+  'package.json:main': 'package.json names it as the starting file', 'html-script-entrypoint': 'an HTML page in the app loads scripts',
+  'BrowserWindow:webPreferences.preload': 'a window names it as its preload script', 'property:preload': 'code names it as a preload script',
+};
+const SENDS: Record<string, string> = { invoke: 'sends it and waits for an answer', send: 'sends it', 'send-sync': 'sends it and blocks until answered', on: 'listens for it', handle: 'answers it' };
+
+type Loose = [label: string, value: string | number | null | undefined];
+
+function nodeFacts(n: StudioNode, appKind: string): Loose[] {
+  switch (n.kind) {
+    case 'process':
+      return [['File', n.path], ['Written as', n.declaredPath === n.path ? null : n.declaredPath], ['Found because', FOUND_BY[n.mechanism] ?? n.mechanism.replace(/^call:/u, 'code calls ')]];
+    case 'window':
+      return [['Opened in', n.sourcePath], ['Preload script', n.preloadPath ?? 'none found'], ...n.webPreferences.filter((w) => w.name !== 'preload').map((w): Loose => [w.name, w.value === null ? w.expression ?? w.status : typeof w.value === 'boolean' ? (w.value ? 'on' : 'off') : String(w.value)])];
+    case 'bridge-api':
+      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', n.members.map((m) => `${m}()`).join(', ') || 'functions REA couldn’t read'], ['Not resolved', n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
+    case 'ipc-channel':
+      return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', SENDS[u.operation] ?? u.operation])];
+    case 'ipc-handler':
+      return [['Runs in', n.side === 'main' ? 'the main process' : 'the page or its preload script'], ['Answers', n.channel ?? `a name set while running (written as ${n.channelExpression ?? '?'})`], ['Registered with', n.operation === 'handle' ? 'handle, so the sender gets a reply' : n.operation], ['Handler', n.handlerKind === 'inline-function' ? 'written in place' : n.handlerKind === 'identifier' ? 'a named function' : n.handlerKind]];
+    case 'native-addon':
+      return [['File', n.path], ['Size', size(n.bytes)]];
+    case 'endpoint':
+      return [['Written as', n.value], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the code' : n.mechanism.replace(/^call:/u, 'a call to ').replace(/^property:/u, 'a property called ')],
+        ['This site’s guess', n.assessment ? `${n.assessment.verdict === 'plausible' ? 'Probably a real address.' : 'Probably not an address.'} ${n.assessment.basis}` : 'Not judged. It may not be a real address.']];
+    case 'storage':
+      return [['Name', n.name ?? 'set while running'], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the program' : n.mechanism.replace(/^call:/u, 'a call to ')]];
+    case 'worker':
+      return [['Started with', n.expression], ['File', n.resolvedPath ?? 'REA couldn’t tell which file']];
+    case 'file':
+      return [['File', n.path || 'the whole app'], ['Size', size(n.bytes)], ['Read', n.parseStatus === 'complete' ? 'fully' : n.parseStatus === 'partial' ? 'in part' : null], ['Problem', n.analysisIssue ? `${n.analysisIssue.message} (${n.analysisIssue.code})` : null]];
+    case 'source-file':
+      return [['Original path', n.path], ['Name in the map', n.originalName === n.path ? null : n.originalName], ['From', n.sourceMapPath], ['Code included', yes(n.contentAvailable)]];
+    case 'source-map':
+      return [['File', n.path], ['Shipped with the app', yes(n.available, 'no, only mentioned')]];
+    case 'module':
+      return [['File', n.path], ['Module type', n.format === 'esm' ? 'ES module' : n.format === 'commonjs' ? 'CommonJS' : null], ['Exports', n.exportNames.join(', ') || null], ['Bundled by', n.bundler ? `${n.bundler.name} (as ${n.bundler.moduleKey})` : null]];
+    case 'external-module':
+      return [['Imported as', n.specifier || 'a name REA couldn’t read'], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
+    case 'bundle-chunk':
+      return [['File', n.path], ['Made by', n.bundler], ['Modules inside', n.moduleCount]];
+    case 'package':
+      return [['Package', n.name], ['Version', n.version], ['Starts at', n.main], ['File', n.path]];
+    case 'analysis-gap':
+      return [['Where', n.path], ['REA was trying to', n.operation.replaceAll(/[-_:]/gu, ' ')], ['What stopped it', n.failure ? `${n.failure.message} (${n.failure.code})` : null]];
+    case 'assembly':
+      return [['File', n.moduleName], ['Version', n.version], ['Starts at', n.entryPoint], ['Built for', n.architecture], ['.NET runtime', n.runtimeVersion], ['Only .NET code', yes(n.ilOnly)],
+        ['Needs', n.references.map((r) => r.name).join(', ') || null], ['Files packed inside', n.resources.map((r) => r.name).join(', ') || null], ['Build id', n.mvid]];
+    case 'managed-type':
+      return [['Full name', n.fullName], ['Fields', n.fields.join(', ') || null], ['Written by', n.compilerGenerated ? 'probably the compiler, judging by its name' : null]];
+    case 'managed-method':
+      return [['Class', n.declaringType], ['Size', n.ilSize ? `${n.ilSize} bytes of .NET code` : null], ['Hands over to native code', n.pinvoke ? 'yes' : null], [appKind === 'android' ? 'Probably runs when the app opens' : 'Starts the program', n.entryPoint ? 'yes' : null]];
+    case 'native-function':
+      return [['Address', n.address], ['Looks like an entry point', n.entryPoint ? 'yes, judging by its name' : null]];
+    case 'android-component':
+      return [['Class', n.className], ['Open to other apps', n.exported === null ? 'the manifest doesn’t say' : n.exported ? 'yes, though it may ask for a permission' : 'no'], ['On the home screen', n.launcher ? 'yes' : null], ['Responds to', [...new Set(n.intentActions)].join(', ') || null], ['Data address', n.authorities]];
+    case 'android-permission':
+      return [['Full name', n.name]];
+    case 'native-import':
+      return [['Library', n.library || 'not recorded; Linux programs name only the function'], ['.NET name', n.managedName !== null && n.managedName !== n.entryPoint ? n.managedName : null], ['Called with', n.callingConvention], ['What’s known', n.managedName === null ? 'the program lists it; the library itself wasn’t read' : 'the program declares it; the library itself wasn’t read']];
+    case 'external-member':
+      return [['Takes', n.parameterTypes.join(', ') || null], ['Gives back', n.returnType && n.returnType !== 'void' ? n.returnType : null], ['Belongs to', appKind === 'dotnet' ? 'a library outside this program; REA doesn’t say which class' : null]];
+  }
+}
+
+/** Facts from every node of a part, without repeats. */
+export function factsOf(part: Part, appKind: string): Fact[] {
+  const out = new Map<string, string>();
+  for (const n of part.nodes) for (const [label, value] of nodeFacts(n, appKind)) {
+    if (value === null || value === undefined || value === '' || out.has(label)) continue;
+    out.set(label, String(value));
+  }
+  return [...out];
+}
