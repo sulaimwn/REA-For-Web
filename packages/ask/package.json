@@ -13,6 +13,10 @@
       "types": "./dist/free.d.ts",
       "import": "./dist/free.js"
     },
+    "./changes": {
+      "types": "./dist/changes.d.ts",
+      "import": "./dist/changes.js"
+    },
     "./claude": {
       "types": "./dist/claude.d.ts",
       "import": "./dist/claude.js"

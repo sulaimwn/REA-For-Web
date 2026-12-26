@@ -2,18 +2,12 @@
 // allowance. Anything it can't answer exactly goes to the model.
 import { capital, isUnlikelyEndpoint, knownPurpose, nodesOf, permissionMeaning, plainText, PURPOSES, upTo, whereOf, type Anatomy, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
 import type { Evidence, StudioNode } from '@rea-studio/schema';
-import { writeId } from './answer.js';
-import { cleanLabel } from './brief.js';
 import { asksFor, everydayQuestion, type Everyday } from './everyday.js';
+import { all, code, link, words } from './markdown.js';
 import type { AppIndex } from './tools.js';
 
-// Answers are Markdown, and an app's own text must not be able to write any: every piece of it goes through one of these.
-const link = (text: string, id: string) => `[${cleanLabel(text)}](node:${writeId(id)})`;
-const code = (text: string) => `\`${text.replaceAll('`', '’').replace(/\s+/gu, ' ').trim().slice(0, 160)}\``;
-const words = (text: string) => text.replace(/[\\`*_[\]<>|~]/gu, '\\$&').replace(/\s+/gu, ' ');
 const partLink = (p: Part) => link(p.name, p.id);
 const written = (s: Sentence) => s.map((p) => (typeof p === 'string' ? words(p) : p.ids[0] ? link(p.text, p.ids[0]) : words(p.text))).join('');
-const all = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const exact = (e: readonly Evidence[] | Evidence) => {
   const at = whereOf(e);
   return at && /:\d+$/u.test(at) ? at : null;

@@ -12,6 +12,7 @@ import { inOrder, type Release } from './versions';
 
 export { ProjectFileError } from './open-project';
 export { ReadHereError, whyNot } from './read-here';
+export { inOrder } from './versions';
 
 /** One version of an app: its map, with the app that this was made from where that's at hand. */
 export interface Version {

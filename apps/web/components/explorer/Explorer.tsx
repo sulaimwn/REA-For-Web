@@ -1,6 +1,7 @@
 'use client';
 
 import { buildAround, count, idCodec, type Anatomy, type AppKind, type Card, type Lane, type Part, type Row } from '@rea-studio/anatomy';
+import type { Comparison } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { joinedTo } from '../../lib/leads';
@@ -70,7 +71,7 @@ const LATER = {
 };
 const askPanel = () => import('./AskPanel');
 /** All of it at once, so that nobody waits for it later, and it's there without a connection. */
-export const loadRest = () => Promise.all([askPanel(), ...Object.values(LATER).map((load) => load())]);
+export const loadRest = () => Promise.all([askPanel().then((m) => m.loadAnswers()), ...Object.values(LATER).map((load) => load())]);
 const [ChangesView, EverythingView, FilesView, LimitsView, Notebook] = [lazy(LATER.changes), lazy(LATER.parts), lazy(LATER.files), lazy(LATER.limits), lazy(LATER.notes)];
 /** A part of the page that's only fetched when it's needed. After a new release of the site it's gone from the server. */
 function NotThere() { return <p className="notice" role="alert">{notHere('shows this')}</p>; }
@@ -172,6 +173,16 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const compare = (name: string, find: () => Promise<InHand>) => { visit({ tab: 'changes', open: false }); versions.read(name, find); };
   const compareWith = (given: InHand) => { if (given.folder || given.found || given.files.length) compare(nameOf(given), async () => given); };
   const compareBeside = () => { if (beside) compare(`${title} ${beside.version}`, async () => ({ folder: null, files: [], found: await beside.take() })); };
+  /** For a question about it. An example's comes with the page, and is only fetched once somebody wants to know. */
+  const known = versions.against.is === 'known' ? versions.against : null;
+  const changedIn = useCallback(async (): Promise<{ comparison: Comparison; open: 'before' | 'after' } | null> => {
+    if (known || !changes) return known;
+    const answer = await fetch(changes.file);
+    if (!answer.ok) throw new Error();
+    return { comparison: await answer.json() as Comparison, open: 'after' };
+  }, [known, changes]);
+  const since = known ? known.comparison[known.open === 'after' ? 'before' : 'after'].version : changes?.since ?? null;
+  const questions = useMemo(() => [...anatomy.questions.slice(0, 1), ...(since ? [`What changed ${known?.open === 'before' ? 'in' : 'since'} ${since}?`] : []), ...anatomy.questions.slice(1)], [anatomy.questions, since, known?.open]);
   const over = useDrop(address === 'private' ? compareWith : null);
   const joined = useMemo(() => (picked && !around ? joinedTo(picked, lanes, anatomy.wires) : null), [picked, around, lanes, anatomy.wires]);
 
@@ -400,11 +411,11 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
   /** The first thing to do with an app whose earlier version is at hand. */
-  const since = beside && versions.against.is === 'nothing' ? { version: beside.version, words: 'The version before it was in the same folder.', go: compareBeside }
+  const earlier = beside && versions.against.is === 'nothing' ? { version: beside.version, words: 'The version before it was in the same folder.', go: compareBeside }
     : changes && tab !== 'changes' ? { version: changes.since, words: 'This example comes with an earlier version to compare with.', go: () => { visit({ tab: 'changes', open: false }); showMap(); } } : null;
-  const doMore = (since || more) && (
+  const doMore = (earlier || more) && (
     <>
-      {since && <div className="about__more"><p>{since.words}</p><button type="button" className="btn btn--small" onClick={since.go}>What changed since {since.version}?</button></div>}
+      {earlier && <div className="about__more"><p>{earlier.words}</p><button type="button" className="btn btn--small" onClick={earlier.go}>What changed since {earlier.version}?</button></div>}
       {more}
     </>
   );
@@ -487,7 +498,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
               <div hidden={side !== 'ask'}>
                 {!asking ? <p className="muted">One moment…</p> : asking === 'failed' ? (
                   <div className="notice" role="alert"><p>{notHere('answers questions')}</p><button type="button" className="act" onClick={loadAsk}>Try again</button></div>
-                ) : <asking.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked}
+                ) : <asking.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked} ready={questions} changes={changedIn}
                   marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
               </div>
             )}

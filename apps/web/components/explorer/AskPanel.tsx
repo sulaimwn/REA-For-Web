@@ -4,10 +4,12 @@
 // day. The lookups run in this browser and only the conversation leaves it. With the visitor's own key, Claude
 // answers instead, straight from this browser to Anthropic. Nothing about someone's own app leaves before they say so.
 import type { Anatomy, PartIndex, ProjectIndex } from '@rea-studio/anatomy';
+import type { Comparison } from '@rea-studio/anatomy/compare';
 import { settle } from '@rea-studio/ask/answer';
 import { describeAskError } from '@rea-studio/ask/errors';
-import { FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, FreeConversation, FROM_THE_MAP } from '@rea-studio/ask/free';
+import { asksWhatChanged, FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, FreeConversation, FROM_THE_MAP } from '@rea-studio/ask/free';
 import { ASK_MODELS, DEFAULT_ASK_MODEL, type AskModel } from '@rea-studio/ask/models';
+import { citedNodeIds } from '@rea-studio/ask/answer';
 import { askable } from '@rea-studio/ask/tools';
 import type { AskAnswer } from '@rea-studio/ask/types';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -55,6 +57,10 @@ export interface AskProps {
   isPrivate: boolean;
   /** A question asked from elsewhere on the page; `n` tells repeats apart. */
   asked: { text: string; n: number } | null;
+  /** The questions that the page answers by itself. */
+  ready: readonly string[];
+  /** The other version that's held against this one. Null while there's none. */
+  changes: () => Promise<{ comparison: Comparison; open: 'before' | 'after' } | null>;
   /** What the map marks now, and whether it's in sight beside this panel. */
   marks: Marks;
   mapInSight: boolean;
@@ -77,6 +83,9 @@ function doingWords(name: string, input: unknown, nameOf: (id: string) => string
   }
 }
 
+const changing = () => import('@rea-studio/ask/changes');
+/** Everything that answers without a model, fetched ahead: it works without a connection. */
+export const loadAnswers = changing;
 /** After a release, a page that's still open can't load the parts it hasn't fetched yet. */
 const OUTDATED = 'The site was updated since you opened this page. Reload it to ask Claude.';
 const STOPPED = 'Stopped.';
@@ -88,7 +97,7 @@ const nameOfModel = (model: AskModel | 'free') => (model === 'free' ? FREE_ASK_M
 const marksOf = (a: AskAnswer): Marks => (a.path ? { cites: [], path: a.path } : { cites: a.cites.slice(0, MAX_CITES), path: null });
 const sameMarks = (a: Marks, b: Marks) => a.path === b.path && a.cites.join(' ') === b.cites.join(' ');
 
-export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, marks, mapInSight, onStart, onMark, onNotes }: AskProps) {
+export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, ready: readyMade, changes, marks, mapInSight, onStart, onMark, onNotes }: AskProps) {
   const app = useMemo(() => askable(ix, parts, anatomy, title), [ix, parts, anatomy, title]);
   // The conversation is about the map, and lasts as long as that is open. Into one of its files and back finds it again.
   const [turns, setTurns] = useKept<Turn[]>(ix.project, 'turns', () => []);
@@ -127,7 +136,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
   talk.maySend = maySend;
 
   /** Puts a question in line. One is answered at a time. `isDeeper`: the map's own answer wasn't what was meant. */
-  function ask(text: string, isDeeper = false, ready = !isDeeper && anatomy.questions.includes(text)) {
+  function ask(text: string, isDeeper = false, ready = !isDeeper && readyMade.includes(text)) {
     const question = text.trim();
     if (!question) return;
     setDraft('');
@@ -154,7 +163,14 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     };
     try {
       let answer: AskAnswer;
-      if (model === 'free' || ready) {
+      if (!isDeeper && asksWhatChanged(question)) {
+        // One map alone can't say. The comparison can, better than any model.
+        const [{ changesAnswer, NOTHING_TO_COMPARE }, held] = await Promise.all([changing(), changes()]).catch(() => { throw new Error(OUTDATED); });
+        abort.signal.throwIfAborted();
+        const text = held ? changesAnswer(held.comparison, held.open, (x) => ix.byId.has(x)) : NOTHING_TO_COMPARE;
+        talk.free?.remember(question, text);
+        answer = { answer: text, cites: citedNodeIds(text, ix), lookups: 0, model: FROM_THE_MAP, truncated: false };
+      } else if (model === 'free' || ready) {
         const chat = createFreeChat(location.origin);
         talk.free ??= new FreeConversation(app, async (request, signal) => { await talk.maySend('free', signal ?? new AbortController().signal); return chat(request, signal); });
         answer = await talk.free.ask(question, events, isDeeper);
@@ -232,7 +248,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
         <>
           <p>Answers come from what {ix.reader} found in this app, with links to the evidence. These are answered right here, from the map:</p>
           <ul className="asks panel__part">
-            {anatomy.questions.map((q) => <li key={q}><button type="button" className="asks__item" onClick={() => { ask(q); box.current?.focus({ preventScroll: true }); }}>{q}</button></li>)}
+            {readyMade.map((q) => <li key={q}><button type="button" className="asks__item" onClick={() => { ask(q); box.current?.focus({ preventScroll: true }); }}>{q}</button></li>)}
           </ul>
         </>
       )}
@@ -251,7 +267,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
             </div>
           )}
           {t.answer && <Finished turn={t} answer={t.answer} ix={ix} workspace={workspace} shown={mapInSight && sameMarks(marks, marksOf(t.answer))} onMark={onMark} onNotes={onNotes}
-            deeper={busy || anatomy.questions.includes(t.question) || i !== turns.length - 1 ? null : { model: nameOfModel(model), ask: () => { ask(t.question, true); box.current?.focus({ preventScroll: true }); } }} />}
+            deeper={busy || readyMade.includes(t.question) || i !== turns.length - 1 ? null : { model: nameOfModel(model), ask: () => { ask(t.question, true); box.current?.focus({ preventScroll: true }); } }} />}
         </div>
       ))}
 

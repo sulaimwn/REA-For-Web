@@ -739,6 +739,13 @@ const uniqueRefs = (refs: Phrase[]) => {
   return refs.filter((r) => typeof r === 'string' || (!seen.has(r.text) && seen.add(r.text)));
 };
 
+/** Files by their names. Several that share one are told as that, not as the same name twice. */
+function byName(files: readonly { id: string; path: string }[]): Sentence[] {
+  const alike = new Map<string, string[]>();
+  for (const f of files) pushTo(alike, basename(f.path), f.id);
+  return [...alike].map(([name, ids]) => (ids.length === 1 ? say`${ref(name, ids)}` : say`${count(ids.length, 'file')} named ${ref(name, ids)}`));
+}
+
 /** Addresses, settings and native add-ons, in one sentence each. */
 function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const out: Sentence[] = [];
@@ -773,7 +780,7 @@ function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
     const able = new Map<string, NodeOf<'native-addon'>[]>();
     const rare = addons.flatMap(([n]) => (abilitiesOf(n!)?.can ?? []).filter((a) => a.isRare).map((a) => ({ ...a, n }))).sort((x, y) => x.rank - y.rank);
     for (const { says, n } of rare) pushTo(able, addons.length === 1 ? says : says.replace('its own', 'their own').replace('itself', 'themselves'), n!);
-    if (able.size) out.push(say`By the functions ${addons.length === 1 ? 'it borrows' : 'they borrow'} from the system, ${addons.length === 1 ? 'it' : 'some of them'} can ${list([...able].slice(0, 4).map(([says, files]) => (addons.length === 1 ? says : say`${says} (${list(files.map((n) => ref(basename(n.path), [n.id])), 2)})`)), 4)}.`);
+    if (able.size) out.push(say`By the functions ${addons.length === 1 ? 'it borrows' : 'they borrow'} from the system, ${addons.length === 1 ? 'it' : 'some of them'} can ${list([...able].slice(0, 4).map(([says, files]) => (addons.length === 1 ? says : say`${says} (${list(byName(files), 2)})`)), 4)}.`);
   }
   return out;
 }

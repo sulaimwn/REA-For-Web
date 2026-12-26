@@ -17,7 +17,7 @@ export function LimitsView({ ix, note, hearsay = false, canMapFiles = false, onP
   const odd = nodesOf(ix, 'file').filter((f) => f.analysisIssue?.category === 'syntax').length;
   const who = capital(ix.reader);
   /** Scripts next to the app's own code, such as those of the modules that Discord loads. Nobody looked into them. */
-  const beside = (ix.project.around ?? []).filter((f) => !f.files && /\.[cm]?js$/iu.test(f.path));
+  const beside = (ix.project.around ?? []).filter((f) => !f.files && /\.[cm]?js$/iu.test(f.path) && !/(?:^|\/)node_modules\//u.test(f.path));
   /** Code for the phone's processor, which is in the app and not on the map. */
   const machine = ix.project.target.appKind === 'android' ? nodesOf(ix, 'file').filter((f) => /^lib\/.+\.so$/u.test(f.path)) : [];
   const heading = !complete ? `${who} couldn’t read all of this app` : machine.length ? `${who} read this app’s Android code, and not its machine code` : `${who} read all of this app that it knows how to read`;

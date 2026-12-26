@@ -29,6 +29,16 @@ const STORES = /\b(?:stores?|stored|storage|saves?|saved|databases?|remembers?|k
 /** These want more than a fact from the map. */
 const DEEPER = /\b(?:why|explain|compare|contrast|versus|vs|should|safe|secure|security|danger\w*|risk\w*|legal|better|worse|malware|virus|trust|recommend|algorithm|exactly|payload|encrypt\w*|format)\b|[\w$]+\.[\w$]+\(|\w\(\)/iu;
 
+const VERSION = String.raw`(?:version |v)?\d+(?:\.\d+)+`;
+const WHAT_CHANGED = [
+  /^(?:so |and |ok |tell me |show me )*what(?:[’']?s| is| was| are| has| have| did)? (?:all )?(?:changed|new|different|been (?:changed|added|removed)|the (?:changes|differences?|news))(?=\s*(?:[?!.,]|$)|\s+(?:in|since|here|about|with|now|between|from|there|after)\b)/iu,
+  /\bwhat (?:did|does|do) (?:this|the|that|an?|its|their|your)? ?(?:last|latest|newest|new|recent)? ?(?:update|upgrade|release|version)s? (?:change|bring|add|remove|fix|do)\b/iu,
+  new RegExp(String.raw`\b(?:changed?|changes|differences?|different|new|news|added|removed|gone|updates?)\b.*\b(?:since|between|compared|from|in|with|to)\b.* ${VERSION}\b`, 'iu'),
+  /\b(?:release notes|change ?log)\b/iu,
+];
+/** Whether it's about what an update changed, which one map alone can't say. */
+export const asksWhatChanged = (question: string): boolean => { const q = question.trim(); return q.length < 160 && WHAT_CHANGED.some((p) => p.test(q)); };
+
 export type Everyday = { about: 'phone'; features: { id: string; what: string; use: PhoneUse | null }[] } | { about: 'trackers' | 'permissions' | 'servers' | 'stores' };
 
 export function everydayQuestion(app: AppIndex, question: string): Everyday | null {

@@ -24,6 +24,8 @@ describe('where the space goes', () => {
   it('knows Electron in a Mac app and on Linux, and a big program that comes along from it', () => {
     const only = (all: Record<string, number>) => said({ target: target('electron'), contents: files({ 'main.js': 10 }), around: files(all) })!.find(([id]) => id === 'engine')?.slice(1, 3);
     assert.deepEqual(only({ 'MacOS/Notes': 1, 'Frameworks/Electron Framework.framework/Versions/A/Electron Framework': 170, 'Frameworks/Electron Framework.framework/Versions/A/Resources/de.lproj/locale.pak': 1, 'Frameworks/Notes Helper (GPU).app/Contents/MacOS/Notes Helper (GPU)': 1 }), [172, 3]);
+    // VS Code's program lies above, and the rest of Electron with the release that it belongs to.
+    assert.deepEqual(only({ 'Code.exe': 200, '2a59476c9b/icudtl.dat': 10, '2a59476c9b/locales/de.pak': 1, '2a59476c9b/ffmpeg.dll': 3, 'bin/code-tunnel.exe': 20 }), [214, 4]);
     assert.deepEqual(only({ notes: 175, 'libffmpeg.so': 3, 'chrome-sandbox': 1, 'v8_context_snapshot.bin': 1, 'resources/server/server': 90 }), [180, 4]);
   });
 

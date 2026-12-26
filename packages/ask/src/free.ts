@@ -7,6 +7,7 @@
 import { citedNodeIds } from './answer.js';
 import { askBrief, type ShortIds } from './brief.js';
 import { directAnswer } from './direct.js';
+export { asksWhatChanged } from './everyday.js';
 import { ASK_TOOLS, idsFor, runLookup, type AppIndex } from './tools.js';
 import { ASK_SYSTEM_PROMPT, STEP_LIMIT_NOTE } from './prompt.js';
 import { seedLookups } from './seed.js';
@@ -130,6 +131,9 @@ export class FreeConversation {
     messages.push({ role: 'user', content: restated(question) });
     return messages;
   }
+
+  /** An answer that the page gave by itself, for the questions that come after it. */
+  remember(question: string, answer: string): void { this.turns.push({ question, answer }); }
 
   /** `isDeeper`: the map's own answer wasn't what was meant, so the model is asked. */
   async ask(asked: string, { signal, onLookup }: AskEvents = {}, isDeeper = false): Promise<AskAnswer> {

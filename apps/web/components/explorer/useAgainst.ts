@@ -40,7 +40,7 @@ export function useAgainst(project: StudioProject, { mine, first, ready, wanted 
   const { app, called, changed } = mine;
 
   const hold = useCallback(async (other: Version) => {
-    const [{ compareMaps }, { BothApps }, { inOrder }, { releaseOf }] = await Promise.all([comparing(), import('../../lib/read-lines'), import('../../lib/versions'), import('../../lib/open-app')]).catch(() => { throw new Error(notHere('compares versions')); });
+    const [{ compareMaps }, { BothApps }, { inOrder, releaseOf }] = await Promise.all([comparing(), import('../../lib/read-lines'), import('../../lib/open-app')]).catch(() => { throw new Error(notHere('compares versions')); });
     await Promise.all([prepareFor(project), prepareFor(other.project)]);
     const [here, there] = [releaseOf({ project, called, changed }), releaseOf(other)];
     const { order, by } = inOrder(here, there);
