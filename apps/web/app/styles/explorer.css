@@ -4,6 +4,7 @@
 .bar__app { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; padding-left: 20px; border-left: 1.5px solid var(--line); }
 .bar__app h1 { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar__app h1:focus { outline: none; }
+.bar__app .bar__within { flex: none; }
 .bar__app p { color: var(--ink-3); font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar__tools { display: flex; align-items: center; gap: 10px; }
 

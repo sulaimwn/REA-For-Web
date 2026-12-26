@@ -257,8 +257,8 @@ export class Values {
     }
     if (target?.t === 'function') {
       // `(() => ({ … }))()` and other functions that only give something back. What depends on their parameters isn't settled.
-      const text = returned(target.node);
-      const given = text && this.of(text, target.file.inside.get(target.node)!, target.file);
+      const [text, late] = [returned(target.node), givenInTheEnd(target.node)];
+      const given = text ? this.of(text, target.file.inside.get(target.node)!, target.file) : late && this.of(late, target.file.inside.get(target.node['body'])!, target.file);
       if (given) return given.t === 'function' ? { ...given, by: e } : given;
     }
     // An unknown helper around an import nearly always gives the import back.
@@ -405,6 +405,28 @@ const isLoader = (fn: Js, file: JsFile): boolean => fn['params'].length === 1 &&
 
 /** `exports.x = void 0`, which compilers write before the real thing. */
 const isNothing = (n: Js): boolean => (n.type === 'UnaryExpression' && n['operator'] === 'void') || (n.type === 'AssignmentExpression' && isNothing(n['right'] as Js));
+
+/** Whether a statement gives something back, not counting what functions inside it do. */
+function givesBack(s: Js | null | undefined): boolean {
+  switch (s?.type) {
+    case 'ReturnStatement': return s['argument'] !== null;
+    case 'BlockStatement': return (s['body'] as Js[]).some(givesBack);
+    case 'IfStatement': return givesBack(s['consequent']) || givesBack(s['alternate']);
+    case 'ForStatement': case 'ForInStatement': case 'ForOfStatement': case 'WhileStatement': case 'DoWhileStatement': case 'LabeledStatement': return givesBack(s['body']);
+    case 'SwitchStatement': return (s['cases'] as Js[]).some((c) => (c['consequent'] as Js[]).some(givesBack));
+    case 'TryStatement': return givesBack(s['block']) || givesBack(s['handler']?.body) || givesBack(s['finalizer']);
+    default: return false;
+  }
+}
+/** What a longer function gives back, when it has only one way to: `function createApi() { const api = { … }; …; return api }`. */
+export function givenInTheEnd(fn: Js | null): Js | null {
+  if (!isFunction(fn) || fn['async'] || fn['generator'] || fn['body'].type !== 'BlockStatement') return null;
+  const all = fn['body'].body as Js[];
+  const last = all.at(-1);
+  if (last?.type !== 'ReturnStatement' || all.length < 2 || all.slice(0, -1).some(givesBack)) return null;
+  const given: Js | null = last['argument'];
+  return given?.type === 'SequenceExpression' ? given['expressions'].at(-1) : given;
+}
 
 /** What a function gives back, when that's all it does: `() => x`, `function () { return x }`. */
 export function returned(fn: Js | null): Js | null {

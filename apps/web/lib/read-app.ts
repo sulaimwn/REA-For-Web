@@ -7,7 +7,7 @@ const isArchive = (head: Uint8Array) => head[0] === 4 && head[1] === 0 && head[2
 /** Everything that reading may need, loaded ahead. */
 export const loadReaders = () => Promise.all([import('@rea-studio/rea-adapter/look').then((m) => m.loadAll()), import('@rea-studio/rea-adapter/first-look'), import('@rea-studio/rea-adapter/code')]);
 
-export async function readApp({ app, name = app.name, project, folder, room }: Job, onShare: (share: number) => void): Promise<News> {
+export async function readApp({ app, name = app.name, project, folder, beside, around, room }: Job, onShare: (share: number) => void): Promise<News> {
   const how = { room, onRead: (done: number, of: number) => onShare(of ? done / of : 1) };
   try {
     const sha256 = await fingerprint(app);
@@ -19,12 +19,18 @@ export async function readApp({ app, name = app.name, project, folder, room }: J
       const { lookAtApp, whyUnread } = await import('@rea-studio/rea-adapter/look');
       const source = { size: app.size, read };
       const made = await lookAtApp(source, about);
-      return made ? { project: made } : { problem: await whyUnread(source) };
+      if (!made) return { problem: await whyUnread(source) };
+      if (!around?.list.length) return { project: made };
+      const { contentsOf } = await import('@rea-studio/rea-adapter/code');
+      return { project: { ...made, around: contentsOf(around.list) } };
     }
     const { asarFiles, firstLook } = await import('@rea-studio/rea-adapter/first-look');
     const files = await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : read(at, bytes)));
-    const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar' }, how);
-    return made ? { project: made } : { problem: 'no-code' };
+    const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar', beside }, how);
+    if (!made) return { problem: 'no-code' };
+    const { withMachineCode } = await import('@rea-studio/rea-adapter/code');
+    const source = (file: File) => ({ size: file.size, read: async (at: number, bytes: number) => new Uint8Array(await file.slice(at, at + bytes).arrayBuffer()) });
+    return { project: project ? made : await withMachineCode(made, files, around ? { list: around.list, addons: around.addons.map(({ path, file }) => ({ path, source: source(file) })), engine: around.engine && source(around.engine), info: around.info && source(around.info) } : null).catch(() => made) };
   } catch {
     return { problem: 'damaged' };
   }

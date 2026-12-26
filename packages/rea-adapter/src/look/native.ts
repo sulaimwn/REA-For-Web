@@ -113,7 +113,7 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
       found('storage', count('storage'), coverage, ['Registry paths and data-file names found as strings']),
     ],
   });
-  return { ...project, target: { ...project.target, ...(by ? { madeWith: by } : {}), ...(image.needs?.length ? { needs: image.needs } : {}) } };
+  return { ...project, target: { ...project.target, ...(by ? { madeWith: by === 'Rust' && classes.length > 20 ? 'C++ and Rust' : by } : {}), ...(image.needs?.length ? { needs: image.needs } : {}) } };
 }
 
 function vendored(go: ReadonlyMap<number, string>): { name: string; version: null } | null {

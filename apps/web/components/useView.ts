@@ -1,6 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { idCodec, type ProjectIndex } from '@rea-studio/anatomy';
+import type { StudioProject } from '@rea-studio/schema';
 import { besideAddress, fromBesideAddress, sameView, searchFromView, START, viewFromSearch, type View } from '../lib/view';
+
+/** Private views of each map, by the browser's place in history. Another map can be opened from this one, and Back leads to it. */
+const kept = new WeakMap<object, Map<number, View>>();
+const viewsOf = (project: object) => { let views = kept.get(project); if (!views) kept.set(project, views = new Map()); return views; };
 
 /** The browser's place in a private map's history. It outlives a reload; the views themselves don't. */
 export function historyIndex(): number {
@@ -14,12 +19,11 @@ export function historyIndex(): number {
  * - `private`: Back and Forward still work, but the address never changes. For files opened from this
  *   computer, whose part names shouldn't end up in browser history.
  */
-export function useView(ix: ProjectIndex, mode: 'link' | 'private') {
+export function useView(ix: ProjectIndex, mode: 'link' | 'private', project: StudioProject) {
   const ids = useMemo(() => idCodec(ix), [ix]);
   const [view, setView] = useState<View>(START);
   const now = useRef<View>(START);
-  /** Private views, by the browser's place in history. */
-  const views = useRef(new Map<number, View>());
+  const views = useMemo(() => viewsOf(project), [project]);
 
   useLayoutEffect(() => {
     const path = location.pathname;
@@ -29,12 +33,12 @@ export function useView(ix: ProjectIndex, mode: 'link' | 'private') {
     };
     const restore = () => {
       if (location.pathname !== path) return;
-      show(mode === 'link' ? { ...viewFromSearch(location.search, ids), ...fromBesideAddress(history.state?.reaView) } : views.current.get(historyIndex()) ?? START);
+      show(mode === 'link' ? { ...viewFromSearch(location.search, ids), ...fromBesideAddress(history.state?.reaView) } : views.get(historyIndex()) ?? START);
     };
-    if (mode === 'link') restore();
+    restore();
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
-  }, [ids, mode]);
+  }, [ids, mode, views]);
 
   /** `quietly`: a change that Back shouldn't stop at. */
   const visit = useCallback((change: Partial<View> | ((v: View) => Partial<View>), quietly = false) => {
@@ -42,17 +46,19 @@ export function useView(ix: ProjectIndex, mode: 'link' | 'private') {
     const next = { ...before, ...(typeof change === 'function' ? change(before) : change) };
     if (sameView(before, next)) return;
     now.current = next;
-    const save = (state: unknown, url?: string) => (quietly ? history.replaceState({ reaView: state }, '', url) : history.pushState({ reaView: state }, '', url));
+    // Which map it is, for a page that has several open.
+    const { reaMap } = (history.state ?? {}) as { reaMap?: unknown };
+    const save = (view: unknown, url?: string) => { const state = { reaView: view, ...(reaMap === undefined ? {} : { reaMap }) }; if (quietly) history.replaceState(state, '', url); else history.pushState(state, '', url); };
     if (mode === 'link') save(besideAddress(next), `${location.pathname}${searchFromView(next, ids, location.search)}${location.hash}`);
     else {
       const i = historyIndex() + (quietly ? 0 : 1);
       // A new step ends whatever came after this one. The same place may hold a view from before.
-      if (!quietly) for (const k of [...views.current.keys()]) if (k >= i) views.current.delete(k);
-      views.current.set(i, next);
+      if (!quietly) for (const k of [...views.keys()]) if (k >= i) views.delete(k);
+      views.set(i, next);
       save(i);
     }
     setView(next);
-  }, [ids, mode]);
+  }, [ids, mode, views]);
 
   return { view, visit, ids };
 }

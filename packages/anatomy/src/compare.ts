@@ -218,6 +218,8 @@ const KINDS: readonly Kind[] = [
     if (lines) yield ['lines', { ...item('Lines in the original files', []), state: lines.toLocaleString('en-US') }];
     if (bytes) yield ['size', { ...item(project.contents ? 'Everything in it, unpacked' : 'Size', []), state: size(bytes) }];
     for (const [category, label] of [['functions', 'Functions found'], ['types', 'Classes found'], ['methods', 'Methods found']] as const) { const f = project.findings.find((x) => x.category === category); if (f?.count) yield [category, { ...item(label, []), state: f.count.toLocaleString('en-US') }]; }
+    const { runsOn } = project.target;
+    if (runsOn) yield ['engine', { ...item('The Electron it runs on', []), state: `${runsOn.electron} with Chromium ${runsOn.chromium}` }];
     if (project.target.madeWith) yield ['by', { ...item('Made with', []), state: project.target.madeWith }];
     const framework = nodesOf(ix, 'assembly')[0]?.framework;
     if (framework) yield ['for', { ...item('Made for', []), state: framework }];

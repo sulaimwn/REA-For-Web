@@ -14,6 +14,11 @@ import { showGuide } from './site/WhereToFind';
 import { useDrop } from './useDrop';
 import { historyIndex } from './useView';
 
+/** A map that's open. `id` is in the browser's history, and `at` is the place there that it was opened from. */
+interface Shown { id: number; made: Opened; at: number; /** The map of the app that this is a file of. */ within: Shown | null }
+let ids = 0;
+const mapInHistory = (): number | null => { const id: unknown = history.state?.reaMap; return typeof id === 'number' ? id : null; };
+
 /** Loading a part of the site that's only needed now. After a new release, or without a connection, it isn't there. */
 class NotThere extends Error {}
 const part = <T,>(load: () => Promise<T>): Promise<T> => load().catch(() => { throw new NotThere(); });
@@ -28,8 +33,11 @@ const notThere = (): Problem => ({
   reload: navigator.onLine,
 });
 
-/** The map that was open when this tab went on to another page of the site: Back leads to it again. */
-let left: { here: string; at: number; made: Opened } | null = null;
+/** Whoever throws a plain Error wrote it for people to read. The browser's own have names of their own. */
+const wordsFor = (e: unknown): string => (e instanceof NotThere ? notThere().message : e instanceof Error && !(e instanceof DOMException) && !/^(?:Type|Range|Syntax|Reference)Error$/u.test(e.name) && e.message ? e.message : 'Your browser couldn’t read that. If the app is running, close it, or copy the file somewhere else first.');
+
+/** The maps that were open when this tab went on to another page of the site: Back leads to them again. */
+let left: { here: string; maps: ReadonlyMap<number, Shown> } | null = null;
 
 interface Props {
   here: 'upload' | 'open';
@@ -45,9 +53,11 @@ interface Props {
 
 export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, children }: Props) {
   const router = useRouter();
-  const [opened, setOpened] = useState<Opened | null>(null);
-  /** Back leads from a map to the page it was opened on, and Forward to the map again. */
-  const [inside, setInside] = useState(false);
+  /** The map in sight. Back leads from it to where it was opened, and Forward to it again. */
+  const [shown, setShown] = useState<Shown | null>(null);
+  const maps = useRef(new Map<number, Shown>());
+  /** Why a file of the open app has no map. */
+  const [trouble, setTrouble] = useState<string | null>(null);
   const [looking, setLooking] = useState<string | null>(null);
   const [reading, setReading] = useState<{ name: string; share: number | null } | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -58,20 +68,19 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
   /** Some phones can't pick a folder. The button is there from the start, so nothing on the page moves for everyone else. */
   const [folders, setFolders] = useState(true);
   const busy = useRef<AbortController | null>(null);
-  /** The browser's place in history when a map was opened. */
-  const from = useRef(0);
   const closed = useRef(false);
   const picker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null);
   const place = useRef<HTMLElement>(null);
 
-  const show = useCallback((made: Opened) => {
-    from.current = historyIndex();
-    history.pushState({ reaView: from.current + 1 }, '');
-    left = { here, at: from.current, made };
+  const show = useCallback((made: Opened, within: Shown | null = null) => {
+    const next: Shown = { id: ++ids, made, at: historyIndex(), within };
+    history.pushState({ reaView: next.at + 1, reaMap: next.id }, '');
+    maps.current.set(next.id, next);
+    left = { here, maps: maps.current };
     setPicked(null);
-    setOpened(made);
-    setInside(true);
+    setTrouble(null);
+    setShown(next);
     window.scrollTo(0, 0);
   }, [here]);
 
@@ -110,15 +119,33 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
       }
     } catch (e) {
       if (!isMine()) return;
-      // Whoever throws a plain Error wrote it for people to read. The browser's own have names of their own.
-      setProblem(e instanceof NotThere ? notThere() : { message: e instanceof Error && !(e instanceof DOMException) && !/^(?:Type|Range|Syntax|Reference)Error$/u.test(e.name) && e.message ? e.message : 'Your browser couldn’t read that. If the app is running, close it, or copy the file somewhere else first.' });
+      setProblem(e instanceof NotThere ? notThere() : { message: wordsFor(e) });
     } finally {
       if (isMine()) { busy.current = null; setLooking(null); setReading(null); }
     }
   }, [show]);
   const stop = () => { busy.current?.abort(); busy.current = null; setLooking(null); setReading(null); };
+  /** One file of an open app, as a map of its own. */
+  const openFile = async (outer: Shown, path: string) => {
+    busy.current?.abort();
+    const abort = new AbortController();
+    busy.current = abort;
+    const isMine = () => busy.current === abort;
+    const name = path.split('/').at(-1)!;
+    setTrouble(null);
+    setReading({ name, share: null });
+    try {
+      const { openInside } = await opening();
+      const made = await openInside(outer.made.app!, path, { signal: abort.signal, onShare: (share) => { if (isMine()) setReading({ name, share }); } });
+      if (isMine()) show(made, outer);
+    } catch (e) {
+      if (isMine()) setTrouble(wordsFor(e));
+    } finally {
+      if (isMine()) { busy.current = null; setReading(null); }
+    }
+  };
 
-  const over = useDrop((what) => { if (!inside && !sending) void run(what); });
+  const over = useDrop((what) => { if (!shown && !sending) void run(what); });
   useEffect(() => setFolders('webkitdirectory' in HTMLInputElement.prototype), []);
   useEffect(() => {
     // An app that was dropped on another page of this site, or picked before this script had loaded.
@@ -126,7 +153,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     if (given && 'lost' in given) setProblem({ message: `The site was just updated, and ${given.lost} got lost on the way here. Drop it once more.` });
     else if (given) void run(given);
     else if (input?.files?.length) { void run({ folder: null, files: [...input.files] }); input.value = ''; }
-    else if (left?.here === here && historyIndex() > left.at) { from.current = left.at; setOpened(left.made); setInside(true); void explorer(); }
+    else if (left?.here === here) { const [id, before] = [mapInHistory(), left.maps]; if (id !== null && before.has(id)) { maps.current = new Map(before); setShown(before.get(id)!); void explorer(); } }
     return () => { busy.current?.abort(); busy.current = null; };
   }, [here, run]);
   // Once the page is at rest, everything that reading may need is fetched, so the first map is quick, and works offline.
@@ -134,17 +161,16 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
     let on = true;
     const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
-    later(() => { if (on) void Promise.all([opening().then((m) => m.getReady()), explorer(), import('./explorer/ChangesView')]).then(() => { if (on) setIsReady(true); }, () => { /* said when it's needed */ }); });
+    later(() => { if (on) void Promise.all([opening().then((m) => m.getReady()), explorer().then((m) => m.loadRest())]).then(() => { if (on) setIsReady(true); }, () => { /* said when it's needed */ }); });
     return () => { on = false; };
   }, []);
   useEffect(() => {
-    const moved = () => setInside((was) => { const now = historyIndex() > from.current; if (was && !now) closed.current = true; return now; });
+    const moved = () => { const id = mapInHistory(); setTrouble(null); setShown((was) => { const now = (id === null ? null : maps.current.get(id)) ?? null; if (was && !now) closed.current = true; return now; }); };
     window.addEventListener('popstate', moved);
     return () => window.removeEventListener('popstate', moved);
   }, []);
 
-  const shown = inside ? opened : null;
-  const title = shown ? shown.title : reading ? `Reading ${reading.name}…` : null;
+  const title = reading ? `Reading ${reading.name}…` : shown ? shown.made.title : null;
   useEffect(() => {
     if (!title) return;
     const before = document.title;
@@ -162,7 +188,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
   const wasReading = useRef(false);
   const isReading = reading !== null;
   useEffect(() => {
-    if (isReading !== wasReading.current && !shown) (isReading ? first.current : picker.current)?.focus({ preventScroll: true });
+    if (isReading !== wasReading.current && (isReading || !shown)) (isReading ? first.current : picker.current)?.focus({ preventScroll: true });
     wasReading.current = isReading;
   }, [isReading, shown]);
   // What was pressed is gone once the sending starts, and again when it ends without a map.
@@ -172,21 +198,25 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     wasSending.current = sending;
   }, [sending]);
 
-  const close = () => history.go(from.current - historyIndex());
+  /** To where a map was opened: of the outermost one, the page itself. */
+  const leave = (map: Shown) => history.go(map.at - historyIndex());
+  const close = () => { let first = shown; while (first?.within) first = first.within; if (first) leave(first); };
   /** On to REA: here, or on the page that sends apps. */
   const forRea = (app: Picked['app']) => {
     const given: InHand = { folder: null, files: [], found: app, deeper: true };
     if (api === undefined) { handOn(given); router.push('/upload'); return; }
-    if (inside) close();
+    if (shown) close();
     void run(given);
   };
 
-  if (shown) {
-    const { project, note, app } = shown;
+  if (shown && !reading) {
+    const { project, title: name, note, app, hearsay, other = null } = shown.made;
+    const { within } = shown;
     return (
-      <ProjectBoundary again={app ? 'Map another app' : 'Open another file'} isOurs={app !== null} onReset={close}>
+      <ProjectBoundary key={shown.id} again={app ? 'Map another app' : 'Open another file'} isOurs={app !== null} onReset={close}>
         <Suspense fallback={null}>
-          <Explorer address="private" project={project} title={shown.title} note={note} hearsay={shown.hearsay} app={app?.file ?? null} other={shown.other ?? null} beside={app?.older ?? null}
+          <Explorer address="private" project={project} title={name} note={note} hearsay={hearsay} app={app?.file ?? null} other={other} beside={app?.older ?? null} trouble={trouble}
+            within={within && { title: within.made.title, onBack: () => leave(shown) }} onFile={app ? (path) => void openFile(shown, path) : null}
             more={app && api !== null && (project.target.appKind === 'electron' || project.target.appKind === 'javascript') && (
               <div className="about__more">
                 <p>Your browser made this map by itself. <a href={REA_REPO_URL}>REA</a> takes a few minutes and goes further: it also reads the packages inside, and how every file loads the others.</p>
@@ -203,7 +233,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
   }
   if (reading) return (
     <Page here={here}>
-      <h1 ref={first} tabIndex={-1}>Reading your app</h1>
+      <h1 ref={first} tabIndex={-1}>{shown ? 'Reading a file of it' : 'Reading your app'}</h1>
       <p className="upload__name code">{reading.name}</p>
       <p className="page__lead" role="status">Your browser is reading it, right here. Nothing is uploaded.</p>
       <progress className="meter" {...(reading.share === null ? {} : { value: reading.share })} max={1} aria-label="Code read" />
@@ -246,7 +276,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
         <div id="upload-found" aria-live="polite">
           {picked && (
             <About key={picked.app.file.name} picked={picked} api={api} publicSiteKey={publicSiteKey} sending={sending} onWork={setSending} forRea={() => forRea(picked.app)}
-              anyway={() => { if (left?.made.app && left.made.app.file === picked.app.file) show(left.made); else void run({ again: { ...picked, deeper: false } }); }}
+              anyway={() => { const before = [...maps.current.values()].find((m) => m.made.app?.file === picked.app.file); if (before) show(before.made); else void run({ again: { ...picked, deeper: false } }); }}
               fix={(file) => void run({ folder: null, files: [], found: { file, missing: [], prepared: true } })} onProblem={setProblem} pick={pick} pickFolder={forApps && folders && !isPhone ? () => folderPicker.current?.click() : undefined} guides={forApps} />
           )}
         </div>

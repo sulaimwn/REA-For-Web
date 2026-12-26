@@ -18,7 +18,7 @@ export { permissionMeaning, upTo } from './android-words.js';
 export { knownPurpose } from './known.js';
 export { ownerWords, purposeOf } from './plain.js';
 export { PURPOSES, type Purpose } from './purposes.js';
-export { prepareAnatomy } from './tables.js';
+export { prepareAnatomy, prepareFor } from './tables.js';
 export { readableName, visible } from './text.js';
 export { importPurposes, memberPurpose, type MemberPurpose, type NamePurpose } from './purposes.js';
 

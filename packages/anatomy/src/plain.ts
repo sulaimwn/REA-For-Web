@@ -3,6 +3,7 @@
 import type { StudioNode } from '@rea-studio/schema';
 import { actionMeaning, eventMeaning, permissionMeaning } from './android-words.js';
 import { knownPurpose } from './known.js';
+import { abilitiesText } from './machine.js';
 import { basename, nodesOf, type ProjectIndex } from './project.js';
 import { importPurposes, memberPurpose, PURPOSE, type NamePurpose } from './purposes.js';
 import { table } from './tables.js';
@@ -15,8 +16,9 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
   switch (n.kind) {
     case 'native-addon': {
       const what = knownPurpose(basename(n.path));
-      return what && `Judging by its name, it’s for ${what}.`;
+      return [what && `Judging by its name, it’s for ${what}.`, abilitiesText(n)].filter(Boolean).join(' ') || null;
     }
+    case 'file': return abilitiesText(n);
     case 'android-permission': {
       const m = permissionMeaning(n.name);
       return m && `In plain words: ${m.label}. ${m.reserved ? 'Only apps from the phone’s maker get it.' : m.sensitive ? 'Android asks the user before the app gets it.' : 'Android grants it without asking.'}`;

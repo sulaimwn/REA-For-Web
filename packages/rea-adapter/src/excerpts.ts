@@ -1,6 +1,7 @@
 // Keeps the lines of an app's own code behind what REA found, so a reader can check a claim on the spot.
 // Files are read as text and never run. No Node imports: a browser can do this with a file someone picked.
 import type { CodeExcerpt, Evidence, EvidenceLocation, OriginalPlace, StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
+import type { Source } from './look/zip.js';
 import { Originals, withOriginals } from './originals.js';
 
 export interface AppFiles {
@@ -8,7 +9,11 @@ export interface AppFiles {
   read(file: string): Promise<string | null>;
 }
 /** An app with the names of all its files. */
-export interface ListedFiles extends AppFiles { list(): Listed[] }
+export interface ListedFiles extends AppFiles {
+  list(): Listed[];
+  /** One file as bytes, read a part at a time. */
+  source?(file: string): Source | null;
+}
 export interface Listed {
   path: string;
   bytes: number;
@@ -33,6 +38,17 @@ export async function asarFiles(readAt: ReadAt): Promise<ListedFiles> {
   if (!list) throw new Error('Not an .asar archive.');
   const listing: unknown = JSON.parse(new TextDecoder().decode(list));
   const start = 8 + number(4);
+  /** Where a file's bytes are. Null for one that isn't there, or is kept outside. */
+  const placeOf = (file: string): { from: number; size: number } | null => {
+    let entry: unknown = listing;
+    for (const part of file.split('/')) {
+      const files = (entry as { files?: unknown } | null)?.files;
+      if (!files || typeof files !== 'object' || !Object.hasOwn(files, part)) return null;
+      entry = (files as Record<string, unknown>)[part];
+    }
+    const { size, offset } = (entry ?? {}) as { size?: unknown; offset?: unknown };
+    return Number.isSafeInteger(size) && (size as number) >= 0 && typeof offset === 'string' && /^\d{1,15}$/u.test(offset) ? { from: start + Number(offset), size: size as number } : null;
+  };
   return {
     list() {
       const found: Listed[] = [];
@@ -49,16 +65,13 @@ export async function asarFiles(readAt: ReadAt): Promise<ListedFiles> {
       return found;
     },
     async read(file) {
-      let entry: unknown = listing;
-      for (const part of file.split('/')) {
-        const files = (entry as { files?: unknown } | null)?.files;
-        if (!files || typeof files !== 'object' || !Object.hasOwn(files, part)) return null;
-        entry = (files as Record<string, unknown>)[part];
-      }
-      const { size, offset } = (entry ?? {}) as { size?: unknown; offset?: unknown };
-      if (!Number.isSafeInteger(size) || (size as number) < 0 || (size as number) > MAX_FILE_BYTES || typeof offset !== 'string' || !/^\d{1,15}$/u.test(offset)) return null;
-      const bytes = await readAt(start + Number(offset), size as number);
+      const at = placeOf(file);
+      const bytes = at && at.size <= MAX_FILE_BYTES ? await readAt(at.from, at.size) : null;
       return bytes && new TextDecoder().decode(bytes);
+    },
+    source(file) {
+      const at = placeOf(file);
+      return at && { size: at.size, read: async (from, bytes) => await readAt(at.from + from, Math.max(0, Math.min(bytes, at.size - from))) ?? new Uint8Array(0) };
     },
   };
 }

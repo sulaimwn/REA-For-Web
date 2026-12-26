@@ -7,7 +7,7 @@ import type { StudioNode } from '@rea-studio/schema';
 import { buildGo, isGo } from './go.js';
 import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
-import { basename, certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, displayName, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type PurposeGroup } from './purposes.js';
 import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
@@ -229,7 +229,7 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const addAll = (card: Card, found: Import[], detail: string | null) => {
     for (const i of [...found].sort((x, y) => usedBy(y) - usedBy(x) || x.entryPoint.localeCompare(y.entryPoint))) {
       cardOf.set(i.id, card.id);
-      b.row(card, { id: i.id, label: i.entryPoint, detail, ids: [i.id] });
+      b.row(card, { id: i.id, label: displayName(i), detail, ids: [i.id] });
     }
   };
   for (const { words, items } of groups.filter((x) => x.telling)) addAll(b.card(borrowed, { id: `purpose:${words.id}`, title: words.title, note: count(items.length, 'function'), family: 'boundary' }), items, null);
@@ -360,7 +360,7 @@ function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, start: Fn, o
       }),
       ...touches.map(({ words, items }): PathStep => ({
         from: b.at(f.id), at: `purpose:${words.id}`, ids: items.map((i) => i.id), where: null, certainty: 'observed',
-        text: say`${words.title}: it calls ${list(items.map((i) => ref(i.entryPoint, [i.id])), 3)}`,
+        text: say`${words.title}: it calls ${list(items.map((i) => ref(displayName(i), [i.id])), 3)}`,
       })),
       ...named.map(({ e, n }): PathStep => ({ from: b.at(f.id), at: b.at(n.id), ids: [n.id], where: null, certainty: certaintyOf(e), text: say`It mentions ${ref(n.kind === 'endpoint' ? n.value : (n as NodeOf<'storage'>).name ?? 'a name', [n.id])}` })),
     ];

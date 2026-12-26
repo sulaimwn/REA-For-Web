@@ -1,0 +1,64 @@
+// What machine code inside an app borrows, and what the program around it says of itself. Nothing here reads its code.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import type { NativeAddonNode } from '@rea-studio/schema';
+import { withMachineCode } from '../src/around.js';
+import type { ListedFiles } from '../src/excerpts.js';
+import { firstLook } from '../src/first-look.js';
+import { borrowedBy, detailsOf, electronIn } from '../src/look/borrows.js';
+import type { Source } from '../src/look/zip.js';
+import { smallElf, smallExe } from './helpers/small-program.js';
+
+const sample = (path: string) => new Uint8Array(readFileSync(new URL(`../../../../fixtures/sample-apps/${path}`, import.meta.url)));
+const source = (bytes: Uint8Array): Source => ({ size: bytes.length, read: async (at, n) => bytes.subarray(at, at + n) });
+
+describe('machine code inside an app', () => {
+  it('says what it borrows, and from which library', () => {
+    const windows = borrowedBy(sample('tiny-native/tiny-notes.exe'))!;
+    assert.ok(windows['KERNEL32.dll']!.includes('CreateFileW') && Object.keys(windows).length > 1, JSON.stringify(windows));
+    const linux = Object.values(borrowedBy(sample('tiny-linux/tiny-notes'))!).flat();
+    assert.ok(linux.includes('fopen') || linux.includes('connect'), linux.join());
+    // A .NET program borrows in a way of its own, and other files not at all.
+    for (const bytes of [sample('tiny-dotnet/TinyNotes.exe'), new TextEncoder().encode('no program'), new Uint8Array(0), sample('tiny-native/tiny-notes.exe').subarray(0, 300)]) assert.equal(Object.keys(borrowedBy(bytes) ?? {}).length, 0);
+  });
+
+  it('finds which Electron a program is, also where that lies between two pieces', async () => {
+    const program = (at: number, size: number) => { const b = new Uint8Array(size); b.set(new TextEncoder().encode('Mozilla/5.0 (%s) Chrome/148.0.7778.97 Electron/42.0.1 Safari/537.36'), at); return source(b); };
+    const step = 8 * 1024 * 1024;
+    for (const at of [0, step - 30, step + 5]) assert.deepEqual(await electronIn(program(at, step + 200)), { electron: '42.0.1', chromium: '148.0.7778.97' }, String(at));
+    assert.equal(await electronIn(source(new Uint8Array(100))), null);
+  });
+
+  it('reads a program’s details without the rest of it', async () => {
+    const bytes = sample('tiny-dotnet/TinyNotes.exe');
+    let read = 0;
+    const said = await detailsOf({ size: bytes.length, read: async (at, n) => { read += n; return bytes.subarray(at, at + n); } });
+    assert.equal(said['ProductVersion'] ?? said['FileVersion'], '1.2.3.0');
+    assert.ok(read < 9_000 && read < bytes.length + 4_096, `${read} of ${bytes.length}`);
+    assert.deepEqual(await detailsOf(source(new Uint8Array(5_000))), {});
+  });
+
+  it('adds what lies around an app to its map, and never what the app says itself', async () => {
+    const files = (all: Record<string, string | Uint8Array>): ListedFiles => ({ list: () => Object.entries(all).map(([path, b]) => ({ path, bytes: b.length, beside: false })), read: async (f) => { const b = all[f]; return typeof b === 'string' ? b : null; }, source: (f) => { const b = all[f]; return b instanceof Uint8Array ? source(b) : null; } });
+    const native = sample('tiny-native/tiny-notes.exe');
+    const look = async (manifest: string) => {
+      const app = files({ 'package.json': manifest, 'main.js': 'require("electron").app.quit()', 'a.node': native });
+      const made = (await firstLook(app, { name: 'app.asar', sha256: 'a', format: 'asar' }))!;
+      return withMachineCode(made, app, { list: [{ path: 'Notes.exe', bytes: 9 }, { path: 'modules/b.node', bytes: native.length }], addons: [{ path: 'modules/b.node', source: source(native) }], engine: source(sample('tiny-dotnet/TinyNotes.exe')) });
+    };
+    const p = await look('{"name":"notes-core","main":"main.js"}');
+    const addons = p.nodes.filter((n): n is NativeAddonNode => n.kind === 'native-addon');
+    assert.deepEqual(addons.map((n) => [n.path, n.borrows!['KERNEL32.dll']!.includes('CreateFileW')]), [['a.node', true], ['../modules/b.node', true]]);
+    assert.deepEqual([p.around!.map((f) => f.path), p.target.version, p.target.name], [['modules/b.node', 'Notes.exe'], '1.2.3', 'notes-core']);
+    const told = await look('{"name":"notes","productName":"Notes","version":"9.0.0","main":"main.js"}');
+    assert.deepEqual([told.target.version, told.target.about?.productName], ['9.0.0', 'Notes']);
+  });
+
+  it('gets nowhere with files made to trip it', () => {
+    for (const make of [smallExe, smallElf]) {
+      const bytes = new Uint8Array(make({ code: [0xc3] }));
+      for (let i = 0; i < 400; i++) { const bad = bytes.slice(); for (let k = 0; k < 6; k++) bad[(i * 7919 + k * 104_729) % bad.length] = (i * 31 + k * 17) & 0xff; borrowedBy(bad); }
+    }
+  });
+});

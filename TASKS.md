@@ -93,6 +93,7 @@ Details for a task go under its heading below the table.
 | T091 | Show an update line by line, for the files of an app that are text or whose source maps have the text | claude | done | T090 |
 | T092 | Compare two versions from the command line, to see what a build changed | claude | done | T091 |
 | T093 | Lay packed code out for reading: most apps ship their scripts as one endless line | claude | done | T089 |
+| T094 | Read all of a desktop app's folder: the Electron it runs on, its native modules and what they could do, everything that was shipped; and open a program inside an app as a map of its own | claude | done | T089 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |

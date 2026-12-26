@@ -29,7 +29,7 @@ const SCRIPT = /<script\b[^>]{0,2000}?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"
 const INSIDE = 'It’s in the app.';
 
 /** Null when there's no code of the app's own in it. */
-export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory' }, how: Reading = {}): Promise<StudioProject | null> {
+export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Reading = {}): Promise<StudioProject | null> {
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
   const prints = new Map<string, string>();
   const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
@@ -89,7 +89,7 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
       limitations: ['REA had no part in this map. This site read the app’s own code by itself, and left out the packages it ships with.'],
       statistics: { relevantFiles: own.length, parsedJavascriptFiles: 0, parseFailures: 0, findings: 0 }, filesWithAnalysisIssues: 0, omitted: [],
     },
-    findings: [], ipcSummary: summaryOf([]), nodes, edges, contents: contentsOf(all, (path) => onMap.has(path)),
+    findings: [], ipcSummary: summaryOf([]), nodes, edges, contents: contentsOf([...all, ...app.beside ?? []], (path) => onMap.has(path)),
   };
   const originals = new Originals(bare, files);
   // Trouble with one script may not cost the rest: without what the code says, the files, packages and pages are still a map.

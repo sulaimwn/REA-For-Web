@@ -13,8 +13,10 @@ const BUILD_PATH = /[\\/](?:buildd?|src|include|rustc|cargo|workspace|jenkins|ag
 /** The system's own helper that starts a program. Every program names it. */
 const STARTER = /^\/(?:usr\/)?lib(?:64|x?32|exec)?\/(?:[\w.-]+\/)?(?:ld[-.][\w.-]+|dyld)$/u;
 /** Ways to write a path, with nothing after them, and pipes, through which programs talk. */
-const NO_FILE = /^\\\\[.?]\\(?:UNC|GLOBALROOT|GLOBAL\?\?|Volume|pipe)?(?:\\|$|%)/iu;
-const isPath = (value: string) => PATH_STRING.test(value) && !BUILD_PATH.test(value) && !STARTER.test(value) && !NO_FILE.test(value);
+const NO_FILE = /^\\\\[.?]\\(?:(?:UNC|GLOBALROOT|GLOBAL\?\?|Volume|pipe)?(?:\\|$|%)|(?:NUL|CON|CONIN\$|CONOUT\$)$)/iu;
+/** Four bytes of anything can look like `L:\u[;q`. A real one has a word in it, and only signs that people put in names. */
+const ON_A_DRIVE = /^[A-Za-z]:\\(?=.*[A-Za-z]{3})[\w .,()&+~%{}#$@!='\\-]+$/u;
+const isPath = (value: string) => PATH_STRING.test(value) && (!/^[A-Za-z]:/u.test(value) || ON_A_DRIVE.test(value)) && !BUILD_PATH.test(value) && !STARTER.test(value) && !NO_FILE.test(value);
 /** `System.Xml` and `Newtonsoft.Json` are .NET libraries. */
 const LIBRARY_NAME = /^(?:[A-Z]\w*\.)+(?:Json|Xml)$/u;
 

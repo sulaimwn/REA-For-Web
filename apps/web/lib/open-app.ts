@@ -1,11 +1,11 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
-import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
+import { prepareAnatomy, prepareFor, titleOf } from '@rea-studio/anatomy';
 import { compareVersions } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { nameOf, type InHand } from './dropped';
-import { findInDroppedFolder, isReadableHere, openUp, partsTogether, type Found, type Identified } from './identify-upload';
+import { fileInside, findInDroppedFolder, isReadableHere, openUp, partsTogether, type Found, type Identified, type Surroundings } from './identify-upload';
 import { ProjectFileError, readProjectFile } from './open-project';
-import { readHere, ReadHereError, warmUp, whyNot, type Stuck } from './read-here';
+import { readHere, ReadHereError, warmUp, whyNot, type Job, type Stuck } from './read-here';
 
 export { ProjectFileError } from './open-project';
 export { ReadHereError, whyNot } from './read-here';
@@ -43,7 +43,7 @@ export async function openMap({ folder, files, found }: InHand, how: How): Promi
   // The code in a map file is whatever its maker put there. The app itself always says it better.
   const [project, note] = app ? [await readHere({ app, project: read }, how), opened]
     : [read, read.excerpts?.length ? `${opened}. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there` : opened];
-  await prepareAnatomy(project.target.appKind);
+  await prepareFor(project);
   return { project, title: titleOf(project), note, app: null, hearsay: !app };
 }
 
@@ -67,10 +67,18 @@ export async function look(given: InHand, signal: AbortSignal): Promise<Picked> 
   return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name: isRenamed ? first.file.name : file.name, what, deeper };
 }
 
+/** What the reader looks at in the folder an app is installed in: native add-ons, and the program that holds Electron, the biggest there is. */
+async function surroundings({ files }: Surroundings): Promise<Job['around']> {
+  const all = [...await files()].map(([path, file]) => ({ path, file }));
+  const engines = all.filter(({ path, file }) => file.size > 40_000_000 && (/^[^/]+$/u.test(path) || /\.framework\//u.test(path)) && !/\.(?:dll|pak|bin|dat|so)$/iu.test(path));
+  return { list: all.map(({ path, file }) => ({ path, bytes: file.size })), addons: all.filter(({ path }) => /\.node$/iu.test(path)), engine: engines.sort((a, b) => b.file.size - a.file.size)[0]?.file ?? null, info: all.find(({ path }) => path === 'Contents/Info.plist')?.file ?? null };
+}
+
 /** Its map, made here. */
 export async function mapOf({ app, name }: Picked, how: How): Promise<Opened> {
-  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined }, how);
-  await prepareAnatomy(project.target.appKind);
+  const [beside, around] = await Promise.all([app.beside?.list(), app.around && surroundings(app.around)]);
+  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside } : {}), ...(around ? { around } : {}) }, how);
+  await prepareFor(project);
   const lost = app.missing.length;
   return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
 }
@@ -86,6 +94,14 @@ export async function openOne(given: InHand, how: How): Promise<Opened> {
     const stuck = e instanceof ReadHereError ? whyNot(e.problem) : null;
     throw stuck ? stop(stuck) : e;
   }
+}
+
+/** The map of one file inside an app, such as a native add-on or a program that comes along. */
+export async function openInside(app: Found, path: string, how: How): Promise<Opened> {
+  const file = await fileInside(app, path, how.signal);
+  const name = path.split('/').at(-1)!;
+  if (!file) throw new ProjectFileError(`${name} isn’t in the file that was picked. The app keeps it next to that one: drop it on this site by itself.`);
+  return openOne({ folder: null, files: [], found: { file, missing: [], prepared: true } }, how);
 }
 
 /** Two apps, two maps, or one of each. Null when what was picked is something else. */
