@@ -6,12 +6,13 @@
 // works, and a screen reader gets lists in reading order. Only the wires are drawn, in an SVG behind the
 // labels, measured from where the labels really are. In words, every wire is said where it starts (lib/leads.ts).
 import type { Card, Lane, Path, Row, Wire } from '@rea-studio/anatomy';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { leadsOf } from '../lib/leads';
 import type { PreviewCard } from '../lib/preview';
 import { route, type Drawn, type End, type LaneBox, type Line } from '../lib/route';
 import { cardsOf, drawnWires, hintFrom, hopsOf, light, lightFrom, lightPath, placesOn, type Light } from '../lib/trace';
 import { Name } from './Name';
+import { useMore } from './Say';
 import { Shape } from './Shape';
 
 /** Rows shown before "N more". One over is shown rather than hidden behind a button. */
@@ -19,7 +20,19 @@ const SHOWN = 7;
 /** Rows added at a time. A program can have thousands in one card. */
 const MORE = 200;
 /** Past this many, wires are drawn finer so they don't fuse into a block. */
-const MANY_WIRES = 24;
+const MANY_WIRES = 60;
+/** The numbers of a path's steps are 21 wide. Closer than this, one covers another. */
+const APART = 23;
+/** The first place along a line, from its middle and then from where the step begins, that's far enough from every number that's there already. */
+function freeSpot(d: string, forward: boolean, taken: readonly { x: number; y: number }[], middle: { x: number; y: number }): { x: number; y: number } {
+  const isFree = (p: { x: number; y: number }) => taken.every((t) => Math.hypot(t.x - p.x, t.y - p.y) >= APART);
+  if (isFree(middle)) return middle;
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', d);
+  const length = path.getTotalLength();
+  for (let at = 24; at < length - 14; at += 6) { const p = path.getPointAtLength(forward ? at : length - at); if (isFree(p)) return { x: p.x, y: p.y }; }
+  return middle;
+}
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 export interface MatProps {
@@ -50,8 +63,18 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
   const [open, setOpen] = useState<ReadonlyMap<string, number>>(new Map());
   const [drawn, setDrawn] = useState<{ wire: Wire; at: Drawn }[]>([]);
   const [tops, setTops] = useState<ReadonlyMap<string, { x: number; y: number }>>(new Map());
+  /** The names of the lanes are above the screen, so they're shown at its top. */
+  const [isDeep, setIsDeep] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const uid = useId();
+  const cameMore = useMore();
+  useEffect(() => {
+    const first = box.current?.querySelector('.lane__title');
+    if (!first || !onPick || !('IntersectionObserver' in window)) return;
+    const watch = new IntersectionObserver(([e]) => setIsDeep(!e!.isIntersecting && e!.boundingClientRect.top < 100), { rootMargin: '-60px 0px 0px' });
+    watch.observe(first);
+    return () => watch.disconnect();
+  }, [onPick, lanes]);
 
   // What's lit because the reader chose it. Hovering only hints: it never fades or moves anything.
   const chosen = useMemo<Light | null>(() => (cited?.length ? light(cited, lanes, wires)
@@ -127,25 +150,36 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
   const cardLit = (card: Card) => isLit(card.id) || card.rows.some((r) => isLit(r.id));
   const isPicked = (id: string) => id === picked && !following && !cited?.length;
   const state = (id: string) => `${isLit(id) ? ' is-lit' : ''}${isPicked(id) ? ' is-picked' : ''}`;
-  const point = (id: string) => ({ onPointerEnter: (e: PointerEvent) => { if (e.pointerType === 'mouse') setHover(id); }, onPointerLeave: () => setHover(null) });
+  const point = (id: string) => ({
+    onPointerEnter: (e: PointerEvent) => { if (e.pointerType === 'mouse') setHover(id); }, onPointerLeave: () => setHover(null),
+    // A keyboard gets the same hint.
+    onFocus: (e: FocusEvent) => { if (e.currentTarget.matches(':focus-visible')) setHover(id); }, onBlur: () => setHover(null),
+  });
   const stepsAt = new Map<string, number[]>();
   for (const h of hops) if (h.at) stepsAt.set(h.at, [...(stepsAt.get(h.at) ?? []), h.n]);
 
   // Each step's number sits on the wire it runs along, or beside the place it arrives at when nothing is drawn.
   const byWire = new Map(drawn.map((w) => [w.wire.id, w.at]));
-  const numbers = hops.map((h) => {
-    const line = h.wire ? byWire.get(h.wire) : undefined;
-    const beside = h.at ? tops.get(h.at) : undefined;
-    const sharing = hops.filter((o) => (line ? o.wire === h.wire : o.at === h.at && !(o.wire && byWire.has(o.wire))));
-    const aside = sharing.indexOf(h);
-    return { ...h, line, x: line ? line.mx + (aside - (sharing.length - 1) / 2) * 23 : beside ? beside.x - aside * 15 : null, y: line ? line.my : beside?.y ?? 0 };
-  });
+  const numbers = useMemo(() => {
+    const taken: { x: number; y: number }[] = [];
+    return hops.map((h) => {
+      const line = h.wire ? byWire.get(h.wire) : undefined;
+      const beside = h.at ? tops.get(h.at) : undefined;
+      // Beside a row they stand left of its card, in the order they're read.
+      const sharing = hops.filter((o) => o.at === h.at && !(o.wire && byWire.has(o.wire)));
+      const place = line ? freeSpot(line.d, h.forward, taken, { x: line.mx, y: line.my }) : beside ? { x: beside.x - 13 - (sharing.length - 1 - sharing.indexOf(h)) * APART, y: beside.y } : null;
+      if (place) taken.push(place);
+      return { ...h, line, x: place?.x ?? null, y: place?.y ?? 0 };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hops, drawn, tops]);
 
   // Lanes with nothing in them give their room to the others.
   const columns = lanes.map((l) => (l.cards.length ? 'minmax(0, 1fr)' : 'minmax(118px, 0.62fr)')).join(' ');
   return (
     <section className={`mat${chosen ? ' is-tracing' : lit ? ' is-hinting' : ''}${hops.length ? ' is-following' : ''}${cited?.length ? ' is-citing' : ''}${shownWires.length > MANY_WIRES ? ' mat--busy' : ''}`} aria-label={name} style={{ '--lanes': lanes.length } as CSSProperties}>
       <div className="mat__scroll">
+        {onPick && <div className={`mat__heads${isDeep ? ' is-on' : ''}`} aria-hidden="true"><div style={{ gridTemplateColumns: columns }}>{lanes.map((l) => <span key={l.id}>{l.title}</span>)}</div></div>}
         <div className="mat__lanes" ref={box} style={{ gridTemplateColumns: columns }}>
           <svg className="mat__wires" aria-hidden="true">
             {drawn.map(({ wire, at: { d, x1, y1, x2, y2, back, phase } }) => {
@@ -204,7 +238,12 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
                             {(hidden > 0 || open.has(card.id)) && (
                               <li>
                                 {cut > 0 || !onPick ? <div className="pin pin--more" data-anchor={`more:${card.id}`}>{more}</div>
-                                  : <button type="button" className="pin pin--more" data-anchor={`more:${card.id}`} onClick={() => showMore(card, rows.length)}><span>{more}<span className="sr-only"> in {card.title}</span></span></button>}
+                                  : <button type="button" className="pin pin--more" data-anchor={`more:${card.id}`} onClick={(e) => {
+                                    const [before, came] = [new Set(rows.map((r) => r.id)), Math.min(MORE, hidden)];
+                                    const first = card.rows.find((r) => !before.has(r.id))?.id;
+                                    if (first) cameMore(e, `${came.toLocaleString('en-US')} more shown in ${card.title}`, () => box.current?.querySelector(anchorSelector(first)));
+                                    showMore(card, rows.length);
+                                  }}><span>{more}<span className="sr-only"> in {card.title}</span></span></button>}
                               </li>
                             )}
                           </ul>

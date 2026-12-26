@@ -12,7 +12,9 @@ const PATH_STRING = /^(?:(?:~|\/(?:etc|usr|var|dev|proc|sys|run|tmp|home|root|op
 const BUILD_PATH = /[\\/](?:buildd?|src|include|rustc|cargo|workspace|jenkins|agent|_work|mingw\w*|Windows Kits)(?:[\\/]|$)|\.(?:c|cc|cpp|cxx|h|hh|hpp|inl|rs|go|s|S|o|obj|pdb|debug|cs|py|swift|m|mm)$/iu;
 /** The system's own helper that starts a program. Every program names it. */
 const STARTER = /^\/(?:usr\/)?lib(?:64|x?32|exec)?\/(?:[\w.-]+\/)?(?:ld[-.][\w.-]+|dyld)$/u;
-const isPath = (value: string) => PATH_STRING.test(value) && !BUILD_PATH.test(value) && !STARTER.test(value);
+/** Ways to write a path, with nothing after them, and pipes, through which programs talk. */
+const NO_FILE = /^\\\\[.?]\\(?:UNC|GLOBALROOT|GLOBAL\?\?|Volume|pipe)?(?:\\|$|%)/iu;
+const isPath = (value: string) => PATH_STRING.test(value) && !BUILD_PATH.test(value) && !STARTER.test(value) && !NO_FILE.test(value);
 /** `System.Xml` and `Newtonsoft.Json` are .NET libraries. */
 const LIBRARY_NAME = /^(?:[A-Z]\w*\.)+(?:Json|Xml)$/u;
 

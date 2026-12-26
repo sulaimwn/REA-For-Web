@@ -27,9 +27,9 @@ const at = (size: number, parts: Record<number, number[]>) => { const out = new 
 
 describe('the texts of a program', () => {
   it('that say where a file is are kept, and the ones about building it aren’t', () => {
-    for (const s of ['/etc/shadow', '/etc/ssh/ssh_config', '/dev/net/tun', '~/.ssh/known_hosts', '/Library/LaunchDaemons', '%APPDATA%\\Notes\\notes.db', 'C:\\ProgramData\\Notes', '\\\\.\\pipe\\notes', 'settings.json', 'my notes.txt', 'Software\\Notes'])
+    for (const s of ['/etc/shadow', '/etc/ssh/ssh_config', '/dev/net/tun', '~/.ssh/known_hosts', '/Library/LaunchDaemons', '%APPDATA%\\Notes\\notes.db', 'C:\\ProgramData\\Notes', '\\\\server\\share\\notes', 'settings.json', 'my notes.txt', 'Software\\Notes'])
       assert.ok(isTellingString(s), s);
-    for (const s of ['/usr/x86_64-w64-mingw32/include', '/usr/src/mingw-w64/crt/crtexe.c', '/build/glibc/csu/init.c', '/lib64/ld-linux-x86-64.so.2', '/usr/lib/dyld', '/rustc/9fc6b431/library/core/src/fmt/mod.rs', 'C:\\agent\\_work\\1\\s\\notes.cpp', 'Trying to recover by making the file settings.json', '/help', '/a/b', 'Newtonsoft.Json'])
+    for (const s of ['/usr/x86_64-w64-mingw32/include', '/usr/src/mingw-w64/crt/crtexe.c', '/build/glibc/csu/init.c', '/lib64/ld-linux-x86-64.so.2', '/usr/lib/dyld', '/rustc/9fc6b431/library/core/src/fmt/mod.rs', 'C:\\agent\\_work\\1\\s\\notes.cpp', 'Trying to recover by making the file settings.json', '/help', '/a/b', 'Newtonsoft.Json', '\\\\?\\UNC\\', '\\\\.\\pipe\\notes', '\\\\?\\GLOBALROOT%S'])
       assert.ok(!isTellingString(s), s);
   });
   it('that start like an address are one only with a server in them', () => {
@@ -80,6 +80,8 @@ describe('a Windows program', () => {
     const exe = (data: string) => { const b = smallExe({ code: at(0x20, { 0: [0xc3] }), data: ascii(data) }); return madeWith(peImage(Pe.open(b)!), b); };
     assert.equal(exe('__gxx_personality_v0\0rust_eh_personality\0__CxxFrameHandler3'), null, 'LLVM’s own list of names');
     assert.equal(exe(`/rustc/${'0123456789'.repeat(4)}/library/core/src/fmt/mod.rs`), 'Rust');
+    assert.equal(exe('GCC: (x86_64-posix-seh, Built by MinGW-W64 project) 4.8.3'), 'GCC 4.8.3');
+    assert.equal(exe('GCC: (x86_64-posix-seh, Built by MinGW-W64 project) 4.8.3\0NSt3__112basic_stringIcEE'), 'Clang', 'the mark is of MinGW’s start-up code, the types of Clang’s library');
   });
 
   it('has a library’s code in it only when more than its name is there', () => {
@@ -112,6 +114,14 @@ describe('where a program’s own code starts', () => {
     // 1 gets things ready: it asks for the arguments, calls a helper (2) and then main (10).
     assert.equal(findMain(image, graph({ 0: [1], 1: ['__wgetmainargs', 2, 10, 'exit'], 2: [3], 3: [], ...chain }), 0, null)?.fn, 10);
     assert.equal(findMain(image, graph({ 0: [1], 1: ['__wgetmainargs', 10, 2, 'exit'], 2: [3], 3: [], ...chain }), 0, null)?.fn, 10);
+  });
+  it('isn’t MinGW’s own helper either, however small the program is', () => {
+    // mov eax, [rip+…]; test eax, eax; je; ret; mov dword [rip+…], 1; jmp
+    const helper = hex('8b 05 10 20 00 00 85 c0 74 06 c3 0f 1f 44 00 00 c7 05 00 20 00 00 01 00 00 00 e9 00 00 00 00');
+    const area = { name: '.text', from: 0, size: 64, bytes: Uint8Array.from([0, 0, ...helper]), runs: true };
+    const does = { 0: [1], 1: ['__wgetmainargs', 2, 40, 'exit'], 2: [], 40: [41], 41: [] };
+    assert.equal(findMain({ ...image, areas: [area] } as unknown as Image, graph(does), 0, null)?.fn, 40);
+    assert.equal(findMain({ ...image, areas: [{ ...area, bytes: new Uint8Array(64) }] } as unknown as Image, graph(does), 0, null)?.fn, 2, 'any other small function may well be main');
   });
   it('has a name that may carry the size of its arguments', () => {
     assert.equal(findMain({ ...image, names: new Map([[2, 'WinMain@16']]) }, graph({ 0: [1], 1: ['__getmainargs', 2], 2: [] }), 0, null), null, 'the name says it, so nothing has to be worked out');

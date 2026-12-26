@@ -154,7 +154,7 @@ class Merge {
       const file = this.fileId.get(b.at.file);
       if (!file || !this.belongs(b.at.file, 'renderer') || this.bridgeId(b.key)) continue;
       const basis = `The code calls contextBridge.exposeInMainWorld with ${quoted(b.key)}.`;
-      const node = this.add({ id: `read:bridge:${b.key}`, kind: 'bridge-api', label: b.key, apiKey: b.key, world: 'main', members: b.members.slice(0, MOST.bridge), unknownMemberCount: Math.max(0, b.members.length - MOST.bridge), evidence: [seenAt(b.at)], origin: readOrigin(basis) });
+      const node = this.add({ id: `read:bridge:${b.key}`, kind: 'bridge-api', label: b.key, apiKey: b.key, world: 'main', members: b.members.slice(0, MOST.bridge), unknownMemberCount: b.value === null ? 1 : Math.max(0, b.members.length - MOST.bridge), evidence: [seenAt(b.at)], origin: readOrigin(basis) });
       this.link(file, 'exposes', node.id, b.at, basis);
     }
     for (const c of this.read.bridgeCalls) {

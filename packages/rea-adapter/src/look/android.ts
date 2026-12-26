@@ -288,7 +288,9 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     if (real === type || isCompanion(code.types[type]!)) {
       const name = code.name(f);
       const short = /^access\$\d+$|^-\$\$Nest\$|^\$r8\$lambda\$/u.test(name) ? [...code.callsOf(f)].map((call) => call >> 1).find((g) => code.typeOf[g] === type && code.codeOf[g]) : undefined;
-      const from = inClass(type, madeFrom(name)) ?? short;
+      // One that calls nothing of its own class is known by who makes the small class that calls it.
+      const maker = short === undefined && name.startsWith('$r8$lambda$') ? code.callersOf(f).find((g) => code.typeOf[g] !== type) : undefined;
+      const from = inClass(type, madeFrom(name)) ?? short ?? maker;
       if (from !== undefined && depth < 8) out = home(from, depth + 1);
     } else {
       const users = code.makersOf(f).filter((g) => code.typeOf[g] !== type);
@@ -492,8 +494,29 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   // --- databases and the tables made in them
   const stored = d.nodes.filter((n): n is Extract<StudioNode, { kind: 'storage' }> => n.kind === 'storage' && n.storageKind === 'sqlite');
   if (tables.length) {
+    const opening = new Set(d.nodes.flatMap((n) => (n.kind === 'managed-method' && [...d.edges.values()].some((e) => e.source === n.id && e.relation === 'persists_to') ? [n.declaringType] : [])));
+    /** A small helper makes its table in a database that it's handed. Whose that is, its callers know. */
+    const ownerOf = (f: number): number => {
+      const mine = typeHome(code.typeOf[f]!);
+      if (opening.has(dotted(code.types[mine]!)) || !code.takes(f).some((t) => /SQLiteDatabase;?$/u.test(t))) return mine;
+      const seenHere = new Set([f]);
+      let now = [f];
+      for (let k = 0; k < 3 && now.length; k++) {
+        const next: number[] = [];
+        for (const g of now) for (const caller of code.callersOf(g)) {
+          const of = typeHome(code.typeOf[caller]!);
+          if (opening.has(dotted(code.types[of]!)) || of !== mine && isDatabaseHelper(of)) return of;
+          if (!seenHere.has(caller)) { seenHere.add(caller); next.push(caller); }
+        }
+        now = next;
+      }
+      return mine;
+    };
+    const isDatabaseHelper = (type: number) => { for (let t = type, i = 0; t >= 0 && i < 12; i++) { if (/SQLiteOpenHelper;?$/u.test(code.types[t]!)) return true; t = code.isRead[t] ? code.superOf[t]! : -1; } return false; };
     const whose = new Map<number, Set<string>>();
-    for (const { at, name } of tables) { if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue; const t = typeHome(code.typeOf[at.fn]!); (whose.get(t) ?? whose.set(t, new Set()).get(t)!).add(name); }
+    /** Where the first of each owner's tables is made. */
+    const madeAt = new Map<number, Spot>();
+    for (const { at, name } of tables) { if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue; const t = ownerOf(at.fn); if (!madeAt.has(t)) madeAt.set(t, at); (whose.get(t) ?? whose.set(t, new Set()).get(t)!).add(name); }
     // Which classes open each: one can open several files that hold the same tables, such as one for every person.
     const classOf = new Map(d.nodes.flatMap((n) => (n.kind === 'managed-method' ? [[n.id, n.declaringType] as const] : [])));
     const openers = new Map<string, Set<string>>();
@@ -508,7 +531,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
       if (at.length) continue;
       const key = `storage:sqlite:tables:${code.types[type]}`;
       d.nodes.push({ ...seen, id: key, kind: 'storage', label: [...names].slice(0, 3).join(', '), storageKind: 'sqlite', name: null, mechanism: 'sql:CREATE TABLE', tables: [...names].slice(0, 200) });
-      const from = tables.find((x) => typeHome(code.typeOf[x.at.fn]!) === type)!.at;
+      const from = madeAt.get(type)!;
       d.link(functionNode(home(from.fn)), 'persists_to', key, 'The function makes these tables.', { mechanism: 'CREATE TABLE' }, evidenceAt(from));
       lead(from.fn);
     }

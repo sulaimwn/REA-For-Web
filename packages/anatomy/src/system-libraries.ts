@@ -11,6 +11,7 @@ export function isSystemLibrary(library: string): boolean | null {
   const file = basename(library).toLowerCase();
   if (/^\/?(?:system\/library|usr\/lib)\//iu.test(library) || /\.framework\//u.test(library)) return !/@rpath|@executable_path|@loader_path/u.test(library);
   const name = file.replace(/(?:\.\w+)?\.dylib$|\.so[\d.]*$|\.(?:dll|drv|cpl|ocx|exe|sys)$/u, '');
-  if (UNIX.has(name) || FAMILY.test(name) || table('windows').WINDOWS_FILES.has(name)) return true;
+  // Windows has a libcrypto.dll of its own, which says nothing about libcrypto.so.3.
+  if (UNIX.has(name) || FAMILY.test(name) || (!/\.so[\d.]*$|\.dylib$/u.test(file) && table('windows').WINDOWS_FILES.has(name))) return true;
   return name === file ? null : false;
 }

@@ -27,8 +27,8 @@ class Numbers {
 /** What an instruction needs its arguments known for. `take` gets what's known of each: see `Known`. */
 export type Known = { is: 'text'; text: string } | { is: 'class' | 'made' | /** Something of that class, or of one that builds on it. */ 'one'; type: number; /** What the function was given as its so-manieth argument, itself left out. */ given?: number } | { is: 'number'; number: number } | { is: 'field'; type: number; name: string } | null;
 export interface Watch { name: string; /** What it takes and gives, e.g. `(java.lang.String,int)`. */ takes?: RegExp; take: (args: Known[], at: Spot, outside: string) => void }
-/** What Kotlin puts in a class of its own for functions that belong to a class rather than to one of its objects. People write `Notes.save()`. */
-export const isCompanion = (name: string): boolean => name.endsWith('$Companion');
+/** What Kotlin puts in a class of its own for functions that belong to a class rather than to one of its objects. People write `Notes.save()`. The other name is one that Android asks for. */
+export const isCompanion = (name: string): boolean => /\$(?:Companion|CREATOR)$/u.test(name);
 /** Whether the compiler made this class out of a piece of code, such as what a button does. */
 const isPiece = (name: string): boolean => writtenIn(name) !== name && !isCompanion(name);
 /** A place in the code: a function, and which of its instructions. */

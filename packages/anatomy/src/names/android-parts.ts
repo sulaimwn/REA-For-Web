@@ -26,6 +26,11 @@ const FUNCTION_NEEDS: Readonly<Record<string, string>> = {
   'AccountManager.newChooseAccountIntent': '', 'AccountManager.getAuthToken': '', 'AccountManager.addAccount': '', 'AccountManager.addAccountExplicitly': '',
   'DocumentFile.fromTreeUri': '', 'DocumentFile.fromSingleUri': '', 'MediaScannerConnection.scanFile': '', 'MediaStore.createDeleteRequest': '', 'MediaStore.createWriteRequest': '',
 };
+/** Functions that take no permission because the user is asked in another way. */
+const FUNCTION_ASKS: Readonly<Record<string, string>> = {
+  'AccountManager.newChooseAccountIntent': 'The user picks the account, and the app gets to see only that one', 'AccountManager.getAuthToken': 'The user is asked before the app gets into an account for the first time',
+};
+export const asksOf = (words: FeatureWords, member: { declaringType?: string | null; name: string }): string | undefined => FUNCTION_ASKS[`${(member.declaringType ?? '').split('.').at(-1)}.${member.name}`] ?? words.asks;
 /** The permissions that go with one function of a feature. None: it takes none. */
 export function needsOf(words: FeatureWords, member: { declaringType?: string | null; name: string }): readonly string[] {
   const type = (member.declaringType ?? '').split('.');

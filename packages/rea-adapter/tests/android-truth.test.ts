@@ -141,3 +141,49 @@ describe('an app in several parts', () => {
     }
   });
 });
+
+describe('Kotlin’s functions of a class rather than of an object', () => {
+  const made = ['android.content.Intent', 'android.content.Context'];
+  const intentFor = (type: string) => (c: import('./helpers/small-app.js').Code) => c.make(0, 'android.content.Intent').classOf(1, type).call('direct', 'android.content.Intent.<init>', ['void', 'android.content.Context', 'java.lang.Class'], 0, 11, 1).end();
+  /** What Kotlin makes of `companion object { … }`: a class of its own, and one of it that the class makes when it's first used. */
+  const withCompanion = (name: string, called: string, methods: SmallClass['methods'] & object[]): SmallClass[] => [
+    { name: `${ID}.${name}`, base: 'android.app.Activity', methods: [{ name: '<clinit>', isStatic: true, code: (c) => c.make(0, `${ID}.${name}$${called}`).call('direct', `${ID}.${name}$${called}.<init>`, ['void'], 0).end() }] },
+    { name: `${ID}.${name}$${called}`, methods: [{ name: '<init>', code: (c) => c.call('direct', 'java.lang.Object.<init>', ['void'], 11).end() }, ...methods] },
+  ];
+
+  it('are the class’s own, and not its set-up’s', async () => {
+    const p = await look([
+      ...withCompanion('Notes', 'Companion', [{ name: 'takePhoto', code: (c) => c.call('static', 'android.hardware.Camera.open', ['android.hardware.Camera']).end() }]),
+      ...withCompanion('State', 'CREATOR', [{ name: 'fromActivity', code: (c) => c.call('virtual', 'android.content.ClipboardManager.getPrimaryClip', ['android.content.ClipData'], 0).end() }]),
+      screen('Main', { name: 'onCreate', code: (c) => c.fixed(0, `${ID}.Notes.Companion`, `${ID}.Notes$Companion`).call('virtual', `${ID}.Notes$Companion.takePhoto`, ['void'], 0).call('virtual', `${ID}.State$CREATOR.fromActivity`, ['void'], 0).end() }),
+    ]);
+    const all = [...links(p).keys()];
+    for (const l of ['Main.onCreate calls Notes.takePhoto', 'Notes.takePhoto calls Camera.open', 'Main.onCreate calls State.fromActivity', 'State.fromActivity calls ClipboardManager.getPrimaryClip']) assert.ok(all.includes(l), l);
+    assert.deepEqual(all.filter((l) => l.includes('<clinit>')), [], 'no code calls a set-up, and it does nothing itself');
+  });
+
+  it('or Java’s, that make the request to open their own class, open it for whoever calls them', async () => {
+    const p = await look([
+      ...withCompanion('Settings', 'Companion', [{ name: 'newIntent', proto: made, code: intentFor(`${ID}.Settings`) }]),
+      { name: `${ID}.Sync`, base: 'android.app.Service', methods: [{ name: 'request', isStatic: true, proto: made, code: intentFor(`${ID}.Sync`) }, { name: 'start', isStatic: true, proto: ['void', 'android.content.Context'], code: (c) => c.call('static', `${ID}.Sync.request`, made, 11).result(0).call('virtual', 'android.content.Context.startService', ['android.content.ComponentName', 'android.content.Intent'], 11, 0).end() }] },
+      screen('Main', { name: 'onCreate', code: (c) => c.call('virtual', `${ID}.Settings$Companion.newIntent`, made, 0, 11).result(1).call('virtual', 'android.app.Activity.startActivity', ['void', 'android.content.Intent'], 11, 1).call('static', `${ID}.Sync.start`, ['void', 'android.content.Context'], 11).end() }),
+    ], [part('activity', '.Settings'), part('service', '.Sync')]);
+    const opens = [...links(p)].filter(([l]) => l.includes(' invokes ')).map(([l, e]) => `${l} by ${e.details.mechanism}`).sort();
+    assert.deepEqual(opens, ['Main.onCreate invokes Settings by newIntent', 'Main.onCreate invokes Sync by start']);
+  });
+});
+
+describe('a table', () => {
+  it('that a helper makes is in the database of whoever hands that over', async () => {
+    const db = 'android.database.sqlite.SQLiteDatabase', make = ['void', db];
+    const p = await look([
+      { name: `${ID}.Db`, base: 'android.database.sqlite.SQLiteOpenHelper', methods: [
+        { name: '<init>', code: (c) => c.text(0, 'notes.db').number(1, 0).number(2, 1).call('direct', 'android.database.sqlite.SQLiteOpenHelper.<init>', ['void', 'android.content.Context', 'java.lang.String', 'android.database.sqlite.SQLiteDatabase$CursorFactory', 'int'], 11, 1, 0, 1, 2).end() },
+        { name: 'onCreate', proto: make, code: (c) => c.text(0, 'CREATE TABLE notes (id INTEGER)').call('virtual', `${db}.execSQL`, ['void', 'java.lang.String'], 11, 0).call('static', `${ID}.Settings.createTable`, make, 11).end() },
+      ] },
+      { name: `${ID}.Settings`, methods: [{ name: 'createTable', isStatic: true, proto: make, code: (c) => c.text(0, 'CREATE TABLE settings (name TEXT)').call('virtual', `${db}.execSQL`, ['void', 'java.lang.String'], 11, 0).end() }] },
+      screen('Main', { name: 'onCreate', code: (c) => c.make(0, `${ID}.Db`).call('direct', `${ID}.Db.<init>`, ['void'], 0).call('virtual', `${ID}.Db.getWritableDatabase`, [db], 0).end() }),
+    ]);
+    assert.deepEqual(ofKind(p, 'storage').map((s) => [s.name, [...s.tables ?? []].sort()]), [['notes.db', ['notes', 'settings']]]);
+  });
+});

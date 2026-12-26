@@ -666,6 +666,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   // A bridge in the preload script's own world is out of the page's sight.
   const apis = nodesOf(ix, 'bridge-api').filter((a) => parts.partOf.get(a.id)!.owner === null && a.world !== 'isolated');
   const readable = apis.filter((a) => bridgeFunctions(a).length > 0);
+  const unread = apis.filter((a) => !readable.includes(a));
   if (readable.length) {
     const [first, ...more] = readable;
     // In the order the map has them, which is the order of the messages they send.
@@ -673,7 +674,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     const functions = bridgeFunctions(first!).sort((x, y) => (at.get(`${first!.id}#${x}`) ?? 0) - (at.get(`${first!.id}#${y}`) ?? 0));
     const about = functions.length > MANY_FUNCTIONS ? topicsOf(functions, (m) => m, 2).topics.filter((t) => t.title.endsWith('.')) : [];
     const offers = about.length > 2 ? say`${count(functions.length, 'function')}, for ${list(about.map((t) => ref(t.title.slice(0, -1), [first!.id])), 6)}` : list(functions.map((m) => ref(`${m}()`, [first!.id])), 5);
-    out.push(say`The page asks the app for things through ${ref(`window.${first!.apiKey ?? '?'}`, [first!.id])}, which offers ${offers}${more.length ? say`. It also gets ${list(more.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}` : ''}.`);
+    out.push(say`The page asks the app for things through ${ref(`window.${first!.apiKey ?? '?'}`, [first!.id])}, which offers ${offers}${more.length ? say`. It also gets ${list(more.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}` : ''}.${unread.length ? say` ${capital(ix.reader)} couldn’t read what’s in ${list(unread.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}.` : ''}`);
   } else if (apis.length) {
     out.push(say`Preload scripts hand the page ${list(uniqueRefs(apis.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id]))), 4)}. ${capital(ix.reader)} couldn’t read which functions are inside.`);
   }

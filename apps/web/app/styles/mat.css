@@ -9,9 +9,15 @@
   background-position: 9px 9px;
   box-shadow: inset 0 0 0 9px var(--mat), inset 0 0 0 10px rgb(var(--grid) / 0.34);
 }
-.mat__scroll { container-type: inline-size; overflow-x: auto; padding: 28px 28px 30px; scrollbar-color: rgb(var(--grid) / 0.4) transparent; }
+.mat__scroll { container-type: inline-size; padding: 28px 28px 30px; scrollbar-color: rgb(var(--grid) / 0.4) transparent; }
 .mat__lanes { position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 0 clamp(30px, 5cqw, 64px); min-width: calc(var(--lanes) * 126px + (var(--lanes) - 1) * 30px); }
 .mat__wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+
+/* The lanes' names once more, at the top of the screen while a long map is scrolled. They take no room of their own. */
+.mat__heads { position: sticky; top: 59px; z-index: 4; height: 0; visibility: hidden; }
+.mat__heads.is-on { visibility: visible; }
+.mat__heads > div { display: grid; gap: 0 clamp(30px, 5cqw, 64px); margin: 0 -19px; padding: 7px 19px 8px; background: var(--mat); box-shadow: 0 1px 0 rgb(var(--grid) / 0.34); font-size: 16px; font-weight: 700; line-height: 1.25; }
+.mat__scroll { overflow-x: auto; }
 
 /* Headings and hints share rows across lanes, so every lane's labels start level */
 .lane { position: relative; display: grid; grid-row: 1 / span 3; grid-template: subgrid / minmax(0, 1fr); min-width: 0; }
@@ -61,18 +67,18 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
 .mat.is-hinting .wire--heuristic.is-lit { stroke-width: 3.6; }
 .mat.is-hinting .wire:not(.is-lit), .mat.is-hinting .wire-end:not(.is-lit) { opacity: 0.4; }
 
-.mat--busy .wire { stroke-width: 1.1; opacity: 0.55; }
-.mat--busy .wire--message { stroke-width: 1.5; opacity: 0.85; }
+.mat--busy .wire { stroke-width: 1.3; opacity: 0.75; }
+.mat--busy .wire--message { stroke-width: 1.6; opacity: 0.9; }
 
 /* Something is picked: the rest turns to outlines on the mat, still readable, and what's joined to it stays paper */
 .mat.is-tracing .label:not(.is-lit) { background: color-mix(in srgb, var(--mat) 90%, #fff); color: var(--print-2); box-shadow: inset 0 0 0 1px rgb(var(--grid) / 0.22); }
 .mat.is-tracing .label:not(.is-lit) :is(.label__note, .pin__detail, .pin__name, .pin--more, .pin__way) { color: inherit; }
 .mat.is-tracing .label:not(.is-lit) .pin { border-color: rgb(var(--grid) / 0.14); }
-.mat.is-tracing .label:not(.is-lit) :is(button.pin, button.label__head):hover { background: rgb(255 255 255 / 0.08); }
+.mat.is-tracing .label:not(.is-lit) :is(button.pin, button.label__head):hover { background: rgb(0 0 0 / 0.12); }
 .mat.is-tracing .label:not(.is-lit) .label__gap { background: none; padding: 0; }
 .mat.is-tracing .label:not(.is-lit) .shape { opacity: 0.55; }
 .mat.is-tracing .label.is-lit :is(.pin, .label__head):not(.is-lit) { color: var(--card-ink-2); }
-.mat.is-tracing .label.is-lit .pin.is-lit:not(.is-picked), .mat.is-hinting .pin.is-lit { background: #fffbe2; }
+.mat.is-tracing .label.is-lit .pin.is-lit:not(.is-picked), .mat.is-hinting .pin.is-lit { background: #fff6c2; }
 .mat.is-tracing .wire:not(.is-lit), .mat.is-tracing .wire-end:not(.is-lit) { opacity: 0.16; }
 .mat.is-tracing .wire.is-lit { opacity: 1; stroke-width: 2.6; }
 .mat.is-tracing .wire--heuristic.is-lit { stroke-width: 3.6; }
@@ -93,6 +99,7 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
 }
 /* Too narrow for five lanes side by side, whatever the screen: they stack */
 @container (max-width: 745px) {
+  .mat__heads { display: none; }
   .mat__lanes { display: block; min-width: 0; }
   .mat__wires, .hop, .mover { display: none; }
   .lane { display: block; }
@@ -112,6 +119,8 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
 /* The map and its key. The key explains lines only where lines are drawn: the map's own limit, plus its padding. */
 .mapped { container: mapped / inline-size; }
 @container mapped (max-width: 801px) { .legend__line { display: none !important; } }
+/* With room for every lane nothing has to scroll sideways, and only then can something stay at the top of the screen */
+@container mapped (min-width: 966px) { .mat__scroll { overflow-x: visible; } }
 /* High contrast drops backgrounds and shadows, so what they say is said with outlines and the system's own colours */
 @media (forced-colors: active) {
   .label, .mat { border: 1px solid; }

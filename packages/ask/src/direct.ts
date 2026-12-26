@@ -182,8 +182,10 @@ function trackers(app: AppIndex): string {
     return `- ${link(r.label, r.ids[0]!)}${r.detail ? ` ${words(r.detail)}` : ''}${users.length ? `. Called by ${all([...new Set(users)].slice(0, 3))}` : ''}`;
   });
   const others = crashes?.rows.length ? ` It also has libraries for other companies’ services: ${all(crashes.rows.slice(0, 6).map((r) => link(r.label, r.ids[0]!)).concat(crashes.rows.length > 6 ? [`${crashes.rows.length - 6} more`] : []))}.` : '';
-  if (!rows.length) return `No library for ads or tracking was found in it, going by the names this site knows.${others}\n\nOne that’s new, or whose names were cut when the app was built, wouldn’t show here. An app can also count what you do with code of its own.${partly(app)}`;
-  return `Yes. It brings along ${rows.length === 1 ? 'a library' : `${rows.length} libraries`} for ads or tracking:\n\n${capped(rows, 20)}\n\n${others.trim()} Being in the app doesn’t show what they send, or when.${partly(app)}`.replace('\n\n Being', '\n\nBeing');
+  // Reading that number is most of what an ad library needs to know whose phone this is.
+  const adId = app.ix.project.nodes.find((n) => n.kind === 'package' && n.name === 'Google advertising ID');
+  if (!rows.length) return `No library for ads or tracking was found in it, going by the names this site knows.${adId ? ` It can read the number that ads know this phone by, though, with ${link('Google advertising ID', adId.id)}.` : ''}${others}\n\nOne that’s new, or whose names were cut when the app was built, wouldn’t show here. An app can also count what you do with code of its own.${partly(app)}`;
+  return `It brings along ${rows.length === 1 ? 'a library' : `${rows.length} libraries`} for ads or tracking:\n\n${capped(rows, 20)}\n\n${others.trim()} Being in the app doesn’t show what they send, or when.${partly(app)}`.replace('\n\n Being', '\n\nBeing');
 }
 
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

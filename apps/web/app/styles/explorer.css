@@ -32,7 +32,7 @@
 .map-line--after { margin: 12px 0 0; }
 /* Beside the map the panel has these. Where there's no room for both, a followed path is told with the map. */
 .about__follow { display: none; }
-.legend { display: flex; flex-wrap: wrap; gap: 5px 22px; margin: 12px 2px 6px; font-size: 14.5px; color: var(--ink-3); }
+.legend { display: flex; flex-wrap: wrap; gap: 5px 22px; margin: 2px 2px 9px; font-size: 14.5px; color: var(--ink-3); }
 .legend li { display: inline-flex; align-items: center; gap: 8px; }
 .legend__message { color: #d8b100; border-top-width: 3px; }
 .credits { margin: 26px 2px 0; max-width: 78ch; font-size: 14.5px; color: var(--ink-3); }
@@ -49,7 +49,7 @@
 .panel__body:has(.ask:not([hidden] *)) { scroll-padding-bottom: 168px; }
 .panel__body [data-focus]:focus { outline: none; }
 .panel__body [data-focus]:focus-visible { width: fit-content; max-width: 100%; outline: 2px solid var(--link); outline-offset: 3px; }
-.panel__title { font-size: 22px; margin-bottom: 12px; }
+.panel__title { font-size: 22px; margin-bottom: 12px; overflow-wrap: anywhere; }
 .panel__part { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 .panel__part h3 { font-size: 17.5px; margin-bottom: 9px; }
 .panel__part h4 { font-size: 16px; margin: 12px 0 3px; }
@@ -278,7 +278,7 @@ summary { cursor: pointer; }
   .finder__list li[aria-selected='true'], .tabs__tab[aria-selected='true']::after, .follow__item.is-open .steps__item::before, .steps__item.is-here::before { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .finder__list li[aria-selected='true'] * { color: HighlightText; }
   .table tr.is-picked, .tree__file.is-picked { outline: 2px solid Highlight; }
-  .follow__name::before { display: none; }
+  .follow__name::before { content: '▸'; width: auto; height: auto; border: 0; }
 }
 @media print {
   .bar__tools, .tabs, .dock, .panel__tabs, .part__actions, .ask__form { display: none !important; }

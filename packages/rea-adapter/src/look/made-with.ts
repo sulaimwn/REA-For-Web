@@ -19,7 +19,8 @@ export function madeWith(image: Image, bytes: Uint8Array): string | null {
   if (indexOfBytes(bytes.subarray(Math.max(0, bytes.length - 65_536)), Uint8Array.of(0x4d, 0x45, 0x49, 0x0c, 0x0b, 0x0a, 0x0b, 0x0e)) !== -1) return 'PyInstaller';
   // LLVM, which is written in C++, knows Rust's name for handling errors too. As a function of the program it does say Rust.
   if (first('/rustc/')?.match(/^\/rustc\/[0-9a-f]{40}/u) || first('\\library\\core\\src\\') || [...image.names.values()].includes('rust_eh_personality')) return 'Rust';
-  const compiler = image.about['Compiler'] ?? first('GCC: (') ?? first('clang version ');
+  // GCC's mark in a Windows program may only come from MinGW's start-up code. Type names of Clang's C++ library settle it.
+  const compiler = image.about['Compiler'] ?? (image.format === 'pe' && first('NSt3__1') ? 'Clang' : null) ?? first('GCC: (') ?? first('clang version ');
   if (image.format === 'pe') {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const pe = v.getUint32(0x3c, true);

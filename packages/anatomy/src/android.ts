@@ -391,7 +391,9 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
       said.add(key);
       const after = afterWords(when ?? undefined);
       const subject = after ? say`${after}, ${who === 'It' ? 'it' : who}` : say`${who}`;
-      const text = u ? say`${subject} ${u.words.does}, with ${ref(displayName(n), [n.id])}` : n.kind === 'package' ? say`${subject} calls ${ref(n.name, [n.id], false)}, which ${kindOf(n)!.does}` : say`${subject} ${n.kind === 'endpoint' ? 'mentions' : n.kind === 'storage' ? 'stores data in' : 'connects with'} ${ref(displayName(n).replace(/\(\)$/u, ''), [n.id])}`;
+      const about = n.kind === 'external-member' && n.feature === 'events' ? say`${subject} starts to listen for ${ref(eventMeaning(n.name) ? `when ${eventMeaning(n.name)}` : shortAction(n.name), [n.id], !eventMeaning(n.name))}`
+        : n.kind === 'external-member' && n.feature === 'handoffs' ? say`${subject} asks another app to ${ref(actionMeaning(n.name) ?? `do ${shortAction(n.name)}`, [n.id], false)}` : null;
+      const text = about ? about : u ? say`${subject} ${u.words.does}, with ${ref(displayName(n), [n.id])}` : n.kind === 'package' ? say`${subject} calls ${ref(n.name, [n.id], false)}, which ${kindOf(n)!.does}` : say`${subject} ${n.kind === 'endpoint' ? 'mentions' : n.kind === 'storage' ? 'stores data in' : 'connects with'} ${ref(displayName(n).replace(/\(\)$/u, ''), [n.id])}`;
       return [{ from: b.at(id), at: b.at(n.id), ids: [n.id, e.source], ...spotOf(ix, e), certainty, text }];
     });
   };
@@ -414,7 +416,9 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
         steps.push({ from: b.at(at), at: b.at(targets[0]!), ids: [targets[0]!, e.source], ...spot, certainty: certaintyOf(e), text: say`${after}, ${name(at)} ${screens[0] ? 'opens' : 'starts'} ${name(targets[0]!)}` });
         return steps;
       }
-      if (targets.length > 1 || by?.kind !== 'managed-method' || !RUNS_BY_ITSELF.test(by.name)) {
+      const hears = ix.byId.get(at) as Component;
+      const isEither = hears.componentType === 'receiver' && hears.intentActions.length > 1;
+      if (targets.length > 1 || isEither || by?.kind !== 'managed-method' || !RUNS_BY_ITSELF.test(by.name)) {
         steps.push({ from: b.at(at), at: b.at(targets[0]!), ids: targets, ...(targets.length > 1 ? { where: null } : spot), certainty: certaintyOf(e), text: say`From there it can ${screens.every(Boolean) ? 'open' : screens.some(Boolean) ? 'open or start' : 'start'} ${list(targets.map(name), 4)}` });
         return steps;
       }
@@ -446,7 +450,7 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
 
 /** For what's about the person: which code gets to it, function by function, and what Android has to say about it. */
 function featurePaths(ix: ProjectIndex, b: MapBuilder, used: readonly Used[], requested: ReadonlyMap<string, NodeOf<'android-permission'>>): Path[] {
-  const { needsOf } = table('androidParts');
+  const { asksOf, needsOf } = table('androidParts');
   return used.filter((u) => u.words.personal && u.ways.length > 0 && u.standing === 'can').map((u): Path => {
     const way = u.ways[0]!;
     const { part, through, last } = way;
@@ -477,7 +481,8 @@ function featurePaths(ix: ProjectIndex, b: MapBuilder, used: readonly Used[], re
     const permission = needs.map((n) => requested.get(n)).find((p) => p !== undefined);
     const meaning = permission && permissionMeaning(permission.name);
     const say1 = (text: string): PathStep => ({ from: null, at: feature, ids: [member.id], where: null, certainty: 'inferred', text: [text] });
-    if (u.words.asks) steps.push(say1(u.words.asks));
+    const asks = asksOf(u.words, member);
+    if (asks) steps.push(say1(asks));
     else if (!needs.length) steps.push(say1('It takes no permission, so Android doesn’t ask the user'));
     else if (permission && meaning) steps.push({ from: feature, at: b.at(permission.id), ids: [permission.id], where: 'AndroidManifest.xml', certainty: 'inferred', text: meaning.reserved ? say`Only apps from the phone’s maker get the permission: ${ref(meaning.label, [permission.id], false)}` : meaning.sensitive ? say`Android asks the user first: ${ref(meaning.label, [permission.id], false)}` : say`Android allows it without asking: ${ref(meaning.label, [permission.id], false)}` });
     return { id: `use:${u.id}`, title: `How it ${u.words.does}`, code: false, steps };
@@ -505,6 +510,7 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
   used: readonly Used[]; watching: { p: NodeOf<'package'> }[]; seen: [string, Type[]][];
 }): Sentence[] {
   const out: Sentence[] = [];
+  const { libraryKind } = table('androidParts');
   const name = (c: StudioNode) => ref(displayName(c), [c.id]);
   const { madeWith } = ix.project.target;
   const elsewhere = ownCodeElsewhere(madeWith);
@@ -519,12 +525,18 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
     const personal = used.filter((u) => u.words.personal && !u.libraries.length && !u.isLoose && u.standing === 'can');
     const loose = used.filter((u) => u.words.personal && u.isLoose && u.standing === 'can');
     const brought = used.filter((u) => u.words.personal && u.libraries.length > 0 && u.standing === 'can');
-    const missing = [['camera', 'the camera'], ['microphone', 'the microphone'], ['location', 'the phone’s location'], ['contacts', 'the contacts']].filter(([id]) => !used.some((u) => u.id === id && u.standing !== 'refused')).map(([, words]) => words!);
+    const missing = [['camera', 'the camera'], ['microphone', 'the microphone'], ['location', 'the phone’s location'], ['contacts', 'the contacts']].filter(([id]) => !used.some((u) => u.id === id)).map(([, words]) => words!);
+    const refused = used.filter((u) => u.words.personal && u.standing === 'refused');
     if (personal.length) out.push(say`It has code that ${list(personal.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}.`);
     if (brought.length) out.push(say`Code that came with libraries, going by its names, ${list(brought.map((u) => say`${ref(u.words.does, u.members.map((m) => m.id), false)} (${list(u.libraries.map((l) => ref(l.name, [l.id], false)), 2)})`), 30)}.`);
     if (loose.length) out.push(say`It also has code that ${list(loose.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}, but no way to that was found from any of its parts.`);
-    if (missing.length && !ix.project.analysis.coverage.truncated) out.push(say`No code was found that uses ${list(missing, 4, 'or')}.`);
-    out.push(watching.length ? say`It brings along code for ads and tracking: ${list(watching.map(({ p }) => ref(p.name, [p.id], false)), 30)}.` : say`No library for ads or tracking was found in it, going by the names this site knows.`);
+    if (refused.length) out.push(say`There’s also code in it that ${list(refused.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}, but the app doesn’t ask for the permission that takes, so Android won’t let it.`);
+    // Where the app's own code is somewhere else, not finding something on this side says little.
+    const isOutside = elsewhere !== null || launchers[0]?.className === 'android.app.NativeActivity';
+    if (missing.length && !ix.project.analysis.coverage.truncated) out.push(say`${isOutside ? 'On the Android side no' : 'No'} code was found that uses ${list(missing, 4, 'or')}.`);
+    const adId = nodesOf(ix, 'package').find((p) => libraryKind(p.name) === 'adid');
+    if (!watching.length && adId) out.push(say`No library for ads or tracking was found in it by name, but it can read ${ref('the number that ads know this phone by', [adId.id], false)}.`);
+    else out.push(watching.length ? say`It brings along code for ads and tracking: ${list(watching.map(({ p }) => ref(p.name, [p.id], false)), 30)}.` : say`No library for ads or tracking was found in it, going by the names this site knows.`);
   }
   const asked = permissionSentence(permissions);
   if (asked) out.push(asked);

@@ -69,7 +69,7 @@ describe('every name in a ready-made answer', () => {
 describe('an everyday question about an Android app', () => {
   it('is answered from the map', async () => {
     const a = await app(await look('field-notes/field-notes.apk'));
-    assert.match(plain(a, 'Does it have trackers?')!, /^Yes\. It brings along a library for ads or tracking:\n\n- Adjust measures how the app is used\. Called by FieldNotes\.onCreate/u);
+    assert.match(plain(a, 'Does it have trackers?')!, /^It brings along a library for ads or tracking:\n\n- Adjust measures how the app is used\. Called by FieldNotes\.onCreate/u);
     for (const question of ['What does it do with my camera?', 'when does it use the camera', 'How it uses the camera']) {
       assert.match(plain(a, question)!, /After a tap, code in MainActivity\.onCreate\(\) calls PhotoTaker\.take\(\)\.\n2\. PhotoTaker\.take\(\) calls Camera\.\w+\(\)/u, question);
       assert.equal(directAnswer(a, question)!.path, 'use:camera');

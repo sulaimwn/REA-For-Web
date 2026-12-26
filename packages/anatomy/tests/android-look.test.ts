@@ -61,7 +61,7 @@ describe('an Android app read by this site', () => {
   it('accuses an app of nothing that it can’t do, or only names', async () => {
     const p = await look('field-notes/field-notes.apk');
     const { anatomy, ix } = await draw({ ...p, nodes: p.nodes.map((n) => (n.kind === 'android-permission' ? { ...n, name: 'android.permission.VIBRATE' } : n)) });
-    assert.match(said(anatomy), /^It has code that uses the clipboard\.\nNo code was found that uses the camera, the microphone, the phone’s location or the contacts\./u);
+    assert.match(said(anatomy), /^It has code that uses the clipboard\.\nThere’s also code in it that uses the camera and finds out where the phone is, but the app doesn’t ask for the permission that takes, so Android won’t let it\.\nNo code was found that uses the microphone or the contacts\./u, 'nothing with a row on the map is said to be missing');
     assert.deepEqual(rows(anatomy, 'Your data and sensors'), ['Camera: not without a permission', 'Location: not without a permission', 'Clipboard']);
     assert.match(purposeOf(ix, p.nodes.find((n) => n.label === 'android.hardware.Camera.open')!)!, /This one doesn’t ask for the permission that takes, so Android refuses it\./u);
     // The calendar's address, for a tap on a date to open the calendar's own app.
@@ -81,7 +81,41 @@ describe('an Android app read by this site', () => {
     const told = async (declaringType: string, name: string, feature: string) => (await draw({ ...p, nodes: p.nodes.map((n) => (n === old ? { ...old, kind: 'external-member', declaringType, name, parameterTypes: [], returnType: null, feature } as typeof old : n.kind === 'android-permission' && n.name.endsWith('CAMERA') ? { ...n, name: 'android.permission.READ_PHONE_STATE' } : n)) })).anatomy.paths.find((x) => x.id === `use:${feature}`)!.steps.at(-1)!;
     assert.equal(plainText((await told('android.provider.Settings.Secure', 'ANDROID_ID', 'phone-id')).text), 'It takes no permission, so Android doesn’t ask the user');
     assert.equal(plainText((await told('android.telephony.TelephonyManager', 'getImei', 'phone-id')).text), 'Android asks the user first: phone status and identity');
+    assert.equal(plainText((await told('android.accounts.AccountManager', 'getAuthToken', 'accounts')).text), 'The user is asked before the app gets into an account for the first time');
     assert.equal(plainText((await told('android.media.projection.MediaProjection', 'createVirtualDisplay', 'screen-recording')).text), 'Android asks the user before a recording starts');
+  });
+
+  it('says little of what it didn’t find when the app’s own code is somewhere else', async () => {
+    const p = await look('field-notes/field-notes.apk');
+    const { anatomy } = await draw({ ...p, target: { ...p.target, madeWith: 'Unity' }, nodes: p.nodes.filter((n) => !(n.kind === 'external-member' && n.feature === 'microphone')) });
+    assert.match(said(anatomy), /\nOn the Android side no code was found that uses /u);
+  });
+
+  it('tells what a part listens for and hands over as that, and only what’s sure when it wakes for several things', async () => {
+    const p = await look('field-notes/field-notes.apk');
+    const member = p.nodes.find((n) => n.kind === 'external-member')!;
+    const make = (name: string, feature: string): StudioProject['nodes'][number] => ({ ...member, id: `${feature}:${name}`, label: name, kind: 'external-member', declaringType: null, name, parameterTypes: [], returnType: null, feature }) as typeof member;
+    const main = p.nodes.find((n) => n.kind === 'managed-method' && n.declaringType.endsWith('.MainActivity') && n.name === 'onCreate')!;
+    const link = p.edges.find((e) => e.source === main.id && e.relation === 'calls')!;
+    const to = (target: string) => ({ ...link, id: `x ${target}`, target, details: {} });
+    const own = p.nodes.filter((n) => n.kind !== 'external-member' && n.kind !== 'storage' && n.kind !== 'endpoint' && !(n.kind === 'package' && n.id.startsWith('library')));
+    const kept = new Set(own.map((n) => n.id));
+    const { anatomy } = await draw({ ...p, nodes: [...own, make('android.intent.action.SCREEN_OFF', 'events'), make('android.intent.action.DIAL', 'handoffs')], edges: [...p.edges.filter((e) => kept.has(e.source) && kept.has(e.target) && e.relation !== 'invokes'), to('events:android.intent.action.SCREEN_OFF'), to('handoffs:android.intent.action.DIAL')] });
+    const steps = anatomy.paths.find((x) => x.title === 'Opening the app')!.steps.map((s) => plainText(s.text)).join('\n');
+    assert.match(steps, /starts to listen for when /u);
+    assert.match(steps, /asks another app to /u);
+    assert.doesNotMatch(steps, /connects with/u);
+
+    const other = p.nodes.find((n) => n.kind === 'android-component' && n.componentType === 'receiver')!;
+    const waker = { ...other, id: 'part:boot', label: 'BootReceiver', className: 'com.reaforweb.fieldnotes.BootReceiver' } as Extract<typeof other, { kind: 'android-component' }>;
+    const opened = p.nodes.find((n) => n.kind === 'android-component' && n.componentType === 'service')!;
+    const starts = async (intentActions: string[]) => {
+      const method: StudioProject['nodes'][number] = { ...main, id: 'waker', declaringType: waker.className, name: 'onReceive', label: 'onReceive' } as typeof main;
+      const drawn = await draw({ ...p, nodes: [...p.nodes, { ...waker, intentActions }, method], edges: [...p.edges, { ...link, id: 'has', source: waker.id, target: 'waker', relation: 'contains', details: {} }, { ...link, id: 'starts', source: 'waker', target: opened.id, relation: 'invokes', details: {} }] });
+      return drawn.anatomy.paths.find((x) => x.id.startsWith('wake:') && x.id.endsWith('part:boot'))?.steps.map((s) => plainText(s.text)).slice(1, 2)[0];
+    };
+    assert.match((await starts(['android.intent.action.BOOT_COMPLETED']))!, /starts SyncService$/u);
+    assert.match((await starts(['android.intent.action.BOOT_COMPLETED', 'android.intent.action.USER_INITIALIZE']))!, /^From there it can start SyncService$/u, 'which of the two it does that for isn’t known');
   });
 
   it('counts what wakes several parts at once as one path, and many ways in from pages as one card', async () => {

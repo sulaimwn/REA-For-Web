@@ -25,7 +25,7 @@ Google Analytics: com.google.android.gms.analytics com.google.android.gms.measur
 Google Tag Manager: com.google.android.gms.tagmanager com.google.tagmanager
 Google Maps: com.google.android.gms.maps com.google.android.libraries.maps com.google.maps
 Google Places: com.google.android.libraries.places
-Google sign-in: com.google.android.gms.auth.api.signin.GoogleSignInClient com.google.android.gms.auth.api.signin.internal com.google.android.gms.auth.api.identity com.google.android.gms.auth.api.credentials com.google.android.libraries.identity
+Google sign-in: com.google.android.gms.auth.api.signin.GoogleSignInClient com.google.android.gms.auth.api.signin.internal.SignInHubActivity com.google.android.gms.auth.api.identity com.google.android.gms.auth.api.credentials com.google.android.libraries.identity
 Google Pay: com.google.android.gms.wallet
 Google Cast: com.google.android.gms.cast
 ML Kit: com.google.mlkit com.google.android.gms.vision com.google.android.gms.mlkit com.google.android.gms.internal.mlkit_vision_barcode
