@@ -17,3 +17,11 @@ it('supports public HTTP origins and native clients while rejecting malformed or
   for (const origin of ['null', 'file:///secret', 'https://client.example/path', 'garbage'])
     assert.throws(() => checkMcpOrigin(request('{}', { Origin: origin })), { status: 403 });
 });
+
+it('refuses a pile of calls in one request, and leaves odd JSON to the protocol', async () => {
+  const send = (body) => boundedMcpRequest(new Request('http://localhost/api/mcp', { method: 'POST', body }));
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'find_path', arguments: {} } };
+  await assert.rejects(send(JSON.stringify(Array(11).fill(call))), (e) => e.status === 413 && /at most 10 calls/u.test(e.message));
+  assert.equal((await (await send(JSON.stringify(Array(10).fill(call)))).json()).length, 10);
+  assert.equal(await (await send('{not json')).text(), '{not json');
+});

@@ -3,7 +3,7 @@
 // "answered by" or "used by", as they do on the map.
 import type Anthropic from '@anthropic-ai/sdk';
 import {
-  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, TYPE_MEANING, whereOf,
+  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, TYPE_MEANING, whereOf,
   type Anatomy, type FindCode, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
 } from '@rea-studio/anatomy';
 import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
@@ -123,8 +123,12 @@ const exact = (evidence: Evidence[]) => {
   return at && /:\d+$/u.test(at) ? at : null;
 };
 
+/** Far more than anyone needs to name a part, and little enough to look through a big app quickly. */
+const LONGEST_QUERY = 200;
+
 function search(app: AppIndex, query: string, kind: string, ids: IdCodec) {
-  const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  if (query.length > LONGEST_QUERY) return { error: `Search for a few words, at most ${LONGEST_QUERY} characters.` };
+  const words = [...new Set(query.toLowerCase().split(/\s+/u).filter(Boolean))];
   if (words.length === 0 && kind === 'any') return { error: 'Empty query.' };
   const pool = app.parts.parts.filter((p) => p.id !== app.parts.rootId && (kind === 'any' || p.nodes.some((n) => n.kind === kind)));
   const q = query.trim().toLowerCase();
@@ -158,9 +162,11 @@ function read(app: AppIndex, p: Part, ids: IdCodec) {
   const evidence = evidenceOf(p);
   const caveats = [...new Set(evidence.flatMap((e) => e.limitations))];
   const guess = p.nodes.find((n) => n.origin.source !== 'rea')?.origin;
+  const purpose = p.nodes.map((n) => purposeOf(app.ix, n)).find((x) => x !== null);
   return {
     ...partRef(p, ids),
     ...(TYPE_MEANING[p.type] ? { meaning: TYPE_MEANING[p.type] } : {}),
+    ...(purpose ? { purpose } : {}),
     ...(guess?.source === 'studio-heuristic' ? { guess: `This site’s own inference, not a finding by REA: ${guess.basis}` } : {}),
     facts: Object.assign({}, ...[...p.nodes].reverse().map(facts)) as Record<string, unknown>,
     seen: evidence.slice(0, 8).map((e, i) => {
@@ -203,14 +209,16 @@ const isShared = (p: Part) => p.nodes.every((n) => n.kind === 'external-module' 
 const hopCost = (l: PartLink) => (linkWeight(l) ? 4 : l.verb === 'uses' || l.verb === 'refers to' ? 1.5 : 1);
 
 function pathBetween(app: AppIndex, from: Part, to: Part, ids: IdCodec) {
-  // Dijkstra over a few thousand parts; a plain list for the frontier is quick enough.
+  // Dijkstra. The frontier is sorted into buckets by cost, in steps of a tenth, which every hop cost is made of.
   const best = new Map<string, { cost: number; hops: number; via: { part: string; link: PartLink } | null }>([[from.id, { cost: 0, hops: 0, via: null }]]);
-  const open = new Set([from.id]);
-  while (open.size) {
-    let at = '';
-    for (const id of open) if (!at || best.get(id)!.cost < best.get(at)!.cost) at = id;
-    open.delete(at);
-    if (at === to.id) break;
+  const buckets: string[][] = [[from.id]];
+  const done = new Set<string>();
+  search: for (let step = 0; step < buckets.length; step++) for (let i = 0; i < (buckets[step]?.length ?? 0); i++) {
+    const at = buckets[step]![i]!;
+    // A part can wait in several buckets; the cheapest one comes first.
+    if (done.has(at)) continue;
+    done.add(at);
+    if (at === to.id) break search;
     const here = best.get(at)!;
     if (here.hops >= MAX_HOPS || (at !== from.id && isShared(app.parts.partOf.get(at)!))) continue;
     for (const l of [...(app.parts.outgoing.get(at) ?? []), ...(app.parts.incoming.get(at) ?? [])]) {
@@ -223,7 +231,7 @@ function pathBetween(app: AppIndex, from: Part, to: Part, ids: IdCodec) {
       const known = best.get(next);
       if (known && known.cost <= cost) continue;
       best.set(next, { cost, hops: here.hops + 1, via: { part: at, link: l } });
-      open.add(next);
+      (buckets[Math.round(cost * 10)] ??= []).push(next);
     }
   }
   if (!best.has(to.id)) return { found: false, note: `No chain of ${MAX_HOPS} or fewer links found. That doesn’t prove there is none; the analysis may not have resolved it.` };

@@ -48,6 +48,8 @@ const PLAIN_HTTP = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The site has no pictures to resize, so it has no address that resizes them for anyone who asks.
+  images: { unoptimized: true },
   // For pages and the API, on Cloudflare and on the upload host. Files that Cloudflare serves without running the
   // site (scripts, fonts, pictures, example data) get theirs from public/_headers.
   headers: () => [

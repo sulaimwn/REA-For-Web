@@ -18,6 +18,7 @@ export { codeIn, codeText, type CodeLine, type FindCode, type Snippet, type Sour
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName } from './words.js';
 export { permissionMeaning, upTo } from './android-words.js';
 export { knownPurpose } from './known.js';
+export { ownerWords, purposeOf } from './plain.js';
 export { PURPOSES, type Purpose } from './purposes.js';
 export { prepareAnatomy } from './tables.js';
 export { readableName, visible } from './text.js';

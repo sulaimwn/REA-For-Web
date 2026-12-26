@@ -2,7 +2,7 @@
 import type { Built } from './electron.js';
 import { MapBuilder } from './map.js';
 import type { PartIndex } from './parts.js';
-import { basename, certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, type ProjectIndex } from './project.js';
+import { certaintyOf, displayName, isUnlikelyEndpoint, nodesOf, pushTo, type ProjectIndex } from './project.js';
 import type { Sentence } from './types.js';
 import { capital, count, list, ref, say } from './words.js';
 
@@ -21,7 +21,7 @@ export function buildWeb(ix: ProjectIndex, _parts: PartIndex): Built {
   const named = (id: string) => (ix.outgoing.get(id) ?? []).filter((e) => e.relation !== 'contains').length;
   if (files.length) {
     const card = b.card(scripts, { id: 'scripts-all', title: capital(count(files.length, 'script')), note: kb(files.reduce((n, f) => n + (f.bytes ?? 0), 0)), family: 'code' });
-    for (const f of [...files].sort((x, y) => named(y.id) - named(x.id) || (y.bytes ?? 0) - (x.bytes ?? 0))) b.row(card, { id: f.id, label: basename(f.path), detail: kb(f.bytes), ids: [f.id] });
+    for (const f of [...files].sort((x, y) => named(y.id) - named(x.id) || (y.bytes ?? 0) - (x.bytes ?? 0))) b.row(card, { id: f.id, label: displayName(f), detail: kb(f.bytes), ids: [f.id] });
     if (root) b.wire(root.id, card.id, 'use', 'observed');
   }
   const found = nodesOf(ix, 'external-module');

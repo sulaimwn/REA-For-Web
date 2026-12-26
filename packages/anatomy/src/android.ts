@@ -6,7 +6,7 @@ import type { Built } from './electron.js';
 import { MapBuilder } from './map.js';
 import { table } from './tables.js';
 import type { PartIndex } from './parts.js';
-import { certaintyOf, displayName, isUnlikelyEndpoint, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
+import { bridgeFunctions, certaintyOf, displayName, isUnlikelyEndpoint, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import type { Path, PathStep, Phrase, Sentence } from './types.js';
 import { capital, count, list, ref, say } from './words.js';
 
@@ -146,7 +146,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   const bridges = nodesOf(ix, 'bridge-api');
   for (const api of bridges) {
     const card = b.card(reach, { id: api.id, title: `window.${api.apiKey ?? '?'}`, note: 'web pages inside the app may call', ids: [api.id], code: true, family: 'boundary' });
-    for (const m of api.members) b.row(card, { id: `${api.id}#${m}`, label: `${m}()`, ids: [api.id] });
+    for (const m of bridgeFunctions(api)) b.row(card, { id: `${api.id}#${m}`, label: `${m}()`, ids: [api.id] });
   }
   const pages = nodesOf(ix, 'file').filter((f) => f.path !== '' && (ix.incoming.get(f.id) ?? []).some((e) => e.relation === 'loads'));
   if (pages.length) {
@@ -190,8 +190,8 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
       const n = ix.byId.get(e.target)!;
       return { from: b.at(id), at: b.at(n.id), ids: [n.id, e.source], where: null, certainty: certaintyOf(e), text: say`It ${n.kind === 'endpoint' ? 'mentions' : n.kind === 'storage' ? 'stores data in' : 'connects with'} ${ref(displayName(n).replace(/\(\)$/u, ''), [n.id])}` };
     });
-  const follow = (first: Component, how: Phrase): PathStep[] => {
-    const steps: PathStep[] = [{ from: null, at: b.at(first.id), ids: [first.id], where: 'AndroidManifest.xml', certainty: 'observed', text: say`${how} ${ref(displayName(first), [first.id])}` }];
+  const follow = (first: Component, how: Phrase, from: string): PathStep[] => {
+    const steps: PathStep[] = [{ from: b.has(from), at: b.at(first.id), ids: [first.id], where: 'AndroidManifest.xml', certainty: 'observed', text: say`${how} ${ref(displayName(first), [first.id])}` }];
     const seen = new Set([first.id]);
     const name = (id: string) => ref(displayName(ix.byId.get(id)!), [id]);
     let at = first.id;
@@ -214,10 +214,10 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
     }
     return [...steps, ...reaches(at).slice(0, 3)];
   };
-  const out: Path[] = launchers.map((c) => ({ id: `open:${c.id}`, title: 'Opening the app', code: false, steps: follow(c, 'Tapping the icon opens') }));
+  const out: Path[] = launchers.map((c) => ({ id: `open:${c.id}`, title: 'Opening the app', code: false, steps: follow(c, 'Tapping the icon opens', 'way:launcher') }));
   for (const [action, list] of wakes) for (const c of list) {
     const when = eventMeaning(action);
-    out.push({ id: `wake:${action}:${c.id}`, title: when ? `When ${when}` : shortAction(action), code: when === null, steps: follow(c, 'The system wakes') });
+    out.push({ id: `wake:${action}:${c.id}`, title: when ? `When ${when}` : shortAction(action), code: when === null, steps: follow(c, 'The system wakes', `wake:${action}`) });
   }
   return out.filter((p) => p.steps.length > 1).slice(0, 40);
 }
@@ -252,6 +252,6 @@ function androidSummary(
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
   const stored = nodesOf(ix, 'storage');
   if (stored.length) out.push(say`It stores data in ${list(stored.map((x) => ref(x.name ?? 'a file with an unread name', [x.id])), 3)}.`);
-  for (const api of nodesOf(ix, 'bridge-api').slice(0, 2)) out.push(say`Web pages shown inside the app can call ${ref(`window.${api.apiKey ?? '?'}`, [api.id])}, which offers ${list(api.members.map((m) => ref(`${m}()`, [api.id])), 4)}.`);
+  for (const api of nodesOf(ix, 'bridge-api').slice(0, 2)) out.push(say`Web pages shown inside the app can call ${ref(`window.${api.apiKey ?? '?'}`, [api.id])}, which offers ${list(bridgeFunctions(api).map((m) => ref(`${m}()`, [api.id])), 4)}.`);
   return out;
 }

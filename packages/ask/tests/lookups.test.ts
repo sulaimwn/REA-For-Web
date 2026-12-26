@@ -134,3 +134,20 @@ it('keeps the lookups’ names and inputs, which the upload site’s own copy of
   const kinds = (ASK_TOOLS[1]!.input_schema.properties as { kind: { enum: string[] } }).kind.enum;
   for (const kind of NODE_KINDS) assert.ok(kinds.includes(kind), kind);
 });
+
+describe('lookups on a big app', () => {
+  it('refuse endless queries, and find a way through 10,000 parts quickly', async () => {
+    assert.match(String(look(tiny, 'search_nodes', { query: 'a '.repeat(200), kind: 'any' }).error), /at most 200 characters/u);
+    const base = tiny.ix.project;
+    const file = base.nodes.find((n) => n.kind === 'module')!;
+    const edge = base.edges.find((e) => e.relation === 'imports')!;
+    const nodes = Array.from({ length: 10_000 }, (_, i) => ({ ...file, id: `m${i}`, label: `m${i}.js`, path: `src/m${i}.js` })) as typeof base.nodes;
+    const edges = nodes.flatMap((_, i) => [1, 7, 131].filter((step) => i + step < nodes.length).map((step) => ({ ...edge, id: `e${i}-${step}`, source: `m${i}`, target: `m${i + step}` })));
+    const big = indexApp({ ...base, nodes, edges });
+    const t = performance.now();
+    const found = JSON.parse(runLookup(big, 'find_path', { from_id: 'm0', to_id: 'm800' }, idsFor(big)));
+    assert.equal(found.found, true);
+    assert.equal(JSON.parse(runLookup(big, 'find_path', { from_id: 'm0', to_id: 'm9999' }, idsFor(big))).found, false);
+    assert.ok(performance.now() - t < 2_500, `${(performance.now() - t).toFixed(0)} ms`);
+  });
+});

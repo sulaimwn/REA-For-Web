@@ -145,3 +145,38 @@ describe('Android apps', () => {
     assert.match(checks(a), /Parts any app can open: .*UploadService/u);
   });
 });
+
+describe('a bridge function that does several things', () => {
+  it('is one path through all of them, in the order they’re written', async () => {
+    const channel = (name: string): Made => ({ id: name, kind: 'ipc-channel', channel: name, channelExpression: null, resolution: 'literal', usages: [{ side: 'renderer', operation: 'invoke' }] });
+    const handler = (name: string): Made => ({ id: `h:${name}`, kind: 'ipc-handler', side: 'main', operation: 'handle', channel: name, channelExpression: null, handlerKind: 'inline-function' });
+    const by = (id: string, line: number, relation: 'invokes' | 'handles' = 'invokes') => ({ ...link('api', relation, id, { operation: relation === 'invokes' ? 'invoke' : 'on', side: 'renderer', pairingBasis: 'electron-call-path files.pick (candidate)' }), evidence: evidence('preload.js', line) });
+    const a = await app('electron', [{ id: 'f', kind: 'file', path: 'main.js', fileKind: 'javascript', bytes: 1, parseStatus: 'complete', analysisIssue: null }, { id: 'api', kind: 'bridge-api', apiKey: 'files', world: 'main', members: ['pick', 'group', 'group.save'], unknownMemberCount: 0, at: 'preload.js' },
+      channel('file:load'), channel('dialog:open'), channel('done'), handler('dialog:open'), handler('file:load')], [by('done', 9, 'handles'), by('file:load', 5), by('dialog:open', 4), link('h:dialog:open', 'handles', 'dialog:open'), link('h:file:load', 'handles', 'file:load')]);
+    assert.equal(a.paths.length, 1);
+    assert.deepEqual(a.paths[0]!.steps.map((s) => plainText(s.text)), ['The preload script sends dialog:open and waits for the answer', 'The main process answers dialog:open', 'The preload script sends file:load and waits for the answer', 'The main process answers file:load', 'files.pick() listens for done']);
+    assert.match(words(a), /offers pick\(\) and group\.save\(\)/u, 'a group of functions isn’t one');
+  });
+});
+
+describe('big programs', () => {
+  /** Well under what a page may take; the old code took half a minute. */
+  const quick = async (make: () => Promise<unknown>) => { const t = performance.now(); await make(); const ms = performance.now() - t; assert.ok(ms < 6_000, `${ms.toFixed(0)} ms`); };
+  it('don’t take the square of their size', async () => {
+    await quick(async () => {
+      const nodes: Made[] = []; const edges: StudioEdge[] = [];
+      for (let i = 0; i < 1_000; i++) {
+        nodes.push({ id: `T${i}`, kind: 'managed-type', fullName: `App.T${i}`, namespace: 'App', name: `T${i}`, fields: [], compilerGenerated: false });
+        for (let j = 0; j < 10; j++) nodes.push({ id: `T${i}.M${j}`, kind: 'managed-method', declaringType: `App.T${i}`, name: `M${j}`, ilSize: 1, pinvoke: false, entryPoint: i === 0 && j === 0 }, { id: `T${i}.M${j}g`, kind: 'managed-method', declaringType: `App.T${i}/<M${j}>d__0`, name: 'MoveNext', ilSize: 1, pinvoke: false, entryPoint: false });
+        edges.push(link('T0.M0', 'calls', `T${i}.M1`));
+      }
+      await app('dotnet', nodes, edges);
+    });
+    await quick(async () => {
+      const base = project('tiny-linux.rea-7.2.0.json');
+      const nodes = Array.from({ length: 12_000 }, (_, i): Made => ({ id: `f${i}`, kind: 'native-function', name: `FUN_${i}`, address: String(i), entryPoint: false }));
+      const edges = nodes.flatMap((_, i) => (i > 4_000 ? [link(`f${i}`, 'calls', `f${i % 4_000}`), link(`f${i % 4_000}`, 'calls', `f${(i * 7) % 4_000}`)] : []));
+      await draw({ ...base, nodes: nodes.map((n) => ({ label: n.id, origin: { source: 'rea' }, evidence: [], ...n }) as unknown as StudioNode), edges });
+    });
+  });
+});

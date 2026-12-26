@@ -70,7 +70,9 @@ export class MapBuilder {
         if (card === undefined) kept.push(w);
         else {
           const key = `${w[other]}|${card}|${w.kind}`;
-          groups.set(key, [...(groups.get(key) ?? []), w]);
+          const group = groups.get(key);
+          if (group) group.push(w);
+          else groups.set(key, [w]);
         }
       }
       for (const group of groups.values()) {
@@ -91,7 +93,9 @@ export class MapBuilder {
     const out = new Map<string, Wire>();
     for (const w of bundle(bundle([...this.raw.values()], 'to'), 'from')) {
       const back = out.get(`${w.to}|${w.from}`);
-      if (back?.kind === w.kind) Object.assign(back, { both: true, certainty: strongest([back.certainty, w.certainty]), through: [...new Set([...back.through, ...w.through])] });
+      // Bundling can also bring two lines to the same two ends.
+      const known = out.get(w.id) ?? (back?.kind === w.kind ? back : undefined);
+      if (known) Object.assign(known, { certainty: strongest([known.certainty, w.certainty]), through: [...new Set([...known.through, ...w.through])], ...(known === back ? { both: true } : {}) });
       else out.set(w.id, w);
     }
     return [...out.values()];
@@ -103,17 +107,22 @@ export class MapBuilder {
     card.rows.sort((a, b) => at.get(a.id)![0] - at.get(b.id)![0] || at.get(a.id)![1] - at.get(b.id)![1]);
   }
 
-  /** The average position of the rows an anchor links to, for `orderRowsBy`. Unlinked rows go last. */
-  linkedPosition(anchor: string, direction: 'from' | 'to'): number {
+  /** The average position of the rows each anchor links to as things stand now, for `orderRowsBy`. Unlinked rows go last. */
+  linkedPositions(direction: 'from' | 'to'): (anchor: string) => number {
     const other = direction === 'from' ? 'to' : 'from';
-    const positions: number[] = [];
     const flat = new Map<string, number>();
     let i = 0;
     for (const lane of this.lanes) for (const c of lane.cards) {
       flat.set(c.id, i++);
       for (const r of c.rows) flat.set(r.id, i++);
     }
-    for (const w of this.raw.values()) if (w[direction] === anchor) positions.push(flat.get(w[other]) ?? 0);
-    return positions.length ? positions.reduce((a, b) => a + b, 0) / positions.length : Number.MAX_SAFE_INTEGER;
+    const sums = new Map<string, { sum: number; n: number }>();
+    for (const w of this.raw.values()) {
+      const at = sums.get(w[direction]) ?? { sum: 0, n: 0 };
+      at.sum += flat.get(w[other]) ?? 0;
+      at.n++;
+      sums.set(w[direction], at);
+    }
+    return (anchor) => { const at = sums.get(anchor); return at ? at.sum / at.n : Number.MAX_SAFE_INTEGER; };
   }
 }

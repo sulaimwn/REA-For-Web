@@ -35,16 +35,28 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const methods = nodesOf(ix, 'managed-method');
   const entry = methods.find((m) => m.entryPoint);
   const typeByName = new Map(nodesOf(ix, 'managed-type').map((t) => [t.fullName, t]));
-  const generated = (m: Method) => (typeByName.get(m.declaringType)?.compilerGenerated ?? false) || isGeneratedType(m.declaringType);
+  const made = new Map<string, boolean>();
+  const generated = (m: Method): boolean => {
+    let is = made.get(m.declaringType);
+    if (is === undefined) made.set(m.declaringType, is = (typeByName.get(m.declaringType)?.compilerGenerated ?? false) || isGeneratedType(m.declaringType));
+    return is;
+  };
+  const written = methods.filter((m) => !generated(m));
 
   // Compiler-made bodies (async methods, lambdas) count as the method they came from.
   const standsFor = new Map<string, Method>();
+  /** Everything a method is made of: itself, and the bodies the compiler made for it. */
+  const bodies = new Map<Method, string[]>(written.map((m) => [m, [m.id]]));
+  const byName = new Map<string, Method[]>();
+  for (const m of written) pushTo(byName, m.name, m);
   for (const m of methods) {
     if (!generated(m)) continue;
     const name = generatedFrom(m.declaringType) ?? generatedFrom(m.name);
-    const owner = methods.find((o) => !generated(o) && o.name === name && (!m.declaringType.includes('.') || m.declaringType.startsWith(o.declaringType)))
-      ?? methods.find((o) => !generated(o) && o.name === name);
-    if (owner) standsFor.set(m.id, owner);
+    const candidates = name === null ? [] : byName.get(name) ?? [];
+    const owner = candidates.find((o) => !m.declaringType.includes('.') || m.declaringType.startsWith(o.declaringType)) ?? candidates[0];
+    if (!owner) continue;
+    standsFor.set(m.id, owner);
+    pushTo(bodies, owner, m.id);
   }
   const shown = (id: string) => standsFor.get(id)?.id ?? id;
 
@@ -52,7 +64,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   else if (assembly) b.card(start, { id: assembly.id, title: assembly.name, note: 'a library: other programs call into it', ids: [assembly.id], code: true, family: 'runtime' });
 
   const byType = new Map<string, Method[]>();
-  for (const m of methods) if (!generated(m) && m !== entry) pushTo(byType, m.declaringType, m);
+  for (const m of written) if (m !== entry) pushTo(byType, m.declaringType, m);
   const callsOut = (id: string) => (ix.outgoing.get(id) ?? []).filter((e) => e.relation === 'calls').length;
   const weight = (list: Method[]) => list.reduce((n, m) => n + callsOut(m.id) + (ix.incoming.get(m.id)?.length ?? 0), 0);
   const ranked = [...byType].sort((x, y) => weight(y[1]) - weight(x[1]));
@@ -61,7 +73,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
     const type = typeByName.get(name);
     const handsOver = list.every((m) => m.pinvoke);
     const card = b.card(types, { id: type?.id ?? `type:${name}`, title: shortType(name), note: handsOver ? 'hands work to native code' : null, ids: type ? [type.id] : [], code: true, family: 'code' });
-    for (const m of [...list].sort((x, y) => callsOut(y.id) - callsOut(x.id))) b.row(card, { id: m.id, label: methodLabel(m), ids: [m.id, ...[...standsFor].filter(([, o]) => o === m).map(([id]) => id)] });
+    for (const m of [...list].sort((x, y) => callsOut(y.id) - callsOut(x.id))) b.row(card, { id: m.id, label: methodLabel(m), ids: bodies.get(m)! });
   }
   if (ranked.length > MAX_CARDS + 1) {
     const rest = ranked.slice(MAX_CARDS);
@@ -114,7 +126,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   }
 
   const usesOf = (m: Method) => {
-    const ids = [m.id, ...[...standsFor].filter(([, o]) => o === m).map(([id]) => id)];
+    const ids = bodies.get(m) ?? [m.id];
     const targets = ids.flatMap((id) => ix.outgoing.get(id) ?? []).map((e) => ({ e, n: ix.byId.get(e.target)! }));
     const uses = byPurpose([...new Set(targets.map(({ n }) => n).filter((n): n is Borrowed => n.kind === 'external-member'))]).filter((g) => g.telling);
     return { uses, natives: targets.filter((t): t is { e: typeof t.e; n: NodeOf<'native-import'> } => t.n.kind === 'native-import') };
@@ -137,7 +149,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   }
   // Methods that only prepare an object come after the ones that do something with it.
   paths.sort((x, y) => Number(x.title.startsWith('new ')) - Number(y.title.startsWith('new ')));
-  return { b, paths, summary: dotnetSummary(ix, parts, entry, methods.filter((m) => !generated(m) && m !== entry), usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime)) };
+  return { b, paths, summary: dotnetSummary(ix, parts, entry, byType, usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime)) };
 }
 
 /** Addresses, files and registry keys written in the program. Being named doesn't show they're used. */
@@ -156,7 +168,7 @@ function namedThings(ix: ProjectIndex, b: MapBuilder, lane: Lane) {
 }
 
 function dotnetSummary(
-  ix: ProjectIndex, _parts: PartIndex, entry: Method | undefined, methods: Method[],
+  ix: ProjectIndex, _parts: PartIndex, entry: Method | undefined, methodsOf: Map<string, Method[]>,
   usesOf: (m: Method) => { uses: PurposeGroup<Borrowed>[]; natives: { n: NodeOf<'native-import'> }[] }, groups: PurposeGroup<Borrowed>[], sure: boolean,
 ): Sentence[] {
   const out: Sentence[] = [];
@@ -167,8 +179,9 @@ function dotnetSummary(
   // One sentence per class that reaches outside, naming the methods that do it.
   let told = 0;
   for (const t of own) {
-    const doing = methods.filter((m) => m.declaringType === t.fullName).map((m) => ({ m, purposes: usesOf(m).uses.map((u) => u.words) })).filter((x) => x.purposes.length);
-    if (!doing.length || told === 4) continue;
+    if (told === 4) break;
+    const doing = (methodsOf.get(t.fullName) ?? []).map((m) => ({ m, purposes: usesOf(m).uses.map((u) => u.words) })).filter((x) => x.purposes.length);
+    if (!doing.length) continue;
     told++;
     const does = [...new Set(doing.flatMap((x) => x.purposes))].map((p) => p.does);
     const named = doing.filter((x) => x.m.name !== '.ctor');

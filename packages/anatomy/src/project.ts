@@ -59,9 +59,19 @@ export const KIND_ORDER: readonly StudioNodeKind[] = [
 ];
 
 export function basename(path: string): string {
-  const i = path.lastIndexOf('/');
-  return i === -1 ? path : path.slice(i + 1);
+  const end = path.endsWith('/') ? path.replace(/\/+$/u, '') : path;
+  const i = end.lastIndexOf('/');
+  return i === -1 ? end : end.slice(i + 1);
 }
+
+/** A script on another site, by its file name when it has one, else by its address: `js.stripe.com/v3`. */
+function scriptName(address: string): string {
+  const plain = address.replace(/^\w+:\/\//u, '').replace(/[?#].*$/u, '').replace(/\/+$/u, '');
+  return /\.\w{1,5}$/u.test(basename(plain)) && plain.includes('/') ? basename(plain) : plain;
+}
+
+/** What a page can call on a bridge. REA also lists the groups functions are kept in, such as `files` for `files.save`. */
+export const bridgeFunctions = (api: Pick<NodeOf<'bridge-api'>, 'members'>): string[] => api.members.filter((m) => !api.members.some((other) => other.startsWith(`${m}.`)));
 
 /** The folder part of a path without its trailing slash, or null at the top level. */
 export function dirname(path: string): string | null {
@@ -127,7 +137,7 @@ export function displayName(n: StudioNode): string {
       return n.scheme ? `${n.scheme}://` : `${n.schemeExpression ?? '?'} (name not read)`;
     case 'file':
       // A website's root is its page; show the URL (T021).
-      return n.path === '' ? (/^https?:\/\//u.test(n.label) ? n.label : 'the whole app') : basename(n.path);
+      return n.path === '' ? (/^https?:\/\//u.test(n.label) ? n.label : 'the whole app') : /^https?:\/\//u.test(n.path) ? scriptName(n.path) : basename(n.path);
     case 'endpoint':
       return n.value.trim() === '' ? '(blank value)' : n.value;
     case 'analysis-gap':

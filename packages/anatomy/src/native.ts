@@ -103,7 +103,10 @@ export function findMain(ix: ProjectIndex, g: CallGraph): MainFunction | null {
   }
   // Stripped Linux programs pass main to libc as a pointer, so nothing seems to call it.
   if (ix.project.target.format === 'elf') {
-    const uncalled = g.functions.filter((f) => !f.entryPoint && !isRuntimeFunction(f.name) && !g.callers.has(f.id)).map((fn) => ({ fn, reach: reachOf(g, fn.id) })).sort((a, b) => b.reach - a.reach);
+    // Main calls a lot itself, so only the busiest are worth walking through the whole program for.
+    const calls = (f: Fn) => g.callees.get(f.id)?.length ?? 0;
+    const uncalled = g.functions.filter((f) => !f.entryPoint && !isRuntimeFunction(f.name) && !g.callers.has(f.id)).sort((a, b) => calls(b) - calls(a)).slice(0, 16)
+      .map((fn) => ({ fn, reach: reachOf(g, fn.id) })).sort((a, b) => b.reach - a.reach);
     const [first, second] = uncalled;
     if (first && first.reach >= 4 && first.reach >= 2 * (second?.reach ?? 0)) return { fn: first.fn, sure: false, why: `Nothing calls it directly, as is usual for main on Linux, and it leads to ${first.reach.toLocaleString('en-US')} others.`, before: [] };
   }

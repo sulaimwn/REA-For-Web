@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FREE_ASK_LIMITS, FREE_ASK_MODEL } from '@rea-studio/ask/free';
-import { allowFreeAsk, handleFreeAsk, handleFreeAskOptions, normalizeFreeReply, parseFreeAskBody } from '../lib/free-ask.ts';
+import { networkOf } from '../lib/network.ts';
+import { freeAskLimit, handleFreeAsk, handleFreeAskOptions, normalizeFreeReply, parseFreeAskBody } from '../lib/free-ask.ts';
 
 const SITE = 'https://reaforweb.example';
 const post = (body, { origin = SITE, ip = '203.0.113.7' } = {}) => new Request(`${SITE}/api/ask/free`, {
@@ -84,10 +85,14 @@ describe('/api/ask/free', () => {
 
   it('limits each visitor and explains when the daily free allowance is used up', async () => {
     const t = Date.UTC(2026, 9, 13, 12, 0, 0);
-    for (let i = 0; i < 12; i++) assert.equal(allowFreeAsk('visitor-a', t), true);
-    assert.equal(allowFreeAsk('visitor-a', t), false);
-    assert.equal(allowFreeAsk('visitor-b', t), true);
-    assert.equal(allowFreeAsk('visitor-a', t + 61_000), true);
+    for (let i = 0; i < 12; i++) assert.equal(freeAskLimit('visitor-a', t), null);
+    assert.equal(freeAskLimit('visitor-a', t), 'minute');
+    assert.equal(freeAskLimit('visitor-b', t), null);
+    assert.equal(freeAskLimit('visitor-a', t + 61_000), null);
+    // After forty in a day, waiting a minute changes nothing, so it isn't what the page says.
+    for (let i = 0; i < 27; i++) assert.equal(freeAskLimit('visitor-a', t + (i + 2) * 61_000), null);
+    assert.equal(freeAskLimit('visitor-a', t + 40 * 61_000), 'day');
+    assert.equal(freeAskLimit('visitor-a', t + 86_400_000), null);
     const limited = await handleFreeAsk(post(question), { AI: fakeAI({ response: 'x' }), ASK_FREE_LIMITER: { limit: async () => ({ success: false }) } });
     assert.equal(limited.status, 429);
     const exhausted = await handleFreeAsk(post(question, { ip: '198.51.100.1' }), { AI: fakeAI(new Error('AiError: 4006: you have used up your daily free allocation of 10,000 neurons')) });
@@ -194,5 +199,16 @@ describe('/api/ask/free', () => {
     assert.equal(normalizeFreeReply({ response: 'It reads and', usage: { completion_tokens: FREE_ASK_LIMITS.maxAnswerTokens } }).cut, true);
     assert.equal(normalizeFreeReply({ choices: [{ message: { content: 'It reads and' }, finish_reason: 'length' }] }).cut, true);
     assert.equal(normalizeFreeReply({ response: 'Done.', usage: { completion_tokens: 12 } }).cut, false);
+  });
+});
+
+describe('who counts as one visitor', () => {
+  it('is a home’s whole range of new-style addresses, and one old-style address', () => {
+    const home = networkOf('2001:db8:1:2::1');
+    for (const same of ['2001:db8:1:2::c8', '2001:0DB8:0001:00ff:1:2:3:4', '2001:db8:1::5']) assert.equal(networkOf(same), home, same);
+    for (const other of ['2001:db8:1:102::1', '2001:db8:2:2::1', '203.0.113.7']) assert.notEqual(networkOf(other), home, other);
+    assert.equal(networkOf('::ffff:203.0.113.7'), '203.0.113.7');
+    assert.notEqual(networkOf('203.0.113.7'), networkOf('203.0.113.8'));
+    assert.equal(networkOf('unknown'), 'unknown');
   });
 });

@@ -7,6 +7,7 @@ import {
   type FreeChatResponse, type FreeMessage, type FreeToolCall,
 } from '@rea-studio/ask/free';
 import { FREE_ASK_SERVICE_ORIGIN, remoteFreeAskOrigin } from './free-ask-transport.ts';
+import { networkOf } from './network.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
 /** Model calls per visitor per minute and per day, counted in this isolate (best effort across the edge). */
@@ -25,19 +26,22 @@ const json = (status: number, body: unknown) =>
 const fail = (status: number, error: string, message: string) => json(status, { error, message });
 
 const counters = new Map<string, { minute: number; minuteCount: number; day: number; dayCount: number }>();
-/** In-isolate limiter; exported for tests. */
-export function allowFreeAsk(key: string, now = Date.now()): boolean {
+/** In-isolate limiter: which limit is reached, or null when the question may go ahead. Exported for tests. */
+export function freeAskLimit(key: string, now = Date.now()): 'minute' | 'day' | null {
   const minute = Math.floor(now / 60_000);
   const day = Math.floor(now / 86_400_000);
   const c = counters.get(key) ?? { minute, minuteCount: 0, day, dayCount: 0 };
   if (c.minute !== minute) { c.minute = minute; c.minuteCount = 0; }
   if (c.day !== day) { c.day = day; c.dayCount = 0; }
-  if (c.minuteCount >= PER_MINUTE || c.dayCount >= PER_DAY) return false;
+  if (c.dayCount >= PER_DAY) return 'day';
+  if (c.minuteCount >= PER_MINUTE) return 'minute';
   c.minuteCount++;
   c.dayCount++;
+  // Whoever asked longest ago is forgotten first, so a crowd can't wipe everyone's count at once.
+  counters.delete(key);
   counters.set(key, c);
-  if (counters.size > 10_000) counters.clear(); // bound memory; a reset only loosens the limit briefly
-  return true;
+  if (counters.size > 10_000) for (const old of [...counters.keys()].slice(0, 1_000)) counters.delete(old);
+  return null;
 }
 
 async function boundedText(request: Request): Promise<string | null> {
@@ -171,11 +175,13 @@ async function answerFreeAsk(request: Request, env: FreeAskEnv): Promise<Respons
   const parsed = parseFreeAskBody(value);
   if (typeof parsed === 'string') return fail(400, 'bad_request', parsed);
 
-  const visitor = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  const visitor = networkOf(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (env.ASK_FREE_LIMITER && !(await env.ASK_FREE_LIMITER.limit({ key: `ask-free:${visitor}` })).success) {
     return fail(429, 'rate_limited', 'Too many free questions at once. Wait a minute, or use your own Claude key.');
   }
-  if (!allowFreeAsk(visitor)) return fail(429, 'rate_limited', 'You’ve reached the free question limit for now. Wait a minute, or use your own Claude key.');
+  const limit = freeAskLimit(visitor);
+  if (limit === 'day') return fail(429, 'rate_limited', `Your network has asked its ${PER_DAY} free questions for today. There are more after midnight UTC, or you can use your own Claude key.`);
+  if (limit) return fail(429, 'rate_limited', 'Too many free questions at once. Wait a minute, or use your own Claude key.');
 
   try {
     const raw = await env.AI.run(FREE_ASK_MODEL, {

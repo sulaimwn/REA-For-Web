@@ -7,7 +7,7 @@ import { knownPurpose, knownRank } from './known.js';
 import { MapBuilder } from './map.js';
 import { memberDoing } from './members.js';
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
-import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, seenAt, shownAddress, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, seenAt, shownAddress, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Sentence } from './types.js';
 import { builtinName, capital, count, isNodeBuiltin, list, plainText, ref, say } from './words.js';
@@ -110,9 +110,17 @@ function windowsAndPages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane
     const card = b.card(lane, { id: 'windows', title: 'Windows', note: `opened at ${count(windows.length, 'place')} in the code`, family: 'runtime' });
     for (const w of windows) b.row(card, { id: w.id, label: `${basename(w.sourcePath)}${lineOf(w.evidence) ?? ''}`, detail: w.preloadPath ? basename(w.preloadPath) : null, ids: [w.id] });
   }
-  for (const page of s.pages.filter((p) => p.owner === null)) {
+  const ownPages = s.pages.filter((p) => p.owner === null);
+  const uses = new Map<Part, number>();
+  for (const page of ownPages) for (const p of s.pageScripts.get(page.id) ?? []) uses.set(p, (uses.get(p) ?? 0) + 1);
+  const shared = [...uses].filter(([, n]) => n > 1).map(([p]) => p);
+  for (const page of ownPages) {
     const card = b.card(lane, { id: page.id, title: page.name, note: page.where ?? 'web page', ids: idsOf(page), code: true, family: 'runtime' });
-    for (const p of s.pageScripts.get(page.id) ?? []) b.row(card, { id: p.id, label: p.name, detail: p.owner ? 'package' : null, ids: idsOf(p) });
+    for (const p of (s.pageScripts.get(page.id) ?? []).filter((x) => !shared.includes(x))) b.row(card, { id: p.id, label: p.name, detail: p.owner ? 'package' : null, ids: idsOf(p) });
+  }
+  if (shared.length) {
+    const card = b.card(lane, { id: 'shared-scripts', title: 'Shared scripts', note: 'loaded by several pages', family: 'code' });
+    for (const p of shared) b.row(card, { id: p.id, label: p.name, detail: p.owner ? 'package' : null, ids: idsOf(p) });
   }
   const workers = nodesOf(ix, 'worker').filter(own);
   if (workers.length) {
@@ -154,14 +162,14 @@ function bridges(ix: ProjectIndex, b: MapBuilder, lane: Lane, s: Sides) {
     const only = apis.length === 1 ? apis[0]! : null;
     if (only && only.members.length > 0) {
       const card = b.card(lane, { id: only.id, title: `window.${only.apiKey ?? '?'}`, note: `set up by ${p.name}${lineOf(only.evidence) ?? ''}`, ids: [only.id, ...idsOf(p)], code: true, family: 'boundary', gap: issueOf(p) });
-      for (const m of only.members) b.row(card, { id: `${only.id}#${m}`, label: `${m}()`, ids: [only.id] });
+      for (const m of bridgeFunctions(only)) b.row(card, { id: `${only.id}#${m}`, label: `${m}()`, ids: [only.id] });
       if (only.unknownMemberCount) b.row(card, { id: `${only.id}#?`, label: `${only.unknownMemberCount} not resolved`, ids: [only.id], code: false, unresolved: true });
       continue;
     }
     const card = b.card(lane, { id: p.id, title: p.name, note: p.owner ? `preload script in ${p.owner}` : 'preload script', ids: idsOf(p), code: true, family: 'boundary', quiet: p.owner !== null, gap: issueOf(p) });
     for (const api of apis) {
       b.row(card, { id: api.id, label: `window.${api.apiKey ?? '?'}`, detail: api.members.length === 0 && api.unknownMemberCount ? 'functions not read' : null, ids: [api.id] });
-      for (const m of api.members) b.row(card, { id: `${api.id}#${m}`, label: `${api.apiKey ?? '?'}.${m}()`, ids: [api.id] });
+      for (const m of bridgeFunctions(api)) b.row(card, { id: `${api.id}#${m}`, label: `${api.apiKey ?? '?'}.${m}()`, ids: [api.id] });
     }
   }
 }
@@ -351,7 +359,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'addons', title: 'Native code', note: count(addons.length, 'compiled add-on'), family: 'system' });
     for (const same of addons) {
       const n = same[0]!;
-      b.row(card, { id: n.id, label: basename(n.path), detail: same.length > 1 ? `in ${count(same.length, 'place')}` : knownPurpose(basename(n.path)) ? null : parts.partOf.get(n.id)!.owner, ids: same.map((x) => x.id) });
+      b.row(card, { id: n.id, label: basename(n.path), detail: knownPurpose(basename(n.path)) ?? (same.length > 1 ? `in ${count(same.length, 'place')}` : parts.partOf.get(n.id)!.owner), ids: same.map((x) => x.id) });
     }
   }
   const packages = [...imports].filter(([k]) => !k.startsWith('node:'));
@@ -515,30 +523,32 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
   for (const api of nodesOf(ix, 'bridge-api')) {
     if (parts.partOf.get(api.id)!.owner !== null) continue;
     const setBy = (ix.incoming.get(api.id) ?? []).filter((e) => e.relation === 'exposes').map((e) => parts.partOf.get(e.source)!)[0];
+    // One path per function, whatever it does: some send one message after another, or send one and listen for the next.
+    const byMember = new Map<string, { e: StudioEdge; message: Message }[]>();
     for (const e of ix.outgoing.get(api.id) ?? []) {
       const message = messageOf.get(e.target);
       const member = bridgeMember(e, api.apiKey);
-      if (!message || !member) continue;
-      covered.add(message);
-      if (e.relation === 'handles') {
-        const heard = listeningPath(ix, parts, b, api, member, message, e);
-        if (heard) paths.push(heard);
-        continue;
-      }
-      const callers = new Map<string, PathStep>();
-      for (const c of ix.incoming.get(api.id) ?? []) {
-        if (c.relation !== 'calls' || c.details.mechanism !== `window.${api.apiKey}.${member}`) continue;
-        const file = parts.partOf.get(c.source)!;
-        if (!callers.has(file.id)) callers.set(file.id, {
-          from: b.at(file.id), at: `${api.id}#${member}`, ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c),
-          text: say`${ref(file.name, idsOf(file))} calls ${ref(`${api.apiKey}.${member}()`, [api.id])}`,
-        });
-      }
-      const send: PathStep = {
-        from: `${api.id}#${member}`, at: b.at(e.target), ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e),
-        text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
-      };
-      paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.values(), send, ...answerSteps(message, e.target, e.details.operation === 'invoke')] });
+      if (message && member) pushTo(byMember, member, { e, message });
+    }
+    for (const [member, does] of byMember) {
+      const title = `${api.apiKey}.${member}()`;
+      const id = `${api.id}#${member}`;
+      for (const { message } of does) covered.add(message);
+      does.sort((x, y) => placeOf(x.e) - placeOf(y.e));
+      const callers = callersOf(ix, parts, api, member);
+      const sends = does.filter(({ e }) => e.relation !== 'handles');
+      const steps: PathStep[] = [
+        ...(sends.length ? callers.map(({ c, file }): PathStep => ({
+          from: b.at(file.id), at: id, ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} calls ${ref(title, [api.id])}`,
+        })) : []),
+        ...sends.flatMap(({ e, message }): PathStep[] => [{
+          from: id, at: b.at(e.target), ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e),
+          text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
+        }, ...answerSteps(message, e.target, e.details.operation === 'invoke')]),
+        ...does.filter(({ e }) => e.relation === 'handles').flatMap(({ e, message }) => listeningSteps(ix, parts, b, api, member, message, e, sends.length ? [] : callers)),
+      ];
+      // Listening alone isn't a path: nobody known sends it, and nobody known asked.
+      if (sends.length || steps.length > 1) paths.push({ id, title, code: true, steps });
     }
   }
   // Messages sent without a bridge REA could follow.
@@ -557,25 +567,34 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
   return paths;
 }
 
-/** A message from the app to the page: who sends it, the bridge function that passes it on, and the script that asked for it. */
-function listeningPath(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, api: NodeOf<'bridge-api'>, member: string, message: Message, e: StudioEdge): Path | null {
+/** Where in its file something is, to put things in the order they were written. */
+const placeOf = (e: StudioEdge) => (e.evidence.location?.kind === 'source-range' ? e.evidence.location.start.line * 1e6 + e.evidence.location.start.column : 0);
+
+/** The page scripts that call a bridge function, each once. */
+function callersOf(ix: ProjectIndex, parts: PartIndex, api: NodeOf<'bridge-api'>, member: string): { c: StudioEdge; file: Part }[] {
+  const out = new Map<string, { c: StudioEdge; file: Part }>();
+  for (const c of ix.incoming.get(api.id) ?? []) {
+    if (c.relation !== 'calls' || c.details.mechanism !== `window.${api.apiKey}.${member}`) continue;
+    const file = parts.partOf.get(c.source)!;
+    if (!out.has(file.id)) out.set(file.id, { c, file });
+  }
+  return [...out.values()];
+}
+
+/** A message from the app to the page: who sends it, the bridge function that passes it on, and the scripts that asked for it. */
+function listeningSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, api: NodeOf<'bridge-api'>, member: string, message: Message, e: StudioEdge, callers: { c: StudioEdge; file: Part }[]): PathStep[] {
   const name = `${api.apiKey}.${member}()`;
   const at = `${api.id}#${member}`;
-  const senders = message.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((x) => (x.relation === 'sends' || x.relation === 'invokes') && x.details.side === 'main'));
-  const callers = (ix.incoming.get(api.id) ?? []).filter((c) => c.relation === 'calls' && c.details.mechanism === `window.${api.apiKey}.${member}`);
-  const once = <T,>(list: T[], key: (x: T) => string) => [...new Map(list.map((x) => [key(x), x])).values()];
-  const steps: PathStep[] = [
-    ...once(senders, (x) => parts.partOf.get(x.source)!.id).map((x): PathStep => {
-      const file = parts.partOf.get(x.source)!;
-      return { from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], ...seenAt(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.name ?? 'a message', [x.target])} to the page` };
-    }),
+  const senders = new Map<string, { x: StudioEdge; file: Part }>();
+  for (const id of message.ids) for (const x of ix.incoming.get(id) ?? []) {
+    const file = parts.partOf.get(x.source)!;
+    if ((x.relation === 'sends' || x.relation === 'invokes') && x.details.side === 'main' && !senders.has(file.id)) senders.set(file.id, { x, file });
+  }
+  return [
+    ...[...senders.values()].map(({ x, file }): PathStep => ({ from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], ...seenAt(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.name ?? 'a message', [x.target])} to the page` })),
     { from: b.at(e.target), at, ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.name ?? 'a message', [e.target])}` },
-    ...once(callers, (c) => parts.partOf.get(c.source)!.id).map((c): PathStep => {
-      const file = parts.partOf.get(c.source)!;
-      return { from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` };
-    }),
+    ...callers.map(({ c, file }): PathStep => ({ from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` })),
   ];
-  return steps.length > 1 ? { id: at, title: name, code: true, steps } : null;
 }
 
 /** The bridge member a REA call path belongs to: `electron-call-path notesApi.save (candidate)` → `save`. */
@@ -642,8 +661,10 @@ export function buildElectron(ix: ProjectIndex, parts: PartIndex): Built {
   const own = parts.parts.filter((p) => p.owner === null && isScript(p));
   system(ix, parts, b, reach, own);
   // Handlers stay in file order; messages follow their handlers, and bridge functions follow their messages.
-  for (const card of message.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
-  for (const card of bridge.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
+  for (const lane of [message, bridge]) {
+    const at = b.linkedPositions('from');
+    for (const card of lane.cards) b.orderRowsBy(card, at);
+  }
   wireReach(ix, parts, b, s.main);
   const paths = messagePaths(ix, parts, b, all, s.main);
   const drawn = b.lanes.flatMap((l) => l.cards.flatMap((c) => c.rows.map((r) => r.id)));
@@ -671,7 +692,10 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const readable = apis.filter((a) => a.members.length > 0);
   if (readable.length) {
     const [first, ...more] = readable;
-    out.push(say`The page asks the app for things through ${ref(`window.${first!.apiKey ?? '?'}`, [first!.id])}, which offers ${list(drawn.filter((id) => id.startsWith(`${first!.id}#`) && !id.endsWith('#?')).map((id) => ref(`${id.slice(first!.id.length + 1)}()`, [first!.id])), 5)}${more.length ? say`. It also gets ${list(more.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}` : ''}.`);
+    // In the order the map has them, which is the order of the messages they send.
+    const at = new Map([...drawn].map((id, i) => [id, i]));
+    const functions = bridgeFunctions(first!).sort((x, y) => (at.get(`${first!.id}#${x}`) ?? 0) - (at.get(`${first!.id}#${y}`) ?? 0));
+    out.push(say`The page asks the app for things through ${ref(`window.${first!.apiKey ?? '?'}`, [first!.id])}, which offers ${list(functions.map((m) => ref(`${m}()`, [first!.id])), 5)}${more.length ? say`. It also gets ${list(more.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}` : ''}.`);
   } else if (apis.length) {
     out.push(say`Preload scripts hand the page ${list(uniqueRefs(apis.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id]))), 4)}. REA couldn’t read which functions are inside.`);
   }
@@ -772,9 +796,20 @@ export function buildJavascript(ix: ProjectIndex, parts: PartIndex): Built {
   for (const p of pages) b.card(start, { id: p.id, title: p.name, note: 'web page', ids: idsOf(p), code: true, family: 'runtime' });
   const folders = new Map<string, Part[]>();
   for (const p of own) if (p !== entry) pushTo(folders, p.where ?? '', p);
-  for (const [where, list] of [...folders].sort((x, y) => y[1].length - x[1].length)) {
+  const sorted = [...folders].sort((x, y) => y[1].length - x[1].length);
+  const MAX_FOLDERS = 9;
+  const open = sorted.length > MAX_FOLDERS + 1 ? MAX_FOLDERS : sorted.length;
+  for (const [where, list] of sorted.slice(0, open)) {
     const card = b.card(files, { id: `folder:${where}`, title: where || 'Top level', note: count(list.length, 'file'), code: where !== '', family: 'code' });
     for (const p of list.sort(byDegree(parts))) b.row(card, { id: p.id, label: p.name, ids: idsOf(p) });
+  }
+  if (sorted.length > open) {
+    const rest = sorted.slice(open);
+    const card = b.card(files, { id: 'more-folders', title: `${rest.length.toLocaleString('en-US')} more folders`, family: 'code', quiet: true });
+    for (const [where, list] of rest) {
+      const row = b.row(card, { id: `folder:${where}`, label: where || 'Top level', detail: count(list.length, 'file'), ids: list.slice(0, 40).map((p) => p.id), code: where !== '' });
+      for (const p of list) for (const id of idsOf(p)) b.places.set(id, row.id);
+    }
   }
   for (const p of own) for (const e of edgesFrom(ix, p)) if (e.relation === 'imports' && parts.partOf.get(e.target)!.owner === null) b.wire(b.at(p.id), b.at(e.target), 'call', certaintyOf(e));
   system(ix, parts, b, reach, own);

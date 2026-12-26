@@ -2,9 +2,9 @@
 // part itself, and what it leads to. This is how a reader walks through code the map has no room for.
 import { MapBuilder } from './map.js';
 import { partRank, type PartIndex } from './parts.js';
-import { isUnnamedFunction, pushTo, whereOf } from './project.js';
+import { isUnlikelyEndpoint, isUnnamedFunction, pushTo, whereOf } from './project.js';
 import type { Lane, Part, PartLink, Wire } from './types.js';
-import { capital } from './words.js';
+import { capital, count } from './words.js';
 
 export interface Around {
   part: Part;
@@ -28,7 +28,10 @@ export function buildAround(parts: PartIndex, part: Part): Around {
     for (const [words, group] of [...groups].sort((x, y) => Number(quiet(x[0])) - Number(quiet(y[0])))) {
       const card = b.card(lane, { id: `${side}:${words}`, title: capital(words), family: 'code' });
       group.sort((x, y) => partRank(x.other) - partRank(y.other) || Number(isUnnamedFunction(x.other.nodes[0])) - Number(isUnnamedFunction(y.other.nodes[0])) || x.other.name.localeCompare(y.other.name));
-      for (const { link, other } of group) {
+      // Text that only looks like an address, by the dozen in some files, says nothing one by one.
+      const likely = group.filter(({ other }) => !isUnlikelyEndpoint(other.nodes[0]!));
+      if (likely.length < group.length) b.row(card, { id: `${side}:${words}:unlikely`, label: `${count(group.length - likely.length, 'piece')} of text, probably not ${group.length - likely.length === 1 ? 'an address' : 'addresses'}`, code: false, unresolved: true });
+      for (const { link, other } of likely) {
         const sites = link.edges.length;
         b.row(card, {
           id: `${side}:${words}:${other.id}`, label: other.name, detail: sites > 1 ? `×${sites}` : link.edges[0] ? lineIn(whereOf(link.edges[0].evidence)) : null, ids: other.nodes.map((n) => n.id),
