@@ -33,6 +33,8 @@ export type UploadRecord = UploadRequest & {
   id: string;
   tokenHash: string;
   createdAt: number;
+  /** Prepared by the operator: its map isn't deleted when nobody asks for it. */
+  keep?: true;
 };
 export type JobResult = {
   projectId: string;
@@ -249,6 +251,7 @@ export class UploadControl {
       id,
       tokenHash: digest(token),
       createdAt: Date.now(),
+      ...(owner ? { keep: true as const } : {}),
     };
     await this.redis.set(
       this.key(id),
@@ -283,7 +286,7 @@ export class UploadControl {
       throw new PipelineError(400, 'Upload size does not match.');
     // Expired ticket leases must reacquire capacity before queueing. Keep this
     // reservation if a queue command times out: it can still arrive later.
-    await reserveAdmission(this.redis, this.queue, this.config.prefix, id, 'complete');
+    await reserveAdmission(this.redis, this.queue, this.config.prefix, id, 'complete', undefined, this.config.hostedLocal);
     // Job id makes repeated completion requests idempotent. One global analysis
     // slot makes cache publication/reuse deterministic across worker processes.
     await this.queue.setGlobalConcurrency(1);

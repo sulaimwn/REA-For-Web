@@ -20,6 +20,8 @@ export { permissionMeaning, upTo } from './android-words.js';
 export { knownPurpose } from './known.js';
 export { PURPOSES, type Purpose } from './purposes.js';
 export { prepareAnatomy } from './tables.js';
+export { readableName, visible } from './text.js';
+export { importPurposes, memberPurpose, type MemberPurpose, type NamePurpose } from './purposes.js';
 
 const BUILDERS: Record<AppKind, (ix: ProjectIndex, parts: PartIndex) => Built> = {
   electron: buildElectron, javascript: buildJavascript, native: buildNative, dotnet: buildDotnet, android: buildAndroid, web: buildWeb,

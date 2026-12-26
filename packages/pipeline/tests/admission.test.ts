@@ -8,7 +8,8 @@ test('equivalent addresses and IPv6 host changes share a private network quota',
   const identity = networkIdentity('2001:db8:1234:abcd::1', secret);
   assert.equal(identity, networkIdentity('2001:0db8:1234:abcd:0000:0000:0000:0001', secret));
   assert.equal(identity, networkIdentity('2001:db8:1234:abcd:ffff:ffff:ffff:ffff', secret));
-  assert.notEqual(identity, networkIdentity('2001:db8:1234:abce::1', secret));
+  assert.equal(identity, networkIdentity('2001:db8:1234:ab01::1', secret), 'one home can hold 256 of the smaller networks');
+  assert.notEqual(identity, networkIdentity('2001:db8:1234:aacd::1', secret));
   assert.equal(networkIdentity('192.0.2.123', secret), networkIdentity('::ffff:192.0.2.123', secret));
   assert.equal(networkIdentity('192.0.2.123', secret), networkIdentity('0:0:0:0:0:ffff:c000:027b', secret));
   assert.equal(networkIdentity('2001:db8::192.0.2.123', secret), networkIdentity('2001:db8::c000:27b', secret));

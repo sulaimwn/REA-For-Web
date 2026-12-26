@@ -500,3 +500,13 @@ describe('endpoint-shape rule', () => {
     assert.equal(v('example.com', 'call:fetch'), 'unlikely');
   });
 });
+
+describe('names of XML documents', () => {
+  it('aren’t taken for addresses, unless something is fetched from them', () => {
+    for (const value of ['http://schemas.microsoft.com/winfx/2006/xaml', 'http://www.w3.org/2000/svg', 'http://www.w3.org/XML/1998/namespace', 'http://tempuri.org/', 'http://schemas.xmlsoap.org/soap/envelope/', 'http://ns.adobe.com/xap/1.0/', 'http://purl.org/dc/elements/1.1/', 'http://xml.apache.org/xslt'])
+      assert.equal(assessEndpoint({ value, mechanism: 'string-literal' }).verdict, 'unlikely', value);
+    for (const value of ['https://api.example.com/schemas/v1', 'https://www.w3.org/', 'https://schemastore.org/json', 'https://example.com/2000/svg'])
+      assert.equal(assessEndpoint({ value, mechanism: 'string-literal' }).verdict, 'plausible', value);
+    assert.equal(assessEndpoint({ value: 'http://www.w3.org/2000/svg', mechanism: 'call:fetch' }).verdict, 'plausible');
+  });
+});

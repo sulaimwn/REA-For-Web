@@ -31,7 +31,8 @@ describe('the overview', () => {
   it('names every permission an Android app asks for, also the ones the map folds away (T080)', () => {
     const text = read(android);
     const labels = android.anatomy.lanes.find((l) => l.id === 'asks')!.cards.flatMap((c) => c.rows.map((r) => r.label));
-    assert.equal(labels.length, android.ix.byKind.get('android-permission')!.length);
+    // All but the one AndroidX adds to every app, which asks for nothing.
+    assert.equal(labels.length, android.ix.byKind.get('android-permission')!.length - 1);
     for (const label of labels) assert.ok(text.includes(`[${label}]`), label);
   });
 
@@ -41,7 +42,9 @@ describe('the overview', () => {
   });
 
   it('leads to GitHub Desktop’s real addresses (T078)', () => {
-    for (const address of ['POST /gists', 'central.github.com/api/usage/desktop']) assert.ok(read(desktop).includes(`[${address}]`), address);
+    const text = read(desktop);
+    assert.ok(text.includes('[central.github.com/api/usage/desktop]'));
+    assert.ok(!text.includes('POST /gists'), 'that one is a package’s');
   });
 });
 

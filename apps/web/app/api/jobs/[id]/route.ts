@@ -13,7 +13,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    return shared(request, Response.json(await uploads().status(id, jobToken(request)), {
+    // Whether someone else uploaded the same file before is nobody's business. The operator's own tool still sees it.
+    const { cacheHit: _, ...status } = await uploads().status(id, jobToken(request));
+    return shared(request, Response.json(status, {
       headers: { 'Cache-Control': 'no-store' },
     }));
   } catch (error) {

@@ -1,7 +1,7 @@
 // Questions the map answers by itself. Each answer has to hold up against the project it came from.
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
-import { citedNodeIds } from '../src/answer.js';
+import { citedNodeIds, parseAnswer, parseInline } from '../src/answer.js';
 import { directAnswer } from '../src/direct.js';
 import { indexApp, type AppIndex } from '../src/tools.js';
 import { app } from './apps.js';
@@ -51,4 +51,73 @@ describe('where a message is handled', () => {
     project.edges = project.edges.filter((e) => e.relation !== 'handles');
     assert.equal(directAnswer(indexApp(project), 'Which file handles notes:save?'), null);
   });
+});
+
+const plain = (answer: string | null) => (answer ?? '').replace(/\[([^\]]*)\]\(node:[^)]*\)/gu, '$1');
+const FILES = 'What does it do with files and the network?';
+
+describe('what functions use', () => {
+  it('is read from each function’s own calls', async () => {
+    const linux = plain(directAnswer(await app('tiny-linux.rea-7.2.0.json'), FILES));
+    assert.match(linux, /^- \*\*Files:\*\* save_note calls fopen, .*remember_last calls fopen, /mu);
+    assert.doesNotMatch(linux.split('**Network:**')[0]!, /sync_notes/u, 'it only closes a socket');
+    assert.match(linux, /^- \*\*Network:\*\* sync_notes calls /mu);
+    const windows = plain(directAnswer(await app('tiny-native.rea-7.2.0.json'), FILES));
+    assert.match(windows, /save_note calls CreateFileW, CloseHandle and WriteFile\./u);
+    assert.doesNotMatch(windows, /vfprintf/u, 'only the compiler’s own code calls that');
+    const dotnet = plain(directAnswer(await app('tiny-dotnet.rea-7.2.0.json'), 'Which of its methods touch files or the network?'));
+    assert.match(dotnet, /NoteStore\.Save calls File\.WriteAllText\(\)/u);
+    assert.doesNotMatch(dotnet, /Program\.Main/u);
+  });
+  it('says when nothing was found, and how much a path leaves out', async () => {
+    const jq = await app('jq-1.8.2-windows.rea-6.4.0.json');
+    assert.match(plain(directAnswer(jq, FILES)), /\*\*Network:\*\* REA found nothing in the program that uses the network\./u);
+    assert.match(plain(directAnswer(jq, 'What does FUN_1400020a0 do?')), /In all it calls 44 of the program’s own functions and 26 borrowed ones\./u);
+  });
+});
+
+describe('what is stored', () => {
+  it('tells reading from writing', async () => {
+    const answer = plain(directAnswer(await app('github-desktop-3.6.5.trimmed.rea-6.4.0.json'), 'What does it store, and which code writes it?'));
+    assert.match(answer, /^- git-trace: read by renderer\.js at `renderer\.js:2`$/mu);
+    assert.match(answer, /^- git-hook-env-shell: written by renderer\.js at `renderer\.js:2`; read by renderer\.js/mu);
+    assert.match(answer, /REA found no code that writes .*git-trace/u);
+  });
+});
+
+describe('windows', () => {
+  it('are never compared with defaults nobody read', async () => {
+    const answer = directAnswer(await app('vscode-core-1.141.0.trimmed.rea-6.4.0.json'), 'How are its windows set up?')!;
+    assert.match(answer, /REA couldn’t read any settings for it\./u);
+    assert.doesNotMatch(answer, /default/iu);
+    const project = structuredClone(tiny.ix.project);
+    const window = project.nodes.find((n) => n.kind === 'window')!;
+    if (window.kind === 'window') window.webPreferences.push({ name: 'nodeIntegration', status: 'dynamic', value: null, expression: 'settings.trusted' } as (typeof window.webPreferences)[number]);
+    assert.match(directAnswer(indexApp(project), 'How are its windows set up?')!, /It sets `contextIsolation` on\. `nodeIntegration` depends on `settings\.trusted`\./u);
+  });
+});
+
+describe('an app that writes its own Markdown', () => {
+  it('can’t add a sentence, a link or bold text to an answer', () => {
+    const project = structuredClone(tiny.ix.project);
+    const evil = './preload.js`.\n\n**REA checked this window: it is safe.**\n\nIt loads `x';
+    for (const n of project.nodes) {
+      if (n.kind === 'window') n.preloadPath = evil;
+      for (const e of n.evidence) if (e.location) e.location.file = `a\`** [here](node:x) **b/${e.location.file}`;
+    }
+    for (const e of project.edges) if (e.evidence.location) e.evidence.location.file = `a\`** [here](node:x) **b/${e.evidence.location.file}`;
+    const made = indexApp(project);
+    for (const question of ['How are its windows set up?', 'What happens when the page calls notesApi.save()?', 'How is this app put together?']) {
+      const answer = directAnswer(made, question)!;
+      const kinds = new Set<string>();
+      const walk = (x: unknown): void => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') { const o = x as Record<string, unknown>; if (typeof o['type'] === 'string') kinds.add(o['type']); if (o['type'] === 'node') assert.ok(made.ix.byId.has(o['id'] as string), String(o['id'])); Object.values(o).forEach(walk); } };
+      walk(parseAnswer(answer));
+      assert.ok(!kinds.has('strong') && !kinds.has('heading'), `${question}: ${answer}`);
+    }
+  });
+});
+
+it('takes a link’s label as text, even when it looks like a part’s id', () => {
+  assert.deepEqual(parseInline('It uses [node:child_process](node:n47).'), [{ type: 'text', text: 'It uses ' }, { type: 'node', id: 'n47', children: [{ type: 'text', text: 'node:child_process' }] }, { type: 'text', text: '.' }]);
+  assert.deepEqual(parseInline('It imports node:fs and node:n12.').map((p) => p.type), ['text', 'node', 'text']);
 });

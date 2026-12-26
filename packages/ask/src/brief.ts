@@ -86,7 +86,7 @@ export function askBrief(a: Anatomy, app: AboutApp, ids: Pick<IdCodec, 'short'>,
   /** With its code for the paths a question is about; the others can be looked up. */
   const route = (p: Path, withCode: boolean) => `- ${cleanLabel(p.title)}: ${p.steps.map((s) => {
     const step = text(s.text);
-    const where = `${s.where && !step.includes(s.where) ? s.where : ''}${withCode ? code(s) : ''}`.replace(/^, /u, '');
+    const where = `${s.where && !step.includes(s.where) ? cleanLabel(s.where, 200) : ''}${withCode ? code(s) : ''}`.replace(/^, /u, '');
     return `${step}${where ? ` (${where})` : ''}${s.certainty === 'heuristic' ? ' [this site’s guess]' : ''}`;
   }).join(' → ')}`;
   const paths = a.paths

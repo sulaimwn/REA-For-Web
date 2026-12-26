@@ -135,6 +135,7 @@ export async function readProjectFile(file: File): Promise<StudioProject> {
     return checkProject(projectFromReaFile(raw));
   } catch (e) {
     if (e instanceof ProjectFileError) throw e;
-    throw new ProjectFileError(`REA wrote this file, but there’s no map to make from it. ${e instanceof Error ? e.message : ''}`.trim());
+    // The adapter's own errors are written for people. Any other means a damaged file.
+    throw new ProjectFileError(`REA wrote this file, but there’s no map to make from it. ${e instanceof Error && e.name === 'ReaOutputError' ? e.message : 'It may be damaged.'}`);
   }
 }

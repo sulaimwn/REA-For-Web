@@ -1,5 +1,6 @@
 // The app's own code behind a claim, cut to the lines that matter, from the excerpts kept with the analysis.
 import type { CodeExcerpt, EvidenceLocation, StudioProject } from '@rea-studio/schema';
+import { visible } from './text.js';
 
 export type SourceRange = Extract<EvidenceLocation, { kind: 'source-range' }>;
 
@@ -55,6 +56,8 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
     if (Number.isFinite(margin) && margin > 0) for (const l of shown) dedent(l, margin);
     if (from.column > 0 && first === 0) shown[0]!.before = `…${shown[0]!.before}`;
     if (from.cut && last === lines.length - 1) shown.at(-1)!.after += '…';
+    // A comment can hold characters that make the rest of its line look like code. They're shown for what they are.
+    for (const l of shown) Object.assign(l, { before: visible(l.before), hit: visible(l.hit), after: visible(l.after) });
     return { file: at.file, line: start.line, lines: shown, cut: end.line - from.line > last };
   };
 }

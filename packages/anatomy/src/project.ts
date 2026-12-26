@@ -1,6 +1,7 @@
 // Index and names over a StudioProject. No REA types, no DOM.
 import type { Evidence, FindingCoverage, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
 import type { SourceRange } from './code.js';
+import { readableProject } from './text.js';
 import type { Certainty, KindFamily } from './types.js';
 
 export interface ProjectIndex {
@@ -19,7 +20,8 @@ export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value]);
 }
 
-export function indexProject(project: StudioProject): ProjectIndex {
+export function indexProject(given: StudioProject): ProjectIndex {
+  const project = readableProject(given);
   const byId = new Map(project.nodes.map((n) => [n.id, n]));
   const outgoing = new Map<string, StudioEdge[]>();
   const incoming = new Map<string, StudioEdge[]>();

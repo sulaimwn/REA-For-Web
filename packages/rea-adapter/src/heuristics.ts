@@ -9,6 +9,8 @@ export const BRIDGE_MEMBER_READ = 'bridge-member-read';
 export const ENDPOINT_SHAPE = 'endpoint-shape';
 
 const URL_SCHEME = /^(https?|wss?):\/\/[^\s/]+/iu;
+/** Names for kinds of XML document. They look like addresses, but nothing is fetched from them. */
+const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|schemas\.[\w.-]+(?:[/#]|$)|(?:www\.)?tempuri\.org(?:\/|$)|purl\.org\/|ns\.[\w-]+\.com\/|xml\.(?:org|apache\.org)\/|xmlns\.|docs\.oasis-open\.org\/|relaxng\.org\/|(?:www\.)?topografix\.com\/GPX\/|xmlpull\.org\/)/iu;
 const METHOD_AND_PATH = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S*$/u;
 const PATH = /^\/[A-Za-z0-9_-]/u;
 /** `call:fetch`, `call:request`, `call:l.fetch`, `call:octokit.request`: functions that make requests. */
@@ -26,13 +28,14 @@ const LOOKUP_CALL = /^call:(?:[\w$]+\.)+(get|set|has|delete)$/u;
  * environment variables (87 of 89 in GitHub Desktop). Agreed rule (T012, `endpoint-shape`):
  * plausible when the value is an http(s)/ws(s) URL or `METHOD /path`, or a `/path` passed to
  * a fetch/request call or an HTTP client method (T078: `_client.post('/v1/messages')`);
- * otherwise unlikely. It never changes REA's node, value or evidence.
+ * otherwise, and for XML namespaces, unlikely. It never changes REA's node, value or evidence.
  */
 export function assessEndpoint(n: Pick<EndpointNode, 'value' | 'mechanism'>): EndpointAssessment {
   const value = n.value.trim();
   const fn = REQUEST_CALL.exec(n.mechanism)?.[1];
   const verdict = (v: EndpointAssessment['verdict'], basis: string): EndpointAssessment => ({ verdict: v, heuristic: ENDPOINT_SHAPE, basis });
   const scheme = URL_SCHEME.exec(value)?.[1];
+  if (scheme && !fn && XML_NAMESPACE.test(value)) return verdict('unlikely', 'The name of a kind of XML document, written like an address.');
   if (scheme) return verdict('plausible', `A ${scheme.toLowerCase()}:// URL${fn ? ` passed to ${fn}` : ''}.`);
   if (METHOD_AND_PATH.test(value)) return verdict('plausible', `An HTTP method and path${fn ? ` passed to ${fn}` : ''}.`);
   if (fn && PATH.test(value)) return verdict('plausible', `A path passed to ${fn}.`);

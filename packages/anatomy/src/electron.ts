@@ -442,7 +442,7 @@ interface Reach {
 }
 
 /** One thing the code behind a handler uses, in words. Null for what isn't worth a sentence, such as `path.join`. */
-function reachWords(parts: PartIndex, to: StudioNode, member: string): Pick<Reach, 'short' | 'full' | 'rank'> | null {
+function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boolean): Pick<Reach, 'short' | 'full' | 'rank'> | null {
   const same = (words: Sentence, rank: number) => ({ short: words, full: words, rank });
   switch (to.kind) {
     case 'endpoint':
@@ -457,7 +457,8 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string): Pick<Reac
       if (name === null) return null;
       const module = name.replace(/^node:/u, '');
       const doing = memberDoing(module, member);
-      if (doing) return { short: [doing.does], full: say`${doing.does} with ${ref(module === 'electron' || !member ? member || module : `${module}.${member}`, [to.id])}`, rank: doing.rank };
+      // `kill()` belongs to what `spawn` gave back; there's no `child_process.kill`.
+      if (doing) return { short: [doing.does], full: say`${doing.does} with ${ref(given ? `${member}()` : module === 'electron' || !member ? member || module : `${module}.${member}`, [to.id])}`, rank: doing.rank };
       // A package we know, used in a way we don't.
       const known = name === 'electron' || name.startsWith('node:') ? null : table('node').classifyModule(name);
       return known ? { short: say`uses ${ref(name, [to.id])}`, full: say`uses ${ref(name, [to.id])}, which ${known.means.split(';')[0]!}`, rank: 4 } : null;
@@ -471,7 +472,7 @@ function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNode): Rea
   const found = (ix.outgoing.get(handler.id) ?? []).filter((e) => e.relation === 'calls').flatMap((e): Reach[] => {
     const to = ix.byId.get(e.target);
     const member = e.details.member ?? '';
-    const words = to && reachWords(parts, to, member);
+    const words = to && reachWords(parts, to, member, e.origin.source !== 'rea' && / gave back\b/u.test(e.origin.basis));
     return words ? [{ e, to: to!, member, ...words }] : [];
   }).sort((x, y) => x.rank - y.rank);
   const telling = found.filter((r) => r.rank < MINOR);
@@ -498,9 +499,11 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
   const paths: Path[] = [];
   const messageOf = new Map(all.flatMap((m) => m.ids.map((id) => [id, m] as const)));
   /** `sent`: the node the sender used. An answer found on another node of the same name is our match, not REA's. */
-  const answerSteps = (m: Message, sent: string): PathStep[] => m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles').flatMap((e) => {
+  const answerSteps = (m: Message, sent: string, asks = false): PathStep[] => m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles').flatMap((e) => {
     const h = ix.byId.get(e.source);
     if (h?.kind !== 'ipc-handler' || h.side !== 'main') return [];
+    // A question asked with `invoke` is only ever answered by `handle`, even when something listens to the same name.
+    if (asks && h.operation !== 'handle' && m.ids.some((other) => (ix.incoming.get(other) ?? []).some((x) => { const o = ix.byId.get(x.source); return x.relation === 'handles' && o?.kind === 'ipc-handler' && o.operation === 'handle'; }))) return [];
     const file = fileOfHandler(ix, parts, h);
     const certainty: Certainty = id === sent ? certaintyOf(e) : 'heuristic';
     return [{
@@ -535,7 +538,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
         from: `${api.id}#${member}`, at: b.at(e.target), ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e),
         text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
       };
-      paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.values(), send, ...answerSteps(message, e.target)] });
+      paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.values(), send, ...answerSteps(message, e.target, e.details.operation === 'invoke')] });
     }
   }
   // Messages sent without a bridge REA could follow.

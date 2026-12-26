@@ -1,6 +1,8 @@
 // Browser-safe API contracts. Analysis facts remain StudioProject.
 export const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 export const UPLOAD_TTL_SECONDS = 24 * 60 * 60;
+/** A finished map goes this long after it was last asked for: a job can read it for a day, and then nobody can. */
+export const RESULT_TTL_SECONDS = UPLOAD_TTL_SECONDS + 60 * 60;
 export const SIGNED_UPLOAD_SECONDS = 10 * 60;
 // Filename aliases share a parser: .so/.elf and .dylib/.macho.
 export const UPLOAD_KINDS = ['asar', 'exe', 'dll', 'apk', 'elf', 'macho'] as const;

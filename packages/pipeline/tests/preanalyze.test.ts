@@ -137,7 +137,7 @@ test('object upload streams bytes with their declared size and refuses redirects
   const port = (server.address() as { port: number }).port;
   const objectStore: ObjectStore = {
     kind: 'r2', signUpload: (...args) => store.signUpload(...args), head: key => store.head(key), read: key => store.read(key),
-    put: (...args) => store.put(...args), delete: async () => { deleted++; }, expireUploads: () => store.expireUploads(),
+    put: (...args) => store.put(...args), delete: async () => { deleted++; }, expireUploads: () => store.expireUploads(), renew: (...args) => store.renew(...args), expireResults: () => store.expireResults(),
   };
   control.config.store = objectStore;
   control.create = async () => ({ jobId: id, jobToken: 'c'.repeat(64), uploadUrl: `http://127.0.0.1:${port}/upload`, headers: { 'Content-Type': 'application/octet-stream' }, expiresAt: '' });

@@ -33,7 +33,7 @@ export function networkIdentity(address: string | null, secret: string): string 
     throw new PipelineError(503, 'Upload visitor identity is unavailable.');
   let network = address;
   if (isIP(address) === 6) {
-    // Expand validated IPv6, including embedded IPv4, before taking a /64.
+    // Expand validated IPv6, including embedded IPv4, before taking a /56: homes get one or a part of one.
     let ipv6 = address.toLowerCase();
     if (ipv6.includes('.')) {
       const start = ipv6.lastIndexOf(':') + 1;
@@ -52,7 +52,7 @@ export function networkIdentity(address: string | null, secret: string): string 
     // IPv4-mapped IPv6 must share its ordinary IPv4 quota.
     network = canonical.slice(0, 5).every(word => word === 0) && canonical[5] === 0xffff
       ? `${canonical[6]! >> 8}.${canonical[6]! & 255}.${canonical[7]! >> 8}.${canonical[7]! & 255}`
-      : canonical.slice(0, 4).map(word => word.toString(16)).join(':') + '::/64';
+      : [...canonical.slice(0, 3), canonical[3]! & 0xff00].map(word => word.toString(16)).join(':') + '::/56';
   }
   return createHmac('sha256', secret).update(`upload-network:${network}`).digest('hex');
 }
@@ -60,6 +60,8 @@ export function networkIdentity(address: string | null, secret: string): string 
 // Capacity and counters are reserved together: concurrent web processes cannot
 // all observe an empty queue and over-admit. Awaiting-body tickets consume slots
 // too. BullMQ's actual active/waiting/paused/deferred collections are counted.
+// A ticket counts for the visitor's own network at once, and for everyone's day and
+// month only when the whole file has arrived, so tickets alone can't close uploads.
 // Completing reservations never expire: an ambiguous late queue write must not
 // outlive its capacity lease. A successful/idempotent queue add releases it.
 const RESERVE = `
@@ -71,18 +73,15 @@ local pending = redis.call('ZCARD', KEYS[1]) - own
 for i = 3, 5 do pending = pending + redis.call('LLEN', KEYS[i]) end
 for i = 6, 8 do pending = pending + redis.call('ZCARD', KEYS[i]) end
 if pending >= tonumber(ARGV[3]) then return -1 end
-if ARGV[2] == 'create' then
+local arrives = ARGV[2] == 'complete' and redis.call('ZSCORE', KEYS[1], ARGV[1]) ~= 'inf'
+if ARGV[2] == 'create' or arrives then
   if tonumber(redis.call('GET', KEYS[2]) or '0') >= tonumber(ARGV[7]) then return -2 end
-  if ARGV[9] == 'hosted' and tonumber(redis.call('GET', KEYS[11]) or '0') >= 500 then return -5 end
+  if ARGV[9] == 'hosted' and tonumber(redis.call('GET', KEYS[11]) or '0') >= tonumber(ARGV[10]) then return -5 end
+end
+if ARGV[2] == 'create' then
   if ARGV[4] == 'visitor' then
     if tonumber(redis.call('GET', KEYS[9]) or '0') >= 5 then return -3 end
     if tonumber(redis.call('GET', KEYS[10]) or '0') >= tonumber(ARGV[8]) then return -4 end
-  end
-  redis.call('INCR', KEYS[2])
-  redis.call('EXPIRE', KEYS[2], ARGV[5])
-  if ARGV[9] == 'hosted' then
-    redis.call('INCR', KEYS[11])
-    redis.call('EXPIRE', KEYS[11], 3024000)
   end
   if ARGV[4] == 'visitor' then
     redis.call('INCR', KEYS[9])
@@ -92,6 +91,14 @@ if ARGV[2] == 'create' then
   end
   redis.call('ZADD', KEYS[1], ms + tonumber(ARGV[6]) * 1000, ARGV[1])
 elseif ARGV[2] == 'complete' then
+  if arrives then
+    redis.call('INCR', KEYS[2])
+    redis.call('EXPIRE', KEYS[2], ARGV[5])
+    if ARGV[9] == 'hosted' then
+      redis.call('INCR', KEYS[11])
+      redis.call('EXPIRE', KEYS[11], 3024000)
+    end
+  end
   redis.call('ZADD', KEYS[1], '+inf', ARGV[1])
 else
   redis.call('ZADD', KEYS[1], ms + 660000, ARGV[1])
@@ -113,7 +120,7 @@ export async function reserveAdmission(
     keys.networkHour, keys.networkDay, keys.month,
     id, mode, MAX_PENDING_UPLOADS, identity === undefined ? 'owner' : 'visitor',
     UPLOAD_TTL_SECONDS, SIGNED_UPLOAD_SECONDS,
-    max.day, max.networkDay, hosted ? 'hosted' : 'beta',
+    max.day, max.networkDay, hosted ? 'hosted' : 'beta', hosted ? max.month : 0,
   ) as number;
   if (result === -1) throw new PipelineError(503, UPLOAD_BUSY_MESSAGE);
   if (result === -2) throw new PipelineError(429, 'The daily upload limit has been reached.');

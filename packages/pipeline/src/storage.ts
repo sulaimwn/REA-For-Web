@@ -5,7 +5,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -14,6 +14,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  CopyObjectCommand,
   DeleteObjectCommand,
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
@@ -21,6 +22,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   PipelineError,
   SIGNED_UPLOAD_SECONDS,
+  RESULT_TTL_SECONDS,
   UPLOAD_TTL_SECONDS,
   uploadKind,
   type UploadKind,
@@ -44,7 +46,13 @@ export interface ObjectStore {
   ): Promise<void>;
   delete(key: string): Promise<void>;
   expireUploads(): Promise<void>;
+  /** A finished map is in use again, so its time starts over. `keep`: the operator prepared it, and it stays. */
+  renew(key: string, keep: boolean): Promise<void>;
+  /** Removes finished maps nobody asked for in `RESULT_TTL_SECONDS`. They hold lines of the app's code. */
+  expireResults(): Promise<void>;
 }
+/** Metadata of a map that stays. Object storage gives metadata names back in lower case. */
+const KEPT = 'keep';
 export const uploadKey = (id: string, kind: UploadKind = 'asar') => `uploads/${id}.${kind}`;
 /** Raise the adapter's number whenever the same file would come out differently, so nobody gets an older map of it. */
 export const resultKey = (hash: string, kind: UploadKind = 'asar') =>
@@ -159,11 +167,7 @@ export class LocalStore implements ObjectStore {
       const s = await stat(path);
       let metadata: Record<string, string> = {};
       if (key.startsWith('results/'))
-        metadata = JSON.parse(
-          await (
-            await import('node:fs/promises')
-          ).readFile(`${path}.meta`, 'utf8'),
-        );
+        metadata = JSON.parse(await readFile(`${path}.meta`, 'utf8'));
       return { bytes: s.size, metadata };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
@@ -183,7 +187,6 @@ export class LocalStore implements ObjectStore {
         createWriteStream(partial, { flags: 'wx', mode: 0o600 }),
       );
       await rename(partial, dest);
-      const { writeFile } = await import('node:fs/promises');
       await writeFile(`${dest}.meta`, JSON.stringify(metadata), {
         mode: 0o600,
       });
@@ -206,6 +209,36 @@ export class LocalStore implements ObjectStore {
       if ((await stat(path)).mtimeMs < Date.now() - UPLOAD_TTL_SECONDS * 1000)
         await rm(path, { force: true });
     }
+  }
+  async renew(key: string, keep: boolean) {
+    const path = this.path(key);
+    if (keep) {
+      const info = await this.head(key);
+      if (info && info.metadata[KEPT] !== 'yes') await writeFile(`${path}.meta`, JSON.stringify({ ...info.metadata, [KEPT]: 'yes' }), { mode: 0o600 });
+    }
+    const now = new Date();
+    await utimes(path, now, now);
+  }
+  async expireResults() {
+    // results/<version>/<kind>/<hash>.json.gz, with a .meta beside each. The oldest versions had no kind.
+    const sweep = async (dir: string, depth: number): Promise<void> => {
+      const entries = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const entry of entries) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) { if (depth > 0) await sweep(path, depth - 1); continue; }
+        if (!entry.isFile() || !/^[a-f0-9]{64}\.json\.gz(?:\.[a-f0-9-]+\.partial)?$/u.test(entry.name)) continue;
+        if ((await stat(path)).mtimeMs >= Date.now() - RESULT_TTL_SECONDS * 1000) continue;
+        const meta = await readFile(`${path}.meta`, 'utf8').then((text) => JSON.parse(text) as Record<string, unknown>).catch(() => ({}) as Record<string, unknown>);
+        if (meta[KEPT] === 'yes') continue;
+        // The list entry goes first: a map without one isn't found again.
+        await rm(`${path}.meta`, { force: true });
+        await rm(path, { force: true });
+      }
+    };
+    await sweep(join(this.root, 'results'), 2);
   }
 }
 
@@ -334,25 +367,42 @@ export class R2Store implements ObjectStore {
       { abortSignal },
     ));
   }
-  async expireUploads() {
+  /** Every object under a prefix that wasn't touched for this long. */
+  private async *older(prefix: string, seconds: number): AsyncGenerator<string> {
     let token: string | undefined;
     do {
       const page = await this.request((abortSignal) => this.client.send(
         new ListObjectsV2Command({
           Bucket: this.bucket,
-          Prefix: 'uploads/',
+          Prefix: prefix,
           ...(token ? { ContinuationToken: token } : {}),
         }),
         { abortSignal },
       ));
       for (const object of page.Contents ?? [])
-        if (
-          object.Key &&
-          object.LastModified &&
-          object.LastModified.getTime() < Date.now() - UPLOAD_TTL_SECONDS * 1000
-        )
-          await this.delete(object.Key);
+        if (object.Key && object.LastModified && object.LastModified.getTime() < Date.now() - seconds * 1000) yield object.Key;
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
+  }
+  async expireUploads() {
+    for await (const key of this.older('uploads/', UPLOAD_TTL_SECONDS)) await this.delete(key);
+  }
+  async renew(key: string, keep: boolean) {
+    const info = await this.head(key);
+    if (!info) return;
+    // An object's date can't be set. Copying it onto itself gives it a new one.
+    await this.request((abortSignal) => this.client.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket, Key: safeKey(key), CopySource: `${this.bucket}/${safeKey(key)}`,
+        ContentType: 'application/gzip', MetadataDirective: 'REPLACE', Metadata: { ...info.metadata, ...(keep ? { [KEPT]: 'yes' } : {}) },
+      }),
+      { abortSignal },
+    ));
+  }
+  async expireResults() {
+    for await (const key of this.older('results/', RESULT_TTL_SECONDS)) {
+      const info = await this.head(key);
+      if (info && info.metadata[KEPT] !== 'yes') await this.delete(key);
+    }
   }
 }

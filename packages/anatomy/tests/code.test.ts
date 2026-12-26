@@ -48,3 +48,10 @@ describe('code behind a place', () => {
     assert.ok(find(at('store.js', 18, 2, 17, 0)), 'an end before its start still shows the line');
   });
 });
+
+it('shows characters that would make a comment look like code', () => {
+  const line = '/*\u202E } \u2066if (note.shared)\u2069 \u2066 ask first */ send();';
+  const shown = codeIn({ excerpts: [excerpt('a.js', 1, line)] })(at('a.js', 1, line.indexOf('send'), 1, line.indexOf('send') + 6))!;
+  assert.equal(shown.lines[0]!.before, '/*[U+202E] } [U+2066]if (note.shared)[U+2069] [U+2066] ask first */ ');
+  assert.equal(shown.lines[0]!.hit, 'send()');
+});

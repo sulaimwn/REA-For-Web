@@ -29,7 +29,8 @@ function closing(text: string, from: number, open: string, close: string): numbe
 }
 const WORD = /[\p{L}\p{N}_]/u;
 
-export function parseInline(text: string): AnswerInline[] {
+/** `inLink`: a link's label is its text, whatever it looks like. Node.js's own modules are called `node:fs`. */
+export function parseInline(text: string, inLink = false): AnswerInline[] {
   const out: AnswerInline[] = [];
   let plain = '';
   const push = (part?: AnswerInline) => { if (plain) out.push({ type: 'text', text: plain }); plain = ''; if (part) out.push(part); };
@@ -42,14 +43,14 @@ export function parseInline(text: string): AnswerInline[] {
       const end = text.slice(n, n + REACH).indexOf(run) + n;
       if (end >= n) { push({ type: 'code', text: text.slice(i + run.length, end).trim() }); i = end + run.length; continue; }
     }
-    if (c === '[' || (c === '!' && text[i + 1] === '[')) {
+    if (!inLink && (c === '[' || (c === '!' && text[i + 1] === '['))) {
       const at = c === '!' ? i + 1 : i;
       const label = closing(text, at, '[', ']');
       const end = label > 0 && text[label] === '(' ? closing(text, label, '(', ')') : -1;
       if (end > 0) {
         const inner = text.slice(at + 1, label - 1);
         const id = /^\s*<?node:([^\s,>"']+)/u.exec(text.slice(label + 1, end - 1))?.[1];
-        if (id && c === '[') push({ type: 'node', id, children: parseInline(inner) });
+        if (id && c === '[') push({ type: 'node', id, children: parseInline(inner, true) });
         else { push(); out.push(...parseInline(inner)); }
         i = end; continue;
       }
@@ -66,12 +67,13 @@ export function parseInline(text: string): AnswerInline[] {
           const tail = text[end + mark.length] ?? ' ';
           if (!/\s/u.test(text[end - 1]!) && !(mark.length === 1 && (tail === c || text[end - 1] === c)) && !(c === '_' && WORD.test(tail))) break;
         }
-        if (end > 0) { push({ type: mark.length === 2 ? 'strong' : 'em', children: parseInline(text.slice(i + mark.length, end)) }); i = end + mark.length; continue; }
+        if (end > 0) { push({ type: mark.length === 2 ? 'strong' : 'em', children: parseInline(text.slice(i + mark.length, end), inLink) }); i = end + mark.length; continue; }
       }
     }
-    if (c === 'n' && text.startsWith('node:', i) && !WORD.test(text[i - 1] ?? ' ')) {
+    if (!inLink && c === 'n' && text.startsWith('node:', i) && !WORD.test(text[i - 1] ?? ' ')) {
       const id = /^[\w:.\-]*\w/u.exec(text.slice(i + 5))?.[0];
-      if (id) { push({ type: 'node', id, children: [] }); i += 5 + id.length; continue; }
+      // A model's short ids, and real ones, which are long. `node:fs` in a sentence is only a name.
+      if (id && (/^n\d+$/u.test(id) || /[:_]/u.test(id) || id.length > 20)) { push({ type: 'node', id, children: [] }); i += 5 + id.length; continue; }
     }
     plain += c; i++;
   }

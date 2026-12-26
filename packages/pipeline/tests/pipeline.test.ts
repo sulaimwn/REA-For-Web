@@ -554,3 +554,66 @@ test('staging expiry removes only old directories with the private upload prefix
     'upload-fresh',
   ]);
 });
+
+test('finished maps are deleted a day after they were last asked for, except ones the operator prepared', async t => {
+  const root = await mkdtemp(join(resolve(import.meta.dirname, '../../../..'), '.pipeline-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new LocalStore(join(root, 'objects'), 'a'.repeat(64));
+  const source = join(root, 'map.json.gz');
+  await writeFile(source, 'map');
+  const [old, used, kept, fresh] = ['1', '2', '3', '4'].map((c) => resultKey(c.repeat(64), 'exe'));
+  for (const key of [old, used, kept, fresh]) await store.put(key!, source, { projectid: projectId, uploadsha256: 'c'.repeat(64), ...(key === kept ? { keep: 'yes' } : {}) });
+  const longAgo = new Date(Date.now() - 26 * 3600 * 1000);
+  for (const key of [old, used, kept]) await utimes(join(store.root, key!), longAgo, longAgo);
+  // The layout of an early release, which had no folder for the kind of file.
+  const early = join(store.root, 'results/schema-0.1.0-rea-6.4.0-adapter-3', `${'5'.repeat(64)}.json.gz`);
+  await mkdir(dirname(early), { recursive: true });
+  await writeFile(early, 'map');
+  await utimes(early, longAgo, longAgo);
+  const stranger = join(store.root, 'results/notes.txt');
+  await writeFile(stranger, 'not ours');
+  await utimes(stranger, longAgo, longAgo);
+
+  await store.renew(used!, false);
+  await store.expireResults();
+  assert.equal(await store.head(old!), null);
+  assert.ok(await store.head(used!), 'someone asked for it again');
+  assert.ok(await store.head(kept!), 'the operator prepared it');
+  assert.ok(await store.head(fresh!));
+  await assert.rejects(readFile(early));
+  assert.equal(await readFile(stranger, 'utf8'), 'not ours');
+  assert.deepEqual((await readdir(join(store.root, dirname(old!)))).filter((name) => name.startsWith('1')), [], 'its list entry is gone too');
+
+  await utimes(join(store.root, used!), longAgo, longAgo);
+  await store.renew(used!, true);
+  await utimes(join(store.root, used!), longAgo, longAgo);
+  await store.expireResults();
+  assert.equal((await store.head(used!))!.metadata['keep'], 'yes', 'a map prepared after a visitor’s upload stays as well');
+});
+
+test('object storage forgets maps the same way', async () => {
+  const objects = new Map<string, { at: number; metadata: Record<string, string> }>([['old', 30], ['kept', 30], ['fresh', 2]].map(([name, hours]): [string, { at: number; metadata: Record<string, string> }] => [resultKey(createHash('sha256').update(String(name)).digest('hex')), { at: Date.now() - Number(hours) * 3600 * 1000, metadata: name === 'kept' ? { keep: 'yes' } : { projectid: projectId } }]));
+  const client = { send: async (command: { constructor: { name: string }; input: { Key?: string; Metadata?: Record<string, string>; CopySource?: string; MetadataDirective?: string } }) => {
+    const { Key, Metadata } = command.input;
+    switch (command.constructor.name) {
+      case 'ListObjectsV2Command': return { Contents: [...objects].map(([k, v]) => ({ Key: k, LastModified: new Date(v.at) })) };
+      case 'HeadObjectCommand': return { ContentLength: 1, Metadata: objects.get(Key!)!.metadata };
+      case 'DeleteObjectCommand': objects.delete(Key!); return {};
+      case 'CopyObjectCommand':
+        assert.equal(command.input.CopySource, `bucket/${Key}`);
+        assert.equal(command.input.MetadataDirective, 'REPLACE');
+        objects.set(Key!, { at: Date.now(), metadata: Metadata! });
+        return {};
+      default: throw new Error(command.constructor.name);
+    }
+  } } as unknown as S3Client;
+  const store = new R2Store(client, 'bucket');
+  const [old, kept] = [...objects.keys()];
+  await store.renew(old!, false);
+  await store.expireResults();
+  assert.equal(objects.size, 3, 'the old one is in use again');
+  objects.get(old!)!.at -= 30 * 3600 * 1000;
+  await store.expireResults();
+  assert.equal(objects.size, 2);
+  assert.ok(objects.has(kept!) && !objects.has(old!));
+});

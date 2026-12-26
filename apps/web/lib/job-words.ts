@@ -42,7 +42,7 @@ export function queueWords(ahead: number | undefined): string {
 }
 
 export interface Failure { heading: string; text: string; tryLocal: boolean }
-const OURS: Failure = { heading: 'Something broke on our side', text: 'It’s nothing to do with your file, which has been deleted from the server. Try again later, or analyze it on your own computer.', tryLocal: true };
+const OURS: Failure = { heading: 'Something broke on our side', text: 'It’s nothing to do with your file. The server deletes it within a day at the latest. Try again later, or analyze it on your own computer.', tryLocal: true };
 const FAILURES: Record<FailureCode, Failure> = {
   timeout: { heading: 'This app took too long', text: 'We stop after 30 minutes, and this app needed longer. Uploading it again would end the same way. On your own computer there’s no time limit.', tryLocal: true },
   input_limit_exceeded: { heading: 'This app is too big', text: 'It has too many files, or gets too large once unpacked. On your own computer there’s no such limit.', tryLocal: true },

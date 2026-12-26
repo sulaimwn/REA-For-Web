@@ -69,7 +69,7 @@ export function seedLookups(parts: PartIndex, ids: Pick<IdCodec, 'short'>, quest
   let text = 'PARTS WHOSE NAMES MATCH THE QUESTION';
   for (const { p } of found.sort((a, b) => b.score - a.score).slice(0, 6)) {
     const at = whereOf(p.nodes.flatMap((n) => n.evidence));
-    const row = `\n- ${link(p)}, ${p.type.toLowerCase()}${at ? ` (${at})` : ''}${joined(parts.incoming.get(p.id), 'from')}${joined(parts.outgoing.get(p.id), 'to')}`;
+    const row = `\n- ${link(p)}, ${p.type.toLowerCase()}${at ? ` (${cleanLabel(at, 200)})` : ''}${joined(parts.incoming.get(p.id), 'from')}${joined(parts.outgoing.get(p.id), 'to')}`;
     if (text.length + row.length > max) break;
     text += row;
   }
