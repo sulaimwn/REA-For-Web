@@ -449,6 +449,8 @@ export interface Found {
   missing: string[];
   /** For an app folder that was packed here: the files that went in, and the ones that stay on the visitor's disk. */
   packed?: Packed;
+  /** A file of the folder that stayed out, and what those are. Nothing about them leaves this computer. */
+  beside?: { take: (path: string) => Promise<File | null>; list: () => Promise<{ path: string; bytes: number }[]> };
   /** The release before this one, when both lay in the folder. */
   older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
@@ -456,17 +458,44 @@ export interface Found {
 }
 export interface Packed { sent: string[]; kept: string[] }
 
-/** A file out of the archive that an Electron app's code is in. Empty when it's not there, big, or kept outside. */
-async function asarText(archive: File, name: string): Promise<string> {
+/** A file out of the archive that an Electron app's code is in. Null when it's not there, or kept outside. */
+async function asarFileAt(archive: File, path: string): Promise<File | null> {
   try {
     const head = await read(archive, 0, 16);
     const [headerSize, jsonSize] = [head.getUint32(4, true), head.getUint32(12, true)];
-    if (headerSize > MAX_DIRECTORY || jsonSize > headerSize) return '';
-    const entry = (JSON.parse(utf8(await read(archive, 16, jsonSize), 0, jsonSize)) as AsarEntry).files?.[name];
-    if (!entry || entry.unpacked || typeof entry.size !== 'number' || entry.size > MIB) return '';
-    const v = await read(archive, 8 + headerSize + Number(entry.offset), entry.size);
-    return utf8(v, 0, v.byteLength);
-  } catch { return ''; }
+    if (head.getUint32(0, true) !== 4 || headerSize > MAX_DIRECTORY || jsonSize > headerSize) return null;
+    let entry: AsarEntry | undefined = JSON.parse(utf8(await read(archive, 16, jsonSize), 0, jsonSize)) as AsarEntry;
+    for (const step of path.split('/')) entry = entry?.files && Object.hasOwn(entry.files, step) ? entry.files[step] : undefined;
+    if (!entry || entry.unpacked || typeof entry.size !== 'number' || typeof entry.offset !== 'string') return null;
+    const from = 8 + headerSize + Number(entry.offset);
+    return from + entry.size <= archive.size ? rename(archive.slice(from, from + entry.size), path.split('/').at(-1)!) : null;
+  } catch { return null; }
+}
+async function asarText(archive: File, name: string): Promise<string> {
+  const file = await asarFileAt(archive, name);
+  return file && file.size <= MIB ? file.text() : '';
+}
+
+/** A file out of an Android app, or out of the part of it that has it. */
+async function zipFileAt(file: File, path: string, signal: AbortSignal | undefined, isPart = false): Promise<File | null> {
+  const entries = await zipEntries(file) ?? [];
+  const found = entries.find((e) => e.name === path) ?? entries.find((e) => e.name.endsWith(`/${path}`));
+  if (found) return extract(file, found, path.split('/').at(-1)!, signal);
+  for (const part of isPart ? [] : entries.filter((e) => /\.apk$/iu.test(e.name))) {
+    // The list of files says which part it's in. The map knows it by its place in the app.
+    const isNamed = path.startsWith(`${part.name}/`);
+    if (!isNamed && path.includes('.apk/')) continue;
+    const inner = await zipFileAt(await extract(file, part, part.name, signal), isNamed ? path.slice(part.name.length + 1) : path, signal, true);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+/** One file of an app, to be looked at by itself. Null when it isn't in what was picked. */
+export async function fileInside({ file, beside }: Found, path: string, signal?: AbortSignal): Promise<File | null> {
+  const start = text(await read(file, 0, 4), 0, 4);
+  if (start.startsWith('PK')) return zipFileAt(file, path, signal);
+  return await asarFileAt(file, path) ?? await beside?.take(path) ?? null;
 }
 const versionIn = (manifest: string): number[] => { try { return /^\d+(?:\.\d+)*/u.exec(String((JSON.parse(manifest) as { version?: unknown }).version))?.[0].split('.').map(Number) ?? []; } catch { return []; } };
 const compareVersions = (a: readonly number[], b: readonly number[]) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; } return 0; };
@@ -666,6 +695,8 @@ const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?acc
 export async function packFolder(root: FileSystemDirectoryEntry, name: string): Promise<Found> {
   const contents: File[] = [];
   const packed: Packed = { sent: [], kept: [] };
+  /** Those that stay, apart from the ones whose names nobody should read in a map they're given. */
+  const others = new Map<string, FileSystemEntry>();
   let offset = 0;
   const manifest = (await listFolder(root)).find((e) => e.isFile && e.name === 'package.json');
   let tools: string[] = [];
@@ -684,7 +715,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string): 
         if (Object.keys(inside).length) files[entry.name] = { files: inside };
         continue;
       }
-      if (!READ.test(entry.name) || PRIVATE.test(entry.name)) { packed.kept.push(at); continue; }
+      if (!READ.test(entry.name) || PRIVATE.test(entry.name)) { packed.kept.push(at); if (!PRIVATE.test(entry.name)) others.set(at, entry); continue; }
       const file = await openFile(entry);
       files[entry.name] = { size: file.size, offset: String(offset) };
       offset += file.size;
@@ -694,5 +725,9 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string): 
     return files;
   };
   const tree = { files: await walk(root, '') };
-  return { file: asarFile(tree, contents, name), missing: [], packed };
+  const beside = {
+    take: async (path: string) => { const entry = others.get(path); return entry ? openFile(entry).catch(() => null) : null; },
+    list: async () => (await Promise.all([...others].slice(0, 20_000).map(async ([path, entry]) => ({ path, bytes: await openFile(entry).then((f) => f.size, () => 0) })))),
+  };
+  return { file: asarFile(tree, contents, name), missing: [], packed, beside };
 }

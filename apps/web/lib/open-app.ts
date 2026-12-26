@@ -3,7 +3,7 @@ import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
 import { compareVersions } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { nameOf, type InHand } from './dropped';
-import { findInDroppedFolder, isReadableHere, openUp, partsTogether, type Found, type Identified } from './identify-upload';
+import { fileInside, findInDroppedFolder, isReadableHere, openUp, partsTogether, type Found, type Identified } from './identify-upload';
 import { ProjectFileError, readProjectFile } from './open-project';
 import { readHere, ReadHereError, warmUp, whyNot, type Stuck } from './read-here';
 
@@ -69,7 +69,8 @@ export async function look(given: InHand, signal: AbortSignal): Promise<Picked> 
 
 /** Its map, made here. */
 export async function mapOf({ app, name }: Picked, how: How): Promise<Opened> {
-  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined }, how);
+  const beside = await app.beside?.list();
+  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside } : {}) }, how);
   await prepareAnatomy(project.target.appKind);
   const lost = app.missing.length;
   return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
@@ -86,6 +87,14 @@ export async function openOne(given: InHand, how: How): Promise<Opened> {
     const stuck = e instanceof ReadHereError ? whyNot(e.problem) : null;
     throw stuck ? stop(stuck) : e;
   }
+}
+
+/** The map of one file inside an app, such as a native add-on or a program that comes along. */
+export async function openInside(app: Found, path: string, how: How): Promise<Opened> {
+  const file = await fileInside(app, path, how.signal);
+  const name = path.split('/').at(-1)!;
+  if (!file) throw new ProjectFileError(`${name} isn’t in the file that was picked. The app keeps it next to that one: drop it on this site by itself.`);
+  return openOne({ folder: null, files: [], found: { file, missing: [], prepared: true } }, how);
 }
 
 /** Two apps, two maps, or one of each. Null when what was picked is something else. */

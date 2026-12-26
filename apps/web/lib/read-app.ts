@@ -7,7 +7,7 @@ const isArchive = (head: Uint8Array) => head[0] === 4 && head[1] === 0 && head[2
 /** Everything that reading may need, loaded ahead. */
 export const loadReaders = () => Promise.all([import('@rea-studio/rea-adapter/look').then((m) => m.loadAll()), import('@rea-studio/rea-adapter/first-look'), import('@rea-studio/rea-adapter/code')]);
 
-export async function readApp({ app, name = app.name, project, folder, room }: Job, onShare: (share: number) => void): Promise<News> {
+export async function readApp({ app, name = app.name, project, folder, beside, room }: Job, onShare: (share: number) => void): Promise<News> {
   const how = { room, onRead: (done: number, of: number) => onShare(of ? done / of : 1) };
   try {
     const sha256 = await fingerprint(app);
@@ -23,7 +23,7 @@ export async function readApp({ app, name = app.name, project, folder, room }: J
     }
     const { asarFiles, firstLook } = await import('@rea-studio/rea-adapter/first-look');
     const files = await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : read(at, bytes)));
-    const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar' }, how);
+    const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar', beside }, how);
     return made ? { project: made } : { problem: 'no-code' };
   } catch {
     return { problem: 'damaged' };

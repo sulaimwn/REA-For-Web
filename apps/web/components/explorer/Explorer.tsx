@@ -34,16 +34,19 @@ export const APP_KIND: Record<AppKind, string> = {
 
 interface HeadProps {
   title: string;
+  /** The map this one was opened from: the app that this is a file of. */
+  within?: { title: string; onBack: () => void } | null;
   version: string | null;
   appKind: AppKind;
   tools?: ReactNode;
 }
 
-export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
+export function ExplorerHead({ title, version, appKind, tools, within = null }: HeadProps) {
   return (
     <header className="bar">
       <Mark />
       <div className="bar__app">
+        {within && <p className="bar__within"><button type="button" className="act" onClick={within.onBack}>{within.title}</button> <span aria-hidden="true">/</span></p>}
         <h1 tabIndex={-1}>{title}</h1>
         <p>{[version, APP_KIND[appKind]].filter(Boolean).join(', ')}</p>
       </div>
@@ -88,6 +91,12 @@ export interface ExplorerProps {
   other?: Version | null;
   /** An older version that lay in the same folder. */
   beside?: Found['older'] | null;
+  /** The map this one was opened from, when it's of a single file of an app. */
+  within?: HeadProps['within'];
+  /** Opens the map of one file of the app. Null where the app isn't at hand. */
+  onFile?: ((path: string) => void) | null;
+  /** Why a file has none. */
+  trouble?: string | null;
   /** An example's comparison with an earlier version: which one, the file that has it, and the one with the lines. */
   changes?: { since: string; file: string; lines: string } | null;
 }
@@ -100,12 +109,12 @@ export function Explorer(props: ExplorerProps) {
 const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
 const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
 
-function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, app = null, other = null, beside = null, changes = null }: ExplorerProps) {
+function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, app = null, other = null, beside = null, changes = null, within = null, onFile = null, trouble = null }: ExplorerProps) {
   const ix = useMemo(() => indexProject(project), [project]);
   const parts = useMemo(() => buildParts(ix), [ix]);
   const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
   const code = useMemo(() => codeIn(project), [project]);
-  const { view, visit } = useView(ix, address);
+  const { view, visit } = useView(ix, address, project);
   const { side } = view;
   const narrow = useNarrow();
   /** The panel is open over the page, which can't be reached until it's closed. */
@@ -363,7 +372,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     <div className="explorer">
       <a className="skip" href="#explorer-main">Skip to the map</a>
       <button type="button" className="skip" onClick={() => openSide('about')}>Skip to the details</button>
-      <ExplorerHead title={title} version={ix.project.target.version} appKind={project.target.appKind} tools={<>
+      <ExplorerHead title={title} within={within} version={ix.project.target.version} appKind={project.target.appKind} tools={<>
         <Finder ix={ix} parts={parts} lanes={anatomy.lanes} actions={tools} onPart={(id) => openPart(id, true)} />
         {address === 'link' && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href, () => say('Link copied'))}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
         {actions}
@@ -371,6 +380,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
       {over && tab !== 'changes' && <div className="drop-here" aria-hidden="true"><p>Drop it to see what changed</p></div>}
       <div className="explorer__body">
         <main id="explorer-main" className="explorer__main" inert={covered}>
+          {trouble && <p className="notice notice--bad" role="alert">{trouble}</p>}
           <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onMore={() => openSide('about')} /></div>
           <Tabs name="Views" panel="view" at={tab} onGo={(to) => visit({ tab: to })}
             tabs={TABS.filter(([id]) => id !== 'changes' || canCompare).map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="Only part of this app could be read">partly read</span></> : label] as const)} />
@@ -396,7 +406,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
               </>
             )}
             {tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
-            {tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} />}
+            {tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} onFile={onFile} />}
             {tab === 'changes' && (
               <Suspense fallback={<p className="muted">One moment…</p>}>
                 <ChangesView against={versions.against} over={over} beside={beside?.version ?? null} onOther={address === 'private' ? compareWith : null} onBeside={compareBeside}
@@ -427,7 +437,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
                   visit({ tab: 'map', around: on ? part.id : null, at: null, ...NOTHING_MARKED, open: false });
                   // The panel starts afresh with another map beside it, and the button that was pressed with it.
                   if (narrow) showMap(); else focusOn(() => panel.current?.querySelector('.part__actions button'));
-                }} onClose={close}
+                }} onClose={close} onFile={onFile}
                 note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
             ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} reader={ix.reader} more={doMore} />)}
             {everAsked && (

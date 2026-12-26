@@ -10,6 +10,8 @@ export interface Job {
   project?: StudioProject;
   /** The app came as a folder and was put together here. */
   folder?: boolean;
+  /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. */
+  beside?: { path: string; bytes: number }[];
   /** Characters of code there's memory for. The reader has a number of its own when this says nothing. */
   room?: number | undefined;
 }
