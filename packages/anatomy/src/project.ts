@@ -210,7 +210,7 @@ export const spotIn = (file: string, evidence: readonly Evidence[] | Evidence): 
 export const shownAddress = (value: string) => value.replace(/^https:\/\//u, '');
 
 /** What this site read in the app's code itself, step by step, rather than guessed from how something looks. */
-const READ_IN_CODE = new Set(['code-reading']);
+const READ_IN_CODE = new Set(['code-reading', 'handler-reach']);
 
 export function certaintyOf(e: StudioEdge): Certainty {
   if (e.origin.source !== 'rea') return READ_IN_CODE.has(e.origin.heuristic) ? 'inferred' : 'heuristic';

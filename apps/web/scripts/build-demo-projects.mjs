@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
-import { recoverDroppedRelationships, toStudioProject } from '@rea-studio/rea-adapter';
+import { toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { withCode } from '@rea-studio/rea-adapter/code';
 import { thumbOf } from '../lib/preview.ts';
@@ -23,15 +23,11 @@ const ON_LANDING = 'tiny-electron';
 const OURS = 'A small notes app that we wrote ourselves, to check this site’s maps against.';
 const DEMOS = [
   {
-    slug: 'github-desktop', title: 'GitHub Desktop', file: 'github-desktop-3.6.5.trimmed.rea-6.4.0.json',
+    // A finished map, made with `npm run analyze` from the app as it's installed and cut down by scripts/trim-map.mjs.
+    slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json',
     what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
-    blurb: 'A Git client. It ships 10 compiled add-ons, from password storage to the Windows registry, and its page uses Node.js directly.',
-    // REA drops links when a whole big app shares one result budget. These two files were also analyzed alone,
-    // as the upload worker does, so their links can be put back (T008).
-    isolated: [
-      { path: 'main.js', file: 'github-desktop-3.6.5.isolated.main.js.rea-6.4.0.json' },
-      { path: 'crash.js', file: 'github-desktop-3.6.5.isolated.crash.js.rea-6.4.0.json' },
-    ],
+    blurb: 'A Git client with 75 messages between its pages and its main process. Follow one to the line of TypeScript that answers it.',
+    note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license',
   },
   {
     slug: 'vscode-core', title: 'VS Code', file: 'vscode-core-1.141.0.trimmed.rea-6.4.0.json',
@@ -83,6 +79,8 @@ const load = (file, extra = {}) => {
   return { raw, project: toStudioProject(raw, { reaVersion: versionOf(file), ...extra }) };
 };
 
+const finished = (file) => { const raw = JSON.parse(readFileSync(new URL(file, samples), 'utf8')); const { _fixture_trim, ...project } = raw; return { raw, project }; };
+
 const PREVIEW_ROWS = 8;
 /** The project with what its code says and the lines behind it, read from the same file REA read. */
 async function codeOf(project, app) {
@@ -101,10 +99,9 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, what, source = null, blurb, note, targetName, app, isolated = [] } of DEMOS) {
-  const { raw, project: whole } = load(file, targetName ? { targetName } : {});
-  const joined = isolated.length ? recoverDroppedRelationships(whole, isolated.map((run) => ({ path: run.path, project: load(run.file).project }))).project : whole;
-  const project = app ? await codeOf(joined, app) : joined;
+for (const { slug, title, file, map, what, source = null, blurb, note, targetName, app } of DEMOS) {
+  const { raw, project: whole } = map ? finished(map) : load(file, targetName ? { targetName } : {});
+  const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
   await prepareAnatomy(project.target.appKind);

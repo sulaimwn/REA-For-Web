@@ -7,6 +7,9 @@ import type { EvidenceLocation, OriginalPlace, StudioProject } from '@rea-studio
 import type { AppFiles } from './excerpts.js';
 import { locate, partsOf, sourcePath, type FlatMap, type Lookup, type Point, type Spot } from './source-map.js';
 
+/** What bundlers write themselves, such as `webpack/bootstrap` and `external commonjs "electron"`. Nobody's file. */
+const MADE_UP = /^(?:external\b|ignored\b|webpack\/|\(webpack\)|\0)/u;
+
 type Range = Pick<Extract<EvidenceLocation, { kind: 'source-range' }>, 'file' | 'start' | 'end'>;
 
 const lineStarts = (text: string): number[] => { const starts = [0]; for (const m of text.matchAll(/\r\n|[\n\r\u2028\u2029]/gu)) starts.push(m.index + m[0].length); return starts; };
@@ -152,7 +155,7 @@ export class Originals {
   private place(packed: Packed, range: Range, first: MapSpot, last: MapSpot | undefined): OriginalPlace | null {
     const source = first.map.sources[first.source];
     const file = source && (this.known.get(`${packed.path}\0${source}`) ?? sourcePath(source, first.map.root, packed.path));
-    if (!file) return null;
+    if (!file || MADE_UP.test(file)) return null;
     const start = { line: first.line, column: first.column };
     const place: OriginalPlace = { file, map: packed.path, start, end: start };
     const text = first.map.contents[first.source] ?? null;

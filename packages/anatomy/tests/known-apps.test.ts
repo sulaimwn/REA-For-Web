@@ -36,9 +36,9 @@ describe('Tiny Notes for Electron', () => {
     assert.equal(path(app.anatomy, 'notesApi.quit()').at(-1), 'That code quits the app with app.quit @ src/main/main.js:19');
   });
 
-  it('says how sure each step is: what REA saw, what it worked out, and what this site did', () => {
+  it('says how sure each step is: matched by name, or worked out from the code', () => {
     const steps = app.anatomy.paths.find((p) => p.title === 'notesApi.save()')!.steps;
-    assert.deepEqual(steps.map((s) => s.certainty), ['heuristic', 'inferred', 'inferred', 'heuristic']);
+    assert.deepEqual(steps.map((s) => s.certainty), ['heuristic', 'inferred', 'inferred', 'inferred']);
   });
 
   it('sums it up', () => {
