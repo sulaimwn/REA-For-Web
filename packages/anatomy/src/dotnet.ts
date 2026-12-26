@@ -72,9 +72,9 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   for (const p of PURPOSES) {
     const found = groups.get(p.id);
     if (!found) continue;
-    const card = b.card(library, { id: `purpose:${p.id}`, title: p.title, note: p.everyday ? count(found.length, 'method') : 'judging by the method names', family: 'system', quiet: p.everyday });
     const names = new Map<string, string[]>();
     for (const m of found) pushTo(names, m.name === '.ctor' ? 'constructors' : `${m.name}()`, m.id);
+    const card = b.card(library, { id: `purpose:${p.id}`, title: p.title, note: p.everyday ? count(names.size, 'method') : 'judging by the method names', family: 'system', quiet: p.everyday });
     for (const [label, ids] of names) b.row(card, { id: ids[0]!, label, ids });
   }
   const imports = nodesOf(ix, 'native-import');
@@ -104,9 +104,9 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
     if (!telling.length && !natives.length) continue;
     const label = methodName(shortType(m.declaringType), m.name);
     const steps: PathStep[] = [
-      { at: b.at(entry!.id), ids: [entry!.id, m.id], where: null, certainty: 'observed', text: say`${ref(`${shortType(entry!.declaringType)}.${entry!.name}`, [entry!.id])} ${m.name === '.ctor' ? 'creates' : 'calls'} ${ref(label, [m.id])}` },
-      ...telling.map((p): PathStep => ({ at: `purpose:${p.id}`, ids: by.get(p.id)!.map((x) => x.id), where: null, certainty: 'heuristic', text: say`${p.title}: it calls ${list(by.get(p.id)!.map((x) => ref(x.name === '.ctor' ? 'a constructor' : `${x.name}()`, [x.id])), 3)}` })),
-      ...natives.map(({ n }): PathStep => ({ at: b.at(n.id), ids: [n.id], where: null, certainty: 'observed', text: say`It hands over to ${ref(n.entryPoint, [n.id])} in ${ref(n.library, [n.id])}` })),
+      { from: b.at(entry!.id), at: b.at(m.id), ids: [entry!.id, m.id], where: null, certainty: 'observed', text: say`${ref(`${shortType(entry!.declaringType)}.${entry!.name}`, [entry!.id])} ${m.name === '.ctor' ? 'creates' : 'calls'} ${ref(label, [m.id])}` },
+      ...telling.map((p): PathStep => ({ from: b.at(m.id), at: `purpose:${p.id}`, ids: by.get(p.id)!.map((x) => x.id), where: null, certainty: 'heuristic', text: say`${p.title}: it calls ${list(by.get(p.id)!.map((x) => ref(x.name === '.ctor' ? 'a constructor' : `${x.name}()`, [x.id])), 3)}` })),
+      ...natives.map(({ n }): PathStep => ({ from: b.at(m.id), at: b.at(n.id), ids: [n.id], where: null, certainty: 'observed', text: say`It hands over to ${ref(n.entryPoint, [n.id])} in ${ref(n.library, [n.id])}` })),
     ];
     paths.push({ id: m.id, title: label, code: true, steps });
   }

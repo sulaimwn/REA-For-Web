@@ -1,0 +1,110 @@
+/* The mat: lanes of paper labels joined by wires. Shared by the landing page and the explorer. */
+.mat {
+  --lanes: 5;
+  position: relative; border-radius: 10px; color: var(--print); background-color: var(--mat);
+  background-image:
+    linear-gradient(rgb(var(--grid) / 0.05) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--grid) / 0.05) 1px, transparent 1px),
+    linear-gradient(rgb(var(--grid) / 0.085) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--grid) / 0.085) 1px, transparent 1px);
+  background-size: 16px 16px, 16px 16px, 80px 80px, 80px 80px;
+  background-position: 9px 9px;
+  box-shadow: inset 0 0 0 9px var(--mat), inset 0 0 0 10px rgb(var(--grid) / 0.34);
+}
+.mat__scroll { container-type: inline-size; overflow-x: auto; padding: 28px 28px 30px; scrollbar-color: rgb(var(--grid) / 0.4) transparent; }
+.mat__lanes { position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 0 clamp(32px, 5cqw, 64px); min-width: calc(var(--lanes) * 150px + (var(--lanes) - 1) * 32px); }
+.mat__wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+
+/* Headings and hints share rows across lanes, so every lane's labels start level */
+.lane { position: relative; display: grid; grid-row: 1 / span 3; grid-template: subgrid / minmax(0, 1fr); min-width: 0; }
+.lane__title { font-size: 20px; font-weight: 750; color: var(--print); }
+.lane__hint { margin: 3px 0 14px; font-size: 15px; line-height: 1.25; color: var(--print-2); }
+.lane__none { position: relative; padding: 9px 11px; border: 1.5px dashed rgb(var(--grid) / 0.42); border-radius: var(--radius); background: var(--mat); font-size: 15px; line-height: 1.3; color: var(--print-2); }
+
+.label { position: relative; margin-bottom: 14px; border-radius: var(--radius); background: var(--card); color: var(--card-ink); box-shadow: 0 1.5px 0 var(--mat-edge); }
+.label:last-child { margin-bottom: 0; }
+.label__head { display: block; width: 100%; padding: 8px 11px 7px; border: 0; background: none; color: inherit; text-align: left; border-radius: inherit; }
+button.label__head:hover, button.pin:hover { background: #eef6f2; }
+.label__title { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 16px; font-weight: 700; line-height: 1.28; }
+.label__title > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.label__title .code { font-size: 15.5px; font-weight: 600; }
+.label__note { display: block; margin-top: 1px; font-size: 14.5px; line-height: 1.28; color: var(--card-ink-2); overflow-wrap: anywhere; }
+.label__gap { display: block; margin-top: 5px; padding: 4px 7px; border-radius: 3px; font-size: 14px; line-height: 1.25; background: repeating-linear-gradient(135deg, #eef3f0 0 6px, #dfe8e3 6px 7px); }
+.label--gap { background: repeating-linear-gradient(135deg, var(--card) 0 8px, #dfe8e3 8px 9px); }
+
+/* Rows are pins: the place a wire attaches. The note moves to a second line when both don't fit on one. */
+.pin {
+  position: relative; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; width: 100%; min-height: 27px; padding: 3px 11px; border: 0; border-top: 1px solid var(--card-line);
+  background: none; color: inherit; text-align: left; font-size: 15px; line-height: 1.35;
+}
+.pin:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.pin__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; }
+.pin__detail { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--card-ink-2); }
+.pin--way { flex-wrap: nowrap; }
+.pin--unread .pin__name { color: var(--card-ink-2); }
+.pin--more { color: #0a5a45; font-weight: 600; font-size: 14.5px; }
+.pin__way { flex: none; align-self: center; width: 18px; height: 9px; color: var(--card-ink-2); }
+.pin__step { display: none; }
+
+.label__head:focus-visible, .pin:focus-visible { outline: 2.5px solid #0a6850; outline-offset: -2px; }
+.is-picked, button.is-picked:hover { background: var(--mark); }
+.label__head.is-picked, .pin.is-picked { box-shadow: 0 0 0 2px var(--message); z-index: 1; }
+
+/* Wires */
+.wire { fill: none; stroke: var(--wire); stroke-width: 1.6; opacity: 0.8; }
+.wire--message { stroke: var(--message); stroke-width: 2; opacity: 1; }
+.wire--inferred { stroke-dasharray: 7 4.5; }
+.wire--heuristic { stroke-dasharray: 0.1 5.5; stroke-linecap: round; stroke-width: 2.8; }
+.wire-end { fill: var(--wire); }
+.wire-end--message { fill: var(--message); }
+.mat.is-hinting .wire.is-lit { opacity: 1; stroke-width: 2.6; }
+.mat.is-hinting .wire--heuristic.is-lit { stroke-width: 3.6; }
+.mat.is-hinting .wire:not(.is-lit), .mat.is-hinting .wire-end:not(.is-lit) { opacity: 0.4; }
+
+.mat--busy .wire { stroke-width: 1.1; opacity: 0.55; }
+.mat--busy .wire--message { stroke-width: 1.5; opacity: 0.85; }
+
+/* Something is picked: the rest turns to outlines on the mat, still readable, and what's joined to it stays paper */
+.mat.is-tracing .label:not(.is-lit) { background: color-mix(in srgb, var(--mat) 90%, #fff); color: var(--print-2); box-shadow: inset 0 0 0 1px rgb(var(--grid) / 0.22); }
+.mat.is-tracing .label:not(.is-lit) :is(.label__note, .pin__detail, .pin__name, .pin--more, .pin__way) { color: inherit; }
+.mat.is-tracing .label:not(.is-lit) .pin { border-color: rgb(var(--grid) / 0.14); }
+.mat.is-tracing .label:not(.is-lit) :is(button.pin, button.label__head):hover { background: rgb(255 255 255 / 0.08); }
+.mat.is-tracing .label:not(.is-lit) .label__gap { background: none; padding: 0; }
+.mat.is-tracing .label:not(.is-lit) .shape { opacity: 0.55; }
+.mat.is-tracing .label.is-lit :is(.pin, .label__head):not(.is-lit) { color: var(--card-ink-2); }
+.mat.is-tracing .label.is-lit .pin.is-lit:not(.is-picked), .mat.is-hinting .pin.is-lit { background: #fffbe2; }
+.mat.is-tracing .wire:not(.is-lit), .mat.is-tracing .wire-end:not(.is-lit) { opacity: 0.16; }
+.mat.is-tracing .wire.is-lit { opacity: 1; stroke-width: 2.6; }
+.mat.is-tracing .wire--heuristic.is-lit { stroke-width: 3.6; }
+.mat.is-following .wire.is-lit { stroke: var(--message); }
+.mat.is-following .wire-end.is-lit { fill: var(--message); }
+
+/* Following a path: each step's number sits on its wire, and a dot runs along it once */
+.hop { position: absolute; display: grid; place-items: center; width: 21px; height: 21px; margin: -10.5px 0 0 -10.5px; border-radius: 50%; background: var(--message); color: #14231d; box-shadow: 0 0 0 3px var(--mat); font-size: 14px; font-weight: 750; line-height: 1; pointer-events: none; animation: hop-in 200ms ease-out both; }
+.hop--beside { box-shadow: 0 0 0 2px var(--mat); }
+@keyframes hop-in { from { transform: scale(0); } }
+.mover { position: absolute; left: 0; top: 0; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2.5px var(--message); opacity: 0; pointer-events: none; offset-rotate: 0deg; animation: travel 550ms cubic-bezier(0.45, 0, 0.55, 1); }
+@keyframes travel { 0% { offset-distance: 0%; opacity: 1; } 99% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+
+/* Where a row leads, in words: read aloud always, shown on phones, where the lanes stack and no wires are drawn */
+.pin__leads { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 700px) {
+  .mat__scroll { padding: 24px 20px 26px; overflow: visible; }
+  .mat__lanes { display: block; min-width: 0; }
+  .mat__wires, .hop, .mover { display: none; }
+  .lane { display: block; }
+  .lane + .lane { margin-top: 26px; }
+  .lane__hint { margin-bottom: 11px; }
+  .pin, .pin--way { flex-wrap: wrap; min-height: 42px; align-items: center; }
+  .pin__leads { position: static; width: 100%; height: auto; clip-path: none; white-space: normal; margin-top: -3px; padding-bottom: 4px; font-size: 14px; line-height: 1.3; color: var(--card-ink-2); }
+  .mat.is-tracing .label:not(.is-lit) .pin__leads { color: inherit; }
+  .pin__step { display: grid; flex: none; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--message); font-size: 14px; font-weight: 750; }
+  .pin__step + .pin__name { flex: 1; }
+}
+@media (forced-colors: active) {
+  .label, .mat { border: 1px solid; }
+  .wire { stroke: CanvasText; }
+  .is-picked, .pin.is-lit { outline: 2px solid Highlight; }
+}
+@media print {
+  .mat { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .mover { display: none; }
+}

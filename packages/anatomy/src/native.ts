@@ -252,12 +252,12 @@ function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFu
     const named = (ix.outgoing.get(f.id) ?? []).map((e) => ({ e, n: ix.byId.get(e.target)! })).filter(({ n }) => n.kind === 'storage' || (n.kind === 'endpoint' && !isUnlikelyEndpoint(n)));
     if (!touches.length && !named.length) continue;
     const steps: PathStep[] = [
-      { at: b.at(main.fn.id), ids: [main.fn.id, f.id], where: null, certainty: 'observed', text: say`${ref(main.fn.name, [main.fn.id])} calls ${ref(f.name, [f.id])}` },
+      { from: b.at(main.fn.id), at: b.at(f.id), ids: [main.fn.id, f.id], where: null, certainty: 'observed', text: say`${ref(main.fn.name, [main.fn.id])} calls ${ref(f.name, [f.id])}` },
       ...touches.map(({ purpose, imports }): PathStep => ({
-        at: `purpose:${purpose}`, ids: imports.map((i) => i.id), where: null, certainty: 'observed',
+        from: b.at(f.id), at: `purpose:${purpose}`, ids: imports.map((i) => i.id), where: null, certainty: 'observed',
         text: say`${PURPOSE.get(purpose)!.title}: it calls ${list(imports.map((i) => ref(i.entryPoint, [i.id])), 3)}`,
       })),
-      ...named.map(({ e, n }): PathStep => ({ at: b.at(n.id), ids: [n.id], where: null, certainty: certaintyOf(e), text: say`It mentions ${ref(n.kind === 'endpoint' ? n.value : (n as NodeOf<'storage'>).name ?? 'a name', [n.id])}` })),
+      ...named.map(({ e, n }): PathStep => ({ from: b.at(f.id), at: b.at(n.id), ids: [n.id], where: null, certainty: certaintyOf(e), text: say`It mentions ${ref(n.kind === 'endpoint' ? n.value : (n as NodeOf<'storage'>).name ?? 'a name', [n.id])}` })),
     ];
     out.push({ id: f.id, title: f.name, code: true, steps });
   }

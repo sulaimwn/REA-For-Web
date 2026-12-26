@@ -153,6 +153,8 @@ function bridges(ix: ProjectIndex, b: MapBuilder, lane: Lane, s: Sides) {
   }
 }
 
+const ACTS: Record<NodeOf<'ipc-channel'>['usages'][number]['operation'], string> = { send: 'sends', 'send-sync': 'asks', invoke: 'asks', on: 'listens', handle: 'answers' };
+
 /** `vscode:browserView:setTheme` → `vscode:browserView:`. Null when the name has no such structure. */
 const channelPrefix = (name: string) => /^(.+[:/.])[^:/.]+$/u.exec(name)?.[1] ?? null;
 const FEW_CHANNELS = 8;
@@ -181,7 +183,7 @@ function messages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane)
   const unnamed = own.filter((c) => c.channel === null);
   if (unnamed.length) {
     const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the name is set while the app runs', family: 'gap' });
-    for (const c of unnamed) b.row(card, { id: c.id, label: `${c.usages[0]?.operation ?? 'use'}(${c.channelExpression ?? '…'})`, detail: whereShort(c), ids: [c.id], unresolved: true });
+    for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c)?.replace(/:\d+$/u, '') ?? 'somewhere', detail: list([...new Set(c.usages.map((u) => ACTS[u.operation]))]).join(''), ids: [c.id], unresolved: true });
   }
   const foreign = all.filter((c) => parts.partOf.get(c.id)!.owner !== null);
   const byOwner = new Map<string, typeof foreign>();
@@ -335,7 +337,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder): Path[]
   const answerSteps = (channel: NodeOf<'ipc-channel'>): PathStep[] => answers(channel).map(({ e, h }) => {
     const file = (ix.incoming.get(h.id) ?? []).filter((x) => x.relation === 'contains').map((x) => parts.partOf.get(x.source)!)[0];
     return {
-      at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty: certaintyOf(e),
+      from: b.at(channel.id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty: certaintyOf(e),
       text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(channel.channel ?? 'it', [h.id])}`,
     };
   });
@@ -354,12 +356,12 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder): Path[]
         const file = parts.partOf.get(c.source)!;
         if (callers.some((x) => x.from === file.id)) continue;
         callers.push({ from: file.id, step: {
-          at: b.at(file.id), ids: [...idsOf(file), api.id], where: whereOf(c.evidence), certainty: certaintyOf(c),
+          from: b.at(file.id), at: `${api.id}#${member}`, ids: [...idsOf(file), api.id], where: whereOf(c.evidence), certainty: certaintyOf(c),
           text: say`${ref(file.name, idsOf(file))} calls ${ref(`${api.apiKey}.${member}()`, [api.id])}`,
         } });
       }
       const send: PathStep = {
-        at: `${api.id}#${member}`, ids: [api.id, channel.id], where: whereOf(e.evidence), certainty: certaintyOf(e),
+        from: `${api.id}#${member}`, at: b.at(channel.id), ids: [api.id, channel.id], where: whereOf(e.evidence), certainty: certaintyOf(e),
         text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(channel.channel ?? 'a message', [channel.id])}${e.details.operation === 'invoke' ? ' and waits for the answer' : ''}`,
       };
       paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.map((c) => c.step), send, ...answerSteps(channel)] });
@@ -376,7 +378,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder): Path[]
       const file = parts.partOf.get(e.source)!;
       if (seen.has(file.id)) return [];
       seen.add(file.id);
-      return [{ at: b.at(file.id), ids: [...idsOf(file), channel.id], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(channel.channel!, [channel.id])}` }];
+      return [{ from: b.at(file.id), at: b.at(channel.id), ids: [...idsOf(file), channel.id], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(channel.channel!, [channel.id])}` }];
     });
     paths.push({ id: channel.id, title: channel.channel, code: true, steps: [...sends, ...replies] });
   }

@@ -1,12 +1,10 @@
-// Which cards, rows and wires light up when you pick something on the map.
+// Which cards, rows and wires light up when you pick something on the map, and where a path's steps go.
 import type { Lane, Path, Wire } from '@rea-studio/anatomy';
 
 export interface Light {
   anchors: Set<string>;
   wires: Set<string>;
 }
-
-interface Ends { from: string[]; to: string[] }
 
 /** Card id for every row, and every row of every card. */
 export function cardsOf(lanes: readonly Lane[]) {
@@ -20,7 +18,7 @@ export function cardsOf(lanes: readonly Lane[]) {
 }
 
 /** Both ends of a wire, with the rows a bundled end stands for. */
-function endsOf(w: Wire, cardOf: Map<string, string>): Ends {
+function endsOf(w: Wire, cardOf: Map<string, string>) {
   const side = (end: string) => [end, ...w.through.filter((id) => cardOf.get(id) === end)];
   return { from: side(w.from), to: side(w.to) };
 }
@@ -29,16 +27,44 @@ export function light(anchors: Iterable<string>, lanes: readonly Lane[], wires: 
   const { cardOf } = cardsOf(lanes);
   const lit = new Set(anchors);
   const on = new Set<string>();
+  // A lit card speaks for its rows.
+  const isOn = (id: string) => lit.has(id) || lit.has(cardOf.get(id) ?? '');
   for (const w of wires) {
     const { from, to } = endsOf(w, cardOf);
-    if (from.some((id) => lit.has(id)) && to.some((id) => lit.has(id))) on.add(w.id);
+    if (from.some(isOn) && to.some(isOn)) on.add(w.id);
   }
   return { anchors: lit, wires: on };
 }
 
-/** Following a path lights its steps and the wires between them. */
+/** Every place a path passes on the map. */
+export const spots = (path: Path) => path.steps.flatMap((s) => [s.from, s.at]).filter((id): id is string => id !== null);
+
+/** Following a path lights every place it passes and the wires between them. */
 export function lightPath(path: Path, lanes: readonly Lane[], wires: readonly Wire[]): Light {
-  return light(path.steps.flatMap((s) => (s.at ? [s.at] : [])), lanes, wires);
+  const along = new Set(hopsOf(path, lanes, wires).flatMap((h) => (h.wire ? [h.wire] : [])));
+  return { anchors: new Set(spots(path)), wires: along };
+}
+
+export interface Hop {
+  /** The step's number, from 1. */
+  n: number;
+  /** The wire it runs along, when one is drawn, and whether it runs the way the wire was drawn. */
+  wire: string | null;
+  forward: boolean;
+  /** Where it arrives. */
+  at: string | null;
+}
+
+/** Where each step of a path goes on the map. */
+export function hopsOf(path: Path, lanes: readonly Lane[], wires: readonly Wire[]): Hop[] {
+  const { cardOf } = cardsOf(lanes);
+  const ends = wires.map((w) => ({ w, ...endsOf(w, cardOf) }));
+  return path.steps.map((s, i) => {
+    const { from, at } = s;
+    const along = from && at ? ends.find((e) => e.from.includes(from) && e.to.includes(at)) : undefined;
+    const against = from && at && !along ? ends.find((e) => e.to.includes(from) && e.from.includes(at)) : undefined;
+    return { n: i + 1, wire: (along ?? against)?.w.id ?? null, forward: !against, at };
+  });
 }
 
 /** A few paths through one spot are worth lighting end to end. Past that, only what's joined to it directly. */
@@ -47,9 +73,9 @@ const FEW_PATHS = 3;
 export function lightFrom(anchor: string, lanes: readonly Lane[], wires: readonly Wire[], paths: readonly Path[]): Light {
   const { cardOf, rowsOf } = cardsOf(lanes);
   const mine = new Set([anchor, ...(rowsOf.get(anchor) ?? [])]);
-  const through = paths.filter((p) => p.steps.some((s) => s.at !== null && mine.has(s.at)));
+  const through = paths.filter((p) => spots(p).some((id) => mine.has(id)));
   const anchors = new Set<string>([anchor]);
-  if (through.length > 0 && through.length <= FEW_PATHS) for (const p of through) for (const s of p.steps) if (s.at) anchors.add(s.at);
+  if (through.length > 0 && through.length <= FEW_PATHS) for (const p of through) for (const id of spots(p)) anchors.add(id);
   const on = new Set<string>();
   for (const w of wires) {
     const { from, to } = endsOf(w, cardOf);

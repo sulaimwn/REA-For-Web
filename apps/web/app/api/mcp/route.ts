@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { createReaMcpServer, type ProjectSource } from '@rea-studio/mcp';
 import type { StudioProject } from '@rea-studio/schema';
 import { loadDemos } from '../../../lib/demos';
+import { SITE_URL } from '../../../lib/site';
 import { boundedMcpRequest, checkMcpOrigin, McpRequestError } from '../../../lib/mcp-request';
 
 export const runtime = 'nodejs';
@@ -35,22 +36,16 @@ async function fetchAsset(id: string): Promise<StudioProject | null> {
     const response = await assets.fetch(new URL(`/projects/${id}.json`, 'https://rea-assets.invalid'));
     return response.ok ? await response.json() as StudioProject : null;
   }
-  const { readFile } = await import('node:fs/promises');
-  const { join } = await import('node:path');
-  for (const dir of ['public', 'apps/web/public']) {
-    try { return JSON.parse(await readFile(join(process.cwd(), dir, 'projects', `${id}.json`), 'utf8')) as StudioProject; }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Unable to read public demo data.');
-    }
-  }
-  return null;
+  const { readExampleFile } = await import('../../../lib/example-file');
+  const file = await readExampleFile(`${id}.json`);
+  return file === null ? null : JSON.parse(file) as StudioProject;
 }
 
 function demoSource(): ProjectSource {
   const demos = loadDemos();
   return {
     list: async () =>
-      demos.map((d) => ({ id: d.slug, name: d.title, version: d.version, appKind: d.appKind, nodes: d.nodes, links: d.edges, description: d.blurb })),
+      demos.map((d) => ({ id: d.slug, name: d.title, version: d.version, appKind: d.appKind, nodes: d.nodes, links: d.edges, description: d.blurb, page: `${SITE_URL}/explore/${d.slug}` })),
     load: (id) => {
       if (!demos.some((d) => d.slug === id)) return Promise.resolve(null);
       let project = projects.get(id);

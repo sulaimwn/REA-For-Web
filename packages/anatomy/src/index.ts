@@ -16,6 +16,7 @@ export { buildParts, partRank, type PartIndex } from './parts.js';
 export { buildAround, type Around } from './around.js';
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName } from './words.js';
 export { permissionMeaning } from './android-words.js';
+export { knownPurpose } from './known.js';
 export { importPurpose, memberPurpose, PURPOSES, type Purpose } from './purposes.js';
 
 const BUILDERS: Record<AppKind, (ix: ProjectIndex, parts: PartIndex) => Built> = {

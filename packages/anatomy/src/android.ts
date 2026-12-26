@@ -34,7 +34,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   const b = new MapBuilder();
   const ways = b.lane('ways', 'Ways in', 'What can start it', 'No way in found');
   const screens = b.lane('screens', 'Screens', 'What people see', 'No screens found');
-  const behind = b.lane('behind', 'Behind the scenes', 'Works without a screen', 'No background parts found');
+  const behind = b.lane('behind', 'Background', 'Works without a screen', 'No background parts found');
   const reach = b.lane('reach', 'Reaches', 'Stored data and addresses', 'No stored data or addresses found');
   const asks = b.lane('asks', 'Asks for', 'Permissions', 'No permissions found');
 
@@ -90,7 +90,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
       for (const c of list) b.wire(`door:${action}`, b.at(c.id), 'call', 'observed');
     }
     if (byName.length) {
-      b.row(card, { id: 'door:name', label: 'open a screen by name', detail: String(byName.length), ids: byName.map((c) => c.id), code: false });
+      b.row(card, { id: 'door:name', label: 'open a screen by name', detail: byName.length > 1 ? `${byName.length} screens` : null, ids: byName.map((c) => c.id), code: false });
       for (const c of byName) b.wire('door:name', b.at(c.id), 'call', 'observed');
     }
   }
@@ -159,10 +159,10 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
     .filter((e) => holder(e.source) === id && ['storage', 'endpoint', 'external-member'].includes(ix.byId.get(e.target)?.kind ?? ''))
     .map((e) => {
       const n = ix.byId.get(e.target)!;
-      return { at: b.at(n.id), ids: [n.id, e.source], where: null, certainty: certaintyOf(e), text: say`It ${n.kind === 'endpoint' ? 'mentions' : n.kind === 'storage' ? 'stores data in' : 'connects with'} ${ref(displayName(n).replace(/\(\)$/u, ''), [n.id])}` };
+      return { from: b.at(id), at: b.at(n.id), ids: [n.id, e.source], where: null, certainty: certaintyOf(e), text: say`It ${n.kind === 'endpoint' ? 'mentions' : n.kind === 'storage' ? 'stores data in' : 'connects with'} ${ref(displayName(n).replace(/\(\)$/u, ''), [n.id])}` };
     });
   const follow = (first: Component, how: Phrase): PathStep[] => {
-    const steps: PathStep[] = [{ at: b.at(first.id), ids: [first.id], where: 'AndroidManifest.xml', certainty: 'observed', text: say`${how} ${ref(displayName(first), [first.id])}` }];
+    const steps: PathStep[] = [{ from: null, at: b.at(first.id), ids: [first.id], where: 'AndroidManifest.xml', certainty: 'observed', text: say`${how} ${ref(displayName(first), [first.id])}` }];
     const seen = new Set([first.id]);
     let at = first.id;
     for (let i = 0; i < 4; i++) {
@@ -171,7 +171,7 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
       if (!e) break;
       const to = ix.byId.get(e.target) as Component;
       seen.add(to.id);
-      steps.push({ at: b.at(to.id), ids: [to.id, e.source], where: null, certainty: certaintyOf(e), text: say`${ref(displayName(ix.byId.get(at)!), [at])} ${to.componentType === 'activity' ? 'opens' : 'starts'} ${ref(displayName(to), [to.id])}${next.length > 1 ? `, and ${count(next.length - 1, 'other screen')}` : ''}` });
+      steps.push({ from: b.at(at), at: b.at(to.id), ids: [to.id, e.source], where: null, certainty: certaintyOf(e), text: say`${ref(displayName(ix.byId.get(at)!), [at])} ${to.componentType === 'activity' ? 'opens' : 'starts'} ${ref(displayName(to), [to.id])}${next.length > 1 ? `, and ${count(next.length - 1, 'other screen')}` : ''}` });
       at = to.id;
     }
     return [...steps, ...reaches(at).slice(0, 3)];

@@ -5,7 +5,7 @@ import { permissionMeaning } from './android-words.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, lineOf, nodesOf, type NodeOf, type ProjectIndex } from './project.js';
 import type { Check, Sentence } from './types.js';
-import { count, list, ref, say } from './words.js';
+import { capital, count, list, ref, say } from './words.js';
 
 const setting = (w: NodeOf<'window'>, name: string) => w.webPreferences.find((p) => p.name === name)?.value;
 
@@ -33,7 +33,7 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. Anything sent there could be read on the way.` });
 
   const components = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher && parts.partOf.get(c.id)!.owner === null);
-  if (components.length) out.push({ id: 'exported', title: 'Parts other apps can open', ids: components.map((c) => c.id), text: say`${count(components.length, 'part')} of this app ${components.length === 1 ? 'is' : 'are'} marked as open to other apps: ${list(components.map((c) => ref(displayName(c), [c.id])), 4)}. The manifest may still ask callers for a permission.` });
+  if (components.length) out.push({ id: 'exported', title: 'Parts other apps can open', ids: components.map((c) => c.id), text: say`${capital(count(components.length, 'part'))} of this app ${components.length === 1 ? 'is' : 'are'} marked as open to other apps: ${list(components.map((c) => ref(displayName(c), [c.id])), 4)}. The manifest may still ask callers for a permission.` });
   const strong = nodesOf(ix, 'android-permission').filter((p) => /\.(SYSTEM_ALERT_WINDOW|MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|PACKAGE_USAGE_STATS|QUERY_ALL_PACKAGES|ACCESS_BACKGROUND_LOCATION|READ_SMS|READ_CALL_LOG|WRITE_SETTINGS)$/u.test(p.name));
   if (strong.length) out.push({ id: 'permissions', title: 'Far-reaching permissions', ids: strong.map((p) => p.id), text: say`It asks for ${list(strong.map((p) => ref(permissionMeaning(p.name)?.label ?? displayName(p), [p.id], false)), 4)}. Few apps need ${strong.length === 1 ? 'this' : 'these'}.` });
 

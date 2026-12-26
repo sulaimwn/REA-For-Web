@@ -2,6 +2,7 @@
 import { displayName, findingCount, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
 import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
+import { groupNotes } from './notes';
 
 export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string, records: Records, note: string | null) {
   const { analysis: a, target, findings } = ix.project;
@@ -19,7 +20,7 @@ export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string
     ['What was found', findings.map((f) => [`${f.category}: ${f.status === 'found' ? findingCount(ix, f) : 'none found'}`, f.unresolvedCount && `${f.unresolvedCount} not readable`, ...f.notes].filter(Boolean).join('. ')).join('\n')],
     ['What REA couldn’t see', [
       `Coverage: ${a.coverage.status}.`, a.filesWithAnalysisIssues > 0 && `${a.filesWithAnalysisIssues} files lost their links.`, `${nodesOf(ix, 'analysis-gap').length} parts couldn’t be read.`,
-      a.coverage.truncated && 'Collection stopped early at a limit.', ...a.coverage.limits.map((l) => `${l.name}: ${l.value} ${l.unit}`), ...a.limitations,
+      a.coverage.truncated && 'Collection stopped early at a limit.', ...groupNotes(a.limitations).map((g) => `${g.text}${g.count > 1 ? ` (${g.count - 1} more like this, about other files)` : ''}`),
     ].filter(Boolean).join('\n')],
     ['Notes', records.bookmarks.map((b) => [describe(b.id), b.note].filter(Boolean).join('\n')).join('\n\n')],
     ['Kept answers', records.answers.map((x) => [x.question, plainAnswer(x.answer), x.footnote, x.truncated && 'This answer was cut short.',

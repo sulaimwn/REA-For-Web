@@ -108,8 +108,11 @@ export interface Wire {
   through: string[];
 }
 
+/** One hop along a path, from one place on the map to the next. */
 export interface PathStep {
-  /** Card or row id on the map, when it's drawn. */
+  /** The card or row it starts from, when that's drawn. Null when a path starts outside the app. */
+  from: string | null;
+  /** The card or row it arrives at, when that's drawn. */
   at: string | null;
   text: Sentence;
   ids: string[];

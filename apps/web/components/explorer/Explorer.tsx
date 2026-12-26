@@ -1,0 +1,293 @@
+'use client';
+
+import { buildAnatomy, buildAround, buildParts, idCodec, indexProject, type Anatomy, type AppKind } from '@rea-studio/anatomy';
+import type { StudioProject } from '@rea-studio/schema';
+import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { MAX_CITES, searchFromView, START, type Tab, type View } from '../../lib/view';
+import { Mat } from '../Mat';
+import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
+import { ThemeSwitch } from '../ThemeSwitch';
+import { useView } from '../useView';
+import { useWorkspace } from '../useWorkspace';
+import { AboutApp } from './AboutApp';
+import { EverythingView } from './EverythingView';
+import { FilesView } from './FilesView';
+import { Finder, type Action } from './Finder';
+import { LimitsView } from './LimitsView';
+import { NoteEditor, Notebook } from './Notebook';
+import { PartDetails } from './PartDetails';
+import { RefContext, type Refs } from './RefLink';
+
+// The model client is large and most visitors never open Ask, so it loads when they do.
+const AskPanel = dynamic(() => import('./AskPanel').then((m) => m.AskPanel), { loading: () => <p className="muted">Opening Ask…</p> });
+
+export const APP_KIND: Record<AppKind, string> = {
+  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app',
+};
+
+interface HeadProps {
+  title: string;
+  version: string | null;
+  appKind: AppKind;
+  tools?: ReactNode;
+}
+
+export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
+  return (
+    <header className="bar">
+      <Mark />
+      <div className="bar__app">
+        <h1>{title}</h1>
+        <p>{[version, APP_KIND[appKind]].filter(Boolean).join(', ')}</p>
+      </div>
+      <div className="bar__tools">
+        {tools}
+        <ThemeSwitch />
+      </div>
+    </header>
+  );
+}
+
+const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'What REA couldn’t see']];
+type Side = 'about' | 'ask' | 'notes';
+
+interface Props {
+  project: StudioProject;
+  title: string;
+  /** What's different about this copy of the app, e.g. that a demo was trimmed. */
+  note?: string | null;
+  /** Extra controls for the top bar. */
+  actions?: ReactNode;
+  /** Opened from this computer: keep its names out of the address bar. */
+  localFile?: boolean;
+  /** The address can be shared with someone else. */
+  shareable?: boolean;
+}
+
+/** The explorer for a loaded project. */
+export function Explorer({ project, title, note = null, actions, localFile = false, shareable = false }: Props) {
+  const ix = useMemo(() => indexProject(project), [project]);
+  const parts = useMemo(() => buildParts(ix), [ix]);
+  const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
+  const { view, visit } = useView(ix, localFile ? 'private' : 'link');
+  const workspace = useWorkspace(project.id, title, true);
+  const [side, setSide] = useState<Side>('about');
+  /** On small screens the panel is a sheet over the page; this opens it. */
+  const [sheet, setSheet] = useState(false);
+  const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
+  const [everAsked, setEverAsked] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+
+  const part = view.part ? parts.partOf.get(view.part) ?? null : null;
+  const aroundPart = view.around ? parts.partOf.get(view.around) ?? null : null;
+  const around = useMemo(() => (aroundPart ? buildAround(parts, aroundPart) : null), [aroundPart, parts]);
+  const places = around?.places ?? anatomy.places;
+  const following = anatomy.paths.find((p) => p.id === view.path) ?? null;
+  const placed = (id: string) => places.get(id) ?? parts.partOf.get(id)?.nodes.map((n) => places.get(n.id)).find((a) => a !== undefined);
+  const cited = useMemo(() => {
+    if (!view.cites.length) return null;
+    return { anchors: [...new Set(view.cites.map(placed).filter((a): a is string => a !== undefined))], missing: view.cites.filter((id) => placed(id) === undefined).map((id) => parts.partOf.get(id)!) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.cites, places, parts]);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const picked = part ? (anchor && places.size && [...part.nodes].some((n) => places.get(n.id) === anchor || anchor.startsWith(`${n.id}#`)) ? anchor : placed(part.id) ?? null) : null;
+
+  const reveal = useCallback(() => {
+    setSheet(true);
+    panel.current?.scrollTo({ top: 0 });
+  }, []);
+  const openPart = useCallback((id: string) => {
+    setSide('about');
+    setAnchor(null);
+    visit((v) => ({ part: id, path: null, cites: v.cites.includes(id) ? v.cites : [], ...(v.around ? { around: id } : {}) }));
+    reveal();
+  }, [visit, reveal]);
+  const pick = useCallback((ids: string[], at: string) => {
+    const id = ids[0]!;
+    setSide('about');
+    setAnchor(at);
+    // On the whole-app map, picking the picked thing again puts it down. Around a part, picking walks to it.
+    visit((v) => (v.around ? { part: id, around: id, path: null, cites: [] } : { part: v.part === id && at === anchor ? null : id, path: null, cites: [] }));
+    reveal();
+  }, [visit, reveal, anchor]);
+  // A name stands for one part, which opens, or for several, which the map marks together.
+  const refs = useMemo<Refs>(() => {
+    const ids = idCodec(ix);
+    const isOne = (at: string[]) => new Set(at.map((id) => parts.partOf.get(id)?.id)).size === 1;
+    const several = (at: string[]): Partial<View> => ({ tab: 'map', around: null, part: null, path: null, cites: at.slice(0, MAX_CITES) });
+    return {
+      open: (at) => { if (isOne(at)) openPart(at[0]!); else visit(several(at)); },
+      href: (at) => (localFile ? '#explorer-main' : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
+    };
+  }, [ix, parts, openPart, visit, localFile]);
+  // An answer marks its parts on the map by itself, but only there: it never closes or moves what someone is reading.
+  const cite = useCallback((ids: string[], arrived = false) => {
+    if (arrived) visit((v) => (ids.length && (v.tab !== 'map' || v.around) ? {} : { cites: ids.slice(0, MAX_CITES), ...(ids.length ? { path: null } : {}) }), true);
+    else {
+      visit({ tab: 'map', around: null, path: null, part: null, cites: ids.slice(0, MAX_CITES) });
+      // On a phone the answer covers the map it's pointing at.
+      setSheet(false);
+      document.getElementById('view')?.scrollIntoView({ block: 'start' });
+    }
+  }, [visit]);
+  const ask = useCallback((text: string) => {
+    setSide('ask');
+    setEverAsked(true);
+    setAsked((q) => ({ text, n: (q?.n ?? 0) + 1 }));
+    reveal();
+  }, [reveal]);
+  const openSide = (s: Side) => {
+    setSide(s);
+    if (s === 'ask') setEverAsked(true);
+    reveal();
+  };
+
+  useEffect(() => {
+    if (!sheet) return;
+    const press = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setSheet(false); };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, [sheet]);
+
+  const copy = useCopy();
+  const tools: Action[] = [
+    { name: 'Show the whole map', run: () => visit({ tab: 'map', around: null, part: null, path: null, cites: [] }) },
+    { name: 'List everything found', run: () => visit({ tab: 'parts' }) },
+    { name: 'Browse files', run: () => visit({ tab: 'files' }) },
+    { name: 'What REA couldn’t see', run: () => visit({ tab: 'limits' }) },
+    { name: 'Ask a question', run: () => openSide('ask') },
+    { name: 'Notes and report', run: () => openSide('notes') },
+    ...(part ? [{ name: `Show what’s around ${part.name}`, run: () => visit({ tab: 'map', around: part.id }) }] : []),
+  ];
+  const about = (compact: boolean) => (
+    <AboutApp title={title} anatomy={compact ? { ...anatomy, paths: [], checks: [], questions: [] } : anatomy} following={view.path}
+      {...(compact ? {} : { onFollow: (path: string | null) => visit({ tab: 'map', around: null, part: null, cites: [], path }), onAsk: ask })} />
+  );
+  const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
+
+  return (
+    <RefContext.Provider value={refs}>
+    <div className="explorer">
+      <a className="skip" href="#explorer-main">Skip to the map</a>
+      <ExplorerHead title={title} version={project.target.version} appKind={project.target.appKind} tools={<>
+        <Finder parts={parts} actions={tools} onPart={openPart} />
+        {shareable && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href)}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
+        {actions}
+      </>} />
+      <div className="explorer__body">
+        <main id="explorer-main" className="explorer__main">
+          <div className="explorer__intro">{about(true)}</div>
+          <div className="tabs" role="tablist" aria-label="Views">
+            {TABS.map(([id, label]) => (
+              <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={view.tab === id} aria-controls="view" tabIndex={view.tab === id ? 0 : -1} className="tabs__tab"
+                onClick={() => visit({ tab: id })}
+                onKeyDown={(e) => {
+                  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                  if (!step) return;
+                  const next = TABS[(TABS.findIndex(([t]) => t === id) + step + TABS.length) % TABS.length]![0];
+                  visit({ tab: next });
+                  document.getElementById(`tab-${next}`)?.focus();
+                }}>
+                {label}{id === 'limits' && partial && <span className="tabs__flag" title="This app was only read in part"> partly read</span>}
+              </button>
+            ))}
+          </div>
+          <div id="view" role="tabpanel" aria-labelledby={`tab-${view.tab}`}>
+            {view.tab === 'map' && (
+              <>
+                {around ? (
+                  <p className="map-line"><button type="button" className="act" onClick={() => visit({ around: null })}>Whole app</button> <span aria-hidden="true">/</span> Around <span className="code">{around.part.name}</span></p>
+                ) : cited ? (
+                  <p className="map-line">Showing what the answer cites. <button type="button" className="act" onClick={() => visit({ cites: [] })}>Show everything again</button></p>
+                ) : following ? (
+                  <p className="map-line">Following <span className="code">{following.title}</span>. <button type="button" className="act" onClick={() => visit({ path: null })}>Stop</button></p>
+                ) : null}
+                <Mat key={around ? `around:${around.part.id}` : 'whole'} name={around ? `What’s around ${around.part.name}` : `Map of ${title}`} lanes={around?.lanes ?? anatomy.lanes} wires={around?.wires ?? anatomy.wires}
+                  paths={around ? [] : anatomy.paths} picked={around ? null : picked} following={around ? null : following} cited={cited?.anchors ?? null} onPick={pick} />
+                {cited && cited.missing.length > 0 && (
+                  <p className="map-line">Also cited, but not drawn on this map: {cited.missing.slice(0, 12).map((p, i) => <span key={p.id}>{i > 0 && ', '}<button type="button" className="act code" onClick={() => openPart(p.id)}>{p.name}</button></span>)}.</p>
+                )}
+                <Legend kind={project.target.appKind} />
+              </>
+            )}
+            {view.tab === 'parts' && <EverythingView parts={parts} picked={view.part} onPart={openPart} />}
+            {view.tab === 'files' && <FilesView ix={ix} picked={view.part} onPart={openPart} />}
+            {view.tab === 'limits' && <LimitsView ix={ix} note={note} onPart={openPart} />}
+          </div>
+          <p className="credits">
+            {note && <>{note}. </>}
+            Read by <a href={REA_REPO_URL}>REA</a> {project.analysis.engine.version}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>.
+          </p>
+        </main>
+
+        <aside className={`panel${sheet ? ' is-open' : ''}`} aria-label="Details">
+          <div className="panel__tabs" role="tablist" aria-label="Details">
+            {([['about', part ? 'Details' : 'About'], ['ask', 'Ask'], ['notes', 'Notes']] as const).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={side === id} className="tabs__tab" onClick={() => openSide(id)}>{label}{id === 'notes' && workspace.records.bookmarks.length + workspace.records.answers.length > 0 && <span className="muted num"> {workspace.records.bookmarks.length + workspace.records.answers.length}</span>}</button>
+            ))}
+            <button type="button" className="btn btn--small panel__shut" onClick={() => setSheet(false)}>Close</button>
+          </div>
+          <div className="panel__body" ref={panel}>
+            {workspace.error && <p role="alert" className="notice notice--bad">{workspace.error}</p>}
+            {side === 'about' && (part ? (
+              <PartDetails key={`${part.id} ${anchor}`} part={part} parts={parts} anatomy={anatomy} appKind={project.target.appKind} anchor={anchor} around={aroundPart === part} onPart={openPart}
+                onAround={(on) => visit({ tab: 'map', around: on ? part.id : null, path: null, cites: [] })} onClose={() => { setAnchor(null); visit({ part: null, around: null }); setSheet(false); }}
+                note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
+            ) : about(false))}
+            {everAsked && <div hidden={side !== 'ask'}><AskPanel ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} asked={asked} onCite={cite} /></div>}
+            {side === 'notes' && <Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={cite} />}
+          </div>
+        </aside>
+        <div className="dock">
+          <button type="button" className="btn btn--main" onClick={() => openSide('ask')}>Ask</button>
+          <button type="button" className="btn" onClick={() => openSide('about')}>{part ? 'Details' : 'About'}</button>
+          <button type="button" className="btn" onClick={() => openSide('notes')}>Notes</button>
+        </div>
+      </div>
+    </div>
+    </RefContext.Provider>
+  );
+}
+
+export function Legend({ kind }: { kind: AppKind }) {
+  return (
+    <ul className="legend" aria-label="How to read the lines">
+      <li><span className="sample" /> Seen in the code</li>
+      <li><span className="sample sample--inferred" /> Worked out by REA</li>
+      <li><span className="sample sample--heuristic" /> This site’s own guess</li>
+      {kind === 'electron' && <li><span className="sample legend__message" /> Yellow: a message between page and app</li>}
+      <li><span className="shape shape--gap" /> Hatched: couldn’t be read</li>
+    </ul>
+  );
+}
+
+function useCopy() {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 2500);
+    return () => clearTimeout(t);
+  }, [done]);
+  return { done, run: (text: string) => void navigator.clipboard?.writeText(text).then(() => setDone(true), () => undefined) };
+}
+
+/** The first look, drawn from data built ahead of time, while the full project loads. */
+export function Preview({ anatomy, title, version, children }: { anatomy: Pick<Anatomy, 'appKind' | 'lanes' | 'wires' | 'summary'>; title: string; version: string | null; children?: ReactNode }) {
+  return (
+    <div className="explorer" aria-busy="true">
+      <ExplorerHead title={title} version={version} appKind={anatomy.appKind} />
+      <div className="explorer__body">
+        <main className="explorer__main">
+          <div className="explorer__intro"><AboutApp title={title} anatomy={{ ...anatomy, checks: [], paths: [], questions: [] }} following={null} /></div>
+          <div className="tabs" aria-hidden="true">{TABS.map(([id, label]) => <span key={id} className="tabs__tab" aria-selected={id === 'map'}>{label}</span>)}</div>
+          <Mat name={`Map of ${title}`} lanes={anatomy.lanes} wires={anatomy.wires} />
+          {children}
+        </main>
+        <aside className="panel" aria-label="Details">
+          <div className="panel__body"><AboutApp title={title} anatomy={{ ...anatomy, checks: [], paths: [], questions: [] }} following={null} /></div>
+        </aside>
+      </div>
+    </div>
+  );
+}

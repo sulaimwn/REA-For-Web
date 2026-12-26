@@ -1,21 +1,31 @@
-import type { Metadata } from "next";
-import type { ReactNode } from "react";
-// Self-hosted (OFL); see the design notes at the top of globals.css.
-import "@fontsource-variable/atkinson-hyperlegible-next";
-import "@fontsource-variable/atkinson-hyperlegible-mono";
-import "./globals.css";
-import { SITE_DESCRIPTION, SITE_NAME, shareMetadata } from "../lib/site";
+import type { Metadata, Viewport } from 'next';
+import type { ReactNode } from 'react';
+// Self-hosted, open-source type (OFL). See the notes at the top of styles/base.css.
+import '@fontsource-variable/sofia-sans/wght.css';
+import '@fontsource/iosevka/400.css';
+import '@fontsource/iosevka/600.css';
+import './styles/base.css';
+import './styles/mat.css';
+import './styles/explorer.css';
+import './styles/site.css';
+import { THEME_SCRIPT } from '../components/ThemeSwitch';
+import { pageMetadata, SITE_NAME, SITE_URL } from '../lib/site';
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://reaforweb.com"),
-  title: SITE_NAME,
-  description: SITE_DESCRIPTION,
-  ...shareMetadata(SITE_NAME),
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
+  ...pageMetadata({ title: `${SITE_NAME}: see how an app is put together`, path: '/' }),
+};
+
+export const viewport: Viewport = {
+  themeColor: [{ media: '(prefers-color-scheme: light)', color: '#ffffff' }, { media: '(prefers-color-scheme: dark)', color: '#111715' }],
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    // The theme script sets data-theme before React starts, so the server's markup can't match it.
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
       <body>{children}</body>
     </html>
   );

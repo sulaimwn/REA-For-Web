@@ -1,4 +1,6 @@
-/** Upload bytes with native progress events. Completion still requires a successful HTTP response. */
+import { OFFLINE, refusal, saidBy, UploadError } from './upload-error.ts';
+
+/** Sends the file's bytes, reporting how many have gone. Only a successful answer counts as arrived. */
 export function uploadFile(
   url: string, headers: Record<string, string>, file: File, signal: AbortSignal,
   onProgress: (loaded: number, total: number) => void,
@@ -28,10 +30,10 @@ export function uploadFile(
       request.upload.onprogress = (event) => onProgress(Math.min(file.size, Math.max(0, event.loaded)), file.size);
       request.onload = () => {
         if (request.status >= 200 && request.status < 300) finish();
-        else finish(new Error('Upload failed. Please try again.'));
+        else finish(refusal(request.status, saidBy(request.responseText ?? '')));
       };
-      request.onerror = () => finish(new Error('Could not upload the file. Check your connection and try again.'));
-      request.ontimeout = () => finish(new Error('The upload took too long. Please try again.'));
+      request.onerror = () => finish(new UploadError(OFFLINE, null));
+      request.ontimeout = () => finish(new UploadError('The file took too long to arrive. Try again on a faster connection.', null, true));
       request.onabort = () => finish(new DOMException('Upload cancelled.', 'AbortError'));
       signal.addEventListener('abort', cancel, { once: true });
       request.send(file);

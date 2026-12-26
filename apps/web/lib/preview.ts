@@ -21,8 +21,9 @@ export function thumbOf(lanes: Preview['lanes'], wires: readonly Wire[], w = 320
   const gutter = 16;
   const cw = (w - pad * 2 - gutter * (lanes.length - 1)) / lanes.length;
   const tall = (c: PreviewCard) => (c.quiet ? 7 : 9 + 3.6 * Math.min(8, c.rows.length + (c.more ? 1 : 0)));
-  const natural = Math.max(...lanes.map((l) => l.cards.reduce((n, c) => n + tall(c) + 5, 0)), 1);
-  const scale = Math.min(1.25, (h - pad * 2) / natural);
+  const natural = Math.max(...lanes.map((l) => l.cards.reduce((n, c) => n + tall(c) + 5, 0)), 1) - 5;
+  // Small maps are drawn larger, up to a point, and big ones are squeezed to fit.
+  const scale = Math.min(1.7, (h - pad * 2) / natural);
   const boxes: ThumbBox[] = [];
   const at = new Map<string, ThumbBox & { row: Map<string, number> }>();
   const cardOf = new Map<string, string>();
@@ -36,7 +37,8 @@ export function thumbOf(lanes: Preview['lanes'], wires: readonly Wire[], w = 320
       y += box.h + 5 * scale;
     }
   });
-  const spot = (id: string) => {
+  const spot = (anchor: string) => {
+    const id = anchor.replace(/^more:/u, '');
     const card = at.get(id) ?? at.get(cardOf.get(id) ?? '');
     return card ? { card, y: card.row.get(id) ?? card.y + 4.5 * scale } : null;
   };

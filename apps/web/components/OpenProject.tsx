@@ -1,103 +1,84 @@
 'use client';
 
+// Opening a map made on the visitor's own computer. The file is read here in the browser and goes nowhere.
 import type { StudioProject } from '@rea-studio/schema';
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import { ProjectFileError, readProjectFile } from '../lib/open-project';
-import { ProjectExplorer } from './Explorer';
+import { Explorer } from './explorer/Explorer';
 import { ProjectBoundary } from './ProjectBoundary';
-import { REPO_URL, SiteFooter, SiteHeader } from './SiteChrome';
+import { Page, REPO_URL } from './site/Chrome';
+import { CopyLine } from './site/CopyLine';
 
 export function OpenProject() {
   const [project, setProject] = useState<StudioProject | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dragging, setDragging] = useState(false);
+  const [over, setOver] = useState(false);
+  const turn = useRef(0);
 
   async function open(file: File | undefined) {
     if (!file) return;
+    const mine = ++turn.current;
     setBusy(true);
     setError(null);
     try {
-      setProject(await readProjectFile(file));
+      const read = await readProjectFile(file);
+      if (turn.current === mine) setProject(read);
     } catch (e) {
-      setError(e instanceof ProjectFileError ? e.message : `Couldn’t read this file (${e instanceof Error ? e.message : String(e)}).`);
+      if (turn.current === mine) setError(e instanceof ProjectFileError ? e.message : 'Your browser couldn’t read this file. Try copying it somewhere else first.');
     } finally {
-      setBusy(false);
+      if (turn.current === mine) setBusy(false);
     }
   }
-
-  function onDrop(e: DragEvent) {
+  function drop(e: DragEvent) {
     e.preventDefault();
-    setDragging(false);
+    setOver(false);
     void open(e.dataTransfer.files[0]);
   }
+  const close = () => { turn.current++; setProject(null); window.scrollTo(0, 0); };
 
   if (project) {
     return (
-      <ProjectBoundary onReset={() => setProject(null)}>
-      <ProjectExplorer localFile
-        project={project}
-        title={project.target.name}
-        note="Opened from a file on this computer. Nothing was uploaded"
-        actions={
-          <button type="button" className="btn" onClick={() => setProject(null)}>
-            Open another file
-          </button>
-        }
-      />
+      <ProjectBoundary again="Open another file" onReset={close}>
+        <Explorer localFile project={project} title={project.target.name} note="Opened from a file on this computer. Nothing was uploaded"
+          actions={<button type="button" className="btn btn--small" onClick={close}>Open another</button>} />
       </ProjectBoundary>
     );
   }
-
   return (
-    <>
-    <SiteHeader />
-    <main className="doc">
-      <h1>Explore your own app, without uploading it.</h1>
-      <p>
-        Analyze the app on your machine, then open the result here. The file is read by your browser and never leaves
-        your computer.
-      </p>
+    <Page here="open">
+      <h1>See your app without uploading it</h1>
+      <p className="page__lead">Analyze it on your own computer with one command, then open the result here. Your browser reads the file itself, and nothing is sent anywhere.</p>
+      <label className={`drop${over ? ' is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+        <input type="file" accept=".json,application/json" aria-label="Choose a .studio.json file" onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ''; }} />
+        <span className="drop__title">{busy ? 'Reading it…' : 'Drop a .studio.json file here'}</span>
+        <span className="drop__hint">or click to pick one</span>
+      </label>
+      {error && <p className="notice notice--bad upload__problem" role="alert">{error}</p>}
 
-      <ol className="steps">
+      <h2>Making the file</h2>
+      <ol className="numbered">
         <li>
-          <strong>Analyze</strong> the app from a clone of the <a href={REPO_URL}>REA for Web repository</a> after{' '}
-          <code>npm install</code>. REA only reads the files; it never runs the app.
-          <pre className="code">npm run analyze -w rea-studio -- path/to/app.asar</pre>
-          This writes <code>app.studio.json</code> (for <code>Program.exe</code>, <code>Program.studio.json</code>). It reads:
-          <ul>
-            <li>Electron apps: an <code>.asar</code> or an extracted app folder, and .NET programs (<code>.exe</code>, <code>.dll</code>), with nothing else to install</li>
-            <li>native Windows programs, and Linux or single-architecture macOS programs on a Linux or macOS machine: set <code>GHIDRA_INSTALL_DIR</code> to Ghidra 12.2 (with a JDK 25)</li>
-            <li>Android apps (<code>.apk</code>): set <code>REA_JADX_MCP_JAR</code> to the jadx-headless-mcp 0.8.0 JAR</li>
-            <li>websites: pass an <code>https://</code> URL; it opens in a headless Chrome with a throwaway profile</li>
-          </ul>
-          See <code>docs/targets.md</code> and the <code>apps/cli</code> README for details.
+          Get the tool once. You need Git and Node.js, version 22.23 or 24.
+          <CopyLine text={`git clone ${REPO_URL}`} label="the download command" />
+          <CopyLine text="cd REA-For-Web && npm install" label="the install command" />
         </li>
         <li>
-          <strong>Open</strong> the <code>.studio.json</code> file:
+          Point it at an app. It only reads the file and never runs it.
+          <CopyLine text="npm run analyze -w rea-studio -- path/to/app.asar" label="the analyze command" />
         </li>
+        <li>It writes <span className="code">app.studio.json</span> in the same folder. Drop that on the mat above.</li>
       </ol>
 
-      <label
-        className={`dropzone ${dragging ? 'dropzone--over' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-      >
-        <input type="file" accept=".json,application/json" onChange={(e) => void open(e.target.files?.[0])} />
-        <span className="dropzone__title">{busy ? 'Reading…' : 'Drop a .studio.json file here'}</span>
-        <span className="muted">or click to choose one</span>
-      </label>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <SiteFooter />
-    </main>
-    </>
+      <h2>What it can read</h2>
+      <dl className="reads">
+        <div><dt>Electron and JavaScript apps</dt><dd>An <span className="code">.asar</span> file or an unpacked app folder. Nothing else to install.</dd></div>
+        <div><dt>.NET programs</dt><dd>An <span className="code">.exe</span> or <span className="code">.dll</span>. Nothing else to install.</dd></div>
+        <div><dt>Native programs</dt><dd>Windows, Linux or Mac. Needs <a href="https://ghidra-sre.org">Ghidra</a> 12.2 and JDK 25, with <span className="code">GHIDRA_INSTALL_DIR</span> set to Ghidra’s folder. Linux and Mac programs can’t be read on Windows.</dd></div>
+        <div><dt>Android apps</dt><dd>An <span className="code">.apk</span>. Needs JDK 17 or newer and jadx-headless-mcp 0.8.0, with <span className="code">REA_JADX_MCP_JAR</span> set to its JAR file.</dd></div>
+        <div><dt>Websites</dt><dd>An <span className="code">https://</span> address. It opens in a fresh, hidden Chrome, so the page does run there.</dd></div>
+      </dl>
+      <p>More in the <a href={`${REPO_URL}/blob/main/apps/cli/README.md`}>command’s own guide</a>.</p>
+    </Page>
   );
 }

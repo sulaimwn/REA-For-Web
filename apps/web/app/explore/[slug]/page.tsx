@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { Explorer } from '../../../components/Explorer';
+import { DemoExplorer } from '../../../components/explorer/DemoExplorer';
 import { loadDemos } from '../../../lib/demos';
-import { SITE_NAME, shareMetadata } from '../../../lib/site';
+import { readExampleFile } from '../../../lib/example-file';
+import type { Preview } from '../../../lib/preview';
+import { pageMetadata, SITE_NAME } from '../../../lib/site';
 
 type Params = { slug: string };
 
-// Only the demos known at build time exist; unknown slugs 404 without rendering on the server.
+// Only the examples known at build time exist; unknown slugs 404 without rendering on the server.
 export const dynamicParams = false;
 
 export function generateStaticParams(): Params[] {
@@ -16,13 +18,17 @@ export function generateStaticParams(): Params[] {
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params;
   const demo = loadDemos().find((d) => d.slug === slug);
-  const title = demo ? `${demo.title} · ${SITE_NAME}` : SITE_NAME;
-  return { title, ...shareMetadata(title) };
+  if (!demo) return {};
+  return pageMetadata({ title: `How ${demo.title} is put together | ${SITE_NAME}`, description: demo.summary.slice(0, 300), path: `/explore/${slug}` });
 }
 
 export default async function ExplorePage({ params }: { params: Promise<Params> }) {
   const { slug } = await params;
   const demo = loadDemos().find((d) => d.slug === slug);
   if (!demo) notFound();
-  return <Explorer key={demo.slug} demo={demo} />;
+  // Read while the page is built, never per visit.
+  const file = await readExampleFile(`${slug}.preview.json`);
+  if (!file) throw new Error(`No preview for ${slug}. Run npm run demo-data.`);
+  const preview = JSON.parse(file) as Preview;
+  return <DemoExplorer key={slug} demo={{ slug, title: demo.title, sample: demo.sample }} preview={preview} />;
 }
