@@ -109,7 +109,7 @@ for (const file of FIXTURES) {
     it('draws what’s around its busiest parts', () => {
       const busiest = [...parts.parts].sort((a, b) => (parts.outgoing.get(b.id)?.length ?? 0) + (parts.incoming.get(b.id)?.length ?? 0) - (parts.outgoing.get(a.id)?.length ?? 0) - (parts.incoming.get(a.id)?.length ?? 0));
       for (const part of [...busiest.slice(0, 5), ...busiest.slice(-2)]) {
-        const around = buildAround(parts, part);
+        const around = buildAround(ix, parts, part);
         checkMap(app, around.lanes, around.wires, `around ${part.name}`);
       }
     });

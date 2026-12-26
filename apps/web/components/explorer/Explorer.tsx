@@ -101,7 +101,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
 
   const part = view.part ? parts.partOf.get(view.part) ?? null : null;
   const aroundPart = view.around ? parts.partOf.get(view.around) ?? null : null;
-  const around = useMemo(() => (aroundPart ? buildAround(parts, aroundPart) : null), [aroundPart, parts]);
+  const around = useMemo(() => (aroundPart ? buildAround(ix, parts, aroundPart) : null), [aroundPart, ix, parts]);
   const lanes = around?.lanes ?? anatomy.lanes;
   const places = around?.places ?? anatomy.places;
   const drawn = useMemo(() => placesOf(lanes), [lanes]);

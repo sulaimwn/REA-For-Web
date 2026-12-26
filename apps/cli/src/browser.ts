@@ -56,6 +56,18 @@ function navigate(debuggerUrl: string, url: string): Promise<string | null> {
   });
 }
 
+/** Asks a Chrome to close, and waits until it has. */
+async function quit(endpoint: string): Promise<void> {
+  const answer = await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(3000) });
+  const { webSocketDebuggerUrl } = await answer.json() as { webSocketDebuggerUrl: string };
+  await new Promise<void>((resolve, reject) => {
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    const timer = setTimeout(() => reject(new Error('Chrome did not shut down.')), 20_000);
+    socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+    socket.onclose = () => { clearTimeout(timer); resolve(); };
+  });
+}
+
 /** Opens `url` in a headless Chrome and waits for the page to load and settle. */
 export async function openPage(chrome: string, url: string, settleMs = 3000): Promise<Browser> {
   const profile = await mkdtemp(join(tmpdir(), 'rea-studio-chrome-'));
@@ -66,13 +78,18 @@ export async function openPage(chrome: string, url: string, settleMs = 3000): Pr
   ], { stdio: 'ignore', windowsHide: true });
   let startupError: Error | undefined;
   let closed = false;
+  // Started by an administrator, Chrome on Windows starts itself again without those rights and ends the first
+  // process. That's better than keeping them, so from there on the second one is found and closed by its port.
+  let handedOver = false;
+  let endpoint: string | undefined;
   const exited = new Promise<void>((resolve) => {
     child.once('error', (error) => { startupError = error; closed = true; resolve(); });
-    child.once('close', () => { closed = true; resolve(); });
+    child.once('close', (code) => { if (code === 0) handedOver = true; else closed = true; resolve(); });
   });
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => closing ??= (async () => {
-    if (!closed) child.kill();
+    if (handedOver && endpoint) await quit(endpoint);
+    else if (!closed) child.kill();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([exited, new Promise<void>((_, reject) => {
@@ -90,8 +107,8 @@ export async function openPage(chrome: string, url: string, settleMs = 3000): Pr
       port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split(/\r?\n/u)[0] || undefined;
       if (!port) await pause(100);
     }
-    if (!port || !/^\d+$/u.test(port)) throw new Error('Chrome did not open a debugging port.');
-    const endpoint = `http://127.0.0.1:${port}`;
+    if (!port || !/^\d+$/u.test(port)) throw new Error(handedOver ? 'Chrome exited before opening its debugging port.' : 'Chrome did not open a debugging port.');
+    endpoint = `http://127.0.0.1:${port}`;
     let page: DevToolsTarget | undefined;
     for (let i = 0; i < 150 && !page; i++) {
       if (closed) throw new Error('Chrome exited before loading the page.');

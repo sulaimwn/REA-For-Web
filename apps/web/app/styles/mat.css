@@ -117,8 +117,8 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
   .label, .mat { border: 1px solid; }
   .mat .wire { stroke: CanvasText; }
   .mat .wire-end { fill: CanvasText; }
-  .mat .wire.is-lit { stroke: Highlight; stroke-width: 3; }
-  .mat .wire-end.is-lit { fill: Highlight; }
+  .mat .wire.is-lit, .mat.is-following .wire.is-lit { stroke: Highlight; stroke-width: 3; }
+  .mat .wire-end.is-lit, .mat.is-following .wire-end.is-lit { fill: Highlight; }
   .label__head.is-picked, .pin.is-picked { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .is-picked :is(.label__note, .pin__detail, .pin__name, .pin__way, .leads) { color: inherit !important; }
   .pin.is-lit, .label__head.is-lit { outline: 2px solid Highlight; outline-offset: -2px; }

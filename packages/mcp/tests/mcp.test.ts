@@ -49,7 +49,7 @@ describe('REA for Web MCP server', () => {
     assert.equal(list.projects[0]?.nodes, tiny.nodes.length);
 
     const overview = textOf(await client.callTool({ name: 'project_overview', arguments: { project: 'tiny-electron' } }));
-    assert.match(overview, /^tiny-electron .* is a desktop app built with Electron/);
+    assert.match(overview, /^tiny-electron .* is a desktop app\.[^]*It’s made with Electron/u);
     assert.match(overview, /PATHS THROUGH THE APP/);
     assert.match(overview, /"coverage":"complete"/);
 

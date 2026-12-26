@@ -46,7 +46,7 @@
 .panel__shut { display: none; margin-left: auto; }
 .panel__body { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 40px; overscroll-behavior: contain; }
 /* Ask's question box stays at the bottom, over whatever scrolls under it */
-.panel__body:has(.ask:not([hidden] *)) { scroll-padding-bottom: 150px; }
+.panel__body:has(.ask:not([hidden] *)) { scroll-padding-bottom: 168px; }
 .panel__body [data-focus]:focus { outline: none; }
 .panel__body [data-focus]:focus-visible { width: fit-content; max-width: 100%; outline: 2px solid var(--link); outline-offset: 3px; }
 .panel__title { font-size: 22px; margin-bottom: 12px; }
@@ -277,6 +277,7 @@ summary { cursor: pointer; }
   .finder__list li[aria-selected='true'], .tabs__tab[aria-selected='true']::after, .follow__item.is-open .steps__item::before, .steps__item.is-here::before { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .finder__list li[aria-selected='true'] * { color: HighlightText; }
   .table tr.is-picked, .tree__file.is-picked { outline: 2px solid Highlight; }
+  .follow__name::before { display: none; }
 }
 @media print {
   .bar__tools, .tabs, .dock, .panel__tabs, .part__actions, .ask__form { display: none !important; }
