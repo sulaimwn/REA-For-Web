@@ -157,6 +157,14 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     window.scrollTo(0, 0);
     picker.current?.focus({ preventScroll: true });
   }, [shown]);
+  // The page turns into another one when the reading starts, and back when it ends without a map.
+  const first = useRef<HTMLHeadingElement>(null);
+  const wasReading = useRef(false);
+  const isReading = reading !== null;
+  useEffect(() => {
+    if (isReading !== wasReading.current && !shown) (isReading ? first.current : picker.current)?.focus({ preventScroll: true });
+    wasReading.current = isReading;
+  }, [isReading, shown]);
   // What was pressed is gone once the sending starts, and again when it ends without a map.
   const wasSending = useRef(false);
   useEffect(() => {
@@ -176,9 +184,9 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
   if (shown) {
     const { project, note, app } = shown;
     return (
-      <ProjectBoundary again="Open another file" onReset={close}>
+      <ProjectBoundary again={app ? 'Map another app' : 'Open another file'} isOurs={app !== null} onReset={close}>
         <Suspense fallback={null}>
-          <Explorer address="private" project={project} title={shown.title} note={note}
+          <Explorer address="private" project={project} title={shown.title} note={note} hearsay={shown.hearsay}
             more={app && api !== null && (project.target.appKind === 'electron' || project.target.appKind === 'javascript') && (
               <div className="about__more">
                 <p>Your browser made this map by itself. <a href={REA_REPO_URL}>REA</a> takes a few minutes and goes further: it also reads the packages inside, and how every file loads the others.</p>
@@ -195,7 +203,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
   }
   if (reading) return (
     <Page here={here}>
-      <h1>Reading your app</h1>
+      <h1 ref={first} tabIndex={-1}>Reading your app</h1>
       <p className="upload__name code">{reading.name}</p>
       <p className="page__lead" role="status">Your browser is reading it, right here. Nothing is uploaded.</p>
       <progress className="meter" {...(reading.share === null ? {} : { value: reading.share })} max={1} aria-label="Code read" />

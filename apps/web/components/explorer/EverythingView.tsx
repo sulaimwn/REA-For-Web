@@ -1,4 +1,4 @@
-import { isUnlikelyEndpoint, ownerWords, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
+import { isUnlikelyEndpoint, ownerWords, type Lane, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { findParts, indexParts, listable } from '../../lib/find';
 import { Name } from '../Name';
@@ -8,9 +8,9 @@ import { Shape } from '../Shape';
 const PAGE = 60;
 
 /** Every part REA found, searchable. Nothing is left out: packages and unlikely addresses are a tick away. */
-export function EverythingView({ ix, parts, picked, onPart }: { ix: ProjectIndex; parts: PartIndex; picked: string | null; onPart: (id: string) => void }) {
+export function EverythingView({ ix, parts, lanes, picked, onPart }: { ix: ProjectIndex; parts: PartIndex; lanes: readonly Lane[]; picked: string | null; onPart: (id: string) => void }) {
   const all = useMemo(() => listable(parts), [parts]);
-  const index = useMemo(() => indexParts(all, ix), [all, ix]);
+  const index = useMemo(() => indexParts(all, ix, lanes), [all, ix, lanes]);
   const [query, setQuery] = useState('');
   const [type, setType] = useState('');
   const [others, setOthers] = useState(false);

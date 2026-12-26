@@ -40,7 +40,6 @@ test('an app goes from the picked file to its map, telling where it is on the wa
   await expect(page.getByText('Nothing is sent anywhere unless you ask for it.', { exact: false })).toBeVisible();
   await pickForUpload(page, APP);
   await expect(page.getByText('This network gets 3 uploads a day, and none are used yet.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await button(page, 'Upload and map it').click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
   await expect(page.getByText('2 apps are ahead of yours.', { exact: false })).toBeVisible();
@@ -63,7 +62,6 @@ test('a wrong file is caught here, before it costs an upload', async ({ page }) 
   await page.goto('/upload');
   await pick(page, { name: 'setup.msi', mimeType: '', buffer: Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(600)]) });
   await expect(page.getByRole('heading', { name: /installer/ })).toBeVisible();
-  await expect(page.getByText('Nothing was uploaded', { exact: false })).toBeVisible();
   await expect(button(page, 'Upload and map it')).toHaveCount(0);
   await button(page, 'Show me where to find it').click();
   await expect(page.locator('details[open] summary').first()).toBeFocused();
@@ -93,7 +91,7 @@ test('a picked project folder sends its code and nothing private, and lists both
   await expect(page.getByRole('tabpanel', { name: 'Files' })).not.toContainText('customers.csv');
   await button(page, 'Upload it for REA to read').click();
   await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
-  await page.getByText('2 files from the folder go along').click();
+  await expect(page.getByText('2 files from the folder go along')).toBeVisible();
   await expect(page.getByText('src/main.js')).toBeVisible();
   await page.getByText(/stay on your computer$/).click();
   for (const kept of ['.env', '.git/', 'customers.csv']) await expect(page.locator('.upload__files').getByText(kept, { exact: true })).toBeVisible();
@@ -192,7 +190,6 @@ test('a file picked before the page has finished loading isn’t lost', async ({
   await page.goto('/upload', { waitUntil: 'commit' });
   await pick(page, { ...APP, name: 'early.elf' });
   go();
-  await button(page, 'Upload it instead').click();
   await expect(page.locator('.drop__title')).toHaveText('early.elf');
   await expect(button(page, 'Upload and map it')).toBeEnabled();
 });

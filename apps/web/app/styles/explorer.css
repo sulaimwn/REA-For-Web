@@ -163,6 +163,7 @@ summary { cursor: pointer; }
 .tree .tree { margin: 0 0 6px 7px; padding-left: 13px; border-left: 1px solid var(--line); }
 .tree summary { padding: 3px 0; overflow-wrap: anywhere; }
 .tree__file { padding: 3px 6px; margin-left: -6px; border: 0; border-radius: 3px; background: none; text-align: left; overflow-wrap: anywhere; }
+.tree__plain { padding: 3px 0; color: var(--ink-3); overflow-wrap: anywhere; }
 .tree__file:not(.is-picked):hover { background: var(--wash); color: var(--link); }
 .limits { max-width: 820px; }
 .limits > p { margin-top: 10px; }

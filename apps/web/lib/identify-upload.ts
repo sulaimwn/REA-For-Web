@@ -487,12 +487,15 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
   if ((await manifestOf(root)) !== null) return packFolder(root, `${root.name}.asar`);
   const phone = (await listFolder(root)).filter((e) => e.isFile && ANDROID.test(e.name)).sort(newestFirst);
   if (phone.length) { const files = await Promise.all(phone.slice(0, 40).map(openFile)); return files.length === 1 ? { file: files[0]!, missing: [], prepared: false } : files; }
-  let level = [root];
+  /** Many keep every release in a folder that's named after it. */
+  const released = (path: string) => /\d+(?:\.\d+)+(?!.*\d\.\d)/u.exec(path)?.[0].split('.').map(Number) ?? [];
+  let level = [{ dir: root, path: '' }];
   for (let depth = 0; depth <= maxDepth && level.length; depth++) {
-    const next: FileSystemDirectoryEntry[] = [];
+    const next: typeof level = [];
     /** Every app on this level, with the release it says it is and when it was last changed. */
     const apps: { version: number[]; changed: number; take: () => Promise<Found> }[] = [];
-    for (const dir of level) {
+    for (const { dir, path } of level) {
+      const said = (manifest: string) => { const v = versionIn(manifest); return v.length ? v : released(path); };
       const entries = (await listFolder(dir)).sort(newestFirst);
       const named = (pattern: RegExp, folder: boolean) => entries.find((e) => e.isDirectory === folder && pattern.test(e.name));
       const asar = named(/^app\.asar$/iu, false);
@@ -502,13 +505,13 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
         const split = named(/^app-(?:x64|arm64)\.asar$/iu, false);
         const chosen = file.size < 64 * 1024 && split ? await openFile(split) : file;
         const outside = entries.find((e) => e.isDirectory && e.name.toLowerCase() === `${chosen.name.toLowerCase()}.unpacked`);
-        apps.push({ version: versionIn(await asarText(chosen, 'package.json')), changed: chosen.lastModified, take: async () => (outside ? mergeUnpacked(chosen, outside as FileSystemDirectoryEntry) : { file: chosen, missing: [] }) });
+        apps.push({ version: said(await asarText(chosen, 'package.json')), changed: chosen.lastModified, take: async () => (outside ? mergeUnpacked(chosen, outside as FileSystemDirectoryEntry) : { file: chosen, missing: [] }) });
         continue;
       }
       const folder = /^resources$/iu.test(dir.name) ? (named(/^app$/iu, true) as FileSystemDirectoryEntry | undefined) : undefined;
       const manifest = folder ? await manifestOf(folder) : null;
-      if (folder && manifest !== null) { apps.push({ version: versionIn(manifest), changed: 0, take: () => packFolder(folder, `${root.name}.asar`) }); continue; }
-      next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]));
+      if (folder && manifest !== null) { apps.push({ version: said(manifest), changed: 0, take: () => packFolder(folder, `${root.name}.asar`) }); continue; }
+      next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]).map((d) => ({ dir: d, path: `${path}/${d.name}` })));
     }
     const newest = apps.map((app, i) => ({ app, i })).sort((a, b) => compareVersions(b.app.version, a.app.version) || b.app.changed - a.app.changed || a.i - b.i)[0]?.app;
     if (newest) {

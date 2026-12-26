@@ -35,6 +35,7 @@ function read(bytes: Uint8Array): Image | null {
     else if (kind === 2) dynamic = { at: h.at, size: h.size };
     else if (kind === 0x6474e550) unwinding = h.from;
   }
+  if (loads.some((l) => l.at + l.size > bytes.length)) return null; // cut short
   // A program that's put anywhere starts counting at 0. Its first page is moved up, so that no address is 0.
   const base = loads.length && Math.min(...loads.map((l) => l.from)) === 0 ? 0x100000 : 0;
   const fileAt = (address: number): number | null => { for (const l of loads) if (address >= l.from && address < l.from + l.size) return address - l.from + l.at; return null; };

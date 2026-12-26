@@ -34,6 +34,7 @@ function read(bytes: Uint8Array): Image | null {
     switch (command & 0x7fffffff) {
       case 0x19: { // a segment, with its sections
         const [from, fileAt] = [u64(at + 24), u64(at + 40)];
+        if (fileAt + u64(at + 48) > bytes.length) return null; // cut short
         const name = cstring(bytes.subarray(at + 8, at + 24), 0);
         if (name === '__TEXT') base = from;
         segments.push({ from, at: fileAt });

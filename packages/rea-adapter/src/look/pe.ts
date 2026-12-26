@@ -63,6 +63,9 @@ export class Pe {
     }
   }
 
+  /** Some of it is missing: a download that stopped, or a copy of a file that was still being written. */
+  get isCut(): boolean { return this.sections.some((s) => s.rawSize > 0 && s.raw + s.rawSize > this.bytes.length + 0x1000); }
+
   /** Where an address inside the image is in the file. Null for memory that's empty at the start, and for no memory at all. */
   at(rva: number): number | null {
     for (const s of this.sections) if (rva >= s.rva && rva < s.rva + s.rawSize) return rva - s.rva + s.raw;

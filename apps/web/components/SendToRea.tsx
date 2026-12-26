@@ -184,9 +184,9 @@ function PackedList({ packed: { sent, kept } }: { packed: { sent: string[]; kept
   return (
     <>
       <p>This is an app’s folder, so its code is put together into one file here and sent as that.</p>
-      <details><summary>{files(sent.length)} from the folder {sent.length === 1 ? 'goes' : 'go'} along</summary><List names={sent} /></details>
+      <details open><summary>{files(sent.length)} from the folder {sent.length === 1 ? 'goes' : 'go'} along</summary><List names={sent} /></details>
       {kept.length > 0 && <details><summary>{files(kept.length)} or {kept.length === 1 ? 'folder stays' : 'folders stay'} on your computer</summary><p className="small">Hidden files, settings, keys, data, pictures and the project’s own tools aren’t sent.</p><List names={kept} /></details>}
-      <p className="small muted">Anything in the first list that you’d rather keep? Take it out of the folder and pick that again.</p>
+      <p className="small muted">A key that’s written in a script goes along with it. Anything in the first list that you’d rather keep? Take it out of the folder and pick that again.</p>
     </>
   );
 }

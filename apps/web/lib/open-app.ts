@@ -15,6 +15,8 @@ export interface Opened {
   note: string;
   /** The app this browser made the map from, for REA to read next. */
   app: Found | null;
+  /** A finished map without its app: what it says of itself can't be checked. */
+  hearsay: boolean;
 }
 /** An app that was looked at. `stuck`: it was read too, and why there's no map of it. */
 export interface Picked { app: Found; what: Identified; deeper: boolean; stuck?: Stuck }
@@ -39,7 +41,7 @@ export async function openMap({ folder, files, found }: InHand, how: How): Promi
   const [project, note] = app ? [await readHere({ app, project: read }, how), opened]
     : [read, read.excerpts?.length ? `${opened}. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there` : opened];
   await prepareAnatomy(project.target.appKind);
-  return { project, title: titleOf(project), note, app: null };
+  return { project, title: titleOf(project), note, app: null, hearsay: !app };
 }
 
 /** What was picked, looked at from the outside: which app it is, or why it isn't one. */
@@ -63,7 +65,7 @@ export async function mapOf({ app }: Picked, how: How): Promise<Opened> {
   const project = await readHere({ app: app.file, folder: app.packed !== undefined }, how);
   await prepareAnatomy(project.target.appKind);
   const lost = app.missing.length;
-  return { project, title: titleOf(project), app, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
+  return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
 }
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */

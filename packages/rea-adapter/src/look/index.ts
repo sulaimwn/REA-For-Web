@@ -29,7 +29,7 @@ export async function whyUnread(source: Source): Promise<Unread> {
   if (head[0] === 0x4d && head[1] === 0x5a) {
     const { Pe } = await import('./pe.js');
     const pe = Pe.open(bytes);
-    if (!pe || pe.sections.some((s) => s.raw + s.rawSize > bytes.length + 0x1000)) return 'damaged';
+    if (!pe || pe.isCut) return 'damaged';
     // Pictures and texts for other programs come in files like this one too, and those say nothing about a processor.
     if (pe.directories[14]?.rva || !pe.sections.some((s) => s.runs && s.rawSize > 0)) return 'no-code';
     return pe.machine === 0x8664 || pe.machine === 0x14c || pe.machine === 0xaa64 ? 'no-code' : 'processor';
@@ -56,7 +56,8 @@ export async function lookAtProgram(bytes: Uint8Array, app: LookedAt): Promise<S
   if (bytes[0] === 0x4d && bytes[1] === 0x5a) {
     const { Pe } = await import('./pe.js');
     const pe = Pe.open(bytes);
-    if (!pe) return null;
+    // Half a program would give half a map, and nobody could tell.
+    if (!pe || pe.isCut) return null;
     if (pe.directories[14]?.rva) { const { lookAtDotnet } = await import('./dotnet.js'); return lookAtDotnet(bytes, app); }
     const [{ peImage }, { mapOfImage }] = await Promise.all([import('./pe-image.js'), import('./native.js')]);
     return mapOfImage(peImage(pe), bytes, app);

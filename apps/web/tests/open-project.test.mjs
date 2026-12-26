@@ -6,7 +6,7 @@ import { buildAnatomy, prepareAnatomy } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { parseStudioProject, ProjectFileError, readProjectFile } from '../lib/open-project.ts';
 import { readApp } from '../lib/read-app.ts';
-import { asar } from './apps.ts';
+import { asar, elf } from './apps.ts';
 
 const raw = (file) => JSON.parse(readFileSync(new URL(`../../../fixtures/samples/${file}`, import.meta.url), 'utf8'));
 const project = (file) => toStudioProject(raw(file), { reaVersion: /rea-([\d.]+)\.json/u.exec(file)[1] });
@@ -147,8 +147,16 @@ describe('a map made in the browser alone', () => {
     }
   });
   it('says what’s wrong with an app that can’t be read', async () => {
-    assert.deepEqual(await readApp({ app: new File(['nonsense'], 'app.asar') }, () => {}), { problem: 'other-kind' });
-    assert.deepEqual(await readApp({ app: new File([new Uint8Array([4, 0, 0, 0, 9, 9, 9, 9])], 'app.asar') }, () => {}), { problem: 'unreadable' });
+    const why = async (bytes, name = 'program') => (await readApp({ app: new File([bytes], name) }, () => {})).problem;
+    assert.equal(await why('nonsense'), 'damaged');
+    assert.equal(await why(new Uint8Array([4, 0, 0, 0, 9, 9, 9, 9])), 'damaged');
+    const program = readFileSync(new URL('../../../fixtures/sample-apps/tiny-native/tiny-notes.exe', import.meta.url));
+    assert.equal(await why(program.subarray(0, program.length * 0.55)), 'damaged', 'cut short');
+    const changed = (change) => { const b = Buffer.from(program); change(b, b.readUInt32LE(0x3c)); return b; };
+    assert.equal(await why(changed((b, pe) => b.writeUInt16LE(0x1c4, pe + 4))), 'processor', 'for 32-bit ARM');
+    // Without a part that runs, such as a file of pictures for other programs.
+    assert.equal(await why(changed((b, pe) => { const [n, at] = [b.readUInt16LE(pe + 6), pe + 24 + b.readUInt16LE(pe + 20)]; for (let i = 0; i < n; i++) b.writeUInt32LE(0x40000040, at + i * 40 + 36); })), 'no-code');
+    assert.equal(await why(elf()), 'processor', 'an ELF program for no processor at all');
     assert.deepEqual(await readApp({ app: app({ 'package.json': '{}', 'a.txt': 'x' }) }, () => {}), { problem: 'no-code' });
   });
 });
