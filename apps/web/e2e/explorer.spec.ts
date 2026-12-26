@@ -54,6 +54,11 @@ test('following a message numbers its steps and says how sure each one is', asyn
   await expect(steps.nth(0)).toContainText('renderer.js calls notesApi.save()');
   await expect(steps.nth(1)).toContainText('src/preload.js:4');
   await expect(steps.nth(2)).toContainText('src/main/main.js:17');
+  // Each step has the app's own line of code, and the function around it is one press away.
+  await expect(steps.nth(3).locator('.source')).toContainText('fs.writeFileSync(file(), JSON.stringify(notes));');
+  await expect(steps.nth(3).locator('.source')).not.toContainText('function saveNote');
+  await button(steps.nth(3), 'Show more code').click();
+  await expect(steps.nth(3).locator('.source')).toContainText('function saveNote(note) {');
   await expect(page.locator('.hop')).toHaveCount(await steps.count());
   await button(page, 'Stop').click();
   await expect(page.locator('.hop')).toHaveCount(0);
@@ -151,6 +156,20 @@ test('the file REA’s own command writes opens as a map, without leaving the br
   await ready(page);
   await expect(page.getByRole('heading', { level: 1, name: 'tiny-electron' })).toBeVisible();
   await expect(button(page, 'notesApi.save()')).toBeVisible();
+  await button(page, 'notesApi.save()').click();
+  await expect(page.locator('.source')).toHaveCount(0);
+
+  // With the app beside it, the map can show its code.
+  await button(page, 'Open another').click();
+  const map = { name: 'my-app.rea.json', mimeType: 'application/json', buffer: Buffer.from(result) };
+  const app = { name: 'app.asar', mimeType: 'application/octet-stream', buffer: readFileSync('../../fixtures/sample-apps/tiny-electron.asar') };
+  await page.getByLabel('Choose a map file').setInputFiles([app, map]);
+  await ready(page);
+  await button(page, 'notesApi.save()').click();
+  await expect(details(page).locator('.source').last()).toContainText('fs.writeFileSync(file(), JSON.stringify(notes));');
+  await button(page, 'Open another').click();
+  await page.getByLabel('Choose a map file').setInputFiles([app]);
+  await expect(page.getByRole('alert').filter({ hasText: 'app.asar is the app itself. Make its map first' })).toBeVisible();
   expect(sent).toEqual([]);
 });
 
@@ -211,6 +230,7 @@ test('the front page’s map follows what you pick, and its examples lead to map
   await button(page, 'Quit the app').click();
   await expect(button(page, 'Quit the app')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.hero-map__steps')).toContainText('app:quit');
+  await expect(page.locator('.hero-map__steps .source').last()).toContainText("ipcMain.on('app:quit', () => app.quit());");
   await page.getByRole('link', { name: /^GitHub Desktop/ }).click();
   await expect(page).toHaveURL(/\/explore\/github-desktop$/);
   await ready(page);

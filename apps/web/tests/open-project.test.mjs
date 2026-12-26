@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { buildAnatomy, prepareAnatomy } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
-import { parseStudioProject, ProjectFileError, readProjectFile } from '../lib/open-project.ts';
+import { addCode, parseStudioProject, ProjectFileError, readProjectFile } from '../lib/open-project.ts';
 
 const raw = (file) => JSON.parse(readFileSync(new URL(`../../../fixtures/samples/${file}`, import.meta.url), 'utf8'));
 const project = (file) => toStudioProject(raw(file), { reaVersion: /rea-([\d.]+)\.json/u.exec(file)[1] });
@@ -93,4 +93,27 @@ it('never lets a damaged file break the page', async () => {
     }
     assert.ok(drawn > 100, `${file}: ${drawn} drawn`);
   }
+});
+
+describe('the app’s own code', () => {
+  const bytes = readFileSync(new URL('../../../fixtures/sample-apps/tiny-electron.asar', import.meta.url));
+
+  it('can be added from the app the map was made from', async () => {
+    const withCode = await addCode(tiny, new File([bytes], 'app.asar'));
+    const saves = withCode.excerpts.find((e) => e.file === 'src/main/notes-store.js' && e.text.includes('writeFileSync'));
+    assert.match(saves.text, /function saveNote\(note\) \{/u);
+    assert.equal(open(withCode).excerpts.length, withCode.excerpts.length, 'and is kept when the map is saved and opened again');
+  });
+  it('isn’t taken from any other file', async () => {
+    const other = Buffer.from(bytes);
+    other[other.length - 2] ^= 1;
+    await assert.rejects(addCode(tiny, new File([other], 'app.asar')), (e) => e instanceof ProjectFileError && /wasn’t made from this app\.asar/u.test(e.message));
+  });
+  it('is left out when it’s damaged, and the map still opens', () => {
+    for (const excerpts of ['x', [1], [{ file: 'a.js', line: '1', column: 0, text: 'a' }], [{ file: 'a.js', line: 1, column: 0 }]]) {
+      const opened = open({ ...tiny, excerpts });
+      assert.equal(opened.excerpts, undefined);
+      assert.equal(opened.nodes.length, tiny.nodes.length);
+    }
+  });
 });

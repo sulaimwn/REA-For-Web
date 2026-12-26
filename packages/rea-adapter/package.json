@@ -16,6 +16,14 @@
       "types": "./dist/file.d.ts",
       "import": "./dist/file.js"
     },
+    "./excerpts": {
+      "types": "./dist/excerpts.d.ts",
+      "import": "./dist/excerpts.js"
+    },
+    "./app-files": {
+      "types": "./dist/app-files.d.ts",
+      "import": "./dist/app-files.js"
+    },
     "./native-session": {
       "types": "./dist/native-session.d.ts",
       "import": "./dist/native-session.js"

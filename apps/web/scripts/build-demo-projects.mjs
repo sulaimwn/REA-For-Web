@@ -2,18 +2,27 @@
 // that lets its page draw the map before the project loads, and a manifest with a thumbnail and summary for each.
 // Output: apps/web/public/projects/ (gitignored; rebuilt before dev, build and typecheck).
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { buildAnatomy, plainText, prepareAnatomy } from '@rea-studio/anatomy';
+import { fileURLToPath } from 'node:url';
+import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
 import { recoverDroppedRelationships, toStudioProject } from '@rea-studio/rea-adapter';
+import { openApp } from '@rea-studio/rea-adapter/app-files';
+import { withExcerpts } from '@rea-studio/rea-adapter/excerpts';
 import { thumbOf } from '../lib/preview.ts';
 
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
 const out = new URL('../public/projects/', import.meta.url);
 
-/** In the order the site lists them: well-known apps first, then our own small ones with answer keys. */
+/** The app the landing page follows a message through. */
+const ON_LANDING = 'tiny-electron';
+
+/**
+ * In the order the site lists them: well-known apps first, then our own small ones with answer keys.
+ * `app`: the app itself, where it's in this repository, so its map can show its code.
+ */
 const DEMOS = [
   {
     slug: 'github-desktop', title: 'GitHub Desktop', file: 'github-desktop-3.6.5.trimmed.rea-6.4.0.json',
-    blurb: 'A Git client. It ships 11 compiled add-ons, from password storage to the Windows registry, and its page uses Node.js directly.',
+    blurb: 'A Git client. It ships 10 compiled add-ons, from password storage to the Windows registry, and its page uses Node.js directly.',
     // REA drops links when a whole big app shares one result budget. These two files were also analyzed alone,
     // as the upload worker does, so their links can be put back (T008).
     isolated: [
@@ -44,7 +53,7 @@ const DEMOS = [
     slug: 'jq-macos', title: 'jq for macOS', file: 'jq-1.8.2-macos.rea-6.4.0.json', targetName: 'jq',
     blurb: 'The same release built for the Mac: 1,537 functions, and the system calls they lean on.',
   },
-  { slug: 'tiny-electron', title: 'Tiny Notes for Electron', file: 'tiny-electron.asar.rea-7.2.0.json', blurb: 'Seven files we wrote ourselves, so every line on its map can be checked.' },
+  { slug: 'tiny-electron', title: 'Tiny Notes for Electron', file: 'tiny-electron.asar.rea-7.2.0.json', app: 'tiny-electron.asar', blurb: 'Seven files we wrote ourselves, so every line on its map can be checked.' },
   { slug: 'tiny-android', title: 'Tiny Notes for Android', file: 'tiny-android.rea-7.2.0.json', blurb: 'A screen, a service, a receiver and a provider, with a web page inside.' },
   { slug: 'tiny-dotnet', title: 'Tiny Notes for .NET', file: 'tiny-dotnet.rea-7.2.0.json', blurb: 'A small C# program with three calls into native code.' },
   { slug: 'tiny-native', title: 'Tiny Notes for Windows', file: 'tiny-native.rea-7.2.0.json', blurb: 'A small C program: a file, a registry key and a web address.' },
@@ -66,6 +75,12 @@ const load = (file, extra = {}) => {
 };
 
 const PREVIEW_ROWS = 8;
+/** The project with the code behind it, read from the same file REA read. */
+async function withCode(project, app) {
+  const files = await openApp(fileURLToPath(new URL(`../../../fixtures/sample-apps/${app}`, import.meta.url)));
+  try { return await withExcerpts(project, files); } finally { await files.close(); }
+}
+
 /** The map without its long tails: folded cards keep their heading, the rest their first rows. */
 function previewLanes(lanes) {
   return lanes.map((lane) => ({ ...lane, cards: lane.cards.map((card) => {
@@ -77,9 +92,10 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, blurb, note, targetName, isolated = [] } of DEMOS) {
+for (const { slug, title, file, blurb, note, targetName, app, isolated = [] } of DEMOS) {
   const { raw, project: whole } = load(file, targetName ? { targetName } : {});
-  const project = isolated.length ? recoverDroppedRelationships(whole, isolated.map((run) => ({ path: run.path, project: load(run.file).project }))).project : whole;
+  const joined = isolated.length ? recoverDroppedRelationships(whole, isolated.map((run) => ({ path: run.path, project: load(run.file).project }))).project : whole;
+  const project = app ? await withCode(joined, app) : joined;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
   await prepareAnatomy(project.target.appKind);
@@ -91,7 +107,9 @@ for (const { slug, title, file, blurb, note, targetName, isolated = [] } of DEMO
   const end = (id) => (drawn.has(id) || !cardOf.has(id) ? id : `more:${cardOf.get(id)}`);
   const wires = [...new Map(anatomy.wires.map((w) => ({ ...w, from: end(w.from), to: end(w.to) })).filter((w) => w.from !== w.to)
     .map((w) => [`${w.from}|${w.to}`, { ...w, id: `${w.from}|${w.to}`, through: w.through.filter((id) => drawn.has(id)) }])).values()];
-  const preview = { appKind: anatomy.appKind, title, version: project.target.version, lanes, wires, paths: anatomy.paths.slice(0, 8), summary: anatomy.summary };
+  const code = codeIn(project);
+  const paths = slug !== ON_LANDING ? [] : anatomy.paths.map((p) => ({ ...p, steps: p.steps.map(({ range, ...step }) => ({ ...step, ...(code(range) ? { code: code(range, { lines: 1 }) } : {}) })) }));
+  const preview = { appKind: anatomy.appKind, title, version: project.target.version, lanes, wires, paths, summary: anatomy.summary };
   writeFileSync(new URL(`${slug}.preview.json`, out), JSON.stringify(preview));
 
   const trim = raw._fixture_trim?.graph;

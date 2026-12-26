@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
+import { withAppCode } from '@rea-studio/rea-adapter/app-files';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
@@ -362,6 +363,7 @@ async function main() {
         project = r.project;
         if (r.recovered + r.failed > 0) recovery = r;
       }
+      project = await withAppCode(project, opts.target);
     }
     await destination.writeFile(JSON.stringify(project));
     complete = true;

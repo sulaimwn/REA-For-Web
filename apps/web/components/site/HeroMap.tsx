@@ -1,9 +1,9 @@
 'use client';
 
-import type { Path } from '@rea-studio/anatomy';
 import { useEffect, useState } from 'react';
 import type { Preview } from '../../lib/preview';
 import { Mat } from '../Mat';
+import { Code } from '../explorer/Code';
 import { Words } from '../explorer/Words';
 
 /** What each path in the sample app is, in the words of someone using it. */
@@ -18,7 +18,7 @@ export function HeroMap({ preview }: { preview: Preview }) {
     const t = setTimeout(() => setOn((now) => now ?? paths[0]?.id ?? null), 700);
     return () => clearTimeout(t);
   }, [paths]);
-  const path: Path | undefined = paths.find((p) => p.id === on);
+  const path = paths.find((p) => p.id === on);
   return (
     <div className="hero-map">
       <div className="hero-map__bar">
@@ -30,7 +30,7 @@ export function HeroMap({ preview }: { preview: Preview }) {
       <Mat name="Map of a small notes app" lanes={preview.lanes} wires={preview.wires} paths={paths} following={path ?? null} />
       <ol className="hero-map__steps" aria-live="polite">
         {(path ?? paths[0])?.steps.map((s, i) => (
-          <li key={i}><Words text={s.text} />{s.where && <span className="code hero-map__where">{s.where}</span>}</li>
+          <li key={i}><Words text={s.text} />{s.code && <Code code={s.code} />}{s.where && <span className="code hero-map__where">{s.where}</span>}</li>
         ))}
       </ol>
     </div>

@@ -1,0 +1,50 @@
+// Looking up the app's own code behind a place.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { CodeExcerpt } from '@rea-studio/schema';
+import { codeIn, codeText, type SourceRange } from '../src/index.js';
+
+const at = (file: string, line: number, column: number, endLine: number, endColumn: number): SourceRange => ({ kind: 'source-range', file, start: { line, column }, end: { line: endLine, column: endColumn } });
+const excerpt = (file: string, line: number, text: string, rest: Partial<CodeExcerpt> = {}): CodeExcerpt => ({ file, line, column: 0, text, ...rest });
+
+const SAVE = ['function saveNote(note) {', '  const notes = listNotes();', '  notes.push(note);', '  fs.writeFileSync(file(), JSON.stringify(notes));', '  return notes.length;', '}'].join('\n');
+
+describe('code behind a place', () => {
+  const find = codeIn({ excerpts: [excerpt('store.js', 15, SAVE), excerpt('store.js', 40, 'last();')] });
+
+  it('marks the place in its line, without the indentation', () => {
+    assert.deepEqual(find(at('store.js', 18, 2, 18, 18)), {
+      file: 'store.js', line: 18, cut: false, lines: [{ number: 18, before: '', hit: 'fs.writeFileSync', after: '(file(), JSON.stringify(notes));' }],
+    });
+  });
+
+  it('shows the lines around it when asked, with the indentation they share removed', () => {
+    const wide = find(at('store.js', 18, 2, 18, 18), { around: 1 })!;
+    assert.deepEqual(wide.lines.map((l) => l.number), [17, 18, 19]);
+    assert.deepEqual(wide.lines.map((l) => l.hit), ['', 'fs.writeFileSync', '']);
+    assert.equal(codeText(wide), 'notes.push(note);\nfs.writeFileSync(file(), JSON.stringify(notes));\nreturn notes.length;');
+    assert.equal(codeText(find(at('store.js', 15, 0, 20, 1), { lines: 2 })!), 'function saveNote(note) {\n  const notes = listNotes();');
+  });
+
+  it('says when a place goes on past what is shown', () => {
+    const whole = at('store.js', 15, 0, 20, 1);
+    assert.equal(find(whole, { lines: 3 })!.cut, true);
+    assert.equal(find(whole, { lines: 6 })!.cut, false);
+    assert.deepEqual(find(whole, { lines: 6 })!.lines.map((l) => l.hit), SAVE.split('\n'));
+    assert.equal(find(at('store.js', 40, 0, 99, 0))!.cut, true, 'and when the rest wasn’t kept');
+  });
+
+  it('shows a stretch of a line that’s too long, with dots where it’s cut', () => {
+    const min = codeIn({ excerpts: [excerpt('main.js', 2, 'x=1;ipcMain.handle("save",s);y=2', { column: 5_000, cut: true })] });
+    assert.deepEqual(min(at('main.js', 2, 5_004, 2, 5_028)), {
+      file: 'main.js', line: 2, cut: false, lines: [{ number: null, before: '…x=1;', hit: 'ipcMain.handle("save",s)', after: ';y=2…' }],
+    });
+    assert.equal(min(at('main.js', 2, 4_000, 2, 4_010)), null, 'nothing for a place outside it');
+  });
+
+  it('has nothing for places that weren’t kept, and never throws', () => {
+    for (const range of [null, undefined, at('store.js', 1, 0, 1, 5), at('store.js', 21, 0, 21, 5), at('other.js', 15, 0, 15, 5), at('store.js', 18, 900, 18, 901), at('store.js', -1, -1, -1, -1)]) assert.equal(find(range), null);
+    assert.equal(codeIn({})(at('store.js', 15, 0, 15, 5)), null);
+    assert.ok(find(at('store.js', 18, 2, 17, 0)), 'an end before its start still shows the line');
+  });
+});

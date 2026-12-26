@@ -50,7 +50,8 @@ const SHAPES: Record<StudioNode['kind'], Record<string, (v: unknown) => boolean>
   'analysis-gap': { path: text, operation: text, failure },
 };
 
-const location = (v: unknown) => v === null || (object(v) && text(v['file']) && (v['kind'] !== 'source-range' || (object(v['start']) && number(v['start']['line']))));
+const point = (v: unknown) => object(v) && number(v['line']) && number(v['column']);
+const location = (v: unknown) => v === null || (object(v) && text(v['file']) && (v['kind'] !== 'source-range' || (point(v['start']) && point(v['end']))));
 const evidence = (v: unknown) => object(v) && text(v['state']) && text(v['confidence']) && text(v['extractor']) && location(v['location'] ?? null) && texts(v['limitations']);
 const origin = (v: unknown) => object(v) && text(v['source']);
 
@@ -62,6 +63,8 @@ const step = listOf((s) => words(s['name'] ?? null) && text(s['file']) && number
 const details = (v: unknown) => object(v) && Object.entries(v).every(([k, x]) => x === null || (k === 'via' ? step(x) : k === 'callSites' ? number(x) : text(x)));
 
 const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && text(e['source']) && text(e['target']) && (RELATIONS as readonly unknown[]).includes(e['relation']) && evidence(e['evidence']) && origin(e['origin']) && details(e['details']);
+
+const goodExcerpts = listOf((e) => text(e['file']) && number(e['line']) && number(e['column']) && text(e['text']));
 
 const REMAKE = 'This map file is damaged or incomplete. Make it again with the analyze command.';
 
@@ -79,7 +82,9 @@ function parseJson(source: string): unknown {
  */
 export const parseStudioProject = (source: string): StudioProject => checkProject(parseJson(source));
 
-function checkProject(raw: unknown): StudioProject {
+function checkProject(given: unknown): StudioProject {
+  // The app's code is an extra: without it, or with a list this site can't use, the map is still whole.
+  const raw = object(given) && given['excerpts'] !== undefined && !goodExcerpts(given['excerpts']) ? { ...given, excerpts: undefined } : given;
   if (!object(raw)) throw new ProjectFileError('This isn’t a map file. Pick the file that one of the commands below wrote.');
   if ('project_managed_application_graph' in raw || 'binary_overview' in raw || 'inspect_android_package' in raw)
     throw new ProjectFileError('This is a piece of REA’s output, not a map yet. Run this project’s own command below on the app: it writes a .studio.json file you can open here.');
@@ -106,6 +111,16 @@ function checkProject(raw: unknown): StudioProject {
     ...project, nodes: keptNodes, edges: keptEdges, findings: keptFindings,
     analysis: { ...project.analysis, limitations: [`${lost.toLocaleString('en-US')} parts and ${(edges.length - keptEdges.length).toLocaleString('en-US')} links in this file couldn’t be read by this site and were left out. The file may be damaged, or made by a newer version.`, ...project.analysis.limitations] },
   };
+}
+
+/**
+ * A map with the code of the app it was made from. The app is read here in the browser and goes nowhere. It has to be
+ * the very same file: in any other version, line 17 is a different line.
+ */
+export async function addCode(project: StudioProject, app: File): Promise<StudioProject> {
+  const [{ fingerprint }, { asarFiles, withExcerpts }] = await Promise.all([import('./fingerprint.ts'), import('@rea-studio/rea-adapter/excerpts')]);
+  if (await fingerprint(app) !== project.target.sha256) throw new ProjectFileError(`This map wasn’t made from this ${app.name}. An app that updates itself can change between the two: make the map again, then open both.`);
+  return withExcerpts(project, await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : new Uint8Array(await app.slice(at, at + bytes).arrayBuffer()))));
 }
 
 /** A finished map, or the file REA's own command wrote, which becomes one here. */

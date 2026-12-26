@@ -10,6 +10,7 @@
 //   can't be opened as evidence.
 // - Grouping and wording are ours, never REA's. A link that needs a guess of ours is `heuristic`.
 // - Nothing here claims absence. An empty lane says what wasn't found.
+import type { SourceRange } from './code.js';
 import type { StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
 
 export type AppKind = StudioProject['target']['appKind'];
@@ -120,6 +121,8 @@ export interface PathStep {
   ids: string[];
   /** `file:line` when REA recorded one. */
   where: string | null;
+  /** The exact place, to look its code up. */
+  range?: SourceRange;
   certainty: Certainty;
 }
 

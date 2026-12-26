@@ -2,14 +2,12 @@
 //
 // A visitor gets a few uploads a day, and the answer to any request can be lost on a bad connection. So before
 // anything is sent twice, the server is asked whether it already arrived.
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import type { UploadTicket } from '@rea-studio/pipeline/contracts';
+import { fingerprint } from './fingerprint.ts';
 import { OFFLINE, refusal, saidBy, UploadError } from './upload-error.ts';
 import { uploadFile } from './upload-file.ts';
 
 export type SendStage = 'check' | 'send' | 'start';
-const PIECE = 4 * 1024 * 1024;
 
 export interface Sending {
   /** The upload server's address; empty when it's this site. */
@@ -35,21 +33,13 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   signal.addEventListener('abort', stop, { once: true });
 });
 
-async function fingerprint(file: File, signal: AbortSignal, onRead: (loaded: number) => void): Promise<string> {
-  const hash = sha256.create();
-  for (let at = 0; at < file.size; at += PIECE) {
+async function hashOf(file: File, signal: AbortSignal, onRead: (loaded: number) => void): Promise<string> {
+  try {
+    return await fingerprint(file, { signal, onRead });
+  } catch {
     signal.throwIfAborted();
-    let piece: ArrayBuffer;
-    try {
-      piece = await file.slice(at, at + PIECE).arrayBuffer();
-    } catch {
-      throw new UploadError('Your browser couldn’t read the file. It may have been moved, changed or locked by the app: copy it somewhere else and pick the copy.', null);
-    }
-    hash.update(new Uint8Array(piece));
-    onRead(Math.min(file.size, at + PIECE));
+    throw new UploadError('Your browser couldn’t read the file. It may have been moved, changed or locked by the app: copy it somewhere else and pick the copy.', null);
   }
-  signal.throwIfAborted();
-  return bytesToHex(hash.digest());
 }
 
 async function askForTicket(api: string, body: object, token: string | undefined, signal: AbortSignal): Promise<UploadTicket> {
@@ -97,7 +87,7 @@ export async function startAnalysis(api: string, jobId: string, jobToken: string
 /** Resolves with the job's id once its analysis has started, or very probably has. */
 export async function sendApp({ api = '', file, signal, challenge, onStage, onTicket, put = uploadFile, wait = pause }: Sending): Promise<string> {
   onStage('check', 0);
-  const digest = await fingerprint(file, signal, (loaded) => onStage('check', loaded));
+  const digest = await hashOf(file, signal, (loaded) => onStage('check', loaded));
   const token = await challenge?.();
   signal.throwIfAborted();
   const ticket = await askForTicket(api, { name: shortName(file.name), bytes: file.size, sha256: digest }, token, signal);

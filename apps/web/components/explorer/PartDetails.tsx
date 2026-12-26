@@ -1,11 +1,12 @@
-import { isUnlikelyEndpoint, TYPE_MEANING, whereOf, type Anatomy, type Part, type PartIndex, type PartLink } from '@rea-studio/anatomy';
+import { isUnlikelyEndpoint, TYPE_MEANING, whereOf, type Anatomy, type Part, type PartIndex, type PartLink, type SourceRange } from '@rea-studio/anatomy';
 import type { Evidence } from '@rea-studio/schema';
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
 import { spots } from '../../lib/trace';
 import { Name } from '../Name';
 import { Shape } from '../Shape';
 import { Steps } from './AboutApp';
+import { CodeAt, CodeContext } from './Code';
 
 interface Props {
   part: Part;
@@ -36,6 +37,11 @@ export function PartDetails({ part, parts, anatomy, appKind, anchor = null, arou
   const out = parts.outgoing.get(part.id) ?? [];
   const evidence = part.nodes.flatMap((n) => n.evidence);
   const meaning = TYPE_MEANING[part.type];
+  const find = useContext(CodeContext);
+  const follows = paths.length > 0 && paths.length <= 3;
+  // A file's record covers the whole file, which says nothing that its name doesn't.
+  const wholeFile = part.nodes.some((n) => n.kind === 'file' || n.kind === 'module' || n.kind === 'bundle-chunk');
+  const read = wholeFile || follows || !find ? [] : distinct(evidence.flatMap((e) => (e.location?.kind === 'source-range' && find(e.location) ? [e.location] : [])));
   return (
     <article className="part" aria-label={part.name}>
       <div className="part__kind">
@@ -54,7 +60,14 @@ export function PartDetails({ part, parts, anatomy, appKind, anchor = null, arou
         {note}
       </div>
 
-      {paths.length > 0 && paths.length <= 3 && (
+      {read.length > 0 && (
+        <section className="panel__part">
+          <h3>In the code</h3>
+          <ul className="places">{read.slice(0, 3).map((at) => <li key={placeKey(at)}><CodeAt where={`${at.file}:${at.start.line}`} range={at} lines={9} /></li>)}</ul>
+        </section>
+      )}
+
+      {follows && (
         <section className="panel__part">
           <h3>{paths.length === 1 ? 'Where it fits' : 'The paths through it'}</h3>
           {paths.map((p) => <Steps key={p.id} path={p} here={ids} />)}
@@ -84,6 +97,18 @@ export function PartDetails({ part, parts, anatomy, appKind, anchor = null, arou
       </section>
     </article>
   );
+}
+
+const placeKey = (at: SourceRange) => `${at.file}:${at.start.line}:${at.start.column}`;
+/** One of several records that start at the same place: the longest, which shows the most. */
+function distinct(places: SourceRange[]): SourceRange[] {
+  const by = new Map<string, SourceRange>();
+  for (const at of places) {
+    const line = `${at.file}:${at.start.line}`;
+    const known = by.get(line);
+    if (!known || at.end.line > known.end.line || (at.end.line === known.end.line && at.start.column < known.start.column)) by.set(line, at);
+  }
+  return [...by.values()];
 }
 
 const SHOWN = 6;

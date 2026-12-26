@@ -1,5 +1,6 @@
 // Index and names over a StudioProject. No REA types, no DOM.
 import type { Evidence, FindingCoverage, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
+import type { SourceRange } from './code.js';
 import type { Certainty, KindFamily } from './types.js';
 
 export interface ProjectIndex {
@@ -165,6 +166,12 @@ export function whereOf(evidence: readonly Evidence[] | Evidence): string | null
   const exact = list.find((e) => e.location?.kind === 'source-range')?.location;
   if (exact?.kind === 'source-range') return `${exact.file}:${exact.start.line}`;
   return list.find((e) => e.location)?.location?.file ?? null;
+}
+
+/** A step's place and how sure it is, from the record behind it. */
+export function seenAt(evidence: readonly Evidence[] | Evidence): { where: string | null; range?: SourceRange } {
+  const at = (Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence]).find((e) => e.location?.kind === 'source-range')?.location;
+  return { where: whereOf(evidence), ...(at?.kind === 'source-range' ? { range: at } : {}) };
 }
 
 /** The line number alone, for places where the file is already named. */

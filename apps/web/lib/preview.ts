@@ -1,12 +1,16 @@
 // A demo's map in small: enough to draw its page, thumbnail and link preview before the full project loads.
 // Made at build time by scripts/build-demo-projects.mjs.
-import type { Anatomy, Card, Lane, Wire } from '@rea-studio/anatomy';
+import type { Anatomy, Card, Lane, Path, PathStep, Snippet, Wire } from '@rea-studio/anatomy';
 
 export interface PreviewCard extends Card {
   /** Rows left out of the preview. */
   more: number;
 }
-export interface Preview extends Pick<Anatomy, 'appKind' | 'wires' | 'paths' | 'summary'> {
+/** A path with each step's line of code, for the landing page, which never loads the project. */
+export interface PreviewPath extends Omit<Path, 'steps'> { steps: (Omit<PathStep, 'range'> & { code?: Snippet })[] }
+export interface Preview extends Pick<Anatomy, 'appKind' | 'wires' | 'summary'> {
+  /** Only the app on the landing page has them. */
+  paths: PreviewPath[];
   title: string;
   version: string | null;
   lanes: (Omit<Lane, 'cards'> & { cards: PreviewCard[] })[];

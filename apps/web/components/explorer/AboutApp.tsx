@@ -1,4 +1,5 @@
 import type { Anatomy, Path } from '@rea-studio/anatomy';
+import { CodeAt } from './Code';
 import { Words } from './Words';
 
 interface Props {
@@ -85,7 +86,7 @@ export function Steps({ path, here }: { path: Path; here?: ReadonlySet<string> }
       {path.steps.map((s, i) => (
         <li key={i} className={`steps__item steps__item--${s.certainty}${here && s.ids.some((id) => here.has(id)) ? ' is-here' : ''}`}>
           <span><Words text={s.text} /></span>
-          {s.where && <span className="steps__where code">{s.where}</span>}
+          <CodeAt where={s.where} range={s.range} />
         </li>
       ))}
     </ol>

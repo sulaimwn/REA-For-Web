@@ -1,6 +1,6 @@
 'use client';
 
-import { buildAnatomy, buildAround, buildParts, idCodec, indexProject, type Anatomy, type AppKind } from '@rea-studio/anatomy';
+import { buildAnatomy, buildAround, buildParts, codeIn, idCodec, indexProject, type Anatomy, type AppKind } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MAX_CITES, searchFromView, START, type Tab, type View } from '../../lib/view';
@@ -12,6 +12,7 @@ import { useView } from '../useView';
 import { useWorkspace } from '../useWorkspace';
 import { AboutApp, AppIntro } from './AboutApp';
 import { AskPanel } from './AskPanel';
+import { CodeContext } from './Code';
 import { EverythingView } from './EverythingView';
 import { FilesView } from './FilesView';
 import { Finder, type Action } from './Finder';
@@ -71,6 +72,7 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
   const ix = useMemo(() => indexProject(project), [project]);
   const parts = useMemo(() => buildParts(ix), [ix]);
   const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
+  const code = useMemo(() => codeIn(project), [project]);
   const { view, visit } = useView(ix, address);
   const workspace = useWorkspace(project.id, title, true);
   const [side, setSide] = useState<Side>('about');
@@ -188,7 +190,7 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
   return (
-    <RefContext.Provider value={refs}>
+    <RefContext.Provider value={refs}><CodeContext.Provider value={code}>
     <div className="explorer">
       <a className="skip" href="#explorer-main">Skip to the map</a>
       <ExplorerHead title={title} version={project.target.version} appKind={project.target.appKind} tools={<>
@@ -255,7 +257,7 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
         </div>
       </div>
     </div>
-    </RefContext.Provider>
+    </CodeContext.Provider></RefContext.Provider>
   );
 }
 

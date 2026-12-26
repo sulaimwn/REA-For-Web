@@ -1,6 +1,6 @@
 // The app as text for a model: the same summary, paths and parts the page shows, with links ready to copy.
 // One source for both, so an answer can't disagree with the summary beside it.
-import type { Anatomy, Card, IdCodec, Path, Phrase, Sentence } from '@rea-studio/anatomy';
+import { codeText, type Anatomy, type Card, type FindCode, type IdCodec, type Path, type Phrase, type Sentence } from '@rea-studio/anatomy';
 
 /** Short stand-ins (n1, n2) for node ids, one table per conversation: 64-digit ids get miscopied and cost most of the budget (T079). */
 export class ShortIds implements IdCodec {
@@ -59,6 +59,7 @@ export interface AboutApp {
   what: string;
   /** What the analysis had to leave out, in a sentence; null when it read everything it knows how to read. */
   partly: string | null;
+  code?: FindCode;
 }
 
 export const APP_WORDS: Record<Anatomy['appKind'], string> = {
@@ -78,13 +79,19 @@ export function askBrief(a: Anatomy, app: AboutApp, ids: Pick<IdCodec, 'short'>,
   const asked = new Set(words(question));
   const hits = (s: string) => words(s).filter((w) => asked.has(w)).length;
 
-  const route = (p: Path) => `- ${cleanLabel(p.title)}: ${p.steps.map((s) => {
+  const code = (s: Path['steps'][number]) => {
+    const found = app.code?.(s.range, { lines: 2 });
+    return found ? `, code: ${codeText(found).replace(/\s+/gu, ' ').replaceAll('`', '’').replaceAll('](', '] (').trim().slice(0, 160)}` : '';
+  };
+  /** With its code for the paths a question is about; the others can be looked up. */
+  const route = (p: Path, withCode: boolean) => `- ${cleanLabel(p.title)}: ${p.steps.map((s) => {
     const step = text(s.text);
-    return `${step}${s.where && !step.includes(s.where) ? ` (${s.where})` : ''}${s.certainty === 'heuristic' ? ' [this site’s guess]' : ''}`;
+    const where = `${s.where && !step.includes(s.where) ? s.where : ''}${withCode ? code(s) : ''}`.replace(/^, /u, '');
+    return `${step}${where ? ` (${where})` : ''}${s.certainty === 'heuristic' ? ' [this site’s guess]' : ''}`;
   }).join(' → ')}`;
   const paths = a.paths
     .map((p, i) => ({ p, i, score: hits(`${p.title} ${p.steps.map((s) => plain(s.text)).join(' ')}`) }))
-    .sort((x, y) => y.score - x.score || x.i - y.i).map((x) => route(x.p));
+    .sort((x, y) => y.score - x.score || x.i - y.i).map((x, i) => route(x.p, question !== '' && i < 2));
   const card = (c: Card) => {
     const rows = c.rows.slice(0, 8).map((r) => `${link(r.label, r.ids[0])}${r.detail ? ` ${cleanLabel(r.detail)}` : ''}`).join(', ');
     return `${link(c.title, c.ids[0])}${c.note ? ` (${cleanLabel(c.note)})` : ''}${rows ? `: ${rows}` : ''}${c.rows.length > 8 ? ` and ${c.rows.length - 8} more` : ''}`;

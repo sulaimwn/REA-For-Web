@@ -241,7 +241,7 @@ function Settings({ model, setModel, hasKey, onKey, onForget }: { model: AskMode
           <p className="small muted">Claude gives better answers. Your key stays in this browser, questions go straight to Anthropic, and they’re billed to you. Make a key at platform.claude.com.</p>
         </>
       )}
-      <p className="small muted">Free questions, with the facts they need about this app, go through this site to Cloudflare. They’re limited each day.</p>
+      <p className="small muted">Free questions, with the facts and lines of code they need from this app, go through this site to Cloudflare. They’re limited each day.</p>
     </div>
   );
 }

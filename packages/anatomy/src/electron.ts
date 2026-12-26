@@ -7,7 +7,7 @@ import { knownPurpose, knownRank } from './known.js';
 import { MapBuilder } from './map.js';
 import { memberDoing } from './members.js';
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
-import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, seenAt, shownAddress, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Sentence } from './types.js';
 import { builtinName, capital, count, isNodeBuiltin, list, plainText, ref, say } from './words.js';
@@ -243,9 +243,13 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
     addHandlers(card, list);
   }
   if (s.helpers.length) {
-    const card = b.card(lane, { id: 'helpers', title: capital(count(s.helpers.length, 'helper process', 'helper processes')), note: 'separate programs it starts', family: 'runtime' });
-    // Without a file of its own the "path" is the code that works it out.
-    for (const p of s.helpers) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p), unresolved: !partNode(p, 'file') });
+    const card = b.card(lane, { id: 'helpers', title: capital(count(s.helpers.length, 'helper process', 'helper processes')), note: s.helpers.length === 1 ? 'a separate program it starts' : 'separate programs it starts', family: 'runtime' });
+    for (const p of s.helpers) {
+      // Without a file of its own the "path" is the code that works it out. Minified, that's one letter.
+      const unresolved = !partNode(p, 'file');
+      const said = !unresolved || p.name.length > 2;
+      b.row(card, { id: p.id, label: said ? p.name : 'chosen while running', alone: said ? p.name : 'a helper process', detail: p.where, ids: idsOf(p), code: said, unresolved });
+    }
   }
   const others = s.mainFiles.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (others.length) {
@@ -469,7 +473,7 @@ function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: 
   if (!r) return [];
   const by = r.e.details.via?.at(-1)?.name;
   return [{
-    from: b.at(handler.id), at: spotFor(b, parts, r.to, r.member, main), ids: [handler.id, r.to.id], where: whereOf(r.e.evidence), certainty: certaintyOf(r.e),
+    from: b.at(handler.id), at: spotFor(b, parts, r.to, r.member, main), ids: [handler.id, r.to.id], ...seenAt(r.e.evidence), certainty: certaintyOf(r.e),
     text: say`${by ? ref(`${by}()`, [handler.id]) : 'That code'} ${r.full}${more.length ? say`, and also ${list(more.slice(0, 3).map((m) => m.short), 3)}` : ''}`,
   }];
 }
@@ -485,7 +489,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     const file = fileOfHandler(ix, parts, h);
     const certainty: Certainty = id === sent ? certaintyOf(e) : 'heuristic';
     return [{
-      from: b.at(id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty,
+      from: b.at(id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], ...seenAt(h.evidence), certainty,
       text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(m.name ?? 'it', [h.id])}`,
     }, ...reachSteps(ix, parts, b, h, main)];
   }));
@@ -508,12 +512,12 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
         if (c.relation !== 'calls' || c.details.mechanism !== `window.${api.apiKey}.${member}`) continue;
         const file = parts.partOf.get(c.source)!;
         if (!callers.has(file.id)) callers.set(file.id, {
-          from: b.at(file.id), at: `${api.id}#${member}`, ids: [...idsOf(file), api.id], where: whereOf(c.evidence), certainty: certaintyOf(c),
+          from: b.at(file.id), at: `${api.id}#${member}`, ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c),
           text: say`${ref(file.name, idsOf(file))} calls ${ref(`${api.apiKey}.${member}()`, [api.id])}`,
         });
       }
       const send: PathStep = {
-        from: `${api.id}#${member}`, at: b.at(e.target), ids: [api.id, e.target], where: whereOf(e.evidence), certainty: certaintyOf(e),
+        from: `${api.id}#${member}`, at: b.at(e.target), ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e),
         text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
       };
       paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.values(), send, ...answerSteps(message, e.target)] });
@@ -528,7 +532,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     const sends = new Map<string, PathStep>();
     for (const e of senders) {
       const file = parts.partOf.get(e.source)!;
-      if (!sends.has(file.id)) sends.set(file.id, { from: b.at(file.id), at: b.at(e.target), ids: [...idsOf(file), e.target], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(m.name, [e.target])}` });
+      if (!sends.has(file.id)) sends.set(file.id, { from: b.at(file.id), at: b.at(e.target), ids: [...idsOf(file), e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(m.name, [e.target])}` });
     }
     paths.push({ id: m.id, title: m.name, code: true, steps: [...sends.values(), ...replies] });
   }
@@ -545,12 +549,12 @@ function listeningPath(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, api: N
   const steps: PathStep[] = [
     ...once(senders, (x) => parts.partOf.get(x.source)!.id).map((x): PathStep => {
       const file = parts.partOf.get(x.source)!;
-      return { from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], where: whereOf(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.name ?? 'a message', [x.target])} to the page` };
+      return { from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], ...seenAt(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.name ?? 'a message', [x.target])} to the page` };
     }),
-    { from: b.at(e.target), at, ids: [api.id, e.target], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.name ?? 'a message', [e.target])}` },
+    { from: b.at(e.target), at, ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.name ?? 'a message', [e.target])}` },
     ...once(callers, (c) => parts.partOf.get(c.source)!.id).map((c): PathStep => {
       const file = parts.partOf.get(c.source)!;
-      return { from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], where: whereOf(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` };
+      return { from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` };
     }),
   ];
   return steps.length > 1 ? { id: at, title: name, code: true, steps } : null;

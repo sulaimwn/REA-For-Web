@@ -1,6 +1,6 @@
 // What the browser tests share.
 import { readFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { StudioProject } from '@rea-studio/schema';
 import type { DemoEntry } from '../lib/demos';
 
@@ -15,7 +15,7 @@ export async function ready(page: Page) {
   await expect(page.locator('.explorer:not([aria-busy])')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('region', { name: /^Map of / })).toBeVisible();
 }
-export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+export const button = (page: Page | Locator, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 export const details = (page: Page) => page.getByRole('complementary', { name: 'Details' });
 /** A row or card on the map. */
 export const onMap = (page: Page, text: string) => page.getByRole('region', { name: /^Map of / }).getByRole('button', { name: text });

@@ -1,0 +1,51 @@
+'use client';
+
+import type { FindCode, Snippet, SourceRange } from '@rea-studio/anatomy';
+import { createContext, Fragment, useContext, useState, type CSSProperties, type ReactNode } from 'react';
+
+/** Set by the explorer. Finds the code behind a place, when the project keeps it. */
+export const CodeContext = createContext<FindCode | null>(null);
+
+/** Lines of the app's own code, with the place itself marked. Long lines wrap, because the panel is narrow. */
+export function Code({ code }: { code: Snippet }) {
+  // A place that runs over several lines gets a bar beside them. A highlighter over all of it would point at nothing.
+  const long = code.lines.filter((l) => l.hit).length > 1;
+  const beside = code.lines.some((l) => !l.hit);
+  return (
+    <pre className="source"><code>
+      {code.lines.map((l, i) => (
+        <span key={i} className={`source__line${long && beside && l.hit ? ' is-place' : ''}`}>
+          <span className="source__number" aria-hidden="true">{l.number}</span>
+          <span style={{ '--in': indent(l) } as CSSProperties}>{breakable(l.before)}{l.hit && !long ? <mark>{breakable(l.hit)}</mark> : breakable(l.hit)}{breakable(l.after)}{'\n'}</span>
+        </span>
+      ))}
+    </code></pre>
+  );
+}
+
+/** Spaces a line starts with, for a wrapped line to hang under it. */
+const indent = (l: Snippet['lines'][number]) => Math.min(12, /^ */u.exec(l.before + l.hit + l.after)![0].length);
+/** Lets a long line break after an opening bracket or a comma, and before a dot, instead of inside a name. */
+const breakable = (code: string): ReactNode => code.split(/(?<=[([{,;])(?=\S)|(?=\.[A-Za-z_$])/u).map((bit, i) => <Fragment key={i}>{i > 0 && <wbr />}{bit}</Fragment>);
+
+const WIDE = { lines: 12, around: 3 };
+
+/** Where something is in the app, and the code there. The rest of it is a press away. */
+export function CodeAt({ where, range, lines = 3 }: { where: string | null; range?: SourceRange | undefined; lines?: number }) {
+  const find = useContext(CodeContext);
+  const [wide, setWide] = useState(false);
+  const brief = find?.(range, { lines }) ?? null;
+  const all = brief && find!(range, WIDE);
+  const more = brief && all && (all.lines.length > brief.lines.length);
+  return (
+    <>
+      {brief && <Code code={wide && all ? all : brief} />}
+      {where && (
+        <span className="place">
+          <span className="code">{where}</span>
+          {more && <button type="button" className="act" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? 'Show less' : 'Show more code'}</button>}
+        </span>
+      )}
+    </>
+  );
+}

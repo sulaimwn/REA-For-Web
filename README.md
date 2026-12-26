@@ -6,14 +6,14 @@
 
 ![A map of a small notes app: its page, the bridge, three messages, the main process and what it reaches, with one message followed from end to end](docs/screenshots/follow.png)
 
-*A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step names the line it was seen on, and the line's style says how sure it is.*
+*A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step shows the line of code it was read from, and the style of the lines on the map says how sure each step is.*
 
 The analysis is done by [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. It runs **REA 7.2.0**.
 
 ## What you can do
 
 - **Read the app in short.** A few sentences say what starts it, what it's made of, what it can do on the computer and which addresses it names. Every name in them opens its evidence.
-- **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written.
+- **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written. For Electron and JavaScript apps, each step shows the app's own line of code.
 - **Look around any part.** What leads to it, what it leads to, what REA recorded about it and where.
 - **Ask.** Common questions are answered straight from the map, at once. Others go to a free open model, or to Claude with your own key. Answers link the parts they're about, so you can check them.
 - **See what's missing.** "What REA couldn't see" lists the parts it couldn't read and why. Not finding something never counts as proof that it isn't there.
@@ -56,7 +56,7 @@ It has to be the program itself, not its installer. The [upload page](https://re
 - It's read inside a sealed container: no network, no privileges, limited time and memory. Nothing in it is ever started.
 - The file is deleted once it's been read. The map stays on the server for a day, and only the browser tab that uploaded it can open it. A link to it doesn't work for anyone else.
 - Up to **512 MB** a file, **3 uploads a day** from one network and 25 a day for the whole site. One app is read at a time, so big ones can take many minutes.
-- A question to the free model sends the question and the facts it needs about the app through this site to Cloudflare. With your own Claude key, questions go straight from your browser to Anthropic. The key stays in your browser.
+- A question to the free model sends the question, with the facts and lines of code it needs from the app, through this site to Cloudflare. With your own Claude key, questions go straight from your browser to Anthropic. The key stays in your browser.
 
 To keep an app entirely to yourself, analyze it on your own computer.
 
@@ -68,7 +68,7 @@ You need [Node.js](https://nodejs.org) 24.22.1 or newer (22.23.4 or newer in the
 npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain
 ```
 
-Drop the file it writes on [reaforweb.com/open](https://reaforweb.com/open). Your browser reads it, and nothing is uploaded.
+Drop the file it writes on [reaforweb.com/open](https://reaforweb.com/open), together with `app.asar` if you want to see the app's code on the map too. Your browser reads both, and nothing is uploaded.
 
 For any other app, and to get more out of very large Electron apps, use this project's tool:
 

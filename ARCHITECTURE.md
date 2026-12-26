@@ -151,6 +151,7 @@ interface StudioProject {
   ipcSummary: IpcSummary;        // REA summary.ipc, renamed
   nodes: StudioNode[];           // discriminated union on `kind`
   edges: StudioEdge[];           // REA relation names, verbatim
+  excerpts?: CodeExcerpt[];      // the app's own lines behind the evidence, for JavaScript apps
 }
 ```
 
@@ -189,7 +190,11 @@ labels any path-based relative-import resolution as a Studio heuristic.
    recovered from source maps (`app/src/ui/history/compare.tsx`).
    `file` / `module` / `bundle-chunk` nodes are what actually ships.
    REA 6.4.0 gives source files no import edges; don't fake them.
-6. **v0.1 omits** REA's semantic (dataflow) graph (~75% of output bytes) and
+6. **Code is quoted, never rebuilt.** `excerpts[]` holds exact text from files the app ships, cut around the places
+   evidence points at: whole lines, or a stretch of a line in minified code. REA's output has no text in it, so
+   `@rea-studio/rea-adapter/excerpts` reads it from the very file REA read, and leaves it out when that isn't at hand.
+   At most 400,000 characters, the most telling places first. It's an app's untrusted text: shown, never run.
+7. **v0.1 omits** REA's semantic (dataflow) graph (~75% of output bytes) and
    export-shape nodes. `analysis.omitted` records this. Two things are read out of it
    first and kept as edges: bridge reads and handler reach (see Studio heuristics).
 

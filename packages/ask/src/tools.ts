@@ -3,8 +3,8 @@
 // "answered by" or "used by", as they do on the map.
 import type Anthropic from '@anthropic-ai/sdk';
 import {
-  buildAnatomy, buildParts, indexProject, isUnlikelyEndpoint, partRank, TYPE_MEANING, whereOf,
-  type Anatomy, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
+  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, TYPE_MEANING, whereOf,
+  type Anatomy, type FindCode, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
 } from '@rea-studio/anatomy';
 import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
 import { APP_WORDS, askBrief, ShortIds, type AboutApp } from './brief.js';
@@ -20,6 +20,8 @@ export interface AppIndex {
   parts: PartIndex;
   anatomy: Anatomy;
   about: AboutApp;
+  /** The app's own code at a place, when the analysis kept it. */
+  code: FindCode;
 }
 
 /** An app that's already indexed for the page, ready for questions. */
@@ -30,7 +32,8 @@ export function askable(ix: ProjectIndex, parts: PartIndex, anatomy: Anatomy, ti
     : `The analysis is incomplete${lost ? `: for ${lost.toLocaleString('en-US')} files it couldn’t record what they’re joined to` : ''}. Missing facts don’t mean the app lacks something.`;
   // An app's package name can be short and odd (`desktop`), so a model gets both names when they differ.
   const named = title.toLowerCase() === target.name.toLowerCase() ? title : `${title} (called ${target.name} in its own files)`;
-  return { ix, parts, anatomy, about: { title: named, version: target.version, what: APP_WORDS[target.appKind], partly } };
+  const code = codeIn(ix.project);
+  return { ix, parts, anatomy, code, about: { title: named, version: target.version, what: APP_WORDS[target.appKind], partly, code } };
 }
 
 /** Await `prepareAnatomy(project.target.appKind)` first. */
@@ -100,6 +103,15 @@ export const ASK_TOOLS: Anthropic.Beta.BetaTool[] = [
   },
 ];
 
+/** What the app's code says at the first of these places that was kept. */
+function codeAt(app: AppIndex, evidence: Evidence[], lines: number, max: number): string | null {
+  for (const e of evidence) {
+    const found = e.location?.kind === 'source-range' ? app.code(e.location, { lines }) : null;
+    if (found) return codeText(found).slice(0, max);
+  }
+  return null;
+}
+
 const LIST_CAP = 40;
 const NAME_CAP = 120;
 const nameOf = (p: Part) => (p.name.length > NAME_CAP ? `${p.name.slice(0, NAME_CAP)}…` : p.name);
@@ -151,7 +163,11 @@ function read(app: AppIndex, p: Part, ids: IdCodec) {
     ...(TYPE_MEANING[p.type] ? { meaning: TYPE_MEANING[p.type] } : {}),
     ...(guess?.source === 'studio-heuristic' ? { guess: `This site’s own inference, not a finding by REA: ${guess.basis}` } : {}),
     facts: Object.assign({}, ...[...p.nodes].reverse().map(facts)) as Record<string, unknown>,
-    seen: evidence.slice(0, 8).map((e) => ({ at: whereOf([e]), state: e.state, confidence: e.confidence })),
+    seen: evidence.slice(0, 8).map((e, i) => {
+      // A file's own record covers all of it, and its first lines say little.
+      const code = i < 4 && !p.nodes.some((n) => n.kind === 'file' || n.kind === 'module') ? codeAt(app, [e], 10, 700) : null;
+      return { at: whereOf([e]), state: e.state, confidence: e.confidence, ...(code ? { code } : {}) };
+    }),
     ...(evidence.length > 8 ? { seenElsewhere: evidence.length - 8 } : {}),
     ...(caveats.length ? { caveats: caveats.slice(0, 4) } : {}),
     links: { leadsHere: app.parts.incoming.get(p.id)?.length ?? 0, leadsTo: app.parts.outgoing.get(p.id)?.length ?? 0 },
@@ -170,9 +186,11 @@ function joined(app: AppIndex, p: Part, direction: string, ids: IdCodec) {
   const caveats = [...new Set(links.slice(0, LIST_CAP).flatMap(({ l }) => l.edges.flatMap((e) => e.evidence.limitations)))];
   return {
     part: partRef(p, ids),
-    links: links.slice(0, LIST_CAP).map(({ l, end, words }) => {
-      const at = exact(l.edges.map((e) => e.evidence));
-      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) };
+    links: links.slice(0, LIST_CAP).map(({ l, end, words }, i) => {
+      const evidence = l.edges.map((e) => e.evidence);
+      const at = exact(evidence);
+      const code = i < 12 && !isInside(l) ? codeAt(app, evidence, 2, 240) : null;
+      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(code ? { code } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) };
     }),
     ...(links.length > LIST_CAP ? { omitted: links.length - LIST_CAP } : {}),
     ...(caveats.length ? { caveats: caveats.slice(0, 3).map((c) => c.slice(0, 200)) } : {}),
