@@ -65,7 +65,7 @@ export const KIND_FAMILY: Record<StudioNodeKind, KindFamily> = {
 export const KIND_ORDER: readonly StudioNodeKind[] = [
   'process', 'android-component', 'window', 'bridge-api', 'ipc-channel', 'ipc-handler', 'link-scheme', 'native-addon', 'worker', 'storage',
   'assembly', 'native-import', 'managed-type', 'managed-method', 'native-function', 'android-permission',
-  'package', 'file', 'module', 'bundle-chunk', 'external-module', 'external-member', 'source-map', 'source-file', 'endpoint', 'analysis-gap',
+  'package', 'file', 'module', 'bundle-chunk', 'external-module', 'external-member', 'source-file', 'endpoint', 'source-map', 'analysis-gap',
 ];
 
 export function basename(path: string): string {
@@ -213,7 +213,7 @@ export function displayName(n: StudioNode): string {
 
 const listOf = (evidence: readonly Evidence[] | Evidence) => (Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence]);
 /** The first exact place, if REA recorded one. */
-function exactly(evidence: readonly Evidence[] | Evidence): SourceRange | null {
+export function exactly(evidence: readonly Evidence[] | Evidence): SourceRange | null {
   for (const { location } of listOf(evidence)) if (location?.kind === 'source-range') return location;
   return null;
 }

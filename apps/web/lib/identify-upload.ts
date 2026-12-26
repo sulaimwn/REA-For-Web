@@ -163,7 +163,7 @@ async function inspectAsar(file: File, head: DataView, options: IdentifyOptions)
   let name = '';
   try { name = String((JSON.parse(await member('package.json') || '{}') as { name?: unknown }).name ?? ''); } catch { /* unreadable package.json: no name */ }
   if (name === 'discord' && scripts <= 5)
-    return { verdict: 'warn', id: 'asar-discord-bootstrap', file: sent, title: 'This is only Discord’s start-up screen', message: 'Discord keeps its desktop code in another file, core.asar. In the same app-… folder, open modules, discord_desktop_core-1, discord_desktop_core and pick core.asar.', help: 'windows' };
+    return { verdict: 'warn', id: 'asar-discord-bootstrap', file: sent, title: 'This is only Discord’s start-up screen', message: 'Discord keeps its desktop code in another file. Pick the whole app-… folder that this one came from, or drag it here: the right file is found for you.', help: 'folder' };
   if (scripts === 0)
     return { verdict: 'stop', id: 'asar-no-scripts', title: 'There’s no app code in this archive', message: 'It holds only data files. Look for the file named app.asar in the app’s resources folder.', help: 'windows' };
   if (unpacked > 0 && !options.unpackedAsarSupported)
@@ -211,9 +211,9 @@ async function inspectPe(file: File, head: DataView): Promise<Identified> {
     }
   }
   if (exportName.toLowerCase() === 'electron.exe')
-    return { verdict: 'stop', id: 'electron-exe', title: 'This is the app’s engine, not its code', message: `${file.name} is an Electron app. Its code is in a file called app.asar. In the same folder, open resources and pick app.asar.`, help: 'windows' };
+    return { verdict: 'stop', id: 'electron-exe', title: 'This is the app’s engine, not its code', message: `${file.name} is an Electron app, and its code is in other files of the same folder. Pick that folder, or drag it here: the right ones are found for you.`, help: 'folder' };
   if (/(?:^|[\\/])(?:StubExecutable|updater_launcher)\.pdb$/iu.test(pdb))
-    return { verdict: 'stop', id: 'launcher-stub', title: 'This is only a small launcher', message: 'It starts the real app, which is in the folder next to it whose name starts with app-. Open the newest one, then resources, and pick app.asar.', help: 'windows' };
+    return { verdict: 'stop', id: 'launcher-stub', title: 'This is only a small launcher', message: 'It starts the real app, which is in a folder next to it. Pick the folder that this launcher is in, or drag it here: the newest version is found for you.', help: 'folder' };
   if (/(?:^|[\\/])(?:apphost|singlefilehost)\.pdb$/iu.test(pdb)) {
     const bundle = await dotnetBundle(file, sections);
     if (bundle !== null) {
@@ -230,7 +230,7 @@ async function inspectPe(file: File, head: DataView): Promise<Identified> {
     return { ...plain, verdict: 'warn', id: 'installer-name', title: 'This looks like an installer', message: 'A map of it would show the installer, not the app. If you’ve installed the app, pick its own file instead.', help: 'windows' };
   if (directory(14).rva !== 0) {
     if (/^(?:update|squirrel)\.exe$/iu.test(file.name))
-      return { verdict: 'warn', id: 'updater', file, title: 'This looks like the app’s updater', message: 'Update.exe downloads new versions; it isn’t the app. For an Electron app, pick resources\\app.asar in the newest app-… folder.', help: 'windows' };
+      return { verdict: 'warn', id: 'updater', file, title: 'This looks like the app’s updater', message: `${file.name} downloads new versions. It isn’t the app. Pick the folder that it’s in, or drag it here: the newest version is found for you.`, help: 'folder' };
     return { ...plain, id: 'dotnet', title: '.NET program', message: 'We’ll map its types, its methods and the calls between them.' };
   }
   return plain;
@@ -545,7 +545,7 @@ export function partsTogether(files: readonly File[]): File | null {
   end.setUint16(10, files.length, true);
   end.setUint32(12, listed, true);
   end.setUint32(16, at, true);
-  return new File([...out, ...list, end.buffer], `${stem(others[0]!.name)}.apks`, { type: 'application/octet-stream' });
+  return new File([...out, ...list, end.buffer], `${stem(others[0]!.name)}.apks`, { type: 'application/octet-stream', lastModified: Math.max(...files.map((f) => f.lastModified)) });
 }
 
 /**
@@ -681,14 +681,14 @@ async function findProgram(root: FileSystemDirectoryEntry): Promise<Found | null
   return null;
 }
 
-/** The archive with this file list in front of these bytes. Offsets in `tree` count from the end of the list. */
-function asarFile(tree: AsarEntry, body: (Blob | File)[], name: string): File {
+/** The archive with this file list in front of these bytes. Offsets in `tree` count from the end of the list. `changed`: when its files last were. */
+function asarFile(tree: AsarEntry, body: (Blob | File)[], name: string, changed: number): File {
   const json = new TextEncoder().encode(JSON.stringify(tree));
   const padded = Math.ceil(json.length / 4) * 4;
   const header = new DataView(new ArrayBuffer(16 + padded));
   [4, 8 + padded, 4 + padded, json.length].forEach((value, i) => header.setUint32(i * 4, value, true));
   new Uint8Array(header.buffer, 16).set(json);
-  return new File([header.buffer, ...body], name, { type: 'application/octet-stream' });
+  return new File([header.buffer, ...body], name, { type: 'application/octet-stream', lastModified: changed });
 }
 
 /**
@@ -721,7 +721,7 @@ export async function mergeUnpacked(archive: File, folder: FileSystemDirectoryEn
     }
   };
   await walk(tree, '');
-  return { file: asarFile(tree, [packed, ...added], archive.name), missing };
+  return { file: asarFile(tree, [packed, ...added], archive.name, archive.lastModified), missing };
 }
 
 /**
@@ -774,5 +774,5 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string): 
     take: async (path: string) => { const entry = others.get(path); return entry ? openFile(entry).catch(() => null) : null; },
     list: async () => (await Promise.all([...others].slice(0, 20_000).map(async ([path, entry]) => ({ path, bytes: await openFile(entry).then((f) => f.size, () => 0) })))),
   };
-  return { file: asarFile(tree, contents, name), missing: [], packed, beside };
+  return { file: asarFile(tree, contents, name, contents.reduce((latest, f) => Math.max(latest, f.lastModified), 0)), missing: [], packed, beside };
 }

@@ -112,12 +112,16 @@
 .found p { margin-top: 4px; }
 .found--warn, .found--stop { border-color: var(--warn); }
 .upload:focus { outline: none; }
+/* The page under an open map, where an app may still be on its way to the server */
+.under { display: contents; }
+.under[hidden] { display: none; }
+.upload__gone { margin: 18px 0 0; }
 .upload__folder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
 .upload__files { max-height: 300px; margin: 8px 0; padding: 8px 12px; overflow: auto; background: var(--wash); border-radius: var(--radius); font-size: 14.5px; overflow-wrap: anywhere; }
 .found details { margin-top: 6px; }
 .upload__name { margin-top: 10px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .upload__problem { margin-top: 18px; }
-.upload__limits { min-height: 47px; margin-top: 14px; color: var(--ink-3); font-size: 15.5px; }
+.upload__limits { min-height: 47px; margin: 14px 0; color: var(--ink-3); font-size: 15.5px; }
 .found .numbered { margin-top: 6px; }
 /* A sentence that's true in a moment. It has its place already, so nothing moves when it comes. */
 .is-coming { visibility: hidden; }
@@ -152,11 +156,11 @@
   .hero { grid-template-columns: 1fr; padding-top: 24px; align-items: start; }
   .example, .example--wide { grid-column: span 6; }
   .example--wide h3 { font-size: 20px; }
-  .pair { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   .site-head { flex-wrap: wrap; padding: 12px 16px; }
-  .site-head nav { order: 3; width: 100%; margin: 0; gap: 2px 18px; }
+  .site-head nav { order: 3; width: 100%; margin: 0; gap: 2px 13px; font-size: 15.5px; }
   .site-head .theme { margin-left: auto; }
   .landing, .page, .site-foot { padding-left: 16px; padding-right: 16px; }
   .hero-map__steps { grid-auto-flow: row; gap: 12px; }
@@ -170,3 +174,5 @@
   .kinds td { margin-top: 5px; }
   .site-foot { margin-top: 64px; }
 }
+/* The foot of the page has it as well. Up here it would stand in a line of its own. */
+@media (max-width: 385px) { .site-head nav a:last-child { display: none; } }

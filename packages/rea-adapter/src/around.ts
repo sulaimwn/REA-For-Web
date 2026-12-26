@@ -60,8 +60,11 @@ export async function withMachineCode(project: StudioProject, files: ListedFiles
   const [runsOn, named] = around ? await Promise.all([around.engine && electronIn(around.engine).catch(() => null), namedBy(around).catch(() => ({} as Awaited<ReturnType<typeof namedBy>>))]) : [null, {}];
   const { target } = project;
   const about = named.name && !target.about?.productName && named.name.toLowerCase() !== target.name.toLowerCase() ? { ...target.about, productName: named.name } : target.about;
+  // What was looked for says so too, or the page would list native add-ons and say that none were found.
+  const addons = nodes.filter((n) => n.kind === 'native-addon').length;
+  const findings = project.findings.map((f) => (f.category === 'native-addons' && addons > 0 ? { ...f, status: 'found' as const, count: addons, notes: f.status === 'found' ? f.notes : [] } : f));
   return {
-    ...project, nodes, target: { ...target, version: target.version ?? named.version ?? null, ...(about ? { about } : {}), ...(runsOn ? { runsOn } : {}) },
+    ...project, nodes, findings, target: { ...target, version: target.version ?? named.version ?? null, ...(about ? { about } : {}), ...(runsOn ? { runsOn } : {}) },
     ...(around?.list.length ? { around: contentsOf(around.list, (path) => outside.some((o) => o.node.path === `../${path}`)) } : {}),
   };
 }

@@ -1,6 +1,7 @@
 // Maps of apps made in the visitor's own browser: in seconds, and without the app leaving their device.
 import type { Unread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
+import { notHere } from './not-here';
 
 export interface Job {
   app: File;
@@ -21,8 +22,12 @@ type Problem = 'other-app' | Unread;
 /** `ready`: the thread's own script is there and runs. */
 export type News = { ready: true } | { share: number } | { project: StudioProject } | { problem: Problem };
 
+/** Its message is for whoever picked the app. */
 export class ReadHereError extends Error {
-  constructor(readonly problem: Problem | 'slow' | 'stopped' | 'broken' | 'not-loaded') { super(problem); }
+  constructor(readonly problem: Problem | 'slow' | 'stopped' | 'broken' | 'not-loaded') {
+    const stuck = whyNot(problem);
+    super(stuck ? `${stuck.title}. ${stuck.message}` : problem === 'other-app' ? 'This map wasn’t made from this app. An app that updates itself can change between the two: make the map again, then open both.' : problem === 'stopped' ? 'Stopped.' : notHere('reads apps'));
+  }
 }
 
 /** Nobody waits longer than this for something that usually takes seconds. */
@@ -70,14 +75,14 @@ export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; 
   });
 }
 
-/** Why there's no map, for whoever picked the app. `rea`: REA may do better, on the server or on the visitor's own computer. */
-export interface Stuck { title: string; message: string; rea: boolean }
+/** Why there's no map, for whoever picked the app. `rea`: that REA may do better, on the server or on the visitor's own computer, for where it can be asked to. */
+export interface Stuck { title: string; message: string; rea: string | null }
 const STUCK: Record<Unread | 'slow' | 'broken', Stuck> = {
-  processor: { title: 'Your browser can’t read this one', message: 'It’s made for a processor that this site’s own reader doesn’t know. REA may.', rea: true },
-  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: false },
-  damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: false },
-  'too-big': { title: 'This program is too big for a browser to hold', message: 'REA can read it on your own computer.', rea: true },
-  slow: { title: 'This app takes too long to read in a browser', message: 'REA can take more time over it.', rea: true },
-  broken: { title: 'Your browser couldn’t finish reading this app', message: 'It probably ran out of memory. Closing other tabs may help, and REA can still read it.', rea: true },
+  processor: { title: 'Your browser can’t read this one', message: 'It’s made for a processor that this site’s own reader doesn’t know.', rea: 'REA may.' },
+  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: null },
+  damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: null },
+  'too-big': { title: 'This program is too big for a browser to hold', message: 'No tab gets enough memory for it.', rea: 'REA can read it on your own computer.' },
+  slow: { title: 'This app takes too long to read in a browser', message: 'It was stopped after three minutes.', rea: 'REA can take more time over it.' },
+  broken: { title: 'Your browser couldn’t finish reading this app', message: 'It probably ran out of memory. Closing other tabs may help.', rea: 'REA can still read it.' },
 };
 export const whyNot = (problem: ReadHereError['problem']): Stuck | null => (Object.hasOwn(STUCK, problem) ? STUCK[problem as keyof typeof STUCK] : null);

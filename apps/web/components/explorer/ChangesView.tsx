@@ -1,13 +1,16 @@
 import { changesText, changeWords, doubtsAbout, tellChanges, type Comparison, type Item, type Release, type Section, type TextAt } from '@rea-studio/anatomy/compare';
 import type { Edited, Hunk } from '@rea-studio/anatomy/lines';
+import { visible, type AppKind } from '@rea-studio/anatomy';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { pickedFolder, type InHand } from '../../lib/dropped';
 import type { FindEdits } from '../../lib/read-lines';
-import { visible } from '@rea-studio/anatomy';
+import { namesOf, whyThisOrder } from '../../lib/versions';
 import { Name } from '../Name';
 import { useMore, useSay } from '../Say';
+import { useCopy } from '../useCopy';
+import { useKept } from '../useKept';
 import { breakable, indentOf } from './Code';
-import type { Against } from './useAgainst';
+import type { Against, Which } from './useAgainst';
 
 interface Props {
   against: Against;
@@ -15,25 +18,29 @@ interface Props {
   over: boolean;
   /** An earlier version that lay beside this one in the folder it came from. */
   beside: string | null;
+  appKind: AppKind;
+  /** The other version can come as a folder. */
+  canPickFolders: boolean;
   /** Null on an example's page, which has nothing but what came with it. */
   onOther: ((given: InHand) => void) | null;
   onBeside: () => void;
+  onWhich: (which: Which) => void;
   onSwap: () => void;
   /** Stops the reading, or puts the other version away again. */
   onForget: () => void;
-  onPart: (id: string) => void;
+  onPart: (id: string, keyboard?: boolean) => void;
   /** Whether a part is on the map that's open. */
   isHere: (id: string) => boolean;
 }
 
 /** Two versions of the app held side by side. Until there's a second one, a place to put it. */
-export function ChangesView({ against, over, beside, onOther, onBeside, onSwap, onForget, onPart, isHere }: Props) {
+export function ChangesView({ against, over, beside, appKind, canPickFolders, onOther, onBeside, onWhich, onSwap, onForget, onPart, isHere }: Props) {
   return (
     <section className="changes" aria-label="What changed">
-      {against.is === 'known' ? <Known comparison={against.comparison} open={against.open} edits={against.edits} onSwap={onSwap} onForget={onOther && onForget} onPart={onPart} isHere={isHere} />
+      {against.is === 'known' ? <Known comparison={against.comparison} open={against.open} told={against.told} edits={against.edits} onSwap={onSwap} onForget={onOther && onForget} onPart={onPart} isHere={isHere} />
         : against.is === 'coming' ? (
           <>
-            <h2>{against.name === null ? 'What changed' : 'Reading the other version'}</h2>
+            <h2 tabIndex={-1}>{against.name === null ? 'What changed' : 'Reading the other version'}</h2>
             {against.name === null ? <p role="status">One moment…</p> : (
               <>
                 <p className="upload__name code">{against.name}</p>
@@ -43,59 +50,70 @@ export function ChangesView({ against, over, beside, onOther, onBeside, onSwap, 
               </>
             )}
           </>
-        ) : <Asking problem={against.problem} over={over} beside={beside} onOther={onOther} onBeside={onBeside} />}
+        ) : <Asking problem={against.problem} which={against.which} over={over} beside={beside} appKind={appKind} canPickFolders={canPickFolders} onOther={onOther} onBeside={onBeside} onWhich={onWhich} />}
     </section>
   );
 }
 
-function Asking({ problem, over, beside, onOther, onBeside }: { problem: string | undefined } & Pick<Props, 'over' | 'beside' | 'onOther' | 'onBeside'>) {
+function Asking({ problem, which, over, beside, appKind, canPickFolders, onOther, onBeside, onWhich }: { problem: string | undefined; which: readonly Which[] | undefined } & Pick<Props, 'over' | 'beside' | 'appKind' | 'canPickFolders' | 'onOther' | 'onBeside' | 'onWhich'>) {
   const folder = useRef<HTMLInputElement>(null);
+  const isPhones = appKind === 'android';
   return (
     <>
-      <h2>What did an update change?</h2>
-      {problem && <p className="notice notice--bad" role="alert">{problem}</p>}
+      <h2 tabIndex={-1}>What did an update change?</h2>
+      {problem && (
+        <div className={`notice${which ? '' : ' notice--bad'}`} role="alert">
+          <p>{problem}</p>
+          {which && <div className="row">{which.map((w, i) => <button key={`${i} ${w.label}`} type="button" className="btn btn--small code" onClick={() => onWhich(w)}>{w.label}</button>)}</div>}
+        </div>
+      )}
       {onOther && (
         <>
           <p>Bring another version of this app, older or newer. You’ll see what one of them has and the other doesn’t: permissions, servers, libraries, settings, messages, files. Your browser reads that one as well, and nothing is uploaded.</p>
           {beside && <p className="changes__beside"><button type="button" className="btn btn--main" onClick={onBeside}>Compare with {beside}</button> <span className="muted">It was in the same folder.</span></p>}
           <label className={`drop drop--small${over ? ' is-over' : ''}`}>
             <input type="file" onChange={(e) => { onOther({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
-            <span className="drop__title">Drop the other version here</span>
-            <span className="drop__hint">The app, or a map of it that you saved. Or click to pick a file.</span>
+            <span className="drop__title">{canPickFolders ? 'Drop the other version here' : 'Pick the other version'}</span>
+            <span className="drop__hint">The app, or a map of it that you saved.{canPickFolders && ' Or click to pick a file.'}</span>
           </label>
-          <p className="upload__folder">
+          {canPickFolders && !isPhones && <p className="upload__folder">
             <button type="button" className="btn btn--small" onClick={() => folder.current?.click()}>Pick a folder</button>
             <span className="muted small">For a desktop app, its whole folder is best.</span>
             <input ref={folder} type="file" hidden {...{ webkitdirectory: '' }} onChange={(e) => { const picked = pickedFolder(e.target.files ?? []); if (picked) onOther({ folder: picked, files: [] }); e.target.value = ''; }} />
-          </p>
+          </p>}
           <h3>Where to get an older version</h3>
-          <p>Many apps on Windows keep the version before the last update: look for a folder such as <span className="code">app-1.2.3</span> beside the newest one. Otherwise, save this map now, and bring it back after the next update.</p>
+          <p>{isPhones ? 'A phone only keeps the newest version of an app, and stores only hand out that one. So save this map now, and bring it back after the next update.'
+            : <>Many apps on Windows keep the version before the last update: look for a folder such as <span className="code">app-1.2.3</span> beside the newest one. Otherwise, save this map now, and bring it back after the next update.</>}</p>
         </>
       )}
     </>
   );
 }
 
-const named = (r: Release, other: Release) => (r.version && r.version !== other.version ? r.version : r.name);
+const isNumber = (name: string) => /^\d[\w.+-]*$/u.test(name);
 
-function Known({ comparison: c, open, edits, onSwap, onForget, onPart, isHere }: { comparison: Comparison; open: 'before' | 'after'; edits: FindEdits | null; onForget: (() => void) | null } & Pick<Props, 'onSwap' | 'onPart' | 'isHere'>) {
+function Known({ comparison: c, open, told: which, edits, onSwap, onForget, onPart, isHere }: Pick<Extract<Against, { is: 'known' }>, 'comparison' | 'open' | 'told' | 'edits'> & { onForget: (() => void) | null } & Pick<Props, 'onSwap' | 'onPart' | 'isHere'>) {
   const say = useSay();
+  const copy = useCopy();
+  const [before, after] = namesOf(...(which?.releases ?? [c.before, c.after]) as [Release, Release], open);
+  const why = !c.isSame && which ? whyThisOrder(which.by, which.releases[0].version) : null;
   const [told, doubts] = useMemo(() => [tellChanges(c), doubtsAbout(c)], [c]);
   // Only the parts of the map that's open can be looked at.
   const partOf = (ids: readonly string[], side: 'before' | 'after') => (side === open ? ids.find(isHere) ?? null : null);
   return (
     <>
-      <h2>{c.isSame ? 'The same file twice' : <>From <span className="num">{named(c.before, c.after)}</span> to <span className="num">{named(c.after, c.before)}</span></>}</h2>
+      <h2 tabIndex={-1}>{c.isSame ? 'The same file twice' : <>From <span className={isNumber(before) ? 'num' : undefined}>{before}</span> to <span className={isNumber(after) ? 'num' : undefined}>{after}</span></>}</h2>
       {told.map((t) => <p key={t}>{t}</p>)}
+      {why && <p className="notice small">{why}</p>}
       {c.note && <p className="notice small">{c.note}</p>}
       {doubts.map((n) => <p key={n} className="notice small">{n}</p>)}
       <div className="row changes__do">
-        {!c.isSame && <button type="button" className="btn btn--small" onClick={() => void navigator.clipboard?.writeText(changesText(c)).then(() => say('Copied'))}>Copy as text</button>}
+        {!c.isSame && <button type="button" className="btn btn--small" onClick={() => copy.run(changesText(c), () => say('Copied'))}>{copy.done ? 'Copied' : 'Copy as text'}</button>}
         {!c.isSame && onForget && <button type="button" className="btn btn--small" onClick={onSwap}>Swap old and new</button>}
         {onForget && <button type="button" className="btn btn--small" onClick={onForget}>Compare with another</button>}
       </div>
       {c.sections.length > 2 && <Overview sections={c.sections} />}
-      {c.sections.map((s) => <Kind key={`${s.id} ${c.before.version}`} section={s} partOf={partOf} edits={edits} onPart={onPart} />)}
+      {c.sections.map((s) => <Kind key={`${s.id} ${open}`} of={c} section={s} partOf={partOf} edits={edits} onPart={onPart} />)}
       {!c.isSame && c.shared > 0 && <p className="muted small changes__rest">{c.shared.toLocaleString('en-US')} more things are in both versions.</p>}
     </>
   );
@@ -131,10 +149,10 @@ const SIGNS = { added: 'New: ', gone: 'Gone: ', changed: 'Changed: ' } as const;
 /** `lines`: where the file's text is in each version, when it has some to look at. */
 type Row = { side: keyof typeof SIGNS; item: Item; id: string | null; words: string | null; lines: readonly [before: TextAt | null, after: TextAt | null] | null };
 
-function Kind({ section: { id: kind, title, added, gone, changed }, partOf, edits, onPart }: { section: Section; partOf: (ids: readonly string[], side: 'before' | 'after') => string | null; edits: FindEdits | null; onPart: (id: string) => void }) {
-  const [all, setAll] = useState(false);
+function Kind({ of, section: { id: kind, title, added, gone, changed }, partOf, edits, onPart }: { of: Comparison; section: Section; partOf: (ids: readonly string[], side: 'before' | 'after') => string | null; edits: FindEdits | null; onPart: Props['onPart'] }) {
+  const [all, setAll] = useKept(of, `all ${kind}`, () => false);
   /** The files whose lines are shown. */
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [open, setOpen] = useKept<ReadonlySet<string>>(of, `open ${kind}`, () => new Set());
   const turn = (label: string) => setOpen((now) => { const next = new Set(now); if (!next.delete(label)) next.add(label); return next; });
   const list = useRef<HTMLUListElement>(null);
   const more = useMore();
@@ -154,7 +172,7 @@ function Kind({ section: { id: kind, title, added, gone, changed }, partOf, edit
           return (
             <li key={`${side} ${item.label}`} className={`change change--${side}`}>
               <span className="sr-only">{SIGNS[side]}</span>
-              {id ? <button type="button" className="act" onClick={() => onPart(id)}>{name}</button> : name}
+              {id ? <button type="button" className="act" onClick={(e) => onPart(id, e.detail === 0)}>{name}</button> : name}
               {words && <span className="change__note">{words}</span>}
               {lines && edits && <button type="button" className="act change__lines" aria-expanded={open.has(item.label)} onClick={() => turn(item.label)}>{open.has(item.label) ? 'Hide lines' : 'Show lines'}<span className="sr-only"> of {item.label}</span></button>}
               {lines && edits && open.has(item.label) && <Edits before={lines[0]} after={lines[1]} find={edits} />}
@@ -173,6 +191,8 @@ const LINES = 90;
 function Edits({ before, after, find }: { before: TextAt | null; after: TextAt | null; find: FindEdits }) {
   const [found, setFound] = useState<Edited | 'packed' | Error | null>(null);
   const [all, setAll] = useState(false);
+  const code = useRef<HTMLPreElement>(null);
+  const more = useMore();
   useEffect(() => {
     let on = true;
     find(before, after).then((edited) => { if (on) setFound(edited); }, (e: Error) => { if (on) setFound(e); });
@@ -190,12 +210,13 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
     <div className="edits">
       <p className="muted small">{found.added + found.gone === 0 ? (found.laid ? 'Only names and marks that its build tools made up are different.' : 'Its lines are the same. Only how they end, or a mark at the start of the file, is different.') : [found.added && n(found.added, found.added === 1 ? 'line added' : 'lines added'), found.gone && n(found.gone, 'removed')].filter(Boolean).join(', ')}{found.laid && found.added + found.gone > 0 && '. The file is packed into a few endless lines, so this is its code laid out. Short names that its build tools made up may differ without being marked.'}</p>
       {shown.length > 0 && (
-        <pre className={`source${found.laid ? ' source--laid' : ''}`}><code>
+        <pre className={`source${found.laid ? ' source--laid' : ''}`} ref={code} tabIndex={-1}><code>
           {shown.map((h, k) => {
             let [a, b] = [h.before, h.after];
             return (
               <Fragment key={k}>
                 {k > 0 && <span className="edits__gap" aria-hidden="true">⋯</span>}
+                {!found.laid && <span className="sr-only">Line {h.after}: </span>}
                 {h.lines.map(({ sign, text }, i) => {
                   const number = sign === '-' ? a : b;
                   if (sign !== '+') a++;
@@ -213,7 +234,7 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
           })}
         </code></pre>
       )}
-      {left <= 0 && <button type="button" className="act small" onClick={() => setAll(true)}>Show {n(total - LINES, 'more lines')}</button>}
+      {left <= 0 && <button type="button" className="act small" onClick={(e) => { more(e, `${n(total - LINES, 'more lines')} shown`, () => code.current); setAll(true); }}>Show {n(total - LINES, 'more lines')}</button>}
       {found.more > 0 && (all || left > 0) && <p className="muted small">There’s more than this page can show of it.</p>}
     </div>
   );

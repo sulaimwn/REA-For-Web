@@ -15,6 +15,7 @@ import { forgetKey, keepKey, keepModel, readKey, readModel } from '../../lib/ask
 import { createFreeChat } from '../../lib/free-ask-transport';
 import { MAX_CITES } from '../../lib/view';
 import { useSay } from '../Say';
+import { boxOf, useKept } from '../useKept';
 import type { Workspace } from '../useWorkspace';
 import { Answer } from './Answer';
 
@@ -29,6 +30,17 @@ interface Turn {
   error: { message: string; retry: boolean } | null;
 }
 type Service = 'free' | 'claude';
+
+/** What was said so far, for each of the two that can answer, and where this app's names and code may go. Asked once for each. */
+interface Talk {
+  free: FreeConversation | null;
+  /** With the key it was opened with. Another key needs another conversation. */
+  claude: { key: string; talk: import('@rea-studio/ask/claude').ClaudeConversation } | null;
+  allowed: Set<Service>;
+  next: number;
+  /** Asks whoever is there now. The conversation may be older than this panel. */
+  maySend: (to: Service, signal: AbortSignal) => Promise<void>;
+}
 
 /** What an answer puts on the map: a path to follow, or parts to mark. */
 export interface Marks { cites: string[]; path: string | null }
@@ -78,8 +90,10 @@ const sameMarks = (a: Marks, b: Marks) => a.path === b.path && a.cites.join(' ')
 
 export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, marks, mapInSight, onStart, onMark, onNotes }: AskProps) {
   const app = useMemo(() => askable(ix, parts, anatomy, title), [ix, parts, anatomy, title]);
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState('');
+  // The conversation is about the map, and lasts as long as that is open. Into one of its files and back finds it again.
+  const [turns, setTurns] = useKept<Turn[]>(ix.project, 'turns', () => []);
+  const talk = boxOf<Talk>(ix.project, 'talk', () => ({ free: null, claude: null, allowed: new Set(), next: 1, maySend: () => Promise.reject(new Error(NOT_SENT)) })).value;
+  const [draft, setDraft] = useKept(ix.project, 'question', () => '');
   const [key, setKey] = useState(readKey);
   const [model, showModel] = useState<AskModel | 'free'>(() => readModel(readKey() !== ''));
   const setModel = (m: AskModel | 'free') => { keepModel(m); showModel(m); };
@@ -88,20 +102,15 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
   /** `ready`: one of the ready-made questions, which the page answers by itself whoever is chosen for the rest. */
   const waiting = useRef<{ id: number; question: string; ready: boolean; isDeeper: boolean }[]>([]);
   const [busy, setBusy] = useState(false);
-  const free = useRef<FreeConversation | null>(null);
-  const claude = useRef<import('@rea-studio/ask/claude').ClaudeConversation | null>(null);
-  const next = useRef(1);
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLDivElement>(null);
-  /** Where this app's names and code may go. Asked once for each. */
-  const allowed = useRef(new Set<Service>());
   const [consent, setConsent] = useState<{ to: Service; answer: (yes: boolean) => void } | null>(null);
 
   const change = (id: number, to: Partial<Turn> | ((t: Turn) => Partial<Turn>)) => setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...(typeof to === 'function' ? to(t) : to) } : t)));
 
   /** Resolves when the visitor lets this app's names and code go there. Called right before anything is sent. */
   const maySend = (to: Service, signal: AbortSignal) => {
-    if (!isPrivate || allowed.current.has(to)) return Promise.resolve();
+    if (!isPrivate || talk.allowed.has(to)) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       const stop = () => { setConsent(null); reject(signal.reason as Error); };
       signal.addEventListener('abort', stop, { once: true });
@@ -109,18 +118,20 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
         signal.removeEventListener('abort', stop);
         setConsent(null);
         if (!yes) return reject(new Error(NOT_SENT));
-        allowed.current.add(to);
+        talk.allowed.add(to);
         resolve();
       } });
     });
   };
+
+  talk.maySend = maySend;
 
   /** Puts a question in line. One is answered at a time. `isDeeper`: the map's own answer wasn't what was meant. */
   function ask(text: string, isDeeper = false, ready = !isDeeper && anatomy.questions.includes(text)) {
     const question = text.trim();
     if (!question) return;
     setDraft('');
-    const id = next.current++;
+    const id = talk.next++;
     setTurns((all) => [...all, { id, question, doing: running.current ? WAITING : 'Thinking', draft: '', answer: null, by: '', error: null }]);
     waiting.current.push({ id, question, ready, isDeeper });
     void work();
@@ -144,18 +155,15 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     try {
       let answer: AskAnswer;
       if (model === 'free' || ready) {
-        if (!free.current) {
-          const chat = createFreeChat(location.origin);
-          free.current = new FreeConversation(app, async (request, signal) => { await maySend('free', signal ?? new AbortController().signal); return chat(request, signal); });
-        }
-        answer = await free.current.ask(question, events, isDeeper);
+        const chat = createFreeChat(location.origin);
+        talk.free ??= new FreeConversation(app, async (request, signal) => { await talk.maySend('free', signal ?? new AbortController().signal); return chat(request, signal); });
+        answer = await talk.free.ask(question, events, isDeeper);
       } else {
         await maySend('claude', abort.signal);
         // Only this needs Anthropic's client, so it loads with the first question to Claude.
         const { ClaudeConversation } = await import('@rea-studio/ask/claude').catch(() => { throw new Error(OUTDATED); });
-        if (claude.current?.isLong) claude.current = null;
-        claude.current ??= new ClaudeConversation(app, key);
-        answer = await claude.current.ask(question, model, events);
+        if (talk.claude?.key !== key || talk.claude.talk.isLong) talk.claude = { key, talk: new ClaudeConversation(app, key) };
+        answer = await talk.claude.talk.ask(question, model, events);
       }
       change(id, { answer, doing: null, draft: '' });
       const found = marksOf(answer);
@@ -188,10 +196,13 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     const soon = setTimeout(() => latest.current.ask(asked.text));
     return () => clearTimeout(soon);
   }, [asked]);
-  useEffect(() => () => { waiting.current = []; running.current?.abort(); }, []);
+  // Nothing goes on being asked behind somebody's back. What was cut off this way can be asked again.
+  useEffect(() => () => {
+    const ids = new Set(waiting.current.splice(0).map((w) => w.id));
+    setTurns((all) => (ids.size ? all.map((t) => (ids.has(t.id) ? { ...t, doing: null, error: { message: STOPPED, retry: true } } : t)) : all));
+    running.current?.abort();
+  }, [setTurns]);
   useEffect(() => { last.current?.scrollIntoView({ block: 'nearest' }); }, [turns.length, consent]);
-  // A new key needs a new conversation; the old one was opened with the old key.
-  useEffect(() => { claude.current = null; }, [key, app]);
 
   /** Stops what's running, and whatever waits behind it. */
   const stop = () => {
@@ -204,8 +215,8 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     running.current?.abort();
     running.current = null;
     setBusy(false);
-    free.current = null;
-    claude.current = null;
+    talk.free = null;
+    talk.claude = null;
     setTurns([]);
     onStart();
     box.current?.focus();
@@ -232,7 +243,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
           <h3 className="turn__question">{t.question}</h3>
           {t.doing && !(consent && t.doing !== WAITING) && <p className="turn__doing" aria-hidden="true">{t.doing}…</p>}
           {consent && t.doing && t.doing !== WAITING && <Consent to={consent.to} model={t.by} onAnswer={(yes) => { consent.answer(yes); box.current?.focus(); }} />}
-          {t.draft && <Answer text={settle(claude.current?.readable(t.draft) ?? t.draft)} ix={ix} />}
+          {t.draft && <Answer text={settle(talk.claude?.talk.readable(t.draft) ?? t.draft)} ix={ix} />}
           {t.error && (
             <div className={`notice${t.error.message === STOPPED || t.error.message === NOT_SENT ? '' : ' notice--bad'}`} role="alert">
               <p>{t.error.message}</p>

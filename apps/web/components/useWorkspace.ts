@@ -17,6 +17,15 @@ const empty: Records = { bookmarks: [], answers: [] };
 const prefix = 'rea:workspace:1:';
 const historyKey = prefix + 'recent';
 
+/** Notes were kept by page once, and an app can be opened on two of them. `before`: where those of the other one are. */
+function readBoth(store: Storage, key: string, before: string | null): Records {
+  const [here, there] = [readRecords(store, key), before === null ? empty : readRecords(store, before)];
+  if (there === empty) return here;
+  return {
+    bookmarks: [...here.bookmarks, ...there.bookmarks.filter((b) => !here.bookmarks.some((x) => x.id === b.id))],
+    answers: [...here.answers, ...there.answers.filter((a) => !here.answers.some((x) => x.question === a.question && x.answer === a.answer))],
+  };
+}
 function readRecords(store: Storage, key: string): Records {
   const raw = store.getItem(key);
   if (!raw) return empty;
@@ -39,16 +48,18 @@ export function useWorkspace(projectId: string, title: string, enabled: boolean)
   const [records, setRecords] = useState(empty);
   const [recent, setRecent] = useState<Recent[]>([]);
   const [error, setError] = useState('');
-  const [path] = useState(() => typeof window === 'undefined' ? '' : location.pathname);
+  // Someone's own app opens on either of two pages, with the same notes.
+  const [path] = useState(() => typeof window === 'undefined' ? '' : location.pathname === '/upload' ? '/open' : location.pathname);
   const privateJob = path.startsWith('/jobs/');
   const key = prefix + JSON.stringify([path, projectId]);
+  const before = path === '/open' ? prefix + JSON.stringify(['/upload', projectId]) : null;
   const storage = () => privateJob ? sessionStorage : localStorage;
 
   useEffect(() => {
     if (!enabled) return;
     function refresh() {
       try {
-        setRecords(readRecords(storage(), key));
+        setRecords(readBoth(storage(), key, before));
         setRecent(readRecent(storage()));
         setError('');
       } catch { setError('Saved work is unavailable. Check browser storage settings.'); }
@@ -56,14 +67,15 @@ export function useWorkspace(projectId: string, title: string, enabled: boolean)
     refresh();
     window.addEventListener('storage', refresh);
     return () => window.removeEventListener('storage', refresh);
-  }, [key, enabled]);
+  }, [key, before, enabled]);
 
   function change(update: (current: Records) => Records) {
     try {
       const store = storage();
-      const next = update(readRecords(store, key));
+      const next = update(readBoth(store, key, before));
       if (!next.bookmarks.length && !next.answers.length) store.removeItem(key);
       else store.setItem(key, JSON.stringify(next));
+      if (before !== null) store.removeItem(before);
       setRecords(next);
       setError('');
       return true;

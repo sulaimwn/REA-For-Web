@@ -305,7 +305,8 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   }
   const machine = files.filter((f) => f.path.startsWith('lib/') && f.ownCode === undefined);
   if (machine.length) {
-    const card = b.card(reach, { id: 'machine-code', title: 'Machine code inside', note: 'made for the phone’s processor; not read here', family: 'code', quiet: machine.length > 6 });
+    const isLooked = machine.some((f) => f.borrows);
+    const card = b.card(reach, { id: 'machine-code', title: 'Machine code inside', note: `made for the phone’s processor; ${isLooked ? 'only what it borrows was read' : 'not read here'}`, family: 'code', quiet: machine.length > 6 });
     for (const f of machine) b.row(card, { id: f.id, label: basename(f.path), detail: nativeFileWords(basename(f.path)) ?? abilitiesBrief(f), ids: [f.id] });
   }
 
@@ -515,6 +516,8 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
   const name = (c: StudioNode) => ref(displayName(c), [c.id]);
   const { madeWith } = ix.project.target;
   const elsewhere = ownCodeElsewhere(madeWith);
+  /** Machine code that no known library brings is probably the app's own. */
+  const ownMachine = elsewhere ? [] : nodesOf(ix, 'file').filter((f) => /^lib\/.+\.so$/u.test(f.path) && !table('androidParts').nativeFileWords(basename(f.path)));
   if (launchers[0]?.className === 'android.app.NativeActivity') out.push(say`Its screen is drawn by machine code in ${list(nodesOf(ix, 'file').filter((f) => f.path.startsWith('lib/')).map((f) => ref(basename(f.path), [f.id])), 3)}, which isn’t on this map: what’s here is the Android side of it.`);
   else if (elsewhere) {
     const read = nodesOf(ix, 'file').filter((f) => f.ownCode !== undefined);
@@ -533,7 +536,7 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
     if (loose.length) out.push(say`It also has code that ${list(loose.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}, but no way to that was found from any of its parts.`);
     if (refused.length) out.push(say`There’s also code in it that ${list(refused.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}, but the app doesn’t ask for the permission that takes, so Android won’t let it.`);
     // Where the app's own code is somewhere else, not finding something on this side says little.
-    const isOutside = elsewhere !== null || launchers[0]?.className === 'android.app.NativeActivity';
+    const isOutside = elsewhere !== null || launchers[0]?.className === 'android.app.NativeActivity' || ownMachine.length > 0;
     if (missing.length && !ix.project.analysis.coverage.truncated) out.push(say`${isOutside ? 'On the Android side no' : 'No'} code was found that uses ${list(missing, 4, 'or')}.`);
     const adId = nodesOf(ix, 'package').find((p) => libraryKind(p.name) === 'adid');
     if (!watching.length && adId) out.push(say`No library for ads or tracking was found in it by name, but it can read ${ref('the number that ads know this phone by', [adId.id], false)}.`);
@@ -541,7 +544,7 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
   }
   const asked = permissionSentence(permissions);
   if (asked) out.push(asked);
-  if (madeWith && !elsewhere) out.push(say`It’s written in ${madeWith}.`);
+  if (madeWith && !elsewhere) out.push(ownMachine.length && ix.reader !== 'REA' ? say`Its Android side is written in ${madeWith}. It also has machine code that no library known to this site brings: ${list(ownMachine.map((f) => ref(basename(f.path), [f.id])), 3)}.` : say`It’s written in ${madeWith}.`);
   const first = launchers[0];
   if (first) {
     const next = [...new Set(opens(first.id).map((e) => ix.byId.get(e.target)!))];

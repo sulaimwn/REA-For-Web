@@ -4,7 +4,7 @@ import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings'
 import { groupNotes, plainNote, reasonWords } from '../../lib/notes';
 
 /** What couldn't be seen, so nobody mistakes a blank for a "no". */
-export function LimitsView({ ix, note, hearsay = false, onPart }: { ix: ProjectIndex; note: string | null; /** What the map says of itself can't be checked. */ hearsay?: boolean; onPart: (id: string) => void }) {
+export function LimitsView({ ix, note, hearsay = false, canMapFiles = false, onPart }: { ix: ProjectIndex; note: string | null; /** The app is at hand, so its files can have maps of their own. */ canMapFiles?: boolean; /** What the map says of itself can't be checked. */ hearsay?: boolean; onPart: (id: string, keyboard?: boolean) => void }) {
   const { analysis: a, findings } = ix.project;
   const complete = a.coverage.status === 'complete' && !a.coverage.truncated;
   const gaps = nodesOf(ix, 'analysis-gap');
@@ -22,8 +22,8 @@ export function LimitsView({ ix, note, hearsay = false, onPart }: { ix: ProjectI
   return (
     <section className="limits" aria-label="Blind spots">
       <h2>{hearsay ? `By this file’s own account, ${heading.replace(/^This/u, 'this')}` : heading}</h2>
-      {machine.length > 0 && <p>{machine.slice(0, 6).map((f, i) => <span key={f.id}>{i > 0 && ', '}<button type="button" className="act code" onClick={() => onPart(f.id)}>{basename(f.path)}</button></span>)}{machine.length > 6 && ` and ${machine.length - 6} more`} {machine.length === 1 ? 'is code' : 'are code'} for the phone’s processor. What {machine.length === 1 ? 'it does' : 'they do'} is missing here. To look into {machine.length === 1 ? 'it' : 'one'}, unzip the app, take the file out of its <span className="code">lib</span> folder and map it by itself.</p>}
-      {ix.reader === 'this site' && <p>This map was made in a browser, without REA.{(ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript') && ' The packages that the app ships with were left out, and so was compiled code.'}</p>}
+      {machine.length > 0 && <p>{machine.slice(0, 6).map((f, i) => <span key={f.id}>{i > 0 && ', '}<button type="button" className="act code" onClick={(e) => onPart(f.id, e.detail === 0)}>{basename(f.path)}</button></span>)}{machine.length > 6 && ` and ${machine.length - 6} more`} {machine.length === 1 ? 'is code' : 'are code'} for the phone’s processor. {machine.some((f) => f.borrows) ? `Only the names of the functions ${machine.length === 1 ? 'it borrows' : 'they borrow'} from the system were read.` : `What ${machine.length === 1 ? 'it does' : 'they do'} is missing here.`} {canMapFiles ? <>To look into {machine.length === 1 ? 'it, press its name' : 'one, press its name'} and choose <strong>Map this file by itself</strong>.</> : <>To look into {machine.length === 1 ? 'it' : 'one'}, unzip the app, take the file out of its <span className="code">lib</span> folder and map it by itself.</>}</p>}
+      {ix.reader === 'this site' && <p>This map was made in a browser, without REA.{(ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript') && ` The packages that the app ships with were left out. ${nodesOf(ix, 'native-addon').some((n) => n.borrows) ? 'Of compiled code, only the names of the functions it borrows from the system were read.' : 'So was compiled code.'}`}</p>}
       <p>{ix.project.target.appKind === 'web' ? `The page was opened once in Chrome, and ${who} read its scripts.` : `${who} reads an app’s files without running them.`} It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
       {a.filesWithAnalysisIssues > 0 && <p>{ix.reader === 'REA' ? `${capital(count(a.filesWithAnalysisIssues, 'file'))} ${a.filesWithAnalysisIssues === 1 ? 'was' : 'were'} read, but REA ran out of room before it could record how ${a.filesWithAnalysisIssues === 1 ? 'it’s' : 'they’re'} joined to the rest.`
         : [odd < a.filesWithAnalysisIssues && `There was no room left to read ${count(a.filesWithAnalysisIssues - odd, 'file')} of its own.`, odd > 0 && `${capital(count(odd, 'file'))} of its own couldn’t be read as JavaScript.`].filter(Boolean).join(' ')}</p>}
@@ -55,7 +55,7 @@ export function LimitsView({ ix, note, hearsay = false, onPart }: { ix: ProjectI
             <details key={reason} className="limits__gap">
               <summary>{reason} <span className="muted num">{list.length.toLocaleString('en-US')}</span></summary>
               <ul>
-                {list.slice(0, 200).map((g) => <li key={g.id}><button type="button" className="act code" onClick={() => onPart(g.id)}>{whereOf(g.evidence) ?? displayName(g)}</button></li>)}
+                {list.slice(0, 200).map((g) => <li key={g.id}><button type="button" className="act code" onClick={(e) => onPart(g.id, e.detail === 0)}>{whereOf(g.evidence) ?? displayName(g)}</button></li>)}
                 {list.length > 200 && <li className="muted">and {list.length - 200} more</li>}
               </ul>
             </details>

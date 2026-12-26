@@ -1,7 +1,7 @@
 // Parts: the things a reader would point at. One JavaScript file is a `process`, a `file` and a `module`
 // in REA's graph; here it's one part, with one name and one set of links.
 import type { StudioEdge, StudioNode } from '@rea-studio/schema';
-import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, KIND_FAMILY, KIND_ORDER, nodesOf, pushTo, strongest, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, dirname, displayName, exactly, isUnlikelyEndpoint, KIND_FAMILY, KIND_ORDER, nodesOf, pushTo, strongest, whereOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Part, PartLink } from './types.js';
 import { relationWords, typeName } from './words.js';
@@ -138,7 +138,8 @@ function whereFor(n: StudioNode): string | null {
     case 'native-function': return n.address;
     case 'managed-type': return n.namespace || null;
     case 'android-component': return n.className.split('.').slice(0, -1).join('.') || null;
-    default: return null;
+    // Two windows are both opened in main.js. The line says which is which.
+    default: return exactly(n.evidence) ? whereOf(n.evidence) : null;
   }
 }
 

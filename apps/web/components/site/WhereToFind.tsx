@@ -54,7 +54,7 @@ export function WhereToFind({ userAgent }: { userAgent: string }) {
         <ol className="numbered">
           <li>Open the app. Press <Keys>Ctrl Shift Esc</Keys> for Task Manager, right-click the app and choose <strong>Open file location</strong>.</li>
           <li>Drag that folder onto the green box, or pick it above. That’s usually all it takes, and it shows the most: also which Electron the app runs on, and the programs it brings along.</li>
-          <li>Is there a folder called <P>resources</P> in it? It’s an Electron app, like Slack or Notion, and its code is in a file called <P>app.asar</P> in there.</li>
+          <li>Is there a folder called <P>resources</P> in it? It’s an Electron app, like Slack or Notion, and its code is in a file called <P>app.asar</P> or a folder called <P>app</P> in there.</li>
           <li>No such folder? Then the highlighted program is the one. If a <P>.dll</P> with the same name sits next to it, that has the code.</li>
         </ol>
         <p>For Discord, drop its whole <P>app-…</P> folder. Its <P>app.asar</P> only holds the start-up screen, and the rest is found for you in <P>modules</P>.</p>

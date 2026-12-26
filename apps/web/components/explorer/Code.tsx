@@ -9,14 +9,16 @@ export const CodeContext = createContext<FindCode | null>(null);
 /** Lines of the app's own code, with the place itself marked. Long lines wrap, because the panel is narrow. */
 export function Code({ code }: { code: Snippet }) {
   // A place that runs over several lines gets a bar beside them. A highlighter over all of it would point at nothing.
-  const long = code.lines.filter((l) => l.hit).length > 1;
-  const beside = code.lines.some((l) => !l.hit);
+  const hits = code.lines.flatMap((l, i) => (l.hit ? [i] : []));
+  const [first, last] = [hits[0] ?? 0, hits.at(-1) ?? 0];
+  const long = last > first;
+  const beside = first > 0 || last < code.lines.length - 1;
   return (
     <pre className={`source${code.laid ? ' source--laid' : ''}`}><code>
       {code.lines.map((l, i) => (
-        <span key={i} className={`source__line${long && beside && l.hit ? ' is-place' : ''}`}>
+        <span key={i} className={`source__line${long && beside && i >= first && i <= last ? ' is-place' : ''}`}>
           {!code.laid && <span className="source__number" aria-hidden="true">{l.number}</span>}
-          <span style={{ '--in': indent(l) } as CSSProperties}>{breakable(l.before)}{l.hit && !long ? <mark>{breakable(l.hit)}</mark> : breakable(l.hit)}{breakable(l.after)}{'\n'}</span>
+          <span style={{ '--in': indent(l) } as CSSProperties}>{breakable(l.before)}{l.hit && !long ? <mark>{breakable(l.hit)}</mark> : breakable(l.hit)}{breakable(l.after)}{code.cut && i === code.lines.length - 1 && !(l.after || l.hit).endsWith('…') && <span className="muted"> …</span>}{'\n'}</span>
         </span>
       ))}
     </code></pre>
@@ -52,8 +54,8 @@ export function CodeAt({ where, range, lines = 3 }: { where: string | null; rang
         <span className="place">
           <span className="code">{shipped ? `${range!.file}:${range!.start.line}` : where}</span>
           {brief?.laid && <span className="muted" title="The app’s code is packed into endless lines. Here it’s laid out for reading: only white space was added.">laid out for reading</span>}
-          {more && <button type="button" className="act" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? 'Show less' : 'Show more code'}</button>}
-          {ships && <button type="button" className="act" onClick={() => setPacked(!packed)}>{shipped ? 'Show it as written' : 'Show it as it runs'}</button>}
+          {more && <button type="button" className="act" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? 'Show less' : 'Show more code'}<span className="sr-only"> of {where}</span></button>}
+          {ships && <button type="button" className="act" onClick={() => setPacked(!packed)}>{shipped ? 'Show it as written' : 'Show it as it runs'}<span className="sr-only">: {where}</span></button>}
         </span>
       )}
     </>

@@ -2,7 +2,6 @@
 
 // Sending an app to the server, for REA to read. Only ever after a visitor said so: each network gets a few a day.
 import type { UploadLimits } from '@rea-studio/pipeline/contracts';
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Picked } from '../lib/open-app';
 import { saveFile } from '../lib/save-file';
@@ -41,11 +40,13 @@ interface Props {
   picked: Picked;
   /** While a file is on its way, nothing else on the page can be pressed. */
   onWork: (working: boolean) => void;
+  /** The server has all of it. `job`: the page where its map will be. */
+  onSent: (job: string) => void;
   /** Other things to do with this app. */
   children?: ReactNode;
 }
 
-export function SendToRea({ api, publicSiteKey, picked, onWork, children }: Props) {
+export function SendToRea({ api, publicSiteKey, picked, onWork, onSent, children }: Props) {
   const { app: { file, packed }, what } = picked;
   /** `direct`: files go from this page. `apart`: the upload server only takes them on its own page. */
   const [service, setService] = useState<'asking' | 'direct' | 'apart'>(api ? 'asking' : 'direct');
@@ -54,7 +55,6 @@ export function SendToRea({ api, publicSiteKey, picked, onWork, children }: Prop
   const [problem, setProblem] = useState<Problem | null>(null);
   const challengeBox = useRef<HTMLDivElement>(null);
   const controller = useRef<AbortController | null>(null);
-  const router = useRouter();
 
   useEffect(() => {
     const abort = new AbortController();
@@ -103,7 +103,7 @@ export function SendToRea({ api, publicSiteKey, picked, onWork, children }: Prop
       guarding.current = false;
       // Stays busy: the job's page may take a moment to load, and a second click would upload again.
       setWork((w) => w && { ...w, stage: 'over', job: `/jobs/${id}` });
-      router.push(`/jobs/${id}`);
+      onSent(`/jobs/${id}`);
     } catch (e) {
       guarding.current = false;
       if (controller.current !== abort) return;

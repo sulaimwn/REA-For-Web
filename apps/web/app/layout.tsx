@@ -8,6 +8,7 @@ import './styles/base.css';
 import './styles/mat.css';
 import './styles/explorer.css';
 import './styles/site.css';
+import { Jumps } from '../components/Jumps';
 import { pageMetadata, SITE_ICONS, SITE_NAME, SITE_URL } from '../lib/site';
 import { THEME_SCRIPT } from '../lib/theme';
 
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     // The theme script sets data-theme before React starts, so the server's markup can't match it.
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
-      <body>{children}</body>
+      <body>{children}<Jumps /></body>
     </html>
   );
 }

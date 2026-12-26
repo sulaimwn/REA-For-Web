@@ -117,7 +117,9 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   }
   // Addresses the app opens itself for are links it recognizes, not places it sends things to.
   const opened = new Set(nodesOf(ix, 'android-component').flatMap((c) => c.opens ?? []));
-  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(www\.w3\.org|schemas\.)/iu.test(e.value) && !NEARBY.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
+  // In scripts, one that's only written down can be a stand-in: `new URL(path, 'http://a')` takes an address apart and asks nobody.
+  const isScripts = kind === 'electron' || kind === 'javascript';
+  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !(isScripts && e.mechanism === 'string-literal') && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(www\.w3\.org|schemas\.)/iu.test(e.value) && !NEARBY.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
     // Names that stand for any address. `api.example.com` is what our own samples ask, so only the bare ones count.
     && !/^\w+:\/\/(?:www\.)?(?:example\.(?:com|org|net)|com|foo\.com|test\.com|yourdomain\.com)(?=[:/?#]|$)/iu.test(e.value));
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. If the app sends anything there, it could be read on the way.` });

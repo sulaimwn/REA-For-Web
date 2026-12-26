@@ -499,9 +499,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
       const callers = callersOf(ix, parts, api, member);
       const sends = does.filter(({ e }) => e.relation !== 'handles');
       const steps: PathStep[] = [
-        ...(sends.length ? callers.map(({ c, file }): PathStep => ({
-          from: b.at(file.id), at: spot, ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} calls ${ref(title, [api.id])}`,
-        })) : []),
+        ...(sends.length ? together(callers.map(({ c, file }) => ({ e: c, file })), (file) => b.at(file.id), () => spot, (files, one) => say`${files} ${one ? 'calls' : 'call'} ${ref(title, [api.id])}`, [api.id]) : []),
         ...sends.flatMap(({ e, message }): PathStep[] => [{
           from: spot, at: b.at(e.target), ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e),
           text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.short ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
@@ -518,43 +516,41 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     const senders = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => (e.relation === 'sends' || e.relation === 'invokes') && ix.byId.get(e.source)?.kind !== 'bridge-api'));
     const replies = answerSteps(m, senders[0]?.target ?? m.id);
     if (!senders.length || !replies.length) continue;
-    const sends = new Map<string, PathStep>();
-    for (const e of senders) {
-      const file = parts.partOf.get(e.source)!;
-      if (!sends.has(file.id)) sends.set(file.id, { from: b.at(file.id), at: b.at(e.target), ids: [...idsOf(file), e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(m.short!, [e.target])}` });
-    }
-    paths.push({ id: m.id, title: m.short!, code: true, steps: [...sends.values(), ...replies] });
+    paths.push({ id: m.id, title: m.short!, code: true, steps: [...together(senders.map((e) => ({ e, file: parts.partOf.get(e.source)! })), (file) => b.at(file.id), (e) => b.at(e.target), (files, one, e) => say`${files} ${one ? 'sends' : 'send'} ${ref(m.short!, [e.target])}`), ...replies] });
   }
   return paths;
+}
+
+/**
+ * Files that can each do the same, as one step: they don't take turns. The one that does it from the most places comes
+ * first, and it's the one that's drawn.
+ */
+function together(all: readonly { e: StudioEdge; file: Part }[], from: (file: Part) => string | null, to: (e: StudioEdge) => string | null, words: (files: Sentence, one: boolean, e: StudioEdge) => Sentence, extra: readonly string[] = []): PathStep[] {
+  const by = new Map<string, { file: Part; edges: StudioEdge[] }>();
+  for (const { e, file } of all) { const known = by.get(file.id); if (known) known.edges.push(e); else by.set(file.id, { file, edges: [e] }); }
+  const files = [...by.values()].sort((x, y) => y.edges.length - x.edges.length);
+  const first = files[0];
+  if (!first) return [];
+  const e = first.edges[0]!;
+  return [{ from: from(first.file), at: to(e), ids: [...new Set([...files.flatMap(({ file }) => idsOf(file)), ...(extra.length ? extra : [e.target])])], ...seenAt(e.evidence), certainty: certaintyOf(e), text: words(list(files.map(({ file }) => ref(file.name, idsOf(file))), 3), files.length === 1, e) }];
 }
 
 /** Where in its file something is, to put things in the order they were written. */
 const placeOf = (e: StudioEdge) => (e.evidence.location?.kind === 'source-range' ? e.evidence.location.start.line * 1e6 + e.evidence.location.start.column : 0);
 
-/** The page scripts that call a bridge function, each once. */
-function callersOf(ix: ProjectIndex, parts: PartIndex, api: NodeOf<'bridge-api'>, member: string): { c: StudioEdge; file: Part }[] {
-  const out = new Map<string, { c: StudioEdge; file: Part }>();
-  for (const c of ix.incoming.get(api.id) ?? []) {
-    if (c.relation !== 'calls' || c.details.mechanism !== `window.${api.apiKey}.${member}`) continue;
-    const file = parts.partOf.get(c.source)!;
-    if (!out.has(file.id)) out.set(file.id, { c, file });
-  }
-  return [...out.values()];
-}
+/** The page scripts that call a bridge function, once for every place they do it from. */
+const callersOf = (ix: ProjectIndex, parts: PartIndex, api: NodeOf<'bridge-api'>, member: string): { c: StudioEdge; file: Part }[] =>
+  (ix.incoming.get(api.id) ?? []).flatMap((c) => (c.relation === 'calls' && c.details.mechanism === `window.${api.apiKey}.${member}` ? [{ c, file: parts.partOf.get(c.source)! }] : []));
 
 /** A message from the app to the page: who sends it, the bridge function that passes it on, and the scripts that asked for it. */
 function listeningSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, api: NodeOf<'bridge-api'>, member: string, message: Message, e: StudioEdge, callers: { c: StudioEdge; file: Part }[]): PathStep[] {
   const name = `${api.apiKey}.${member}()`;
   const at = b.has(`${api.id}#${member}`) ?? b.at(api.id);
-  const senders = new Map<string, { x: StudioEdge; file: Part }>();
-  for (const id of message.ids) for (const x of ix.incoming.get(id) ?? []) {
-    const file = parts.partOf.get(x.source)!;
-    if ((x.relation === 'sends' || x.relation === 'invokes') && x.details.side === 'main' && !senders.has(file.id)) senders.set(file.id, { x, file });
-  }
+  const senders = message.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((x) => (x.relation === 'sends' || x.relation === 'invokes') && x.details.side === 'main')).map((e) => ({ e, file: parts.partOf.get(e.source)! }));
   return [
-    ...[...senders.values()].map(({ x, file }): PathStep => ({ from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], ...seenAt(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.short ?? 'a message', [x.target])} to the page` })),
+    ...together(senders, (file) => b.at(file.id), (x) => b.at(x.target), (files, one, x) => say`${files} ${one ? 'sends' : 'send'} ${ref(message.short ?? 'a message', [x.target])} to the page`),
     { from: b.at(e.target), at, ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.short ?? 'a message', [e.target])}` },
-    ...callers.map(({ c, file }): PathStep => ({ from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` })),
+    ...together(callers.map(({ c, file }) => ({ e: c, file })), () => at, (c) => b.at(parts.partOf.get(c.source)!.id), (files, one) => say`${files} ${one ? 'is told, because it called' : 'are told, because they called'} ${ref(name, [api.id])}`, [api.id]),
   ];
 }
 
@@ -648,6 +644,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
   const shared = new Set(pages.map((p) => p.name).filter((name, i, all) => all.indexOf(name) !== i));
   const page = (p: Part) => (shared.has(p.name) && p.where ? ref(`${p.where.split('/').at(-1)}/${p.name}`, idsOf(p)) : file(p));
+  // Which window shows which page isn't always known. Naming one page for two windows would make it the page of both.
+  const showing: Sentence = !shown.length ? [] : windows.length <= Math.max(1, shown.length) ? say`, showing ${list(shown.map(page), 3)}` : say`. ${shown.length === 1 ? 'One of them shows' : `${capital(count(shown.length, '', '').trim())} of them show`} ${list(shown.map(page), 3)}`;
   const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${page(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(page), 3)}`);
   const { description } = ix.project.target.about ?? {};
   if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
@@ -658,7 +656,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const engine = space?.shares.find((x) => x.id === 'engine');
   const scripts = space?.shares.find((x) => x.id === 'scripts');
   if (space && engine) out.push(say`It takes up ${sizeText(space.bytes)}. Electron itself is ${sizeText(engine.bytes)} of that${scripts ? `, and its own scripts and pages are ${sizeText(scripts.bytes)}` : ''}.`);
-  if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(page), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
+  if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${showing}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
   if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);
 
   // A bridge in the preload script's own world is out of the page's sight.
@@ -697,11 +695,14 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process${told}.${answered && answered === named.length ? ` ${capital(ix.reader)} found the code that answers each one.` : ''}`);
     // What they're for, which their names only hint at: one example of each thing.
     const said = new Set<string>();
+    // What its own code does, or a function that it hands the work to, says what it's for. What that only leads to, several
+    // functions on, may take a special case.
+    const isFar = (r: Reach) => Number((r.e.details.via?.length ?? 0) > 1);
     const does = named.flatMap((m) => {
-      const best = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles')).flatMap((e) => reachesOf(ix, parts, ix.byId.get(e.source)!)).filter((r) => r.rank < MINOR).sort((x, y) => x.rank - y.rank)[0];
+      const best = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles')).flatMap((e) => reachesOf(ix, parts, ix.byId.get(e.source)!)).filter((r) => r.rank < MINOR).sort((x, y) => isFar(x) - isFar(y) || x.rank - y.rank)[0];
       return best ? [{ m, best }] : [];
-    }).sort((x, y) => x.best.rank - y.best.rank).filter(({ best }) => !said.has(plainText(best.short)) && said.add(plainText(best.short)));
-    if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.short!, m.ids)} ${best.short}`), 3)}.`);
+    }).sort((x, y) => isFar(x.best) - isFar(y.best) || x.best.rank - y.best.rank).filter(({ best }) => !said.has(plainText(best.short)) && said.add(plainText(best.short)));
+    if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.short!, m.ids)} ${isFar(best) ? 'leads to code that ' : ''}${best.short}`), 3)}.`);
   }
   if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} ${ix.reader} couldn’t read, because the code passes ${unnamed === 1 ? 'it' : 'them'} along in ${unnamed === 1 ? 'a variable' : 'variables'}.`);
   else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but ${ix.reader} couldn’t read their names, because the code passes them along in variables.`);
