@@ -18,7 +18,7 @@ export function Answer({ text, ix }: { text: string; ix: Pick<ProjectIndex, 'byI
         // "main.js" is a name from the code; "one window" is just words.
         const words = p.children.every((c) => c.type === 'text' && /\s/u.test(c.text)) && p.children.length > 0;
         return node ? <RefLink key={i} ids={[p.id]} code={!words}>{label}</RefLink>
-          : <span key={i}>{label} <span className="answer__lost small">(not in this app)</span></span>;
+          : <span key={i}>{label} <span className="answer__lost small">(not on this map)</span></span>;
       }
     }
   });

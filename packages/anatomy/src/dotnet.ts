@@ -5,7 +5,7 @@ import { certaintyOf, isUnlikelyEndpoint, memberName, nodesOf, pushTo, shortType
 import { everydayNote, groupByPurpose, memberPurpose, PURPOSES, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
-import type { Built } from './built.js';
+import { borrowingOf, type Built } from './built.js';
 import { capital, count, list, ref, say } from './words.js';
 
 type Method = NodeOf<'managed-method'>;
@@ -225,7 +225,8 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const onlyDraws = (p: Path) => rank.get(p.id)! >= PURPOSES.findIndex((x) => x.id === 'ui');
   const place = (p: Path) => (p.title.startsWith('new ') ? 4 : 0) + (onlyDraws(p) ? 2 : 0) + (events.has(p) ? 0 : 1);
   const told = [...paths.values()].sort((x, y) => place(x) - place(y) || (events.has(x) ? rank.get(x.id)! - rank.get(y.id)! : 0));
-  return { b, paths: told.slice(0, 120), summary: dotnetSummary(ix, parts, ranked.map(([name]) => name), [...packed].sort((x, y) => y[1].length - x[1].length), entry, byType, usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime)) };
+  const borrowing = written.filter((m) => ownerOf(m) === null).flatMap((m) => borrowingOf(m.id, linksOf(m).map((e) => e.target), (id) => purposes.get(id)));
+  return { b, paths: told.slice(0, 120), borrowing, summary: dotnetSummary(ix, parts, ranked.map(([name]) => name), [...packed].sort((x, y) => y[1].length - x[1].length), entry, byType, usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime)) };
 }
 
 /** Addresses, files and registry keys written in the program. Being named doesn't show they're used. */

@@ -21,6 +21,9 @@ export class Draft {
     if (!known) { this.edges.set(id, { id, source, target, relation, evidence, origin: seenBy(basis), details }); return; }
     if (known.details.callSites !== undefined) known.details.callSites = known.details.callSites! + (details.callSites ?? 1);
     if (details.event) known.details.event ??= details.event;
+    // Done right away in one place is done right away. Something that was only made there may still have to wait.
+    if (known.details.when && !details.when && details.mechanism !== 'new') delete known.details.when;
+    else if (details.when && known.details.mechanism === 'new') known.details.when ??= details.when;
     if (details.mechanism && !known.details.mechanism?.split(' / ').includes(details.mechanism)) known.details.mechanism = [known.details.mechanism, details.mechanism].filter(Boolean).join(' / ');
   }
   project({ target, limitations, findings, truncated = false }: {

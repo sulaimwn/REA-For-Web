@@ -12,7 +12,7 @@ import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type Pu
 import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
-import type { Built } from './built.js';
+import { borrowingOf, type Built } from './built.js';
 import { capital, count, list, ref, say } from './words.js';
 
 type Fn = NodeOf<'native-function'>;
@@ -258,7 +258,8 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   }
 
   const paths = nativePaths(ix, g, b, main, own);
-  return { b, paths, summary: nativeSummary(ix, parts, g, main, own, runtime, groups) };
+  const borrowing = own.flatMap((f) => borrowingOf(f.id, (g.imports.get(f.id) ?? []).map((i) => i.id), (id) => g.purposeOf.get(id)));
+  return { b, paths, borrowing, summary: nativeSummary(ix, parts, g, main, own, runtime, groups) };
 }
 
 /** Two words at least: `kernel32.dll` says nothing about the function that names it. */

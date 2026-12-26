@@ -1,7 +1,7 @@
 // Go programs. They keep the name and the package of every function, even when they're stripped, so they can be told the
 // way their authors arranged them: by package, with what each one uses of Go's own library and of other people's.
 import { MapBuilder } from './map.js';
-import type { Built } from './built.js';
+import { borrowingOf, type Built } from './built.js';
 import { certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, PURPOSES, type NamePurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
@@ -141,7 +141,8 @@ export function buildGo(ix: ProjectIndex): Built {
   }
 
   const paths = main ? goPaths(b, main, { mine: new Set(mine), home, linksOf, uses, label }) : [];
-  return { b, paths, summary: goSummary(ix, { main, ranked, uses, foreign, modules, addresses, short, inside }) };
+  const borrowing = mine.flatMap((f) => borrowingOf(f.id, linksOf(f).map((e) => at(e.target)), (id) => purposes.get(id)));
+  return { b, paths, borrowing, summary: goSummary(ix, { main, ranked, uses, foreign, modules, addresses, short, inside }) };
 }
 
 interface Known { mine: ReadonlySet<Fn>; home: ReadonlyMap<string, Fn>; linksOf: (f: Fn) => ProjectIndex['project']['edges']; uses: ReadonlyMap<Fn, PurposeGroup<Fn>[]>; label: (f: Fn) => string }

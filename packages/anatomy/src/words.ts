@@ -24,12 +24,12 @@ export function say(strings: TemplateStringsArray, ...values: (Phrase | Sentence
 }
 
 /** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
-export function list(items: readonly (Phrase | Sentence)[], max = 4): Sentence {
+export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and' | 'or' = 'and'): Sentence {
   const shown = items.length > max + 1 ? items.slice(0, max) : items;
   const rest = items.length - shown.length;
   const out: Sentence = [];
   shown.forEach((item, i) => {
-    if (i > 0) out.push(rest === 0 && i === shown.length - 1 ? ' and ' : ', ');
+    if (i > 0) out.push(rest === 0 && i === shown.length - 1 ? ` ${last} ` : ', ');
     if (Array.isArray(item)) out.push(...item);
     else out.push(item);
   });

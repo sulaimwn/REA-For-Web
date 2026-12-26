@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.tests.json", "compilerOptions": { "noEmit": true, "rootDir": "..", "paths": { "@rea-studio/anatomy": ["../anatomy/src/index.ts"], "@rea-studio/rea-adapter": ["../rea-adapter/src/index.ts"], "@rea-studio/rea-adapter/*": ["../rea-adapter/src/*.ts"] } } }

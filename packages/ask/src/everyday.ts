@@ -1,0 +1,55 @@
+// Short questions in everyday words, such as "Does it have trackers?", that the map has an exact answer to. Anything
+// longer, or that asks for a reason or a judgement, goes to the model.
+import { nodesOf, permissionMeaning, type PhoneUse } from '@rea-studio/anatomy';
+import type { AppIndex } from './tools.js';
+
+/** What of the phone a question is about. The names are those of the features the map knows. */
+const ABOUT_PHONE: [feature: string, words: RegExp, what: string][] = [
+  ['camera', /\bcameras?\b/iu, 'the camera'],
+  ['microphone', /\b(?:microphones?|mic|listen(?:s|ing)?|eavesdrop\w*|records? (?:me|sound|audio|my voice))\b/iu, 'the microphone'],
+  ['location', /\b(?:locations?|gps|where (?:i am|i’m|i'm|the phone is))\b/iu, 'the phone’s location'],
+  ['contacts', /\b(?:contacts|address book)\b/iu, 'the contacts'],
+  ['messages', /\b(?:sms|texts|text messages?)\b/iu, 'text messages'],
+  ['call-log', /\bcall (?:log|history)\b/iu, 'the call log'],
+  ['calls', /\b(?:phone )?calls\b/iu, 'phone calls'],
+  ['calendar', /\bcalendars?\b/iu, 'the calendar'],
+  ['photos', /\b(?:photos?|pictures?|gallery|videos?)\b/iu, 'the photos and videos on the phone'],
+  ['clipboard', /\b(?:clipboard|copied|copy and paste)\b/iu, 'the clipboard'],
+  ['apps-list', /\b(?:installed|other) apps\b/iu, 'the list of installed apps'],
+  ['others-notifications', /\bnotifications of other|other apps’ notifications\b/iu, 'other apps’ notifications'],
+  ['accounts', /\baccounts\b/iu, 'the accounts on the phone'],
+  ['bluetooth', /\bbluetooth\b/iu, 'Bluetooth'],
+  ['nfc', /\bnfc\b/iu, 'NFC'],
+  ['screen-recording', /\b(?:screen ?(?:shots?|record\w*)|records? (?:the|my) screen)\b/iu, 'the screen’s picture'],
+];
+const TRACKERS = /\b(?:track(?:ers?|ing|s)?|ads?|adverts?|advertis\w+|analytics|telemetry|spy(?:ing|ware)?|spies)\b/iu;
+const PERMISSIONS = /\bpermissions?\b/iu;
+const SERVERS = /\b(?:servers?|address(?:es)?|urls?|domains?|internet|online|network|cloud|uploads?|sends?|sent|sending|contact|connects?|talks? to|phones? home)\b/iu;
+const STORES = /\b(?:stores?|stored|storage|saves?|saved|databases?|remembers?|keeps?)\b/iu;
+/** These want more than a fact from the map. */
+const DEEPER = /\b(?:why|explain|compare|contrast|versus|vs|should|safe|secure|security|danger\w*|risk\w*|legal|better|worse|malware|virus|trust|recommend|algorithm|exactly|payload|encrypt\w*|format)\b|[\w$]+\.[\w$]+\(|\w\(\)/iu;
+
+export type Everyday = { about: 'phone'; features: { id: string; what: string; use: PhoneUse | null }[] } | { about: 'trackers' | 'permissions' | 'servers' | 'stores' };
+
+export function everydayQuestion(app: AppIndex, question: string): Everyday | null {
+  const q = question.trim();
+  if (q.split(/\s+/u).length > 14 || DEEPER.test(q)) return null;
+  const { ix, anatomy } = app;
+  const isPhone = ix.project.target.appKind === 'android' && ix.reader !== 'REA';
+  if (isPhone) {
+    const features = ABOUT_PHONE.filter(([, words]) => words.test(q)).map(([id, , what]) => ({ id, what, use: anatomy.phone.find((u) => u.id === id) ?? null }));
+    if (features.length && features.length <= 4) return { about: 'phone', features };
+    if (TRACKERS.test(q)) return { about: 'trackers' };
+  }
+  if (PERMISSIONS.test(q) && nodesOf(ix, 'android-permission').length) return { about: 'permissions' };
+  if (SERVERS.test(q) && !STORES.test(q)) return { about: 'servers' };
+  if (STORES.test(q) && !SERVERS.test(q)) return { about: 'stores' };
+  return null;
+}
+
+/** Which permission a feature takes, for saying that the app doesn't ask for it either. */
+export const asksFor = (app: AppIndex, feature: string): boolean => {
+  const names: Record<string, RegExp> = { camera: /\.CAMERA$/u, microphone: /\.RECORD_AUDIO$/u, location: /_LOCATION$/u, contacts: /_CONTACTS$/u, messages: /_SMS$/u, 'call-log': /_CALL_LOG$/u, calendar: /_CALENDAR$/u, photos: /READ_MEDIA_|_EXTERNAL_STORAGE$/u, bluetooth: /\.BLUETOOTH/u, nfc: /\.NFC$/u };
+  const name = names[feature];
+  return name !== undefined && nodesOf(app.ix, 'android-permission').some((p) => name.test(p.name) && !permissionMeaning(p.name)?.reserved);
+};

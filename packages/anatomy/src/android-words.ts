@@ -1,4 +1,5 @@
 // Android's permission and intent names in plain words.
+import { nodesOf, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 
 /** `sensitive`: Android asks the user at run time, or sends them to settings, before the app gets it. */
@@ -43,6 +44,16 @@ const OTHERS: [RegExp, PermissionMeaning][] = [
 const HEALTH = /^android\.permission\.health\.(READ|WRITE)_(\w+)$/u;
 
 /** Null for a permission this site doesn't know, such as another app's own. */
+const AFTER: Record<string, string> = { tap: 'After a tap', 'long press': 'After a long press', choice: 'When something is chosen', switch: 'When a switch is flipped', touch: 'When the screen is touched', later: 'Later' };
+/** Starts a sentence about code that waits: `After a tap`. Null for code that runs right away. */
+export const afterWords = (when: string | undefined): string | null => (when === undefined ? null : AFTER[when] ?? AFTER['later']!);
+
+/** Parts that other apps can start, besides the screen behind the icon: anyone's, and the ones that ask the caller for a permission first. */
+export function openParts(ix: ProjectIndex): { free: NodeOf<'android-component'>[]; guarded: NodeOf<'android-component'>[] } {
+  const open = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher);
+  return { free: open.filter((c) => typeof c.permission !== 'string'), guarded: open.filter((c) => typeof c.permission === 'string') };
+}
+
 export function permissionMeaning(name: string): PermissionMeaning | null {
   const short = name.replace(/^android\.permission\./u, '');
   const mine = Object.hasOwn(PERMISSIONS, short) ? PERMISSIONS[short]! : name.startsWith('com.android.launcher.permission.INSTALL_SHORTCUT') ? PERMISSIONS['INSTALL_SHORTCUT']! : OTHERS.find(([p]) => p.test(name))?.[1] ?? null;

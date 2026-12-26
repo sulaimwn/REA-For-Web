@@ -117,7 +117,7 @@ describe('Android apps', () => {
     const apps = a.lanes[0]!.cards.find((c) => c.title === 'Other apps')!.rows;
     assert.deepEqual(apps.map((r) => [r.label, r.detail]), [['share something', 'text/*'], ['open a link or file', 'example.com']]);
     assert.ok(a.lanes[0]!.cards.some((c) => c.title === 'The app itself'));
-    assert.match(words(a), /Other apps can open one part of it directly, including Share/u);
+    assert.match(words(a), /Any other app can start one part of it: Share/u);
     assert.ok(!a.paths.some((p) => /REFRESH/u.test(p.title)), 'the system doesn’t send the app’s own signals');
   });
 

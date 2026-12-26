@@ -9,8 +9,33 @@ export interface FeatureWords {
   personal?: true;
   /** The permissions that go with it. */
   needs?: readonly string[];
+  /** What Android does before it lets an app, where that isn't a permission. */
+  asks?: string;
 }
 const f = (title: string, does: string, needs = '', personal?: true): FeatureWords => ({ title, does, ...(needs ? { needs: needs.split(' ').map((n) => (n.includes('.') ? n : `android.permission.${n}`)) } : {}), ...(personal ? { personal } : {}) });
+
+/**
+ * Which permission a function takes, where that differs from the rest of its feature: '' for none, so Android doesn't
+ * ask. From Android's own notes on each function (`@RequiresPermission` in platforms/android-36/data/annotations.zip).
+ */
+const FUNCTION_NEEDS: Readonly<Record<string, string>> = {
+  'Secure.ANDROID_ID': '', 'MediaDrm.PROPERTY_DEVICE_UNIQUE_ID': '', 'NetworkInterface.getHardwareAddress': '', 'WifiInfo.getMacAddress': '', 'AppSetIdClient.getAppSetIdInfo': '',
+  'AdvertisingIdClient.getAdvertisingIdInfo': 'com.google.android.gms.permission.AD_ID', 'AdvertisingIdClient.Info.getId': 'com.google.android.gms.permission.AD_ID',
+  'TelephonyManager.getSimOperator': '', 'TelephonyManager.getSimOperatorName': '', 'TelephonyManager.getNetworkOperator': '', 'TelephonyManager.getNetworkOperatorName': '',
+  'TelephonyManager.getAllCellInfo': 'ACCESS_FINE_LOCATION', 'TelephonyManager.getCellLocation': 'ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION',
+  'AccountManager.newChooseAccountIntent': '', 'AccountManager.getAuthToken': '', 'AccountManager.addAccount': '', 'AccountManager.addAccountExplicitly': '',
+  'DocumentFile.fromTreeUri': '', 'DocumentFile.fromSingleUri': '', 'MediaScannerConnection.scanFile': '', 'MediaStore.createDeleteRequest': '', 'MediaStore.createWriteRequest': '',
+};
+/** The permissions that go with one function of a feature. None: it takes none. */
+export function needsOf(words: FeatureWords, member: { declaringType?: string | null; name: string }): readonly string[] {
+  const type = (member.declaringType ?? '').split('.');
+  const [short, long] = [`${type.at(-1)}.${member.name}`, `${type.slice(-2).join('.')}.${member.name}`];
+  const own = FUNCTION_NEEDS[long] ?? FUNCTION_NEEDS[short];
+  return own === undefined ? words.needs ?? [] : own.split(' ').filter(Boolean).map((n) => (n.includes('.') ? n : `android.permission.${n}`));
+}
+
+/** Without the permission that goes with these, Android refuses outright. */
+export const REFUSED_WITHOUT: ReadonlySet<string> = new Set(['camera', 'microphone', 'location', 'contacts', 'messages', 'call-log', 'calendar', 'overlay']);
 
 /** The most telling first. */
 export const ANDROID_FEATURES: Readonly<Record<string, FeatureWords>> = {
@@ -20,19 +45,19 @@ export const ANDROID_FEATURES: Readonly<Record<string, FeatureWords>> = {
   contacts: f('Contacts', 'uses the contacts', 'READ_CONTACTS WRITE_CONTACTS', true),
   messages: f('Text messages', 'sends or reads text messages', 'SEND_SMS READ_SMS RECEIVE_SMS RECEIVE_MMS RECEIVE_WAP_PUSH', true),
   'call-log': f('Call log', 'uses the call log', 'READ_CALL_LOG WRITE_CALL_LOG', true),
-  calls: f('Phone calls', 'makes or follows phone calls', 'CALL_PHONE ANSWER_PHONE_CALLS READ_PHONE_STATE MANAGE_OWN_CALLS PROCESS_OUTGOING_CALLS', true),
+  calls: f('Phone calls', 'makes, answers or ends phone calls', 'CALL_PHONE ANSWER_PHONE_CALLS MANAGE_OWN_CALLS PROCESS_OUTGOING_CALLS', true),
   calendar: f('Calendar', 'uses the calendar', 'READ_CALENDAR WRITE_CALENDAR', true),
   photos: f('Photos and media', 'uses the photos, videos or music on the phone', 'READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_AUDIO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE', true),
   accounts: f('Accounts', 'uses the accounts on the phone', 'GET_ACCOUNTS MANAGE_ACCOUNTS USE_CREDENTIALS AUTHENTICATE_ACCOUNTS', true),
   'phone-id': f('What tells this phone apart', 'reads something that tells this phone from others', 'READ_PHONE_STATE com.google.android.gms.permission.AD_ID ACCESS_ADSERVICES_AD_ID', true),
   'phone-line': f('Phone line', 'reads details of the phone line', 'READ_PHONE_STATE READ_PHONE_NUMBERS READ_BASIC_PHONE_STATE', true),
   movement: f('Movement and health', 'follows your movement or health data', 'ACTIVITY_RECOGNITION com.google.android.gms.permission.ACTIVITY_RECOGNITION BODY_SENSORS', true),
-  'screen-recording': f('The screen', 'records the screen', 'FOREGROUND_SERVICE_MEDIA_PROJECTION', true),
-  'others-notifications': f('Other apps’ notifications', 'reads other apps’ notifications', '', true),
-  accessibility: f('What’s on the screen', 'reads the screen or acts on it for you', '', true),
+  'screen-recording': { ...f('The screen', 'records the screen', 'FOREGROUND_SERVICE_MEDIA_PROJECTION', true), asks: 'Android asks the user before a recording starts' },
+  'others-notifications': { ...f('Other apps’ notifications', 'reads other apps’ notifications', '', true), asks: 'It only works once the user switches it on in Android’s settings' },
+  accessibility: { ...f('What’s on the screen', 'reads the screen or acts on it for you', '', true), asks: 'It only works once the user switches it on in Android’s settings' },
   'app-usage': f('Which apps are used', 'sees which apps are used', 'PACKAGE_USAGE_STATS GET_TASKS', true),
   'apps-list': f('Installed apps', 'sees which apps are installed', 'QUERY_ALL_PACKAGES', true),
-  clipboard: f('Clipboard', 'uses the clipboard', '', true),
+  clipboard: { ...f('Clipboard', 'uses the clipboard', '', true), asks: 'It takes no permission. Since Android 12, a short notice shows when an app reads what another one copied' },
   'shared-files': f('Shared files', 'uses files outside its own folder', 'READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE', true),
   bluetooth: f('Bluetooth', 'uses Bluetooth', 'BLUETOOTH BLUETOOTH_ADMIN BLUETOOTH_CONNECT BLUETOOTH_SCAN BLUETOOTH_ADVERTISE FOREGROUND_SERVICE_CONNECTED_DEVICE'),
   wifi: f('Wi-Fi', 'reads or changes Wi-Fi', 'ACCESS_WIFI_STATE CHANGE_WIFI_STATE NEARBY_WIFI_DEVICES'),

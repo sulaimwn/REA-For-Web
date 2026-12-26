@@ -1,6 +1,6 @@
 // Settings and facts a reader may want to look at. Each one is something REA read in the app, with a plain
 // explanation of what it means. None of them says the app is unsafe.
-import { permissionMeaning } from './android-words.js';
+import { openParts, permissionMeaning } from './android-words.js';
 import { packageUses } from './package-uses.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, nodesOf, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
@@ -101,10 +101,9 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. If the app sends anything there, it could be read on the way.` });
 
   // Whoever wrote them: malware likes to name its parts after well-known libraries.
-  const exported = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher);
   // A part that asks its callers for a permission is only as open as that permission.
-  const guarded = exported.filter((c) => typeof c.permission === 'string');
-  const components = exported.filter((c) => !guarded.includes(c));
+  const { free: components, guarded } = openParts(ix);
+  const exported = [...components, ...guarded];
   const sure = components.every((c) => c.permission === null);
   const asks = guarded.length ? say` ${capital(count(guarded.length, components.length ? 'other part' : 'part'))} ${guarded.length === 1 ? 'asks' : 'ask'} the caller for a permission first: ${list(guarded.map((c) => ref(displayName(c), [c.id])), 3)}.` : '';
   if (components.length) out.push({ id: 'exported', title: 'Parts any app can open', ids: exported.map((c) => c.id), text: say`${capital(count(components.length, 'part'))} of this app ${components.length === 1 ? 'is' : 'are'} open to every other app on the phone: ${list(components.map((c) => ref(displayName(c), [c.id])), 4)}.${sure ? '' : ' The manifest may still ask callers for a permission.'}${asks}` });

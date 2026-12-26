@@ -11,6 +11,7 @@
 // - Grouping and wording are ours, never REA's. A link that needs a guess of ours is `heuristic`.
 // - Nothing here claims absence. An empty lane says what wasn't found.
 import type { SourceRange } from './code.js';
+import type { Purpose } from './purposes.js';
 import type { StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
 
 export type AppKind = StudioProject['target']['appKind'];
@@ -148,6 +149,32 @@ export interface Check {
   ids: string[];
 }
 
+/** What one of the program's own functions calls outside of it. Only of programs, and only when it says something. */
+export interface Borrowing {
+  /** The function that people wrote. What the compiler made of pieces of it counts as this one. */
+  id: string;
+  calls: { id: string; purpose: Purpose; /** Fits the purpose, but proves nothing by itself. */ weak: boolean }[];
+}
+
+/** What an Android app's code uses of the phone, and whether Android lets it. Only in maps made without REA. */
+export interface PhoneUse {
+  /** `camera`, `location`: a name from names/android-parts.ts. */
+  id: string;
+  title: string;
+  /** Finishes "It has code that …". */
+  does: string;
+  /** About the person holding the phone. */
+  personal: boolean;
+  /** `named`: the code only names where the phone keeps it. `refused`: it takes a permission that the app doesn't ask for. */
+  standing: 'can' | 'named' | 'refused';
+  /** The functions of Android's that it's told by. */
+  ids: string[];
+  /** The permissions that go with it, of those the app asks for. */
+  permissions: string[];
+  /** The parts of the app whose code gets there, the closest first. */
+  parts: string[];
+}
+
 export interface Anatomy {
   appKind: AppKind;
   lanes: Lane[];
@@ -159,4 +186,6 @@ export interface Anatomy {
   questions: string[];
   /** Node id → card or row id that stands for it on the map. */
   places: Map<string, string>;
+  borrowing: Borrowing[];
+  phone: PhoneUse[];
 }

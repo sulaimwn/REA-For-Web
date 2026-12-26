@@ -349,6 +349,9 @@ for (const line of LIBRARIES.trim().split('\n')) {
 export const LIBRARY_NAMES: ReadonlySet<string> = new Set(byStart.values());
 
 /** The library a class came with, judging by its name. Null for any other class. */
+/** What nearly every app is built with. Which of its functions calls them says nothing about it. */
+export const isEverywhere = (library: string): boolean => /^(?:AndroidX|Jetpack|Room$|WorkManager|Material|Java|Kotlin|Guava|Dagger|Gson|Moshi|RxJava|Protocol|FlatBuffers|Google Play services$|Firebase$|Tink|Timber|OkHttp|Okio)/u.test(library);
+
 export function libraryOf(className: string): string | null {
   // Xamarin gives its classes a package named after a checksum.
   if (className.startsWith('crc64')) return '.NET for Android';

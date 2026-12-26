@@ -184,15 +184,21 @@ export class DexApp {
     }
     return -1;
   }
-  /** The class outside the app that a call ends up in: `android.app.Activity` for `this.startActivity()`. Null when the app has the function itself. */
+  /**
+   * The class of somebody else's that a call ends up in: `android.app.Activity` for `this.startActivity()`, and
+   * `com.adjust.sdk.Adjust` for a function of a library that the app brings along. Null when the app's own code has it.
+   */
   outside(f: number): string | null {
-    if (this.defined(f)) return null;
-    let t = this.typeOf[f]!;
-    if (this.rowOf[t] === -1) return this.types[t]!;
-    if (this.definedAbove(t, this.nameOf[f]!, this.protoOf[f]!) !== -1) return null;
-    for (let i = 0; i < 64 && this.rowOf[t] !== -1; i++) { const up = this.superOf[t]!; if (up === -1) return null; t = up; }
-    return this.types[t]!;
+    const [name, proto] = [this.nameOf[f]!, this.protoOf[f]!];
+    for (let t = this.typeOf[f]!, i = 0; t !== -1 && i < 64; t = this.superOf[t]!, i++) {
+      if (this.rowOf[t] === -1) return this.types[t]!;
+      const g = this.find(t, name, proto);
+      if (g !== -1 && this.defined(g)) return this.isRead[t] ? null : this.types[t]!;
+    }
+    return null;
   }
+  /** Whether a class belongs to a library that's in the app. */
+  isLibrary(className: string): boolean { const t = this.type(className); return this.isInApp(t) && this.isRead[t] === 0; }
   /** The first class above this one that isn't the app's own, and whether it's more than Java's plain object. */
   base(type: number): string | null {
     for (let t = this.superOf[type]!, i = 0; t !== -1 && i < 64; t = this.superOf[t]!, i++) if (!this.isRead[t]) return this.types[t]!;

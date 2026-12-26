@@ -1,5 +1,5 @@
 export interface AskAnswer {
-  /** Markdown. Parts are links to `node:<id>`. */
+  /** Markdown. Parts are links to `node:<id>`, with the id as `writeId` writes it. */
   answer: string;
   /** Ids linked in the answer that exist in the project, in order of first mention. */
   cites: string[];

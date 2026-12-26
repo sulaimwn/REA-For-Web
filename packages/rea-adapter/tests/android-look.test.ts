@@ -72,12 +72,15 @@ describe('an Android app', () => {
     assert.equal(ofKind(p, 'android-permission').find((x) => x.name.endsWith('LOCATION'))!.maxSdkVersion, 30);
     assert.deepEqual(ofKind(p, 'package').filter((l) => l.path === '').map((l) => [l.name, l.classes]), [['Adjust', 2], ['Retrofit', 1]]);
     assert.deepEqual(ofKind(p, 'managed-type').filter((t) => t.runsFirst).map((t) => [t.name, t.extends, t.sourceFile]), [['FieldNotes', 'android.app.Application', 'FieldNotes.java']]);
-    assert.deepEqual([...new Set(ofKind(p, 'external-member').map((m) => m.feature))].sort(), ['camera', 'clipboard', 'location', 'network', 'vibration', 'web-pages']);
+    assert.deepEqual([...new Set(ofKind(p, 'external-member').map((m) => m.feature))].sort(), ['camera', 'clipboard', 'location', 'network', 'tracking', 'vibration', 'web-pages'], 'libraries in the app count as well as Android itself');
+    assert.ok(all.has('FieldNotes.onCreate calls Adjust'));
+    // What has to happen first, for code that a button or a thread is given.
+    assert.deepEqual(['MainActivity.onCreate calls PhotoTaker.take', 'MainActivity.onCreate invokes SettingsActivity', 'MainActivity.share invokes SyncService', 'SyncService.onStartCommand calls WebSender.send', 'PhotoTaker.take calls PhotoTaker.open'].map((l) => all.get(l)!.details.when ?? null), ['tap', 'long press', null, 'later', null]);
   });
 
   it('says as much once its names are cut', async () => {
     const [p, whole] = [(await look(bytes(CUT)))!, (await look(bytes(NOTES)))!];
-    const of = (x: StudioProject, kind: StudioNodeKind) => x.nodes.filter((n) => n.kind === kind && n.label !== 'GET /weather/{place}/today').map(name).sort();
+    const of = (x: StudioProject, kind: StudioNodeKind) => x.nodes.filter((n) => n.kind === kind && n.label !== 'GET /weather/{place}/today' && !n.label.startsWith('com.adjust.')).map(name).sort(); // R8 drops what nothing calls, and calls that do nothing
     for (const kind of ['android-component', 'android-permission', 'external-member', 'endpoint', 'storage', 'bridge-api', 'file'] as const) assert.deepEqual(of(p, kind).filter((n) => n !== 'app.apk'), of(whole, kind).filter((n) => n !== 'app.apk'), kind);
     assert.ok(ofKind(p, 'managed-type').some((t) => t.renamed));
     const back = new Map(p.edges.filter((e) => e.relation === 'calls').map((e) => [e.target, e.source]));
@@ -100,7 +103,7 @@ describe('an Android app', () => {
   });
 
   it('uses of the phone what its functions, lists and texts give away', () => {
-    assert.deepEqual([featureOf('android.hardware.camera2.CameraManager', 'openCamera'), featureOf('android.hardware.camera2.CameraManager', 'getCameraIdList'), featureOf('com.example.MyService', 'startForeground'), featureOf('android.app.Activity', 'getExternalFilesDir')], ['camera', null, 'stay-running', 'shared-files']);
+    assert.deepEqual([featureOf('android.hardware.camera2.CameraManager', 'openCamera'), featureOf('android.hardware.camera2.CameraManager', 'getCameraIdList'), featureOf('com.example.MyService', 'startForeground'), featureOf('android.content.Context', 'getExternalFilesDir'), featureOf('android.content.pm.PackageManager', 'getPackagesForUid')], ['camera', null, 'stay-running', null, null], 'the app’s own folder, and who is calling, say nothing about the person');
     assert.deepEqual([featureOfField('android.provider.ContactsContract$Contacts', 'CONTENT_URI'), featureOfField('android.provider.ContactsContract$Contacts', 'DISPLAY_NAME')], ['contacts', null]);
     assert.deepEqual([featureOfText('content://sms/inbox')?.feature, featureOfText('android_id')?.feature, featureOfText('/system/xbin/su')?.feature, featureOfText('content://com.example.notes')], ['messages', 'phone-id', 'root-check', null]);
     assert.ok(FEATURE_FUNCTIONS.size > 150);

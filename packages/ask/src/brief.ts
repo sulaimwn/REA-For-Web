@@ -1,6 +1,7 @@
 // The app as text for a model: the same summary, paths and parts the page shows, with links ready to copy.
 // One source for both, so an answer can't disagree with the summary beside it.
 import { codeText, type Anatomy, type Card, type FindCode, type IdCodec, type Path, type Phrase, type Sentence } from '@rea-studio/anatomy';
+import { readId, writeId } from './answer.js';
 
 /** Short stand-ins (n1, n2) for node ids, one table per conversation: 64-digit ids get miscopied and cost most of the budget (T079). */
 export class ShortIds implements IdCodec {
@@ -23,20 +24,26 @@ export class ShortIds implements IdCodec {
   full(text: string | null | undefined): string | null {
     if (!text) return null;
     const bare = text.trim().replace(/^node:/u, '');
-    return this.toFull.get(bare) ?? (this.has(bare) ? bare : null);
+    return this.toFull.get(bare) ?? [bare, readId(bare)].find((id) => this.has(id)) ?? null;
   }
   /** For the model: an earlier answer's real ids as short ones. */
   shorten(answer: string): string {
-    return answer.replace(/\]\(node:([^)\n]+)\)/gu, (_, id: string) => `](node:${this.short(id)})`);
+    return answer.replace(/\]\(node:([^)\n]+)\)/gu, (_, id: string) => `](node:${this.short(readId(id))})`);
   }
   /** For the page: a new answer's short ids as real ones. A made-up id with no matching name stays, and shows as not found. */
   restore(answer: string): string {
     return answer
       .replace(/\[([^\]\n]{1,200})\]\(node:\s*([^)\s]+)\s*\)/gu, (whole, label: string, id: string) => {
         const real = this.full(id) ?? this.find(label.replaceAll('`', '').trim());
-        return real ? `[${label}](node:${real})` : whole;
+        return real ? `[${label}](node:${writeId(real)})` : whole;
       })
-      .replace(/\bnode:\s*(n\d+)\b/gu, (whole, id: string) => (this.toFull.has(id) ? `node:${this.toFull.get(id)!}` : whole));
+      .replace(/\bnode:\s*(n\d+)\b/gu, (whole, id: string) => {
+        const real = this.toFull.get(id);
+        if (real === undefined) return whole;
+        const written = writeId(real);
+        // `node:app` alone would read as one of Node's own modules.
+        return /[:_]/u.test(written) || written.length > 20 ? `node:${written}` : `[${cleanLabel(real)}](node:${written})`;
+      });
   }
 }
 

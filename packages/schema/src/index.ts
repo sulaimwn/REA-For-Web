@@ -653,6 +653,11 @@ export interface EdgeDetails {
   mechanism?: string;
   /** .NET calls: how many call sites the drawn edge stands for. */
   callSites?: number;
+  /**
+   * Android: what has to happen before the call is made, when it's in code that waits: `tap`, `long press`, `choice` (an
+   * entry of a menu or a button of a dialog), `switch`, `touch`, or `later` for anything else.
+   */
+  when?: string;
   /** .NET: the event a method was handed to, to be called later: `Click` for `save.Click += Save_Click`. Its `mechanism` has `ldftn`. */
   event?: string;
   // What a message handler reaches (origin `handler-reach`): ipc-handler --calls--> something outside the app's own code.

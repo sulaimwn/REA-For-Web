@@ -3,8 +3,8 @@
 import type { AndroidComponentNode, Evidence, ManagedTypeNode, StudioNode, StudioProject } from '@rea-studio/schema';
 import { manifestComponents, permissionLimits } from '../android-manifest.js';
 import { assessEndpoint } from '../heuristics.js';
-import { featureOf, featureOfField, featureOfText } from './android-features.js';
-import { libraryOf } from './android-libraries.js';
+import { asksAList, featureOf, featureOfField, featureOfText, LOGGED_BY_LIBRARIES } from './android-features.js';
+import { isEverywhere, libraryOf } from './android-libraries.js';
 import { codeInside } from './android-inside.js';
 import { BundleResources, readBundleXml } from './bundle.js';
 import { DexApp, type Known, type Spot, type Watch } from './dex-app.js';
@@ -15,7 +15,7 @@ import { Zip, type Source } from './zip.js';
 
 const MB = 1024 * 1024;
 /** What a map can hold and still be read by a person, and what a browser can hold in memory. */
-const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000 };
+const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000, callers: 40, listed: 4_000 };
 
 /** An address that somebody could go to: `https://images` is only the start of one. */
 const WEB = /^(?:https?|wss?):\/\/(?:[^\s/?#]*\w\.\w|localhost\b|\[)/iu;
@@ -35,8 +35,20 @@ export function writtenIn(name: string): string {
 }
 /** The function that a made-up one was written in: `lambda$onCreate$0` and `onCreate$lambda$0` are pieces of `onCreate`. */
 function madeFrom(name: string): string | null {
-  const from = /^lambda\$(.+)\$\d+$/u.exec(name)?.[1] ?? /^(.+?)\$lambda[$-]\d/u.exec(name)?.[1] ?? /^access\$([a-z]\w*)$/iu.exec(name)?.[1] ?? /^(.+)\$(?:default|suspendImpl)$/u.exec(name)?.[1] ?? /^-\$\$Nest\$s?m(\w+)$/u.exec(name)?.[1];
+  const from = /^lambda\$(.+?)\$\d+(?:\$[\w$-]+)?$/u.exec(name)?.[1] ?? /^(.+?)\$lambda[$-]\d/u.exec(name)?.[1] ?? /^access\$([a-z]\w*)$/iu.exec(name)?.[1] ?? /^(.+)\$(?:default|suspendImpl)$/u.exec(name)?.[1] ?? /^-\$\$Nest\$s?m(\w+)$/u.exec(name)?.[1];
   return from === undefined ? null : from === 'new' ? '<init>' : from === 'static' ? '<clinit>' : from;
+}
+/** What has to happen before the code of something that waits runs, by what it is and which of its functions that is. */
+function waitsFor(kinds: readonly string[], name: string): string | null {
+  const is = (kind: string) => kinds.includes(kind);
+  if (name === 'onClick') return is('android.view.View$OnClickListener') ? 'tap' : is('android.content.DialogInterface$OnClickListener') ? 'choice' : 'later';
+  if (/^on(?:Item|MenuItem|OptionsItem|Options)(?:Click|Selected)$/u.test(name)) return 'choice';
+  if (name === 'onLongClick' || name === 'onItemLongClick') return 'long press';
+  if (name === 'onPreferenceClick') return 'tap';
+  if (name === 'onCheckedChanged' || name === 'onPreferenceChange') return 'switch';
+  if (name === 'onTouch') return 'touch';
+  if ((name === 'run' && is('java.lang.Runnable')) || (name === 'call' && is('java.util.concurrent.Callable')) || name === 'invokeSuspend' || name === 'doInBackground') return 'later';
+  return /^on[A-Z]/u.test(name) && kinds.some((k) => /(?:Listener|Callbacks?|Observer|Receiver)$/u.test(k)) ? 'later' : null;
 }
 const isCut = (name: string) => { const last = name.slice(name.lastIndexOf('.') + 1); return !name.includes('.') || /^[a-z]{1,2}\d?(?:\$|$)/iu.test(last) || /^X\.\w{3,4}(?:\$|$)/u.test(name); };
 const dotted = (name: string) => name.replaceAll('$', '.');
@@ -89,8 +101,10 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const isOwn = (name: string) => [...roots].some((r) => name.startsWith(r));
 
   // --- what the code does
-  interface Finding { at: Spot; id: string; make: () => StudioNode; relation: 'calls' | 'persists_to' | 'exposes' | 'loads' | 'references'; basis: string; mechanism: string }
+  interface Finding { at: Spot; id: string; make: () => StudioNode; relation: 'calls' | 'persists_to' | 'exposes' | 'loads' | 'references'; basis: string; mechanism: string; /** Where the phone keeps a list, such as the contacts: naming it isn't reading it yet. */ isPlace?: true }
   const findings: Finding[] = [];
+  /** Functions that ask one of the phone's lists for something, and ones that came with a library. */
+  const [asking, brought] = [new Set<number>(), new Set<number>()];
   const d = new Draft(app);
   const seen = { evidence: [d.seen], origin: seenBy('Read from the app’s own files.') };
   const typeOf = (known: Known | undefined) => (known && (known.is === 'class' || known.is === 'made' || known.is === 'one') ? known.type : -1);
@@ -107,14 +121,23 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     findings.push({ at, id: `address:${value}`, relation: mechanism === 'call:WebView.loadUrl' ? 'loads' : 'calls', basis: 'The function names this address.', mechanism,
       make: () => ({ ...seen, id: `address:${value}`, kind: 'endpoint', label: value, endpointKind: /^[A-Z]+ \//u.test(value) ? 'route' : 'network', value, mechanism, assessment }) });
   };
-  const feature = (at: Spot, is: string, owner: string, name: string) => {
+  const feature = (at: Spot, is: string, owner: string, name: string, isPlace = false) => {
     const key = `use:${owner}.${name}`;
-    findings.push({ at, id: key, relation: 'calls', basis: 'The function’s code calls it.', mechanism: 'invoke', make: () => ({ ...seen, id: key, kind: 'external-member', label: `${dotted(owner)}.${name}`, declaringType: dotted(owner), name, parameterTypes: [], returnType: null, feature: is }) });
+    findings.push({ at, id: key, relation: 'calls', basis: isPlace ? 'The function’s code uses it.' : 'The function’s code calls it.', mechanism: isPlace ? 'address' : 'invoke', ...(isPlace ? { isPlace } : {}), make: () => ({ ...seen, id: key, kind: 'external-member', label: `${dotted(owner)}.${name}`, declaringType: dotted(owner), name, parameterTypes: [], returnType: null, feature: is }) });
   };
   const bridges: { at: Spot; name: string; type: number }[] = [];
   const opens: { at: Spot; type: number }[] = [];
   const tables: { at: Spot; name: string }[] = [];
   const libraries: { at: Spot; name: string }[] = [];
+  /** Which functions call into which library that came along, for the libraries that say something about an app. */
+  const callers = new Map<string, Map<number, Spot>>();
+  const [whose, tells] = [new Map<string, string | null>(), new Map<string, boolean>()];
+  /** The library of a class in the app, when it's one that's worth a line. */
+  const tellingLibrary = (className: string): string | null => {
+    let is = whose.get(className);
+    if (is === undefined) { is = code.isLibrary(className) ? libraryOf(className) : null; if (is !== null && (is === self || isEverywhere(is))) is = null; whose.set(className, is); }
+    return is;
+  };
   /** The parts whose class is in the app. A manifest may also name ones that a download brings later. */
   const parts = new Map(components.map((c) => [code.type(c.className), c] as const).filter(([type]) => type >= 0));
   const opened = (at: Spot, type: number) => { if (parts.has(type)) opens.push({ at, type }); };
@@ -152,18 +175,26 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     return known;
   };
   code.read({
-    telling: (outside, name) => featureOf(outside, name) !== null, watches,
-    onCall: (callee, outside, at) => feature(at, featureOf(outside, code.name(callee))!, outside, code.name(callee)),
-    onField: (type, name, at) => { const is = featureOfField(type, name); if (is) feature(at, is, type, name); },
+    telling: (outside, name) => featureOf(outside, name) !== null || asksAList(outside, name) || tellingLibrary(outside) !== null, watches,
+    onCall: (callee, outside, at) => {
+      const is = featureOf(outside, code.name(callee));
+      if (is) feature(at, is, outside, code.name(callee));
+      else if (asksAList(outside, code.name(callee))) asking.add(at.fn);
+      const from = tellingLibrary(outside);
+      if (from) { const known = callers.get(from) ?? new Map<number, Spot>(); callers.set(from, known); if (known.size < MOST.callers && !known.has(at.fn)) known.set(at.fn, at); }
+    },
+    onField: (type, name, at) => { const is = featureOfField(type, name); if (is) feature(at, is, type, name, true); },
     onText: (value, at) => {
       if (value.length < 4) return;
-      if (WEB.test(value)) address(at, value, 'string-literal');
+      if (LOGGED_BY_LIBRARIES.has(value)) brought.add(at.fn);
+      else if (WEB.test(value)) address(at, value, 'string-literal');
       else if (permissions.has(value)) asks.push({ at, name: value });
       else if (TABLE.test(value)) { const name = TABLE.exec(value)![1]!; if (!/^(?:android_metadata|room_master_table|sqlite_\w+|if)$/iu.test(name)) tables.push({ at, name }); }
-      else { const f = featureOfText(value); if (f) feature(at, f.feature, f.name.split('.').slice(0, -1).join('.') || f.name, f.name.split('.').at(-1)!); }
+      else { const f = featureOfText(value); if (f) feature(at, f.feature, f.name.split('.').slice(0, -1).join('.') || f.name, f.name.split('.').at(-1)!, f.isPlace); }
     },
     onNumber: (n, at) => { if (n >>> 24 === 0x7f) { const value = resourceText(n); if (value) address(at, value, 'string-resource'); } },
   });
+  for (const x of findings) if (x.isPlace && !asking.has(x.at.fn)) { x.relation = 'references'; x.basis = 'The function names where the phone keeps them. What it does with that wasn’t seen.'; }
 
   // --- what a library is told to ask a server for, by a note on each function: `@GET("notes/{id}")`
   const routes = new Map<number, string[]>();
@@ -258,7 +289,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     const file = sourceOf(type);
     const node: ManagedTypeNode = {
       ...seen, evidence: [{ ...d.seen, location: { kind: 'artifact-path', file: 'classes.dex' } }], id: key, kind: 'managed-type', label: dotted(name.slice(dot + 1)), fullName: dotted(name), namespace: dot > 0 ? name.slice(0, dot) : '', name: dotted(name.slice(dot + 1)),
-      compilerGenerated: /(?:^|\$)(?:R|BuildConfig)(?:\$|$)|_(?:Impl|Factory|MembersInjector|HiltModules)$|Binding(?:Impl)?$/u.test(name.slice(dot + 1)), fields: [],
+      compilerGenerated: MADE.test(name), fields: [],
       ...(base && base !== 'java.lang.Object' ? { extends: dotted(base) } : {}), ...(file ? { sourceFile: file } : {}), ...(type === firstType ? { runsFirst: true } : {}), ...(isCut(name) ? { renamed: true } : {}),
     };
     d.nodes.push(node);
@@ -296,28 +327,51 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const start = firstType >= 0 && code.isRead[firstType] ? code.reach([firstType]) : null;
   const walked = new Set<string>();
   const mayBe: Evidence = { ...d.seen, state: 'inferred', confidence: 'medium' };
-  /** Puts the way from a part to a function on the map. False: nothing seen leads there. */
-  const lead = (f: number): boolean => {
+  /** What a function of something that listens or runs later waits for. Null for one that's called in the usual way. */
+  const wait = (f: number): string | null => {
+    const kinds: string[] = [];
+    for (let t = code.typeOf[f]!, i = 0; t !== -1 && i < 8; t = code.superOf[t] ?? -1, i++) kinds.push(code.types[t]!, ...code.implemented(t).map((x) => code.types[x]!));
+    return waitsFor(kinds, code.name(f));
+  };
+  /** The small class that a button is given calls the piece of code that was written for it: from `lambda$onCreate$0` to that class's `onClick`. */
+  let handedTo: Map<number, number> | null = null;
+  const pieceWaits = (f: number): string | null => {
+    if (home(f) === f) return null;
+    if (!handedTo) { handedTo = new Map(); for (const t of code.classes()) if (typeHome(t) !== t) for (const g of code.own(t)) for (const call of code.callsOf(g)) if (!handedTo.has(call >> 1)) handedTo.set(call >> 1, g); }
+    const by = handedTo.get(f);
+    return wait(f) ?? (by === undefined ? null : wait(by));
+  };
+  /** Puts the ways from the parts to a function on the map. Gives what a piece of code inside the last function there waits for. */
+  const lead = (f: number): { when?: string } => {
     const from = near.from(f);
     const ways = from.length ? from.map((root) => near.way(f, root)) : start?.from(f).map((root) => start.way(f, root)) ?? [];
+    let last: string | null | undefined;
     for (const way of ways) {
       if (functions > MOST.functions) break;
+      // Code that a function hands to a button is a piece of that function, and only runs when the button is pressed.
+      let when = pieceWaits(way[0]!);
       for (let i = 1; i < way.length; i++) {
         const [from, to] = [home(way[i - 1]!), home(way[i]!)];
-        const key = `${from} ${to}`;
-        if (from === to || walked.has(key)) continue;
-        walked.add(key);
-        const isPlain = code.isPlain(way[i - 1]!, way[i]!);
-        d.link(functionNode(from), 'calls', functionNode(to), isPlain ? 'The function’s code calls it.' : 'The function makes or calls something that may run it.', { mechanism: isPlain ? 'invoke' : 'new' }, isPlain ? d.seen : mayBe);
+        if (from === to) { when = pieceWaits(way[i]!) ?? when; continue; }
+        const key = `${from} ${to} ${when ?? ''}`;
+        if (!walked.has(key)) {
+          walked.add(key);
+          const isPlain = code.isPlain(way[i - 1]!, way[i]!);
+          const waits = when ?? (isPlain ? null : wait(way[i]!));
+          d.link(functionNode(from), 'calls', functionNode(to), isPlain ? 'The function’s code calls it.' : 'The function makes or calls something that may run it.', { mechanism: isPlain ? 'invoke' : 'new', ...(waits ? { when: waits } : {}) }, isPlain ? d.seen : mayBe);
+        }
+        when = pieceWaits(way[i]!);
       }
+      last = last === undefined ? when : when && last;
     }
-    return ways.length > 0;
+    return last ? { when: last } : {};
   };
   const isShown = (f: number) => { const name = code.types[code.typeOf[home(f)]!]!; return isOwn(name) || parts.has(code.typeOf[home(f)]!) || code.typeOf[home(f)] === firstType; };
 
   const made = new Set<string>();
   let left = 0;
   for (const x of findings) {
+    if (brought.has(x.at.fn)) continue;
     const reached = isShown(x.at.fn) || near.from(x.at.fn).length > 0 || (start?.from(x.at.fn).length ?? 0) > 0;
     if (!made.has(x.id)) {
       // Code that nothing seen leads to may never run, but the addresses in it are still in the app.
@@ -327,18 +381,15 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
       d.nodes.push(x.make());
     }
     if (!reached || functions > MOST.functions || types > MOST.types) { if (reached) left++; continue; }
-    const from = functionNode(home(x.at.fn));
-    d.link(from, x.relation, x.id, x.basis, { mechanism: x.mechanism }, evidenceAt(x.at));
-    lead(x.at.fn);
+    d.link(functionNode(home(x.at.fn)), x.relation, x.id, x.basis, { mechanism: x.mechanism, ...lead(x.at.fn) }, evidenceAt(x.at));
   }
-  for (const { at, name } of asks) if (isShown(at.fn) || near.from(at.fn).length) { d.link(functionNode(home(at.fn)), 'references', permissions.get(name)!, 'The function names this permission.', { mechanism: 'permission name' }, evidenceAt(at)); lead(at.fn); }
+  for (const { at, name } of asks) if (isShown(at.fn) || near.from(at.fn).length) d.link(functionNode(home(at.fn)), 'references', permissions.get(name)!, 'The function names this permission.', { mechanism: 'permission name', ...lead(at.fn) }, evidenceAt(at));
   for (const { at, type } of opens) {
     const from = home(at.fn);
     if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue;
     if (code.typeOf[from] === type) continue;
     const how = [...new Set([...code.callsOf(at.fn)].map((call) => code.name(call >> 1)).filter((n) => STARTS.test(n)))];
-    d.link(functionNode(from), 'invokes', typeIds.get(type)!, how.length ? 'The function makes an Intent for it, and starts something.' : 'The function makes an Intent for it.', { mechanism: how[0] ?? 'Intent' }, evidenceAt(at));
-    lead(at.fn);
+    d.link(functionNode(from), 'invokes', typeIds.get(type)!, how.length ? 'The function makes an Intent for it, and starts something.' : 'The function makes an Intent for it.', { mechanism: how[0] ?? 'Intent', ...lead(at.fn) }, evidenceAt(at));
   }
 
   // --- web pages inside that may call the app
@@ -352,8 +403,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     }
     const known = d.nodes.find((n) => n.id === key);
     if (!known) d.nodes.push({ ...seen, id: key, kind: 'bridge-api', label: `window.${name}`, apiKey: name, world: 'android-webview', members: [...members.keys()], unknownMemberCount: members.size ? 0 : 1 });
-    d.link(functionNode(home(at.fn)), 'exposes', key, 'The function offers it to the pages in a web view.', { mechanism: 'addJavascriptInterface' }, evidenceAt(at));
-    lead(at.fn);
+    d.link(functionNode(home(at.fn)), 'exposes', key, 'The function offers it to the pages in a web view.', { mechanism: 'addJavascriptInterface', ...lead(at.fn) }, evidenceAt(at));
     for (const [member, f] of members) if (code.isRead[code.typeOf[f]!]) d.link(key, 'calls', functionNode(f), 'The function is marked for pages to call.', { mechanism: `window.${name}.${member}` });
   }
 
@@ -385,8 +435,10 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     for (const f of allPieces(code, own, typeHome)) {
       const from = home(f);
       if (!isListed.has(from)) continue;
-      for (const call of code.callsOf(f)) { const all = code.answers(call); for (const g of all) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), all.length === 1 ? 'The function’s code calls it.' : 'The function’s code calls something that may be this.', { mechanism: 'invoke' }, all.length === 1 ? d.seen : mayBe); } }
-      for (const t of code.usesOf(f)) if (!typeIds.has(t) || !parts.has(t)) for (const g of code.awaited(t)) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), 'The function makes something whose code this is, to be called later.', { mechanism: 'new' }, mayBe); }
+      const waits = pieceWaits(f);
+      const later = (when: string | null) => (when ? { when } : {});
+      for (const call of code.callsOf(f)) { const all = code.answers(call); for (const g of all) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), all.length === 1 ? 'The function’s code calls it.' : 'The function’s code calls something that may be this.', { mechanism: 'invoke', ...later(waits) }, all.length === 1 ? d.seen : mayBe); } }
+      for (const t of code.usesOf(f)) if (!typeIds.has(t) || !parts.has(t)) for (const g of code.awaited(t)) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), 'The function makes something whose code this is, to be called later.', { mechanism: 'new', ...later(waits ?? wait(g)) }, mayBe); }
     }
   }
 
@@ -398,13 +450,16 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     d.nodes.push({ evidence: [{ ...d.seen, state: 'inferred', confidence: 'high' }], origin: seenBy('Its classes go by this library’s name.'), id: `library:${name}`, kind: 'package', label: name, name, version: versions.get(name) ?? null, path: '', main: null, classes });
     d.link('app', 'contains', `library:${name}`, 'Its classes are in the app.');
   }
+  for (const [name, found] of callers) {
+    if (!inside.has(name) || !d.nodes.some((n) => n.id === `library:${name}`)) continue;
+    for (const [f, at] of found) if (functions <= MOST.functions && (isShown(f) || near.from(f).length || start?.from(f).length)) d.link(functionNode(home(f)), 'calls', `library:${name}`, 'The function’s code calls it.', { mechanism: 'invoke', ...lead(f) }, evidenceAt(at));
+  }
   const native = nativeFiles(files);
   for (const path of native) { d.nodes.push({ ...seen, id: `file:${path}`, kind: 'file', label: path.split('/').pop()!, path, fileKind: 'other', bytes: zip.files.get(path)!.size, parseStatus: null, analysisIssue: null }); d.link('app', 'contains', `file:${path}`, 'It’s in the app.'); }
   for (const { at, name } of libraries) {
     const path = native.find((p) => p.endsWith(`/lib${name}.so`));
     if (!path || !(isShown(at.fn) || near.from(at.fn).length)) continue;
-    d.link(functionNode(home(at.fn)), 'loads', `file:${path}`, 'The function loads it.', { mechanism: 'System.loadLibrary' }, evidenceAt(at));
-    lead(at.fn);
+    d.link(functionNode(home(at.fn)), 'loads', `file:${path}`, 'The function loads it.', { mechanism: 'System.loadLibrary', ...lead(at.fn) }, evidenceAt(at));
   }
 
   // --- the app's own code in other languages: only what it names
@@ -447,7 +502,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     ],
     truncated,
     findings: [
-      found('components', components.length, 'complete', [`${components.filter((c) => c.exported).length} declared exported (access can also depend on permissions)`, ...(launched ? [`Launcher: ${launched.split('.').pop()}`] : [])]),
+      found('components', components.length, 'complete', [`${components.filter((c) => c.exported && typeof c.permission !== 'string').length} are open to every other app, the first screen included`, ...(launched ? [`Launcher: ${launched.split('.').pop()}`] : [])]),
       found('permissions', permissions.size, 'complete', [`minSdk ${said(sdk, 'minSdkVersion') ?? 'not given'}, targetSdk ${said(sdk, 'targetSdkVersion') ?? 'not given'}`]),
       found('bridge-apis', count('bridge-api'), coverage, []),
       found('endpoints', count('endpoint'), coverage, ['Addresses written in the code or its texts']),
@@ -456,11 +511,13 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
       found('methods', count('managed-method'), coverage, []),
     ],
   });
-  const sources = own.map(sourceOf).filter((s) => s !== null);
+  const sources = own.filter((t) => !MADE.test(code.types[t]!)).map(sourceOf).filter((s) => s !== null);
   const by = madeOf(files, inside, kotlin || sources.filter((s) => s.endsWith('.kt')).length > sources.length / 3 ? 'Kotlin' : sources.length > 0 ? 'Java' : null);
   return by ? { ...project, target: { ...project.target, madeWith: by } } : project;
 }
 
+/** Classes that nobody wrote: lists of the app's texts and pictures, and what Android's tools add. */
+const MADE = /(?:^|[.$])(?:R|BuildConfig)(?:\$|$)|_(?:Impl|Factory|MembersInjector|HiltModules)$|Binding(?:Impl)?$/u;
 const place = (file: string, line: number): Evidence['location'] => ({ kind: 'source-range', file, start: { line, column: 0 }, end: { line, column: 0 } });
 const plain = (type: string) => type.slice(1, -1).replaceAll('/', '.');
 

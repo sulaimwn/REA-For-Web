@@ -42,7 +42,15 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       return p.runtime ? 'Every Go program has it, whoever wrote it.' : p.weak ? 'It’s part of Go’s own library.' : `It’s one of the functions of Go’s own library for ${PURPOSE.get(p.purpose)!.noun}.`;
     }
     case 'external-member': {
-      if (n.feature !== undefined) { const f = table('androidParts').ANDROID_FEATURES[n.feature]; return f ? `An app calls it when it ${f.does}.` : null; }
+      if (n.feature !== undefined) {
+        const { ANDROID_FEATURES, REFUSED_WITHOUT } = table('androidParts');
+        const f = ANDROID_FEATURES[n.feature];
+        if (!f) return null;
+        const uses = ix.incoming.get(n.id) ?? [];
+        const isAsked = nodesOf(ix, 'android-permission').some((p) => f.needs?.includes(p.name));
+        if (uses.length && uses.every((e) => e.relation === 'references')) return `It’s where the phone keeps them. The code names it, and wasn’t seen reading it.${isAsked ? '' : ' Without a permission, an app can only hand such an address to another one, such as the calendar’s own.'}`;
+        return `An app calls it when it ${f.does}.${!isAsked && REFUSED_WITHOUT.has(n.feature) ? ' This one doesn’t ask for the permission that takes, so Android refuses it. Such code often came along with a library.' : ''}`;
+      }
       if (kind !== 'dotnet') return null;
       const p = memberPurpose(n);
       return p.purpose === 'other' ? null : p.runtime ? 'Nearly every program has it, whoever wrote it.' : `It’s one of the methods for ${PURPOSE.get(p.purpose)!.noun}${p.sure ? '' : ', judging by its name'}.`;
@@ -51,7 +59,7 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       if (kind !== 'android' || n.path !== '') return null;
       const { libraryKind, LIBRARY_KINDS } = table('androidParts');
       const is = libraryKind(n.name);
-      return is === 'plain' ? null : `An app has it when it ${LIBRARY_KINDS[is].does}.`;
+      return is === 'plain' ? null : is === 'tracking' ? 'It’s a tracker: an app has it when it measures how it’s used.' : `An app has it when it ${LIBRARY_KINDS[is].does}.`;
     }
     case 'file': {
       const what = kind === 'android' && n.path.startsWith('lib/') ? table('androidParts').nativeFileWords(basename(n.path)) : null;

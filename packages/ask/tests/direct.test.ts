@@ -1,7 +1,7 @@
 // Questions the map answers by itself. Each answer has to hold up against the project it came from.
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
-import { citedNodeIds, parseAnswer, parseInline } from '../src/answer.js';
+import { citedNodeIds, parseAnswer, parseInline, readId } from '../src/answer.js';
 import { directAnswer as answerFor } from '../src/direct.js';
 import { indexApp, type AppIndex } from '../src/tools.js';
 import { app } from './apps.js';
@@ -23,7 +23,7 @@ describe('the suggested questions', () => {
       assert.doesNotMatch(answer, /undefined|null|NaN|\[object/u, question);
       const links = [...answer.matchAll(/\]\(node:([^)]+)\)/gu)].map((m) => m[1]!);
       assert.ok(links.length > 0, question);
-      for (const id of links) assert.ok(a.ix.byId.has(id), `${question} links ${id}`);
+      for (const id of links) assert.ok(a.ix.byId.has(readId(id)), `${question} links ${id}`);
       assert.ok(citedNodeIds(answer, a.ix).length > 0);
     }
   });

@@ -27,7 +27,7 @@ export { importPurposes, memberPurpose, type MemberPurpose, type NamePurpose } f
  * them twice.
  */
 export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexProject(project), parts: PartIndex = buildParts(ix)): Anatomy {
-  const { b, paths, summary } = drawingOf(project.target.appKind)(ix, parts);
+  const { b, paths, summary, borrowing = [], phone = [] } = drawingOf(project.target.appKind)(ix, parts);
   // Where each step's code is, so following a path shows the file as well.
   const files = new Map<string, string>();
   for (const p of parts.parts) for (const n of p.nodes) {
@@ -40,7 +40,7 @@ export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexPro
     if (file && file !== s.at && file !== s.from) s.file = file;
   }
   return {
-    appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places,
+    appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone,
   };
 }
 
@@ -49,7 +49,9 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   const kind = ix.project.target.appKind;
   const own = (id: string) => parts.partOf.get(id)?.owner === null;
   const out = ['How is this app put together?'];
-  const path = paths.find((p) => p.code);
+  if (kind === 'android' && ix.reader !== 'REA') out.push('Does it have ads or trackers?', 'What does it do with the camera, the microphone and the location?');
+  // Android's paths are named for what they show, so the page offers them by themselves.
+  const path = paths.find((p) => p.code && kind !== 'android');
   if (path && kind === 'electron') out.push(`What happens when the page ${path.title.endsWith('()') ? 'calls' : 'sends'} ${path.title}?`);
   else if (path) out.push(`What does ${path.title} do?`);
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
@@ -62,5 +64,5 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   if (kind === 'native') out.push('What does it do with files and the network?');
   if (kind === 'dotnet') out.push('Which of its methods touch files or the network?');
   if (kind === 'web' && nodesOf(ix, 'external-module').length) out.push('Which libraries is this page built with?');
-  return [...new Set(out)].slice(0, 5);
+  return [...new Set(out)].slice(0, kind === 'android' ? 6 : 5);
 }
