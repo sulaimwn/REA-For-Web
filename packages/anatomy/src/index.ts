@@ -1,15 +1,11 @@
 // @rea-studio/anatomy: retells a StudioProject the way a person would explain the app. See types.ts.
 import type { StudioProject } from '@rea-studio/schema';
-import { buildAndroid } from './android.js';
 import { buildChecks } from './checks.js';
-import { buildDotnet } from './dotnet.js';
-import { buildElectron, buildJavascript, type Built } from './electron.js';
 import { knownPurpose } from './known.js';
-import { buildNative } from './native.js';
 import { buildParts, type PartIndex } from './parts.js';
 import { displayName, indexProject, isUnlikelyEndpoint, nodesOf, type ProjectIndex } from './project.js';
-import type { Anatomy, AppKind } from './types.js';
-import { buildWeb } from './web.js';
+import { drawingOf } from './tables.js';
+import type { Anatomy } from './types.js';
 
 export * from './types.js';
 export * from './project.js';
@@ -26,16 +22,12 @@ export { prepareAnatomy } from './tables.js';
 export { readableName, visible } from './text.js';
 export { importPurposes, memberPurpose, type MemberPurpose, type NamePurpose } from './purposes.js';
 
-const BUILDERS: Record<AppKind, (ix: ProjectIndex, parts: PartIndex) => Built> = {
-  electron: buildElectron, javascript: buildJavascript, native: buildNative, dotnet: buildDotnet, android: buildAndroid, web: buildWeb,
-};
-
 /**
  * Builds the anatomy. Await `prepareAnatomy(appKind)` once before. Pass indexes you already have to avoid building
  * them twice.
  */
 export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexProject(project), parts: PartIndex = buildParts(ix)): Anatomy {
-  const { b, paths, summary } = BUILDERS[project.target.appKind](ix, parts);
+  const { b, paths, summary } = drawingOf(project.target.appKind)(ix, parts);
   // Where each step's code is, so following a path shows the file as well.
   const files = new Map<string, string>();
   for (const p of parts.parts) for (const n of p.nodes) {

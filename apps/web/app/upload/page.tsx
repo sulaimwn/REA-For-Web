@@ -11,7 +11,7 @@ import { publicUploadSiteKey } from '../../lib/uploads-server';
 // Where uploads go is decided by the running service, not when the site is built.
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = pageMetadata({ title: `Map an app | ${SITE_NAME}`, description: 'Drop an app and see what’s inside. Desktop programs are read in your own browser, in seconds, without being uploaded. Android apps are read on our server. Nothing is ever run.', path: '/upload' });
+export const metadata: Metadata = pageMetadata({ title: `Map an app | ${SITE_NAME}`, description: 'Drop an Electron, .NET, Windows, Mac, Linux or Android app and see what’s inside. Your own browser reads it, in seconds. It isn’t uploaded, and it’s never run.', path: '/upload' });
 
 export default async function UploadPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const api = uploadApi();
@@ -21,7 +21,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
   return (
     <Page here="upload">
       <h1>Map an app</h1>
-      <p className="page__lead">Drop one here and see what’s inside. Your browser reads desktop programs by itself, in seconds, and they stay on your computer. Android apps are uploaded and read on our server. Nothing is ever run.</p>
+      <p className="page__lead">Drop one here and see what’s inside. Your browser reads it by itself, in seconds. It isn’t uploaded, and it’s never run.</p>
       <UploadForm api={api ?? null} publicSiteKey={publicUploadSiteKey()} />
       <WhereToFind userAgent={(await headers()).get('user-agent') ?? ''} />
     </Page>

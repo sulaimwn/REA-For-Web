@@ -162,15 +162,17 @@ interface NodeBase<K extends string> {
 }
 
 /**
- * The package.json(s) in the artifact. In a native program, in maps made without REA: a library whose code is inside, by
- * the marks it leaves.
+ * The package.json(s) in the artifact. In a native program or an Android app, in maps made without REA: a library whose
+ * code is inside, by the marks or the class names it leaves.
  */
 export interface PackageNode extends NodeBase<'package'> {
   name: string;
   version: string | null;
-  /** Empty for a library inside a native program. */
+  /** Empty for a library inside a native program or an Android app. */
   path: string;
   main: string | null;
+  /** Android: how many classes of this library are inside. Only in maps made without REA. */
+  classes?: number;
 }
 
 /** A shipped file (REA `javascript-asset` / `artifact`). */
@@ -349,6 +351,8 @@ export interface StorageNode extends NodeBase<'storage'> {
   storageKind: string;
   name: string | null;
   mechanism: string;
+  /** Android: the tables that the app's code makes in this database. Only in maps made without REA. */
+  tables?: string[];
   namedByCallers?: NamedByCallers;
 }
 
@@ -420,6 +424,13 @@ export interface ManagedTypeNode extends NodeBase<'managed-type'> {
   fields: string[];
   /** The class it builds on, e.g. `System.Windows.Window`. Only in maps made without REA, and only when that's not plain `System.Object`. */
   extends?: string | null;
+  // Android, and only in maps made without REA:
+  /** The file it was written in, as the app itself says, e.g. `NotesRepository.kt`. */
+  sourceFile?: string;
+  /** The app's own `Application` class: its code runs before any part of the app does. */
+  runsFirst?: true;
+  /** Its name was cut to a letter or two when the app was built, so it says nothing. */
+  renamed?: true;
 }
 
 /** A method defined in the assembly (REA `managed-method`, plus its `managed-native-implementation` if any). */
@@ -478,6 +489,8 @@ export interface ExternalMemberNode extends NodeBase<'external-member'> {
   name: string;
   parameterTypes: string[];
   returnType: string | null;
+  /** Android: what of the phone it uses, e.g. `camera` or `location`. Only in maps made without REA. */
+  feature?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -489,6 +502,8 @@ export interface AndroidComponentNode extends NodeBase<'android-component'> {
   componentType: 'activity' | 'service' | 'receiver' | 'provider';
   /** Fully qualified class name, e.g. `com.example.app.SyncService`. */
   className: string;
+  /** What people see it called, from `android:label`. Only in maps made without REA. */
+  title?: string;
   /** `android:exported`: other apps may start it. Null when the manifest doesn't say. */
   exported: boolean | null;
   /** Intent filter actions, e.g. `android.intent.action.BOOT_COMPLETED`. */
@@ -675,7 +690,7 @@ export interface TargetInfo {
   /** Package name when known, else the artifact's file/directory name. */
   name: string;
   about?: AboutTarget;
-  /** Native programs: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3`. Only in maps made without REA. */
+  /** Native programs and Android apps: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3` or `Flutter`. Only in maps made without REA. */
   madeWith?: string;
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */

@@ -1,23 +1,19 @@
 // .NET programs, from REA's managed static analysis.
 import { MapBuilder } from './map.js';
-import type { PartIndex } from './parts.js';
+import { ownTypeName, type PartIndex } from './parts.js';
 import { certaintyOf, isUnlikelyEndpoint, memberName, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, memberPurpose, PURPOSES, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
-import type { Built } from './electron.js';
+import type { Built } from './built.js';
 import { capital, count, list, ref, say } from './words.js';
 
 type Method = NodeOf<'managed-method'>;
 
 type Borrowed = NodeOf<'external-member'>;
 
-/** A nested type's own name: `Notes.Sync/<PushAsync>d__0` → `<PushAsync>d__0`. */
-const ownName = (type: string) => type.split(/[./+](?![^<]*>)/u).pop() ?? type;
 /** `<PushAsync>d__0.MoveNext` is the body the compiler made for `PushAsync`. */
-const generatedFrom = (name: string) => table('dotnet').dotnetGenerated(ownName(name))?.of ?? null;
-/** Written by the compiler or a design tool rather than a person. */
-export const isGeneratedType = (fullName: string) => table('dotnet').dotnetGenerated(ownName(fullName)) !== null || table('dotnet').DOTNET_GENERATED_TYPES.test(fullName);
+const generatedFrom = (name: string) => table('dotnet').dotnetGenerated(ownTypeName(name))?.of ?? null;
 /** `File.WriteAllText()` when the analysis names the class, else `WriteAllText()`. */
 const borrowedName = (n: Borrowed) => (n.name === '.ctor' && !n.declaringType ? 'constructors' : memberName(n.name, n.declaringType ? shortType(n.declaringType) : null));
 /** `System.Collections.IList.Insert` in a class is its way of being an `IList`: `IList.Insert()`. */

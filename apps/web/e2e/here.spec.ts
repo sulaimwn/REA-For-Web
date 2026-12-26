@@ -29,7 +29,7 @@ test('an Electron app becomes a map in this browser, and is sent nowhere until i
   await ready(page);
   await expect(page).toHaveURL(/\/open$/);
   await expect(page).toHaveTitle(/^tiny-electron \|/);
-  await expect(page.getByText('The app never left your computer', { exact: false })).toBeVisible();
+  await expect(page.getByText('Your browser read the app by itself, without uploading it', { exact: false })).toBeVisible();
   await expect(details(page).getByText('This site found the code that answers each one.', { exact: false })).toBeVisible();
   await button(page, 'notesApi.save()').click();
   await expect(details(page).locator('.source').last()).toContainText('fs.writeFileSync(file(), JSON.stringify(notes));');
@@ -42,7 +42,7 @@ test('an Electron app becomes a map in this browser, and is sent nowhere until i
   // Back leads through the map to the page it came from, and Forward to the map again.
   await onMap(page, 'window.notesApi').click();
   await button(page, 'Another app').click();
-  await expect(page.getByRole('heading', { name: 'See your app without uploading it' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Open a map' })).toBeVisible();
   await page.goForward();
   await ready(page);
   await page.goBack();
@@ -98,11 +98,30 @@ for (const [kind, path, said] of [
   clean();
 });
 
+test('an Android app is told by its screens and what they use, here and nowhere else', async ({ page }) => {
+  const clean = noErrors(page);
+  const out = sent(page);
+  await page.goto('/upload');
+  await appFile(page).setInputFiles({ name: 'notes.apk', mimeType: '', buffer: readFileSync(`${SAMPLES}field-notes/field-notes.apk`) });
+  await ready(page);
+  await expect(page).toHaveTitle(/^Field Notes/);
+  await expect(details(page).getByText('It brings along code for ads and tracking', { exact: false })).toBeVisible();
+  await details(page).getByText('How it uses the camera').click();
+  await expect(details(page).locator('.follow__item.is-open')).toContainText('Android asks the user first: camera');
+  await onMap(page, 'SettingsActivity').click();
+  await expect(details(page)).toContainText('“Your settings”');
+  await onMap(page, 'Location').click();
+  await expect(details(page)).toContainText('An app calls it when it finds out where the phone is.');
+  await expect(details(page)).not.toContainText('Upload it for REA');
+  expect(out).toEqual([]);
+  clean();
+});
+
 test('a program that a browser can’t read is handed to the page that sends it', async ({ page }) => {
   await page.route('**/api/uploads', (r) => r.fulfill({ json: { perDay: 3, left: 3, siteKey: null } }));
   await page.goto('/open');
   await mapFile(page).setInputFiles(PROGRAM);
-  await expect(page.getByRole('alert').filter({ hasText: 'Your browser can’t read this program by itself.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Your browser can’t read this app by itself.' })).toBeVisible();
   await button(page, 'Upload it instead').click();
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await expect(button(page, 'Upload and map it')).toBeEnabled();

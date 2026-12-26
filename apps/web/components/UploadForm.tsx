@@ -1,8 +1,8 @@
 'use client';
 
-// Picking an app and looking at it here first. Most kinds go no further than the visitor's own browser, which reads them
-// on the next page. The others go to the server, and a visitor gets a few uploads a day, so what the file is gets checked
-// before anything leaves the browser: most first picks are an installer or a launcher.
+// Picking an app and looking at it here first: most first picks are an installer or a launcher. The visitor's own browser
+// reads it on the next page. Only an app that it can't read, or that a visitor wants REA to read as well, goes to the
+// server, which takes a few a day from each network.
 import type { UploadLimits } from '@rea-studio/pipeline/contracts';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -215,7 +215,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
           {stage === 'start' && <p role="status">It arrived. Getting it in line…</p>}
           {job && <p role="status">It’s in line. <a href={job}>Go to its page</a></p>}
         </Stages>
-        {tooSlow && <p className="notice">At this speed the file won’t make it: an upload has to finish within 10 minutes. Try a faster connection, or <a href="/open">analyze it on your own computer</a>.</p>}
+        {tooSlow && <p className="notice">At this speed the file won’t make it: an upload has to finish within 10 minutes. Try a faster connection, or <a href="/open#rea">analyze it on your own computer</a>.</p>}
         {/* Kept in place through every stage: the security check draws itself in here. */}
         <div ref={challengeBox} />
         {stage !== 'start' && stage !== 'over' && <button type="button" className="btn" onClick={() => controller.current?.abort()}>Cancel</button>}
@@ -225,10 +225,10 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const found = picked?.found;
   const words = service === 'direct' && limits ? limitWords(limits) : null;
   const none = service === 'direct' && limits?.left === 0;
-  const canSend = found?.verdict === 'ok' || found?.verdict === 'warn';
   const isOpen = service === 'direct' || service === 'asking';
   /** The browser can make a map of it, or has. */
   const readable = found !== undefined && isReadableHere(found);
+  const canSend = found?.verdict === 'ok' || (found?.verdict === 'warn' && !readable);
   const seeHere = () => { if (picked) { handOn(inHand(picked)); router.push('/open'); } };
   return (
     <section aria-label="Pick an app" tabIndex={-1} ref={place} className="upload">
@@ -246,13 +246,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
           <input ref={folderPicker} type="file" hidden {...{ webkitdirectory: '' }} onChange={(e) => { chooseFolder(e.target.files); e.target.value = ''; }} />
         </p>
       )}
-      {/* This line has its place before the server has answered. */}
-      <p className={none ? 'notice upload__problem' : 'upload__limits'}>
-        {service === 'asking' ? 'Checking how many uploads are left…'
-          : service === 'closed' ? <>Desktop programs are read in your browser. Uploads are closed on this copy of the site, so for an Android app, <a href="/open">analyze it on your own computer</a>.</>
-            : service === 'apart' ? <>Desktop programs are read in your browser. For now, Android apps are sent from another address, {new URL(api!).host}. Check yours here first, then pick it once more there.</>
-              : words && <>Desktop programs are read in your browser, as many as you like. Android apps are uploaded. {words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</>}
-      </p>
+      <p className="upload__limits">As many as you like. Nothing is sent anywhere unless you ask for it.</p>
       <div id="upload-found" aria-live="polite">
         {picked && found && (
           <div className={`found found--${found.verdict}`}>
@@ -262,6 +256,15 @@ export function UploadForm({ api, publicSiteKey }: Props) {
             {picked.packed && <PackedList packed={picked.packed} />}
             {found.id.startsWith('asar') && canSend && <p>REA reads all of it, the packages inside too, and records how every file loads the others.</p>}
             {canSend && isOpen && <p className="muted">Your file is deleted from the server once it’s been read. Only this browser tab can open the map, for a day, so save it if you want to keep it. {usualWait(found.id)}</p>}
+            {/* This line has its place before the server has answered. */}
+            {canSend && (
+              <p className={none ? 'notice' : 'muted'}>
+                {service === 'asking' ? 'Checking how many uploads are left…'
+                  : service === 'closed' ? <>Uploads are closed on this copy of the site. You can <a href="/open#rea">run REA on your own computer</a> instead.</>
+                    : service === 'apart' ? <>For now, uploads go through another address, {new URL(api!).host}.</>
+                      : words && <>{words}{none && <> You can also <a href="/open#rea">run REA on your own computer</a>, as often as you like.</>}</>}
+              </p>
+            )}
             {canSend && service === 'apart' && <Handover api={api!} picked={picked} />}
             <div className="go">
               {found.verdict === 'ok' && isOpen && <button type="button" className="btn btn--main" disabled={none || service === 'asking'} onClick={() => void send(picked.file)}>Upload and map it</button>}
@@ -270,7 +273,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
               {(found.verdict === 'warn' || found.verdict === 'stop') && <button type="button" className={`btn${found.help === 'folder' && folders ? '' : ' btn--main'}`} onClick={() => picker.current?.click()}>Pick another file</button>}
               {readable && <button type="button" className="btn" onClick={seeHere}>{found.verdict === 'warn' ? 'Map it anyway' : 'See the map my browser makes'}</button>}
               {found.verdict === 'warn' && !readable && isOpen && <button type="button" className="btn" disabled={none || service === 'asking'} onClick={() => void send(picked.file)}>Upload it anyway</button>}
-              {found.help === 'local' ? <a href="/open">How to analyze it on your computer</a>
+              {found.help === 'local' ? <a href="/open#rea">How to analyze it on your computer</a>
                 : found.help && found.verdict !== 'ok' && <button type="button" className="act" onClick={() => showGuide(found.help!)}>Show me where to find it</button>}
             </div>
             {found.verdict === 'stop' && <p className="muted small">Nothing was uploaded, so this didn’t use one of your uploads.</p>}
@@ -283,7 +286,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
           {(problem.tryLocal || (problem.again && picked)) && (
             <div className="row">
               {problem.again && picked && <button type="button" className="btn btn--small" onClick={() => void send(picked.file)}>Try again</button>}
-              {problem.tryLocal && <a href="/open">Analyze it on your own computer instead</a>}
+              {problem.tryLocal && <a href="/open#rea">Analyze it on your own computer instead</a>}
             </div>
           )}
         </div>

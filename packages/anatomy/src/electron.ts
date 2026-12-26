@@ -7,6 +7,8 @@ import { knownPurpose, knownRank } from './known.js';
 import { MapBuilder } from './map.js';
 import { drawMessages, direction, messagesOf, type Message } from './messages.js';
 import { memberDoing } from './members.js';
+import type { Built } from './built.js';
+import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
 import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
@@ -29,10 +31,6 @@ const ELECTRON_REACH: Record<string, string> = {
   crashReporter: 'crash reports', inAppPurchase: 'purchases', pushNotifications: 'push messages', utilityProcess: 'helper processes', WebContentsView: 'embedded views', BrowserView: 'embedded views',
 };
 
-/** TypeScript that was shipped along: Electron can't run it, so it says what the authors wrote, not what the app does. */
-const isTypeScript = (p: Part) => p.nodes.some((n) => 'path' in n && /\.[cm]?tsx?$/u.test(n.path ?? ''));
-const isCode = (p: Part) => p.nodes.some((n) => n.kind === 'module' || (n.kind === 'file' && n.fileKind === 'javascript'));
-const isScript = (p: Part) => isCode(p) && !isTypeScript(p);
 const usesOf = (parts: PartIndex, p: Part) => (parts.outgoing.get(p.id) ?? []).filter((l) => l.verb === 'uses').map((l) => parts.partOf.get(l.to)!);
 
 /** Own files each starting point pulls in, following imports; a file reached from two sides stays with the first. */
@@ -366,40 +364,9 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
   }
 }
 
-/** Packages the app's own code imports, whether they ship inside it or not: which files use each, and its nodes. */
-export function packageUses(ix: ProjectIndex, parts: PartIndex): Map<string, { by: Part[]; ids: string[] }> {
-  const out = new Map<string, { by: Part[]; ids: string[] }>();
-  for (const p of parts.parts) {
-    if (p.owner !== null || !isScript(p)) continue;
-    for (const e of edgesFrom(ix, p)) {
-      if (e.relation !== 'imports') continue;
-      const to = ix.byId.get(e.target)!;
-      const key = to.kind === 'external-module' ? importKey(to.specifier) : parts.partOf.get(to.id)!.owner;
-      if (!key || key === 'electron' || key.startsWith('node:')) continue;
-      const known = out.get(key) ?? { by: [], ids: [] };
-      if (!known.by.includes(p)) known.by.push(p);
-      if (!known.ids.includes(to.id)) known.ids.push(to.id);
-      out.set(key, known);
-    }
-  }
-  return out;
-}
-
 /** Packages we can say something about come first, then the ones used in the most places. */
 const packageOrder = <T>(size: (use: T) => number) => ([a, x]: [string, T], [b, y]: [string, T]) => Number(table('node').classifyModule(a) === null) - Number(table('node').classifyModule(b) === null) || size(y) - size(x) || a.localeCompare(b);
 
-/** Files, and what bundlers call the pieces they cut an app into: `6560`, `chunk:mode/yaml`. Not packages. */
-const OWN_PIECE = /^[./#]|^\d+$|^(?:chunk|module|webpack|vite|data|blob|https?):/u;
-/** `node:fs`, `electron`, or a package's name. Null for the app's own pieces and unreadable specifiers. */
-function importKey(specifier: string): string | null {
-  if (!specifier || OWN_PIECE.test(specifier)) return null;
-  if (specifier === 'electron' || specifier.startsWith('electron/')) return 'electron';
-  // Electron's name for Node.js's own fs, without Electron's reading of .asar archives.
-  if (specifier === 'original-fs') return 'node:fs';
-  if (isNodeBuiltin(specifier)) return `node:${builtinName(specifier)}`;
-  const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!;
-  return table('node').platformVariantOf(name) ?? name;
-}
 
 /** The file whose code holds a message handler. */
 const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode): Part | null => {
@@ -622,7 +589,6 @@ function wireReach(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, main: Part
   }
 }
 
-export interface Built { b: MapBuilder; paths: Path[]; summary: Sentence[] }
 
 export function buildElectron(ix: ProjectIndex, parts: PartIndex): Built {
   const b = new MapBuilder();

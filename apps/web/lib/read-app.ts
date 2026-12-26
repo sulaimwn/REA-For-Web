@@ -13,8 +13,8 @@ export async function readApp({ app, project, folder, room }: Job, onShare: (sha
     const read = async (at: number, bytes: number) => new Uint8Array(await app.slice(at, at + bytes).arrayBuffer());
     const about = { name: app.name, sha256 };
     if (!project && !isArchive(await read(0, 4))) {
-      const { lookAtProgram, MOST_BYTES } = await import('@rea-studio/rea-adapter/look');
-      const made = app.size > MOST_BYTES ? null : await lookAtProgram(await read(0, app.size), about);
+      const { lookAtApp } = await import('@rea-studio/rea-adapter/look');
+      const made = await lookAtApp({ size: app.size, read }, about);
       return made ? { project: made } : { problem: 'other-kind' };
     }
     const { asarFiles, firstLook } = await import('@rea-studio/rea-adapter/first-look');

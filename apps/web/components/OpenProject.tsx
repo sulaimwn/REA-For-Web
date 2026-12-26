@@ -54,15 +54,12 @@ async function mapFrom(given: InHand, how: { signal: AbortSignal; onShare: (shar
   if (folder && !inside) throw new NotHere(`No program was found in ${folder.name}. Pick the app’s own file instead.`, null);
   const found: Found = given.found ?? (inside ? { ...inside, prepared: true } : { file: files[0]!, missing: [] });
   const { found: what, file, taken } = await openUp(found.file, { unpackedAsarSupported: true, maxBytes: Infinity });
-  if (!isReadableHere(what)) {
-    const other = what.verdict === 'ok';
-    throw new NotHere(other ? `${what.title === 'Android app' ? 'This is an Android app' : `This is a ${what.title.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase())}`}. Your browser can’t read that kind by itself yet. Run the command below on it, or upload it.` : `${what.title}. ${what.message}`, other ? { ...given, found, deeper: true } : null);
-  }
+  if (!isReadableHere(what)) throw new NotHere(`${what.title}. ${what.message}`, null);
   const app: Found = { ...found, file, ...(taken ? { prepared: true } : {}) };
   try {
     const project = await readHere({ app: app.file, folder: found.packed !== undefined }, how);
     const lost = found.missing.length;
-    return { project, app, note: `The app never left your computer${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
+    return { project, app, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
   } catch (e) {
     if (e instanceof ReadHereError && e.problem === 'stopped') throw e;
     throw new NotHere(`${whyNot(e)}${e instanceof ReadHereError && e.problem === 'no-code' ? '' : ' REA can still read it on our server.'}`, { ...given, found: app, deeper: true });
@@ -159,7 +156,7 @@ export function OpenProject() {
       <Page here="open">
         <h1>Reading your app</h1>
         <p className="upload__name code">{work.name}</p>
-        <p className="page__lead" role="status">Your browser is reading it, right here on your computer. Nothing is uploaded.</p>
+        <p className="page__lead" role="status">Your browser is reading it, right here. Nothing is uploaded.</p>
         <progress className="meter" {...(work.share === null ? {} : { value: work.share })} max={1} aria-label="Code read" />
         <div className="go"><button type="button" className="btn" onClick={stop}>Stop</button></div>
       </Page>
@@ -167,12 +164,12 @@ export function OpenProject() {
   }
   return (
     <Page here="open">
-      <h1>See your app without uploading it</h1>
-      <p className="page__lead">Drop a desktop program here and your browser reads it by itself, in seconds. For an Android app or a website, run one command on your own computer and open the file it writes. Nothing is sent anywhere.</p>
+      <h1>Open a map</h1>
+      <p className="page__lead">Drop a map here that you saved, or that REA made on your own computer. An app works just as well: your browser reads it by itself. Nothing is sent anywhere.</p>
       <label className={`drop${over ? ' is-over' : ''}`}>
         <input ref={picker} id="map-file" type="file" multiple onChange={(e) => { void open({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
-        <span className="drop__title">Drop an app or its map here</span>
-        <span className="drop__hint">An app’s whole folder is best. Or click to choose a file.</span>
+        <span className="drop__title">Drop a map or an app here</span>
+        <span className="drop__hint">Or click to choose a file.</span>
       </label>
       {problem && (
         <div className="notice notice--bad upload__problem" role="alert">
@@ -183,16 +180,17 @@ export function OpenProject() {
 
       <h2>What your browser can read</h2>
       <dl className="reads">
+        <div><dt>Finished maps</dt><dd>The <span className="code">.studio.json</span> that this site saves, and the <span className="code">.rea.json</span> that REA writes.</dd></div>
         <div><dt>Electron apps</dt><dd>Discord, Slack, Notion, Obsidian, VS Code and thousands more. Their code is in a file called <span className="code">app.asar</span>, or a folder called <span className="code">app</span>, inside <span className="code">resources</span>.</dd></div>
         <div><dt>.NET programs</dt><dd>An <span className="code">.exe</span> or <span className="code">.dll</span>, also ones packed into a single file.</dd></div>
         <div><dt>Windows, Linux and Mac programs</dt><dd>For Intel, AMD and 64-bit ARM processors. Excel’s 80 MB take about five seconds.</dd></div>
-        <div><dt>Finished maps</dt><dd>The <span className="code">.studio.json</span> that this site saves, and the <span className="code">.rea.json</span> that REA writes.</dd></div>
+        <div><dt>Android apps</dt><dd>An <span className="code">.apk</span>, or the <span className="code">.apks</span>, <span className="code">.xapk</span> or <span className="code">.apkm</span> file that holds one. YouTube takes about three seconds.</dd></div>
       </dl>
-      <p>The easiest way is to drop the app’s whole folder: the right file is found for you. There’s also <a href="/upload#where-title">step-by-step help for finding it</a>.</p>
+      <p>For a desktop app, the easiest way is to drop its whole folder: the right file is found for you. There’s also <a href="/upload#where-title">step-by-step help for finding it</a>.</p>
       <p className="muted">Asking the open map a question is the one thing that can send something: when the map itself has no answer, the page asks you first.</p>
 
-      <h2>Android apps and websites, with one command</h2>
-      <p>This runs REA, the full analyzer, on your own computer. It only reads the app and never starts it.</p>
+      <h2 id="rea">With REA, on your own computer</h2>
+      <p><a href={REA_REPO_URL}>REA</a> is the full analyzer. It takes minutes rather than seconds, and it also reads what your browser can’t: the packages inside an Electron app, programs for uncommon processors, and websites. It only reads an app and never starts it.</p>
       <ol className="numbered">
         <li>
           Get this project’s tool once. You need Git and <a href="https://nodejs.org">Node.js</a> 24 (24.22.1 or newer) or 26 (26.12.1 or newer).
@@ -202,7 +200,7 @@ export function OpenProject() {
         </li>
         <li>
           Point it at an app.
-          <CopyLine text={'npm run analyze -w rea-studio -- "path/to/app.apk"'} label="the analyze command" />
+          <CopyLine text={'npm run analyze -w rea-studio -- "path/to/app.asar"'} label="the analyze command" />
         </li>
         <li>It writes <span className="code">app.studio.json</span> in the REA-For-Web folder. Drop that on the green box above.</li>
       </ol>

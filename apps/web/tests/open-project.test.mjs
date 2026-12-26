@@ -135,6 +135,17 @@ describe('a map made in the browser alone', () => {
     const again = open(made);
     assert.deepEqual([again.nodes.length, again.edges.length, again.excerpts.length], [made.nodes.length, made.edges.length, made.excerpts.length]);
   });
+  it('is made of an Android app too, and opens again once saved with nothing left out', async () => {
+    const sample = (path) => new File([readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url))], path.split('/').pop());
+    for (const path of ['tiny-android/tiny-notes.apk', 'field-notes/field-notes.apk', 'field-notes/field-notes.cut.apk']) {
+      const { project: made } = await readApp({ app: sample(path) }, () => {});
+      assert.deepEqual([made.target.appKind, made.target.format, made.analysis.engine.package], ['android', 'apk', 'rea-for-web'], path);
+      const again = open(JSON.stringify(made));
+      assert.deepEqual([again.nodes.length, again.edges.length, again.findings.length], [made.nodes.length, made.edges.length, made.findings.length], path);
+      await prepareAnatomy('android');
+      assert.doesNotMatch(JSON.stringify(buildAnatomy(again)), /\bREA (?:found|couldn|didn|ran|hasn)/u);
+    }
+  });
   it('says what’s wrong with an app that can’t be read', async () => {
     assert.deepEqual(await readApp({ app: new File(['nonsense'], 'app.asar') }, () => {}), { problem: 'other-kind' });
     assert.deepEqual(await readApp({ app: new File([new Uint8Array([4, 0, 0, 0, 9, 9, 9, 9])], 'app.asar') }, () => {}), { problem: 'unreadable' });

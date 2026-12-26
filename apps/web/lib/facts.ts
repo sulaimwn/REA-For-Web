@@ -66,7 +66,7 @@ function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
       return [['Written as', n.value], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the code' : n.mechanism.replace(/^call:/u, 'a call to ').replace(/^property:/u, 'a property called ')],
         ['This site’s guess', n.assessment ? `${n.assessment.verdict === 'plausible' ? 'Probably a real address.' : 'Probably not an address.'} ${n.assessment.basis}` : 'Not judged. It may not be a real address.']];
     case 'storage':
-      return [['Name', n.name ?? 'set while running'], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the program' : n.mechanism.replace(/^call:/u, 'a call to ')]];
+      return [['Name', n.name ?? (n.tables ? 'not read' : 'set while running')], ['Tables', n.tables && some(n.tables)], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the program' : n.mechanism.replace(/^call:/u, 'a call to ').replace(/^sql:/u, 'a database command, ')]];
     case 'worker':
       return [['Started with', n.expression], ['File', n.resolvedPath ?? `${capital(reader)} couldn’t tell which file`]];
     case 'file':
@@ -82,21 +82,21 @@ function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
     case 'bundle-chunk':
       return [['File', n.path]];
     case 'package':
-      return [['Package', n.name], ['Version', n.version], ['Starts at', n.main], ['File', n.path]];
+      return [[n.path ? 'Package' : 'Library', n.name], ['Version', n.version], ['Starts at', n.main], ['File', n.path], ['Classes inside', n.classes?.toLocaleString('en-US')]];
     case 'analysis-gap':
       return [['Where', n.path], ['REA was trying to', n.operation.replaceAll(/[-_:]/gu, ' ')], ['What stopped it', n.failure ? `${n.failure.message} (${n.failure.code})` : null]];
     case 'assembly':
       return [['File', n.moduleName], ['Version', n.version], ['Starts at', n.entryPoint], ['Built for', n.architecture], ['.NET runtime', n.runtimeVersion], ['Only .NET code', yes(n.ilOnly)],
         ['Needs', n.references.map((r) => r.name).join(', ') || null], ['Files packed inside', n.resources.map((r) => r.name).join(', ') || null], ['Build id', n.mvid]];
     case 'managed-type':
-      return [['Full name', n.fullName], ['Fields', n.fields.join(', ') || null], ['Written by', n.compilerGenerated ? 'probably the compiler, judging by its name' : null]];
+      return [['Full name', n.fullName], ['Builds on', n.extends], ['Written in', n.sourceFile], ['When it runs', n.runsFirst ? 'first, before any part of the app does' : null], ['Its name', n.renamed ? 'was cut short when the app was built' : null], ['Fields', n.fields.join(', ') || null], ['Written by', n.compilerGenerated ? 'probably the compiler, judging by its name' : null]];
     case 'managed-method':
       return [['Class', n.declaringType], ['Size', n.ilSize ? `${n.ilSize} bytes of .NET code` : null], ['Hands over to native code', n.pinvoke ? 'yes' : null], [appKind === 'android' ? 'Probably runs when the app opens' : 'Starts the program', n.entryPoint ? 'yes' : null]];
     case 'native-function':
       if (n.texts?.length) return [...nodeFacts({ ...n, texts: [] }, appKind, reader), ['Texts it names', n.texts.map((t) => `“${t}”`).join('\n')]];
       return [['Address', n.address], ['Looks like an entry point', n.entryPoint ? 'yes, judging by its name' : null]];
     case 'android-component':
-      return [['Class', n.className], ['Open to other apps', n.exported === null ? 'the manifest doesn’t say' : !n.exported ? 'no' : n.permission === null ? 'yes, to every app' : n.permission ? 'only with a permission' : 'yes, though it may ask for a permission'], ['Permission needed', n.permission], ['Opens', n.opens?.join(', ') || null], ['On the home screen', n.launcher ? 'yes' : null], ['Responds to', [...new Set(n.intentActions)].join(', ') || null], ['Data address', n.authorities]];
+      return [['Called', n.title && `“${n.title}”`], ['Class', n.className], ['Open to other apps', n.exported === null ? 'the manifest doesn’t say' : !n.exported ? 'no' : n.permission === null ? 'yes, to every app' : n.permission ? 'only with a permission' : 'yes, though it may ask for a permission'], ['Permission needed', n.permission], ['Opens', n.opens?.join(', ') || null], ['On the home screen', n.launcher ? 'yes' : null], ['Responds to', [...new Set(n.intentActions)].join(', ') || null], ['Data address', n.authorities]];
     case 'android-permission':
       return [['Full name', n.name], ['Asked for', upTo(n.maxSdkVersion)]];
     case 'native-import':

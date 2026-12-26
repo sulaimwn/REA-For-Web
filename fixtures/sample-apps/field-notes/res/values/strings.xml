@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Field Notes 🌿</string>
+    <string name="settings">Your settings</string>
+    <string name="server">https://sync.example.com/v1/</string>
+    <bool name="sync_is_open">false</bool>
+</resources>
