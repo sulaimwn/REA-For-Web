@@ -118,9 +118,9 @@ describe('Electron apps', () => {
     assert.match(words(a), /^save writes a file and loaded leads to code that deletes files\.$/mu);
   });
 
-  it('leaves out addresses that scripts only write down, when it comes to encryption', async () => {
+  it('says which addresses have no encryption', async () => {
     const at = (value: string, mechanism: string): Made => ({ id: value, kind: 'endpoint', endpointKind: 'network', value, mechanism });
-    const a = await app('electron', [...main, at('http://stand-in.example', 'string-literal'), at('http://asked.example/api', 'call:fetch')]);
+    const a = await app('electron', [...main, at('https://safe.example/api', 'call:fetch'), at('http://asked.example/api', 'string-literal')]);
     assert.match(checks(a), /^Addresses without encryption: http:\/\/asked\.example\/api starts with http/mu);
   });
 

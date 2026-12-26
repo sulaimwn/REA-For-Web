@@ -16,7 +16,7 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
   switch (n.kind) {
     case 'native-addon': {
       const what = knownPurpose(basename(n.path));
-      return [what && `Judging by its name, it’s for ${what}.`, abilitiesText(n)].filter(Boolean).join(' ') || null;
+      return [what && `Judging by its name, it’s for ${what}.`, abilitiesText(n), ix.reader === 'this site' && !n.borrows && 'What it borrows from the system wasn’t read.'].filter(Boolean).join(' ') || null;
     }
     case 'file': return abilitiesText(n);
     case 'android-permission': {

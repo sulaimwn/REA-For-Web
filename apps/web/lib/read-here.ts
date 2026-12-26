@@ -11,10 +11,11 @@ export interface Job {
   project?: StudioProject;
   /** The app came as a folder and was put together here. */
   folder?: boolean;
-  /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. */
+  /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. `hushed`: how many of them aren't named. */
   beside?: { path: string; bytes: number }[];
-  /** What's in the folder that a desktop app is installed in, outside its own code. `engine`: the program with Electron in it. */
-  around?: { list: { path: string; bytes: number }[]; addons: { path: string; file: File }[]; engine: File | null; info: File | null };
+  hushed?: number;
+  /** What's in the folder that a desktop app is installed in, outside its own code. `engines`: the programs that may have Electron in them. */
+  around?: { list: { path: string; bytes: number }[]; hushed: number; isCut: boolean; addons: { path: string; file: File }[]; engines: { path: string; file: File }[]; info: File | null };
   /** Characters of code there's memory for. The reader has a number of its own when this says nothing. */
   room?: number | undefined;
 }

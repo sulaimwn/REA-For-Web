@@ -11,7 +11,7 @@ import { spots } from '../../lib/trace';
 import { MAX_CITES, searchFromView, START, type Side, type Tab, type View } from '../../lib/view';
 import { anchorSelector, Mat } from '../Mat';
 import { nameOf, type InHand } from '../../lib/dropped';
-import type { Found } from '../../lib/identify-upload';
+import type { Found } from '../../lib/app-in-folder';
 import { Announcer, useSay } from '../Say';
 import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
 import { tabId, Tabs } from '../Tabs';
@@ -358,7 +358,8 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   useEffect(() => {
     const isDone = wasComing.current && against.is !== 'coming';
     wasComing.current = against.is === 'coming';
-    if (!isDone) return;
+    // An example's comparison comes by itself with the page, and nobody waited for it.
+    if (!isDone || (against.is === 'known' && !against.told)) return;
     if (against.is === 'known') { const [from, to] = [against.comparison.before, against.comparison.after].map((r) => r.version ?? r.name); say(`Compared: from ${from} to ${to}.${tab === 'changes' ? '' : ' It’s under What changed.'}`); }
     if (tab === 'changes' && (document.activeElement === null || document.activeElement === document.body)) focusOn(() => theMap()?.querySelector('h2') ?? theMap());
   }, [against, tab, say, focusOn]);

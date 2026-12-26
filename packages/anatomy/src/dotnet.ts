@@ -2,6 +2,7 @@
 import { MapBuilder } from './map.js';
 import { ownTypeName, type PartIndex } from './parts.js';
 import { certaintyOf, isUnlikelyEndpoint, memberName, nodesOf, pushTo, shortType, shownAddress, typeLabels, type NodeOf, type ProjectIndex } from './project.js';
+import { madeUp } from './scrambled.js';
 import { everydayNote, groupByPurpose, memberPurpose, PURPOSES, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
@@ -295,9 +296,6 @@ function roles(typeByName: ReadonlyMap<string, NodeOf<'managed-type'>>): (name: 
   return of;
 }
 
-/** Tools that make a program hard to read give everything in it a few random letters for a name, or signs that nobody can type. */
-const areScrambled = (names: readonly string[]): boolean => names.length >= 12 && names.filter((n) => n.length <= 3 || /[^\x20-\x7e]/u.test(n) || /^[A-Za-z]*\d[A-Za-z\d]*$/u.test(n) && n.length <= 5).length > names.length * 0.6;
-
 function dotnetSummary(
   ix: ProjectIndex, parts: PartIndex, ranked: readonly string[], packed: readonly [string, Method[]][], entry: Method | undefined, methodsOf: Map<string, Method[]>,
   usesOf: (m: Method) => { uses: PurposeGroup<Borrowed>[]; natives: { n: NodeOf<'native-import'> }[] }, groups: PurposeGroup<Borrowed>[], sure: boolean, typeLabel: (fullName: string) => string,
@@ -312,7 +310,8 @@ function dotnetSummary(
   const isUsed = (uses: RegExp) => nodesOf(ix, 'external-member').some((m) => !m.declaringType || uses.test(m.declaringType)) || nodesOf(ix, 'managed-type').some((t) => t.extends && uses.test(t.extends));
   const kit = table('dotnet').DOTNET_KITS.find((k) => assembly?.references.some((r) => k.test.test(r.name)) && (!k.uses || isUsed(k.uses)));
   if (kit || assembly?.framework) out.push(say`It’s made ${assembly?.framework ? `for ${assembly.framework}` : ''}${kit && assembly?.framework ? ', ' : ''}${kit ? `with ${kit.name}, ${kit.what}` : ''}.`);
-  if (areScrambled(types.map((t) => t.name))) out.push(['The names in it were scrambled when it was built, so its parts are only known by what they do.']);
+  const isMadeUp = madeUp(types.map((t) => t.name));
+  if (types.some((t) => isMadeUp(t.name))) out.push(['The names in it were scrambled when it was built, so its parts are only known by what they do.']);
   if (entry) out.push(say`It starts in ${ref(`${typeLabel(entry.declaringType)}.${entry.name}()`, [entry.id])}${own.length ? say` and has ${count(own.length, 'other class', 'other classes')} of its own: ${list(own.map((t) => ref(typeLabel(t.fullName), [t.id])), 4)}` : ''}.`);
   else if (types.length) out.push(say`It has no starting method, so it’s probably a library. It defines ${count(types.length, 'class', 'classes')}, including ${list(types.map((t) => ref(typeLabel(t.fullName), [t.id])), 4)}.`);
   // One sentence per class that reaches outside, naming the methods that do it.

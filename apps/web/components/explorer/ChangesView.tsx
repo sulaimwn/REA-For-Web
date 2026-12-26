@@ -9,7 +9,7 @@ import { Name } from '../Name';
 import { useMore, useSay } from '../Say';
 import { useCopy } from '../useCopy';
 import { useKept } from '../useKept';
-import { breakable, indentOf } from './Code';
+import { breakable, flat, indentOf } from './Code';
 import type { Against, Which } from './useAgainst';
 
 interface Props {
@@ -76,9 +76,9 @@ function Asking({ problem, which, over, beside, appKind, canPickFolders, onOther
             <span className="drop__title">{canPickFolders ? 'Drop the other version here' : 'Pick the other version'}</span>
             <span className="drop__hint">The app, or a map of it that you saved.{canPickFolders && ' Or click to pick a file.'}</span>
           </label>
-          {canPickFolders && !isPhones && <p className="upload__folder">
+          {canPickFolders && <p className="upload__folder">
             <button type="button" className="btn btn--small" onClick={() => folder.current?.click()}>Pick a folder</button>
-            <span className="muted small">For a desktop app, its whole folder is best.</span>
+            <span className="muted small">{isPhones ? 'For an app in several parts, as they come off a phone.' : 'For a desktop app, its whole folder is best.'}</span>
             <input ref={folder} type="file" hidden {...{ webkitdirectory: '' }} onChange={(e) => { const picked = pickedFolder(e.target.files ?? []); if (picked) onOther({ folder: picked, files: [] }); e.target.value = ''; }} />
           </p>}
           <h3>Where to get an older version</h3>
@@ -216,7 +216,7 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
             return (
               <Fragment key={k}>
                 {k > 0 && <span className="edits__gap" aria-hidden="true">⋯</span>}
-                {!found.laid && <span className="sr-only">Line {h.after}: </span>}
+                {!found.laid && <span className="sr-only edits__line">Line {h.after}: </span>}
                 {h.lines.map(({ sign, text }, i) => {
                   const number = sign === '-' ? a : b;
                   if (sign !== '+') a++;
@@ -225,7 +225,7 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
                   return (
                     <span key={i} className={`source__line${sign === '+' ? ' is-new' : sign === '-' ? ' is-gone' : ''}`}>
                       {!found.laid && <span className="source__number" aria-hidden="true">{number}</span>}<span className="edits__sign" aria-hidden="true">{sign === '-' ? '−' : sign}</span>
-                      <Text style={{ '--in': indentOf(text) } as CSSProperties}>{breakable(visible(text))}{'\n'}</Text>
+                      <Text style={{ '--in': indentOf(text) } as CSSProperties}>{breakable(visible(flat(text)))}{'\n'}</Text>
                     </span>
                   );
                 })}

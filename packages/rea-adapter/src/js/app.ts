@@ -56,13 +56,15 @@ export async function* textsOf(files: AppFiles, paths: readonly string[]): Async
 
 /** An address between quotes, up to where something is filled in: `https://api.example.com/users/${id}`. */
 const WRITTEN = /["'`]((?:https?|wss?):\/\/(?:[\w-]+\.)+[a-z][\w-]*[a-z\d](?::\d+)?(?:[/?#][^\s"'`\\<>{}|^]*)?)(\$\{|["'`])/giu;
+/** What people write where any address will do: `http://a.b`, `https://dummy.com`. */
+const STAND_IN = /^\w+:\/\/(?:\w{1,2}|dummy|placeholder|fake|foo|bar|base|unused|any|whatever|example|test)\.[a-z]+\/?$/iu;
 /** The addresses that a script holds as texts, each once, and not too many of one server: some hold a list of a thousand pictures. */
 function* writtenIn(path: string, text: string, seen: Map<string, number>, known: Set<string>): Generator<NamedAddress> {
   let place: ReturnType<typeof placesIn> | null = null;
   for (const m of text.matchAll(WRITTEN)) {
     if (known.size >= LIMITS.addresses) return;
     // `new URL(path, 'http://s.io').search` only needs some address in front to take a path apart.
-    if (/\bnew URL\([^;]{1,80},\s*$/u.test(text.slice(Math.max(0, m.index - 90), m.index)) && /^\)\.(?:search|pathname|hash)/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 16))) continue;
+    if (/\bnew URL\([^;]{1,80},\s*$/u.test(text.slice(Math.max(0, m.index - 90), m.index)) && (STAND_IN.test(m[1]!) || /^\)\.(?:search|pathname|hash)/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 16)))) continue;
     const isOpen = m[2] !== m[0][0];
     // What's asked for can be a key, and says nothing about whom the app talks to.
     const value = `${m[1]!.replace(/\$$/u, '').replace(/[?#].*$/su, '')}${isOpen ? '…' : ''}`;

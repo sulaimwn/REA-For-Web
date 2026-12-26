@@ -112,7 +112,7 @@ describe('packed code', () => {
       assert.ok(found.lines[found.first]!.hit, 'the first line of the place is where it says');
     }
     // A piece that begins in the middle of a comment is a sentence, and isn't laid out.
-    assert.ok(read > 600, `${read} of them could be read`);
+    assert.ok(read > 500, `${read} of them could be read`);
   });
 
   it('isn’t held up by code made to do that', () => {

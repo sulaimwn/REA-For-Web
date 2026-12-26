@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
-import { changesText, changeWords, compareMaps, compareVersions, doubtsAbout, tellChanges, turned, type Comparison } from '../src/compare.js';
+import { cantTell, changesText, changeWords, compareMaps, compareVersions, doubtsAbout, tellChanges, turned, type Comparison } from '../src/compare.js';
 import { prepareAnatomy } from '../src/index.js';
 import { project } from './apps.js';
 
@@ -170,15 +170,44 @@ describe('two versions of an app', () => {
   it('leaves out what’s in a script that the other map had no room for', () => {
     const at = (file: string) => [{ state: 'inferred', confidence: 'high', authority: 'studio-heuristic', extractor: 'code-reading', limitations: [], location: { kind: 'source-range', file, start: { line: 1, column: 0 }, end: { line: 1, column: 9 } } }];
     const big = (isRead: boolean): Made => ({ ...script('big.js'), ...(isRead ? {} : { parseStatus: null, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: '', retryable: false } }) });
-    const c = compareMaps(app('electron', [big(true), { ...message('in-big'), evidence: at('big.js') }, { ...message('in-main'), evidence: at('main.js') }]), app('electron', [big(false)], { version: '2', partly: true }));
-    assert.deepEqual([said(c, 'messages'), c.unsure], [{ added: [], gone: ['in-main'], changed: [] }, 1]);
-    assert.ok(doubtsAbout(c).includes('Whether one more thing is new or gone can’t be told: only one of the two maps could read where it is.'), doubtsAbout(c).join('\n'));
+    const older = app('electron', [big(true), { ...message('in-big'), evidence: at('big.js') }, { ...message('in-main'), evidence: at('main.js') }]);
+    const c = compareMaps(older, app('electron', [{ ...big(false), bytes: 77 }], { version: '2', partly: true }));
+    assert.deepEqual([said(c, 'messages'), c.unsure, c.blind], [{ added: [], gone: ['in-main'], changed: [] }, 1, { before: 0, after: 1 }]);
+    assert.deepEqual(doubtsAbout(c), ['One script of the newer one that differs wasn’t read, so something may only seem to be gone.', 'Whether one more thing is new or gone can’t be told: only one of the two maps could read where it is.']);
+    assert.equal(cantTell(c, 'messages'), 'one script that’s new or was changed wasn’t read');
+    // The same script as before has the same in it, read or not. No big app is ever read in full, and that's no reason to stop a build.
+    const same = compareMaps(older, app('electron', [big(false)], { version: '2', partly: true }));
+    assert.deepEqual([said(same, 'messages')!.gone, same.unsure, same.blind, doubtsAbout(same), cantTell(same, 'messages')], [['in-main'], undefined, undefined, [], null]);
+  });
+
+  it('doesn’t call the original files of a bundle gone when only its source map is', () => {
+    const js = (path: string): Made => ({ ...script(path) });
+    const source = (path: string, map: string): Made => ({ kind: 'source-file', path, originalName: path, sourceMapPath: map, contentAvailable: true, lines: 9, print: path });
+    const c = compareMaps(app('electron', [js('main.js'), js('page.js'), source('src/main.ts', 'main.js.map'), source('src/page.tsx', 'page.js.map'), source('node_modules/left-pad/index.js', 'page.js.map')]),
+      app('electron', [js('main.js'), js('page.js'), js('extra.js'), source('src/main.ts', 'main.js.map'), source('src/extra.ts', 'extra.js.map')], { version: '2' }));
+    assert.deepEqual([said(c, 'sources'), said(c, 'libraries'), c.unsure], [{ added: ['src/extra.ts'], gone: [], changed: [] }, null, 2]);
+  });
+
+  it('knows a piece of a bundle again, whatever mark the build put into its name', () => {
+    const files = (names: string[], version: string) => app('electron', names.map((n) => ({ ...script(n), bytes: 5 })), { version });
+    for (const [was, is] of [['8615-3f9a1c2ed4b5.js', '9120-aa9a1c2ed4b7.js'], ['048.bundle.js', '051.bundle.js'], ['main.C8mmSg.js', 'main.Dx9pQa.js'], ['app-DxR3pQ9_aZ.js', 'app-9sR3pQ7_bX.js'], ['a.C8mmSg1x.K2mmSg1y.js', 'a.Z8mmSg1z.Q2mmSg1w.js'], ['_next/static/xT4b9QzW1nLkR7vYc2MdE/_build.js', '_next/static/aT4b9QzW1nLkR7vYc2MdZ/_build.js']]) {
+      assert.equal(said(compareMaps(files([was!], '1'), files([is!], '2')), 'files'), null, was);
+    }
+    for (const [was, is] of [['worker.js', 'renderer.js'], ['lib.es2015.js', 'lib.es2017.js'], ['app-settings.js', 'app-worker01.js']]) assert.deepEqual(said(compareMaps(files([was!], '1'), files([is!], '2')), 'files'), { added: [is], gone: [was], changed: [] }, was);
+  });
+
+  it('leaves out classes whose names were made up when the program was built', () => {
+    const type = (name: string): Made => ({ kind: 'managed-type', fullName: name, namespace: '', name, fields: [], compilerGenerated: false });
+    const odd = (shift: number) => Array.from({ length: 14 }, (_, i) => type(`${String.fromCharCode(97 + (i + shift) % 26)}${String.fromCharCode(65 + (i * 7 + shift) % 26)}`));
+    const c = compareMaps(app('dotnet', [...odd(0), type('NoteStore')]), app('dotnet', [...odd(5), type('NoteStore'), type('SyncService')], { version: '2' }));
+    assert.deepEqual([said(c, 'classes'), c.isCut], [{ added: ['SyncService'], gone: [], changed: [] }, true]);
   });
 
   it('doesn’t call a bridge’s functions gone when it couldn’t read what’s in it', () => {
     const bridge = (members: string[], unknownMemberCount = 0): Made => ({ kind: 'bridge-api', apiKey: 'api', world: 'main', members, unknownMemberCount });
     const c = compareMaps(app('electron', [bridge(['save', 'load'])]), app('electron', [bridge([], 1)], { version: '2' }));
     assert.deepEqual([said(c, 'bridges'), c.unsure], [null, 2]);
+    assert.equal(said(compareMaps(app('electron', [bridge(['save', 'load'])]), app('electron', [bridge([])], { version: '2' })), 'bridges'), null, 'nor when it doesn’t even know that there are some');
     assert.deepEqual(said(compareMaps(app('electron', [bridge(['save', 'load'])]), app('electron', [bridge(['save'])], { version: '2' })), 'bridges')!.gone, ['window.api.load()']);
   });
 
@@ -249,6 +278,8 @@ describe('two versions of an app', () => {
     const named = Array.from({ length: 30 }, (_, i) => fn(`do_${i}`));
     const s = compareMaps(app('native', named), app('native', [fn('FUN_401000')], { version: '2' }));
     assert.deepEqual([said(s, 'functions'), s.stripped], [null, 'after']);
+    // Two names are as good as thirty: a program without any was built that way.
+    assert.equal(compareMaps(app('native', [fn('main'), fn('save_note')]), app('native', [fn('FUN_401000')], { version: '2' })).stripped, 'after');
   });
 
   it('counts how big it is', () => {

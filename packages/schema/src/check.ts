@@ -91,8 +91,8 @@ const without = (from: Loose, checks: Record<string, (v: unknown) => boolean>): 
 export function checkProject(given: unknown): StudioProject {
   if (!object(given)) throw new ProjectFileError('This isn’t a map file.', 'other-file');
   // The app's code and the lists of its files are extras: without them the map is still whole.
-  const raw = without(given, { excerpts: goodExcerpts, contents: goodFiles, around: goodFiles });
-  if (object(raw['target'])) raw['target'] = without(raw['target'], { runsOn: (v) => object(v) && text(v['electron']) && text(v['chromium']), madeWith: words, needs: texts, offers: texts });
+  const raw = without(given, { excerpts: goodExcerpts, contents: goodFiles, around: goodFiles, unlisted: (v) => object(v) && orNull(number)(v['hushed'] ?? null) });
+  if (object(raw['target'])) raw['target'] = without(raw['target'], { runsOn: (v) => object(v) && text(v['electron']) && text(v['chromium']) && words(v['path'] ?? null), madeWith: words, needs: texts, offers: texts });
   if (object(raw['analysis'])) raw['analysis'] = without(raw['analysis'], { shortened: texts });
   if ('project_managed_application_graph' in raw || 'binary_overview' in raw || 'inspect_android_package' in raw)
     throw new ProjectFileError('This is a piece of REA’s output, not a map yet. Run this project’s own analyze command on the app: it writes a .studio.json file that can be opened.');

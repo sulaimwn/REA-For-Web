@@ -9,7 +9,7 @@ import { Originals } from './originals.js';
 
 export { asarFiles, type AppFiles, type ReadAt } from './excerpts.js';
 export { sourcesIn } from './originals.js';
-export { withMachineCode, type Around } from './around.js';
+export { unlistedIn, withMachineCode, type Around } from './around.js';
 export { contentsOf } from './contents.js';
 
 /**

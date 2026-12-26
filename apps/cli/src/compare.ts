@@ -9,7 +9,7 @@ import { cantTell, changesText, COMPARED, compareMaps, newIn, type Comparison, t
 import { changesIn } from '@rea-studio/anatomy/laid';
 import { patchText } from '@rea-studio/anatomy/lines';
 import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
-import { aroundApp, findAppIn, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
+import { aroundApp, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
 import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
@@ -39,7 +39,7 @@ async function appIn(given: string): Promise<FoundApp> {
   if (!existsSync(given)) throw new CompareError(`Not found: ${given}`);
   const path = realpathSync(given);
   if (!statSync(path).isDirectory()) return { path, home: null };
-  const found = await findAppIn(path);
+  const found = await findAppIn(path).catch((e: unknown) => { throw e instanceof SeveralApps ? new CompareError(`${given}: ${e.message}`) : e; });
   if (!found) throw new CompareError(`No app was found in ${given}. Give its app.asar, its program, or the folder with its package.json.`);
   return found;
 }
@@ -116,7 +116,7 @@ async function* changedLines(comparison: Comparison, before: ListedApp, after: L
       if (a === null || b === null) { yield `${file}: its text couldn’t be found any more.\n`; continue; }
       const edits = changesIn(file, a, b, { wide: Infinity });
       if (!edits) { yield `${file}: packed into a few endless lines, so there’s nothing to hold side by side.\n`; continue; }
-      if (!edits.hunks.length) { if (edits.laid) yield `${file}: only names and marks that its build tools made up are different.\n`; continue; }
+      if (!edits.hunks.length) { yield `${file}: ${edits.laid ? 'only names and marks that its build tools made up are different' : 'its lines are the same. Only how they end, or a mark at the start of the file, is different'}.\n`; continue; }
       // An app can hold characters that move the cursor or colour what comes after them. They're printed for what they are.
       const hunks = edits.hunks.map((h) => ({ ...h, lines: h.lines.map((l) => ({ ...l, text: visible(l.text) })) }));
       yield `${edits.laid ? `${file} is packed into a few endless lines. This is its code laid out, so the line numbers aren’t the file’s.\n` : ''}${patchText(from?.file ?? null, to?.file ?? null, { ...edits, hunks })}`;

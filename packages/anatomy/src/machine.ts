@@ -7,7 +7,7 @@ import { list, plainText } from './words.js';
 
 /** From what few apps do to what most do, each in a word or two for a row on the map. */
 const RARE: readonly (readonly [id: string, brief: string])[] = [
-  ['other-programs-memory', 'other programs’ memory'], ['keyboard-hooks', 'keys and mouse everywhere'], ['sends-input', 'pressing keys itself'], ['saved-passwords', 'saved passwords'], ['installs-service', 'Windows services'], ['shuts-down', 'shutting down'],
+  ['other-programs-memory', 'other programs’ memory'], ['keyboard-hooks', 'keys and mouse everywhere'], ['sends-input', 'pressing keys itself'], ['saved-passwords', 'saved passwords'], ['unlocks-data', 'locked data'], ['installs-service', 'Windows services'], ['shuts-down', 'shutting down'],
   ['reads-clipboard', 'the clipboard'], ['listens', 'incoming connections'], ['lists-programs', 'the running programs'], ['connects', 'the network'], ['starts-programs', 'other programs'], ['writes-registry', 'the Windows registry'], ['reads-registry', 'the Windows registry'],
   ['printing', 'printing'], ['watches-files', 'watching folders'], ['encrypts', 'encryption'], ['deletes-files', 'files'],
 ];

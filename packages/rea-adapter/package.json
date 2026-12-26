@@ -33,6 +33,10 @@
       "types": "./dist/excerpts.d.ts",
       "import": "./dist/excerpts.js"
     },
+    "./app-finder": {
+      "types": "./dist/app-finder.d.ts",
+      "import": "./dist/app-finder.js"
+    },
     "./app-folder": {
       "types": "./dist/app-folder.d.ts",
       "import": "./dist/app-folder.js"

@@ -1,4 +1,4 @@
-import { basename, capital, count, displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
+import { basename, capital, count, displayName, nodesOf, pushTo, readableName, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
 import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings';
 import { groupNotes, plainNote, reasonWords } from '../../lib/notes';
@@ -16,6 +16,8 @@ export function LimitsView({ ix, note, hearsay = false, canMapFiles = false, onP
   const blanks = notFound(ix);
   const odd = nodesOf(ix, 'file').filter((f) => f.analysisIssue?.category === 'syntax').length;
   const who = capital(ix.reader);
+  /** Scripts next to the app's own code, such as those of the modules that Discord loads. Nobody looked into them. */
+  const beside = (ix.project.around ?? []).filter((f) => !f.files && /\.[cm]?js$/iu.test(f.path));
   /** Code for the phone's processor, which is in the app and not on the map. */
   const machine = ix.project.target.appKind === 'android' ? nodesOf(ix, 'file').filter((f) => /^lib\/.+\.so$/u.test(f.path)) : [];
   const heading = !complete ? `${who} couldn’t read all of this app` : machine.length ? `${who} read this app’s Android code, and not its machine code` : `${who} read all of this app that it knows how to read`;
@@ -25,6 +27,7 @@ export function LimitsView({ ix, note, hearsay = false, canMapFiles = false, onP
       {machine.length > 0 && <p>{machine.slice(0, 6).map((f, i) => <span key={f.id}>{i > 0 && ', '}<button type="button" className="act code" onClick={(e) => onPart(f.id, e.detail === 0)}>{basename(f.path)}</button></span>)}{machine.length > 6 && ` and ${machine.length - 6} more`} {machine.length === 1 ? 'is code' : 'are code'} for the phone’s processor. {machine.some((f) => f.borrows) ? `Only the names of the functions ${machine.length === 1 ? 'it borrows' : 'they borrow'} from the system were read.` : `What ${machine.length === 1 ? 'it does' : 'they do'} is missing here.`} {canMapFiles ? <>To look into {machine.length === 1 ? 'it, press its name' : 'one, press its name'} and choose <strong>Map this file by itself</strong>.</> : <>To look into {machine.length === 1 ? 'it' : 'one'}, unzip the app, take the file out of its <span className="code">lib</span> folder and map it by itself.</>}</p>}
       {ix.reader === 'this site' && <p>This map was made in a browser, without REA.{(ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript') && ` The packages that the app ships with were left out. ${nodesOf(ix, 'native-addon').some((n) => n.borrows) ? 'Of compiled code, only the names of the functions it borrows from the system were read.' : 'So was compiled code.'}`}</p>}
       <p>{ix.project.target.appKind === 'web' ? `The page was opened once in Chrome, and ${who} read its scripts.` : `${who} reads an app’s files without running them.`} It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
+      {beside.length > 0 && <p>{capital(count(beside.length, 'script'))} {beside.length === 1 ? 'lies' : 'lie'} in the rest of its folder, outside the app’s own code, and {beside.length === 1 ? 'wasn’t' : 'weren’t'} read: {beside.slice(0, 3).map((f, i) => <span key={f.path}>{i > 0 && ', '}<span className="code">{readableName(f.path)}</span></span>)}{beside.length > 3 && ` and ${(beside.length - 3).toLocaleString('en-US')} more`}.</p>}
       {a.filesWithAnalysisIssues > 0 && <p>{ix.reader === 'REA' ? `${capital(count(a.filesWithAnalysisIssues, 'file'))} ${a.filesWithAnalysisIssues === 1 ? 'was' : 'were'} read, but REA ran out of room before it could record how ${a.filesWithAnalysisIssues === 1 ? 'it’s' : 'they’re'} joined to the rest.`
         : [odd < a.filesWithAnalysisIssues && `There was no room left to read ${count(a.filesWithAnalysisIssues - odd, 'file')} of its own.`, odd > 0 && `${capital(count(odd, 'file'))} of its own couldn’t be read as JavaScript.`].filter(Boolean).join(' ')}</p>}
       {note && <p className="notice">{note}.</p>}

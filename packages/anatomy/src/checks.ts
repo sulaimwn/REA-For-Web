@@ -6,7 +6,7 @@ import { packageUses } from './package-uses.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, nodesOf, onWindow, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes } from './purposes.js';
-import { isSystemLibrary } from './system-libraries.js';
+import { isLoader, isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Check, Part, Sentence } from './types.js';
 import { capital, count, list, ref, say } from './words.js';
@@ -75,6 +75,7 @@ const ABILITIES: Record<string, [title: string, text: string]> = {
   'keyboard-hooks': ['It can watch keys or the mouse outside its own window', 'Games and shortcut tools use this, and so do key loggers.'],
   'sends-input': ['It can press keys or move the mouse itself', 'Automation and accessibility tools do this.'],
   'saved-passwords': ['It can use passwords saved in the system', 'Apps that keep you signed in often do.'],
+  'unlocks-data': ['It can unlock data that Windows locked for this user', 'Many apps lock data of their own that way. Browsers also keep saved passwords like that.'],
   'shuts-down': ['It can shut down or restart the computer', 'Installers and updaters do this.'],
 };
 function nativeChecks(ix: ProjectIndex): Check[] {
@@ -108,7 +109,7 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const kind = ix.project.target.appKind;
   const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? [...electronChecks(ix, parts), ...insideChecks(ix)] : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
   if (kind === 'native') {
-    const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
+    const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false && !isLoader(i.library)).map((i) => [basename(i.library).toLowerCase(), i])).values()];
     if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'doesn’t' : 'don’t'} come with ${{ pe: 'Windows', macho: 'macOS' }[ix.project.target.format as string] ?? 'every system'}. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
   }
   if (kind === 'dotnet') {
@@ -117,9 +118,7 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   }
   // Addresses the app opens itself for are links it recognizes, not places it sends things to.
   const opened = new Set(nodesOf(ix, 'android-component').flatMap((c) => c.opens ?? []));
-  // In scripts, one that's only written down can be a stand-in: `new URL(path, 'http://a')` takes an address apart and asks nobody.
-  const isScripts = kind === 'electron' || kind === 'javascript';
-  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !(isScripts && e.mechanism === 'string-literal') && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(www\.w3\.org|schemas\.)/iu.test(e.value) && !NEARBY.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
+  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(www\.w3\.org|schemas\.)/iu.test(e.value) && !NEARBY.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
     // Names that stand for any address. `api.example.com` is what our own samples ask, so only the bare ones count.
     && !/^\w+:\/\/(?:www\.)?(?:example\.(?:com|org|net)|com|foo\.com|test\.com|yourdomain\.com)(?=[:/?#]|$)/iu.test(e.value));
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. If the app sends anything there, it could be read on the way.` });

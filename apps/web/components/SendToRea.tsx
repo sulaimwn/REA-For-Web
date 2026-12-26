@@ -1,6 +1,7 @@
 'use client';
 
 // Sending an app to the server, for REA to read. Only ever after a visitor said so: each network gets a few a day.
+import { readableName } from '@rea-studio/anatomy';
 import type { UploadLimits } from '@rea-studio/pipeline/contracts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Picked } from '../lib/open-app';
@@ -180,7 +181,7 @@ export function SendToRea({ api, publicSiteKey, picked, onWork, onSent, children
 /** What was put together from an app's folder: every file that goes, and what stays behind. */
 function PackedList({ packed: { sent, kept } }: { packed: { sent: string[]; kept: string[] } }) {
   const files = (n: number) => (n === 1 ? 'One file' : `${n.toLocaleString('en-US')} files`);
-  const List = ({ names }: { names: string[] }) => <ul className="upload__files code">{names.slice(0, 500).map((n) => <li key={n}>{n}</li>)}{names.length > 500 && <li>and {(names.length - 500).toLocaleString('en-US')} more</li>}</ul>;
+  const List = ({ names }: { names: string[] }) => <ul className="upload__files code">{names.slice(0, 500).map((n) => <li key={n}>{readableName(n)}</li>)}{names.length > 500 && <li>and {(names.length - 500).toLocaleString('en-US')} more</li>}</ul>;
   return (
     <>
       <p>This is an app’s folder, so its code is put together into one file here and sent as that.</p>

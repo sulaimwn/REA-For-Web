@@ -18,13 +18,15 @@ export function Code({ code }: { code: Snippet }) {
       {code.lines.map((l, i) => (
         <span key={i} className={`source__line${long && beside && i >= first && i <= last ? ' is-place' : ''}`}>
           {!code.laid && <span className="source__number" aria-hidden="true">{l.number}</span>}
-          <span style={{ '--in': indent(l) } as CSSProperties}>{breakable(l.before)}{l.hit && !long ? <mark>{breakable(l.hit)}</mark> : breakable(l.hit)}{breakable(l.after)}{code.cut && i === code.lines.length - 1 && !(l.after || l.hit).endsWith('…') && <span className="muted"> …</span>}{'\n'}</span>
+          <span style={{ '--in': indent(l) } as CSSProperties}>{breakable(flat(l.before))}{l.hit && !long ? <mark>{breakable(l.before.trim() ? l.hit : flat(l.hit))}</mark> : breakable(l.before.trim() ? l.hit : flat(l.hit))}{breakable((l.before + l.hit).trim() ? l.after : flat(l.after))}{code.cut && i === code.lines.length - 1 && !(l.after || l.hit).endsWith('…') && <span className="muted"> …</span>}{'\n'}</span>
         </span>
       ))}
     </code></pre>
   );
 }
 
+/** With the tabs at its start as two spaces each. A browser's own tab stops don't agree with how the rest of a wrapped line hangs. */
+export const flat = (text: string): string => text.replace(/^[ \t]+/u, (space) => space.replaceAll('\t', '  '));
 /** How far in a line starts, for the rest of it to hang under that when it's wrapped. A tab is as wide as two letters here. */
 export const indentOf = (text: string): number => Math.min(12, /^[ \t]*/u.exec(text)![0].replaceAll('\t', '  ').length);
 const indent = (l: Snippet['lines'][number]) => indentOf(l.before + l.hit + l.after);

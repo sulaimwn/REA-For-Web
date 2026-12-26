@@ -272,7 +272,7 @@ function endOf(all: readonly Token[], start: number, to: number): number {
 }
 
 /** Words that another word or a text can follow, and words that can follow one. */
-const LEADS = /^(?:return|typeof|case|in|of|delete|void|throw|new|await|yield|else|do|instanceof|async|function|const|let|var|using|class|extends|static|get|set|accessor|import|export|default|from|as)$/u;
+const LEADS = /^(?:return|typeof|case|in|of|delete|void|throw|new|await|yield|else|do|break|continue|for|instanceof|async|function|const|let|var|using|class|extends|static|get|set|accessor|import|export|default|from|as)$/u;
 const FOLLOWS = /^(?:in|of|instanceof|as|from|extends)$/u;
 /** A sentence or a page's source in the middle of a text can look like code from some bracket on. Two words in a row give it away. */
 function isCode(all: readonly Token[], code: string): boolean {

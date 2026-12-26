@@ -20,15 +20,20 @@ export function printOf(text: string): { lines: number; print: string } {
   return { lines, print: mark(a, b) };
 }
 
-/** The mark of a program or a library. Four bytes at a time: some have a hundred million. */
-export function printOfBytes(bytes: Uint8Array): string {
-  const even = bytes.byteOffset % 4 ? bytes.slice() : bytes;
-  const words = new Int32Array(even.buffer, even.byteOffset, even.length >> 2);
-  let [a, b] = [0xdeadbeef ^ bytes.length, 0x41c6ce57];
-  for (let i = 0; i < words.length; i++) {
-    a = Math.imul(a ^ words[i]!, 2654435761);
-    b = Math.imul((b << 13) | (b >>> 19), 5) ^ words[i]!;
-  }
-  for (let i = words.length * 4; i < bytes.length; i++) a = Math.imul(a ^ bytes[i]!, 2654435761);
-  return mark(a, b);
+/** The mark of a program or a library, a piece at a time: some have a hundred million bytes. Every piece but the last has a multiple of four. */
+export function printer(size: number): { add(piece: Uint8Array): void; done(): string } {
+  let [a, b] = [0xdeadbeef ^ size, 0x41c6ce57];
+  return {
+    add(piece) {
+      const even = piece.byteOffset % 4 ? piece.slice() : piece;
+      const words = new Int32Array(even.buffer, even.byteOffset, even.length >> 2);
+      for (let i = 0; i < words.length; i++) {
+        a = Math.imul(a ^ words[i]!, 2654435761);
+        b = Math.imul((b << 13) | (b >>> 19), 5) ^ words[i]!;
+      }
+      for (let i = words.length * 4; i < piece.length; i++) a = Math.imul(a ^ piece[i]!, 2654435761);
+    },
+    done: () => mark(a, b),
+  };
 }
+export function printOfBytes(bytes: Uint8Array): string { const p = printer(bytes.length); p.add(bytes); return p.done(); }

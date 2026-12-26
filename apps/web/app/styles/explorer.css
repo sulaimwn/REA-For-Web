@@ -196,6 +196,7 @@ summary { cursor: pointer; }
 .edits .is-new { background: var(--new-wash); }
 .edits .is-gone { background: var(--warn-wash); }
 .edits__sign { color: var(--ink-2); font-weight: 700; user-select: none; }
+.edits__line { user-select: none; }
 .edits__gap { display: block; padding: 2px 0 2px 24px; color: var(--ink-3); }
 
 .space { grid-column: 1 / -1; max-width: 760px; }
@@ -207,6 +208,7 @@ summary { cursor: pointer; }
 .space__bar { display: block; height: 10px; background: var(--wash); }
 .space__bar span { display: block; height: 100%; background: var(--wire); }
 .space__list .is-own .space__bar span { background: var(--message); }
+.files__hushed { grid-column: 1 / -1; }
 .tree { margin-top: 8px; }
 .tree .tree { margin: 0 0 6px 7px; padding-left: 13px; border-left: 1px solid var(--line); }
 .tree summary { padding: 3px 0; overflow-wrap: anywhere; }

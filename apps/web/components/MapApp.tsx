@@ -32,6 +32,8 @@ const notThere = (): Problem => ({
 const wordsFor = (e: unknown): string => (e instanceof NotThere ? notThere().message : e instanceof Error && !(e instanceof DOMException) && !/^(?:Type|Range|Syntax|Reference)Error$/u.test(e.name) && e.message ? e.message : 'Your browser couldn’t read that. If the app is running, close it, or copy the file somewhere else first.');
 
 interface Reading { name: string; share: number | null }
+/** A folder with more in it than this takes a while, so its progress is shown, and a way to stop. */
+const MANY_SEEN = 2_000;
 
 interface Props {
   here: 'upload' | 'open';
@@ -48,7 +50,8 @@ interface Props {
 
 export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = false, heading, children }: Props) {
   const router = useRouter();
-  const [looking, setLooking] = useState<string | null>(null);
+  /** `seen`: how many files and folders of a big folder were looked at so far. */
+  const [looking, setLooking] = useState<{ name: string; seen: number } | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
   /** The same for one file of the app that's open. Its map stays in sight meanwhile. `trouble`: why there's none of this file. */
   const [inner, setInner] = useState<(Reading & { trouble?: string }) | null>(null);
@@ -76,17 +79,17 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
     busy.current = abort;
     const isMine = () => busy.current === abort;
     const name = 'again' in given ? given.again.name : nameOf(given);
-    const how = { signal: abort.signal, onShare: (share: number) => { if (isMine()) setReading({ name, share }); } };
+    const how = { signal: abort.signal, onShare: (share: number) => { if (isMine()) setReading({ name, share }); }, onSeen: (seen: number) => { if (isMine()) setLooking({ name, seen }); } };
     let what: Picked | null = null;
     setProblem(null);
     setPicked(null);
-    setLooking(name);
+    setLooking({ name, seen: 0 });
     try {
       const { isPlain, look, mapOf, openAtOnce, ReadHereError, whyNot } = await opening();
       try {
         let made = 'again' in given ? null : await openAtOnce(given, how);
         if (!made) {
-          what = 'again' in given ? given.again : await look(given, abort.signal);
+          what = 'again' in given ? given.again : await look(given, how);
           if (!isMine()) return;
           if (!isPlain(what) && !('again' in given)) { setPicked(what); return; }
           setReading({ name, share: null });
@@ -169,7 +172,8 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
     wasAt.current = at;
     if (at === 'map') return;
     if (at === 'page' && sending) { place.current?.focus({ preventScroll: true }); return; }
-    window.scrollTo(0, 0);
+    // Zoomed far in, the site's header fills the window by itself.
+    if (at === 'reading') first.current?.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0);
     (at === 'reading' ? first.current : picker.current)?.focus({ preventScroll: true });
   }, [at, sending]);
   // What was pressed is gone once the sending starts, and again when it ends without a map.
@@ -225,10 +229,11 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
                   <label className={`drop${over ? ' is-over' : ''}`}>
                     {/* No "accept": Mac and Linux programs have no ending, and a word on a wrong pick helps more than a greyed-out file. */}
                     <input ref={picker} id={forApps ? 'app-file' : 'map-file'} type="file" multiple aria-describedby="upload-found" onChange={(e) => { void run({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
-                    <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking ?? picked?.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
-                    <span className="drop__hint">{looking ? 'Having a look at it…' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isApple ? 'The file of an Android, Windows, Mac or Linux app.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'For a desktop app, its whole folder is best. Or click to pick a file.'}</span>
+                    <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking?.name ?? picked?.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
+                    <span className="drop__hint">{looking ? `Having a look at it…${looking.seen > MANY_SEEN ? ` ${looking.seen.toLocaleString('en-US')} files and folders so far.` : ''}` : picked?.which ? 'Click to pick a different file' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isApple ? 'The file of an Android, Windows, Mac or Linux app.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'For a desktop app, its whole folder is best. Or click to pick a file.'}</span>
                   </label>
                 )}
+                {looking && looking.seen > MANY_SEEN && <p className="go"><button type="button" className="btn" onClick={stop}>Stop</button></p>}
                 {!sending && !picked?.deeper && (
                   <>
                     {forApps && folders && !isPhone && (
@@ -246,7 +251,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
                   {picked && (
                     <About key={picked.app.file.name} picked={picked} api={api} publicSiteKey={publicSiteKey} sending={sending !== null} onWork={(on) => setSending(on ? { app: picked.app.file, job: null } : null)} onSent={(job) => onSentLatest.current(job)} forRea={() => forRea(picked.app)}
                       anyway={() => { const before = known(picked.app.file); if (before) go(before); else void run({ again: { ...picked, deeper: false } }); }}
-                      fix={(file) => void run({ folder: null, files: [], found: { file, missing: [], prepared: true } })} onProblem={setProblem} pick={pick} pickFolder={forApps && folders && !isPhone ? () => folderPicker.current?.click() : undefined} guides={forApps} />
+                      fix={(file) => void run({ folder: null, files: [], found: { file, missing: [], prepared: true } })} onWhich={(take) => void take().then((found) => run({ folder: null, files: [], found: { prepared: true, ...found } }), (e: unknown) => setProblem({ message: wordsFor(e) }))} onProblem={setProblem} pick={pick} pickFolder={forApps && folders && !isPhone ? () => folderPicker.current?.click() : undefined} guides={forApps} />
                   )}
                 </div>
                 {problem && !sending && (
@@ -325,12 +330,13 @@ function Inner({ name, share, trouble, onStop }: Reading & { trouble?: string; o
 }
 
 /** What was picked, when there's something to say about it before a map, or instead of one. */
-function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, anyway, fix, onProblem, pick, pickFolder, guides }: {
+function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, anyway, fix, onWhich, onProblem, pick, pickFolder, guides }: {
   picked: Picked; api: string | null | undefined; publicSiteKey: string | undefined; sending: boolean; onWork: (working: boolean) => void; onSent: (job: string) => void; forRea: () => void;
-  anyway: () => void; fix: (file: File) => void; onProblem: (problem: Problem) => void; pick: () => void; pickFolder: (() => void) | undefined; guides: boolean;
+  anyway: () => void; fix: (file: File) => void; onWhich: (take: NonNullable<Picked['which']>[number]['take']) => void; onProblem: (problem: Problem) => void; pick: () => void; pickFolder: (() => void) | undefined; guides: boolean;
 }) {
-  const { app, what, stuck, deeper } = picked;
+  const { app, what, stuck, deeper, which } = picked;
   const said = stuck ?? what;
+  const { unread = [] } = app;
   /** The server knows the same kinds of file, apart from Android apps in several parts. */
   const isForRea = (deeper || Boolean(stuck?.rea)) && !/^(?:aab|apk-parts)$/u.test(what.id);
   const canMap = !stuck && (what.verdict === 'warn' || deeper);
@@ -349,6 +355,7 @@ function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, an
           <h2>{said.title}</h2>
           <p>{said.message}{stuck?.rea && isForRea && ` ${stuck.rea}`}</p>
           {app.missing.length > 0 && <p>The app lists {app.missing.length === 1 ? 'a file that wasn’t' : `${app.missing.length} files that weren’t`} in the folder, so the map can’t show {app.missing.length === 1 ? 'it' : 'them'}: <span className="code">{app.missing.slice(0, 3).join(', ')}{app.missing.length > 3 && '…'}</span></p>}
+          {unread.length > 0 && <p>{unread.length === 1 ? 'One file or folder in it' : `${unread.length.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so {unread.length === 1 ? 'it’s' : 'they’re'} left out: <span className="code">{unread.slice(0, 3).join(', ')}{unread.length > 3 && '…'}</span></p>}
         </>
       )}
       {isForRea && typeof api === 'string' ? <Suspense fallback={null}><SendToRea api={api} publicSiteKey={publicSiteKey} picked={picked} onWork={onWork} onSent={onSent}>{other}</SendToRea></Suspense> : (
@@ -356,7 +363,8 @@ function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, an
           {isForRea && api === null && <p className="muted">Uploads are closed on this copy of the site. You can <a href="/open#rea">run REA on your own computer</a> instead.</p>}
           <div className="go">
             {isForRea && api === undefined && <button type="button" className="btn btn--main" onClick={forRea}>Upload it for REA to read</button>}
-            {!stuck && what.verdict === 'fixable' && what.fixes?.map(({ label, run }, i) => <button key={`${i} ${label}`} type="button" className={`btn${i === 0 && what.id !== 'several' ? ' btn--main' : ''}`} onClick={() => void run().then(fix, (e: unknown) => onProblem({ message: e instanceof Error ? e.message : 'That didn’t work. Unpack it first, then pick the app’s own file.' }))}>{label}</button>)}
+            {which?.map(({ label, take }, i) => <button key={`${i} ${label}`} type="button" className="btn" onClick={() => onWhich(take)}>{label}</button>)}
+            {!stuck && what.verdict === 'fixable' && what.fixes?.map(({ label, run }, i) => <button key={`${i} ${label}`} type="button" className={`btn${i === 0 ? ' btn--main' : ''}`} onClick={() => void run().then(fix, (e: unknown) => onProblem({ message: e instanceof Error ? e.message : 'That didn’t work. Unpack it first, then pick the app’s own file.' }))}>{label}</button>)}
             {what.help === 'folder' && pickFolder && <button type="button" className="btn btn--main" onClick={pickFolder}>Pick its folder</button>}
             {other}
           </div>

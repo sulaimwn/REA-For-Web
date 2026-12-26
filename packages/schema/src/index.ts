@@ -332,7 +332,7 @@ export interface NativeAddonNode extends NodeBase<'native-addon'> {
   requestedMembers?: string[];
   /** What it borrows from the system and other files, by library. The name is empty where the file doesn't say which. Only in maps made without REA. */
   borrows?: Record<string, string[]>;
-  /** A short mark that's the same for the same bytes, to tell versions apart. Only with `borrows`. */
+  /** A short mark that's the same for the same bytes, to tell versions apart. Only in maps made without REA. */
   print?: string;
 }
 
@@ -727,8 +727,8 @@ export interface TargetInfo {
   about?: AboutTarget;
   /** Native programs and Android apps: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3` or `Flutter`. Only in maps made without REA. */
   madeWith?: string;
-  /** Electron apps that came as a folder: the Electron they run on, from the program itself. Only in maps made without REA. */
-  runsOn?: { electron: string; chromium: string };
+  /** Electron apps that came as a folder: the Electron they run on, from the program itself. `path`: which file in the folder that is. Only in maps made without REA. */
+  runsOn?: { electron: string; chromium: string; path?: string };
   /** Linux programs: the libraries it says it can't start without, e.g. `libcurl.so.4`. Only in maps made without REA. */
   needs?: string[];
   /** Of a library: the names of everything it offers other programs, also of what there's no node for. Only in maps made without REA. */
@@ -828,4 +828,6 @@ export interface StudioProject {
   contents?: { path: string; bytes: number; files?: number }[];
   /** The same for the rest of the folder that a desktop app came in, by the place in that folder. */
   around?: { path: string; bytes: number; files?: number }[];
+  /** What those two lists leave out: how many files whose names sound like somebody's secrets, and whether there was more than a list holds. */
+  unlisted?: { hushed?: number; isCut?: true };
 }

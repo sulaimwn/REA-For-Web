@@ -1,13 +1,14 @@
 // Two versions of one app side by side: what the newer one gained, what it lost, and what only changed. Made from the two
 // maps alone, by the names that things keep from one version to the next. Nothing here says why.
 import type { StudioProject } from '@rea-studio/schema';
-import { entriesOf, eventMeaning, permissionMeaning, upTo } from './android-words.js';
+import { entriesOf, eventMeaning, isOpenDoor, permissionMeaning, upTo } from './android-words.js';
 import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
 import { importKey } from './package-uses.js';
 import { importPurposes, PURPOSE } from './purposes.js';
 import { ELECTRON_REACH, NODE_REACH, TELLING_REACH } from './reach.js';
+import { madeUp } from './scrambled.js';
 import { sizeText as size, spaceOf } from './space.js';
 import { table } from './tables.js';
 import { capital, count, isNodeBuiltin, list, plainText, wordFor } from './words.js';
@@ -48,7 +49,7 @@ export interface Release {
   reader: ProjectIndex['reader'];
   /** Which release of that reader made the map. */
   made: string;
-  /** The app wasn't read in full. */
+  /** The app wasn't read in full, and the map doesn't say what's missing. */
   isPart: boolean;
 }
 export interface Comparison {
@@ -69,6 +70,8 @@ export interface Comparison {
   shared: number;
   /** How many things only one of the maps could have told, because the other didn't read where they are. */
   unsure?: number;
+  /** How many scripts of each weren't read, of those that differ. The rest of what wasn't read is the same in both. */
+  blind?: { before: number; after: number };
   /** Only one of the two says what it was built from, in its source maps. */
   oneSided?: 'before' | 'after';
   /** Its functions had names in the other version, and have none in this one. */
@@ -181,8 +184,8 @@ const KINDS: readonly Kind[] = [
     for (const c of nodesOf(ix, 'android-component')) {
       // Before Android 12, a part that says what it answers to was open without saying so. Another name for it can be a door too.
       const open = entriesOf(c).filter((e) => {
-        const asked = e.actions.filter((a) => a !== 'android.intent.action.MAIN' && eventMeaning(a) === null);
-        return !e.launcher && !/^android\.permission\.BIND_/u.test(e.permission ?? '') && (asked.length ? e.exported !== false : e.exported === true && !c.launcher);
+        const isAsked = e.actions.some((a) => a !== 'android.intent.action.MAIN' && eventMeaning(a) === null);
+        return !e.launcher && !/^android\.permission\.BIND_/u.test(e.permission ?? '') && isOpenDoor(e) && (isAsked || !c.launcher);
       });
       if (open.length) yield [c.className, { ...item(displayName(c), [c.id], null, true), state: open.every((e) => typeof e.permission === 'string') ? 'only with a permission' : 'open to every app' }];
     }
@@ -243,8 +246,9 @@ const KINDS: readonly Kind[] = [
     // How much code a class has says whether it was worked on, where the program tells.
     const code = new Map<string, { methods: number; bytes: number }>();
     if (ix.project.target.appKind === 'dotnet') for (const m of nodesOf(ix, 'managed-method')) if (m.ilSize) { const c = code.get(m.declaringType) ?? { methods: 0, bytes: 0 }; c.methods++; c.bytes += m.ilSize; code.set(m.declaringType, c); }
+    const isMadeUp = madeUp(nodesOf(ix, 'managed-type').filter((t) => !t.compilerGenerated).map((t) => t.name));
     for (const t of nodesOf(ix, 'managed-type')) {
-      if (t.renamed || t.compilerGenerated || /[<>]/u.test(t.fullName)) continue;
+      if (t.renamed || t.compilerGenerated || /[<>]/u.test(t.fullName) || isMadeUp(t.name)) continue;
       const c = code.get(t.fullName);
       yield [t.fullName, { ...item(t.fullName, [t.id], null, true), ...(c ? { state: `${number(c.methods, 'method')}, ${number(c.bytes, 'byte')} of code`, size: c.bytes } : {}) }];
     }
@@ -300,10 +304,16 @@ const KINDS: readonly Kind[] = [
 const HEX = /(^|[/._-])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{8,40}(?=[/._-]|$)/gu;
 /** Only with something in front of it in the file's own name: `settings.js` and `key_hook.js` have eight letters as well. */
 const EIGHT = /(?<=[^/])([.-])([\w-]{8})(?=(?:\.\w+){1,3}$)/u;
-const ONLY_NUMBER = /(^|\/)\d+(?=\.\w+$)/u;
-/** `mainView`, `renderer` and `worker01` mean something. */
-const WORDS = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*\d{0,2}$|^[a-z-]+$/u;
-const plainFile = (path: string): string => path.replace(HEX, '$1*').replace(ONLY_NUMBER, '$1*').replace(EIGHT, (whole, before: string, end: string) => (WORDS.test(end) ? whole : `${before}*`));
+/** Of six letters or ten, and one or two after each other: `main.C8mmSg.DxR3pQ9_aZ.js`. */
+const MARK = /(?<=[^/])([.-])([\w-]{6,12})(?=(?:[.-]\*)?(?:\.\w+){1,3}$)/u;
+/** A piece of a bundle goes by its number, which the next build gives to another: `4711.js`, `8615-3f9a1c2e.js`, `048.bundle.js`. */
+const ONLY_NUMBER = /(^|\/)\d+(?=[.-])/u;
+/** A folder that's named after one build: `_next/static/xT4b9QzW1nLkR7vYc2MdE/`. */
+const BUILD_FOLDER = /(^|\/)(?=[\w-]*\d)(?=[\w-]*[a-z])(?=[\w-]*[A-Z])[\w-]{20,24}(?=\/)/gu;
+/** `mainView`, `renderer`, `worker01` and `es2017` mean something. */
+const WORDS = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*\d{0,2}$|^[a-z-]+$|^(?:es|v)\d+$/u;
+const unmarked = (path: string): string => path.replace(MARK, (whole, before: string, end: string) => (WORDS.test(end) ? whole : `${before}*`));
+const plainFile = (path: string): string => unmarked(unmarked(path.replace(BUILD_FOLDER, '$1*').replace(HEX, '$1*').replace(ONLY_NUMBER, '$1*')));
 
 /** Everything that's compared and can be new, by its short name. */
 export const COMPARED: readonly { id: string; title: string }[] = KINDS.filter(({ id }) => id !== 'made').map(({ id, title }) => ({ id, title }));
@@ -344,6 +354,14 @@ function gather(ix: ProjectIndex, of: Of, other: ProjectIndex): Map<string, Know
 
 /** The scripts that a map says nothing about: there was no room for them, or no sense in them. What's in those can't be told as new or gone. */
 const unread = (ix: ProjectIndex) => new Set(nodesOf(ix, 'file').flatMap((f) => (f.analysisIssue ? [f.path] : [])));
+const bundleOf = (s: NodeOf<'source-file'>) => plainFile(s.sourceMapPath.replace(/\.map$/u, ''));
+/** Bundles that are there and don't say what they were built from, although others of the app do. */
+function silent(ix: ProjectIndex): Set<string> {
+  const sources = nodesOf(ix, 'source-file');
+  if (!sources.length) return new Set();
+  const telling = new Set(sources.map(bundleOf));
+  return new Set(nodesOf(ix, 'file').flatMap((f) => (f.fileKind === 'javascript' && !telling.has(plainFile(f.path)) ? [plainFile(f.path)] : [])));
+}
 /** Files with the very same text under another name. Only where both are the only ones with it: many files hold the same few lines. */
 function movesBetween(gone: readonly [string, Known][], added: readonly [string, Known][]): Map<string, Known> {
   const by = (items: readonly [string, Known][]) => { const at = new Map<string, [string, Known] | null>(); for (const x of items) { const print = x[1].marks?.get('text'); if (print) at.set(print, at.has(print) ? null : x); } return at; };
@@ -364,13 +382,20 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
   const tooMany: string[] = [];
   let [shared, differ, unsure] = [0, 0, 0];
   const [lostA, lostB] = [unread(a), unread(b)];
+  const [scriptsA, scriptsB] = [a, b].map((ix) => new Map(nodesOf(ix, 'file').map((f) => [f.path, f])));
+  /** The very same script in both, as far as anyone looked. Whatever is in there was there before. */
+  const isUntouched = (path: string) => { const [f, g] = [scriptsA!.get(path), scriptsB!.get(path)]; return f !== undefined && g !== undefined && (f.print !== undefined && g.print !== undefined ? f.print === g.print : f.bytes === g.bytes); };
+  const [silentA, silentB] = [silent(a), silent(b)];
   /** Leaves out what the other map may only have missed, and what's in every program. */
-  const sure = (ix: ProjectIndex, other: ProjectIndex, lost: ReadonlySet<string>, items: [string, Known][]) => items.filter(([, x]) => {
+  const sure = (ix: ProjectIndex, other: ProjectIndex, lost: ReadonlySet<string>, quietly: ReadonlySet<string>, items: [string, Known][]) => items.filter(([, x]) => {
     if (x.quiet) return false;
     const [files, api] = [lost.size && isScripted(ix) ? saidIn(ix, x.ids) : [], ix.byId.get(x.ids[0] ?? '')];
-    const isMissed = (files.length > 0 && files.every((f) => lost.has(f))) || (api?.kind === 'bridge-api' && nodesOf(other, 'bridge-api').some((o) => o.apiKey === api.apiKey && o.unknownMemberCount > 0));
-    if (isMissed) unsure++;
-    return !isMissed;
+    if (files.length > 0 && files.every((f) => lost.has(f))) { if (!files.every(isUntouched)) unsure++; return false; }
+    // One that's put together while the app runs can have the same functions as before, or none that can be named.
+    if (api?.kind === 'bridge-api' && nodesOf(other, 'bridge-api').some((o) => o.apiKey === api.apiKey && (o.unknownMemberCount > 0 || !bridgeFunctions(o).length))) { unsure++; return false; }
+    // What a bundle was built from is only known where its source map comes along.
+    if (quietly.size && api?.kind === 'source-file' && x.ids.every((id) => { const s = ix.byId.get(id); return s?.kind === 'source-file' && quietly.has(bundleOf(s)); })) { unsure++; return false; }
+    return true;
   });
   const oneSided = hasSources(a) === hasSources(b) ? null : hasSources(a) ? 'before' as const : 'after' as const;
   let stripped: 'before' | 'after' | null = null;
@@ -379,9 +404,9 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
     if (!isWhole(a) || !isWhole(b)) { tooMany.push(id); continue; }
     const [old, now, here] = [gather(a, of, b), gather(b, of, a), seen && gather(seen, of, a)];
     // Names that a linker threw away aren't functions that are gone.
-    if (id === 'functions' && (old.size === 0) !== (now.size === 0) && old.size + now.size > 20) { stripped = now.size ? 'before' : 'after'; continue; }
+    if (id === 'functions' && (old.size === 0) !== (now.size === 0) && nodesOf(old.size ? b : a, 'native-function').length > 0) { stripped = now.size ? 'before' : 'after'; continue; }
     const at = (key: string, x: Known): Known => (here ? { ...x, ids: here.get(key)?.ids ?? [] } : x);
-    const [came, went] = [sure(b, a, lostA, [...now].filter(([key]) => !old.has(key))), sure(a, b, lostB, [...old].filter(([key]) => !now.has(key)))];
+    const [came, went] = [sure(b, a, lostA, silentA, [...now].filter(([key]) => !old.has(key))), sure(a, b, lostB, silentB, [...old].filter(([key]) => !now.has(key)))];
     const moves = movesBetween(went, came);
     const added = came.filter(([key]) => !moves.has(key)).map(([key, x]) => plain(at(key, x)));
     const isMoved = new Set(moves.values());
@@ -402,17 +427,18 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
     const topics = WORDY.has(id) ? { added: topicsOf(added, [...old.values()]), gone: topicsOf(gone, [...now.values()]) } : null;
     if (added.length || gone.length || changed.length) sections.push({ id, title, added, gone, changed, ...(topics?.added.length || topics?.gone.length ? { topics } : {}) });
   }
+  const blind = { before: [...lostA].filter((path) => !isUntouched(path)).length, after: [...lostB].filter((path) => !isUntouched(path)).length };
   const [x, y] = [a.project.target, b.project.target];
   const stem = (name: string) => name.toLowerCase().replace(/\.(?:exe|dll|apk|apks|xapk|apkm|aab|asar|elf|macho|so)$/u, '').replace(/[\s._-]*v?\d[\w.-]*$/u, '');
   // An Android app goes by one name for as long as it lives.
   const id = (ix: ProjectIndex) => (ix.project.target.appKind === 'android' ? nodesOf(ix, 'package').find((p) => p.path === 'AndroidManifest.xml')?.name : undefined);
   const isNamedTheSame = id(a) !== undefined && id(b) !== undefined ? id(a) === id(b) : stem(x.name) === stem(y.name) || (x.about?.productName !== undefined && x.about.productName === y.about?.productName) || (shared > 10 && shared > differ);
   const release = (ix: ProjectIndex): Release => ({
-    name: titleOf(ix.project), version: ix.project.target.version, reader: ix.reader, made: ix.project.analysis.engine.version, isPart: ix.project.analysis.coverage.status !== 'complete' && tooMany.length === 0,
+    name: titleOf(ix.project), version: ix.project.target.version, reader: ix.reader, made: ix.project.analysis.engine.version, isPart: ix.project.analysis.coverage.status !== 'complete' && tooMany.length === 0 && (ix.reader === 'REA' || unread(ix).size === 0),
   });
   return {
-    before: release(a), after: release(b), isSame: x.sha256 === y.sha256 && !sections.length, ...(x.sha256 === y.sha256 && sections.length ? { isSameCode: true as const } : {}), ...(unsure ? { unsure } : {}), ...(oneSided ? { oneSided } : {}), ...(stripped ? { stripped } : {}), isOneApp: x.appKind === y.appKind && isNamedTheSame,
-    isCut: [a, b].some((ix) => nodesOf(ix, 'managed-type').some((t) => t.renamed)), tooMany, sections, shared,
+    before: release(a), after: release(b), isSame: x.sha256 === y.sha256 && !sections.length, ...(x.sha256 === y.sha256 && sections.length ? { isSameCode: true as const } : {}), ...(unsure ? { unsure } : {}), ...(blind.before || blind.after ? { blind } : {}), ...(oneSided ? { oneSided } : {}), ...(stripped ? { stripped } : {}), isOneApp: x.appKind === y.appKind && isNamedTheSame,
+    isCut: [a, b].some((ix) => { const types = nodesOf(ix, 'managed-type').filter((t) => !t.compilerGenerated); const isMadeUp = madeUp(types.map((t) => t.name)); return types.some((t) => t.renamed || isMadeUp(t.name)); }), tooMany, sections, shared,
   };
 }
 
@@ -422,11 +448,13 @@ export function turned(c: Comparison): Comparison {
 }
 
 /** What may make two maps differ although the apps don't. */
-export function doubtsAbout({ before: a, after: b, isOneApp, isCut, tooMany, unsure, oneSided, stripped }: Comparison): string[] {
+export function doubtsAbout({ before: a, after: b, isOneApp, isCut, tooMany, unsure, blind, oneSided, stripped }: Comparison): string[] {
+  const [n, m] = [blind?.before ?? 0, blind?.after ?? 0];
   return [
     ...(isOneApp ? [] : ['These look like two different apps, so most of this says little.']),
     ...(a.reader !== b.reader ? ['REA made one of these maps and this site made the other. They read different things, so some of this may be about them and not about the app. Dropping both versions here compares like with like.']
       : a.made !== b.made ? [`${a.reader === 'REA' ? 'Two releases of REA' : 'Two releases of this site'} made these maps, and the newer one may read more. Something that seems new or gone may then be neither. Reading both versions again settles it.`] : []),
+    ...(n || m ? [`${capital([n && `${count(n, 'script')} of the older one`, m && `${count(m, 'script')} of the newer one`].filter(Boolean).join(' and '))} that ${n + m === 1 ? 'differs wasn’t' : 'differ weren’t'} read, so something may only seem to be ${n && m ? 'new or gone' : n ? 'new' : 'gone'}.`] : []),
     ...(a.isPart || b.isPart ? [`${a.isPart && b.isPart ? 'Neither was' : `The ${a.isPart ? 'older' : 'newer'} one wasn’t`} read in full, so something may only seem to be new or gone.`] : []),
     ...(unsure ? [`Whether ${count(unsure, 'more thing')} ${unsure === 1 ? 'is' : 'are'} new or gone can’t be told: only one of the two maps could read where ${unsure === 1 ? 'it is' : 'they are'}.`] : []),
     ...(oneSided ? [`Only the ${oneSided === 'after' ? 'newer' : 'older'} one says what it was built from, so its original files and the packages in its bundles aren’t compared.`] : []),
@@ -500,9 +528,12 @@ export function newIn({ sections }: Comparison, id: string): string[] {
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
 const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
-export function cantTell({ tooMany, before, after, unsure, oneSided }: Comparison, id: string): string | null {
+export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';
-  if (FROM_SCRIPTS.has(id) && (before.isPart || after.isPart || unsure)) return 'not all of its scripts were read';
+  // A big app is never read in full. That only matters where something that wasn't read isn't what it was before.
+  if (FROM_SCRIPTS.has(id) && blind?.after) return `${count(blind.after, 'script')} ${blind.after === 1 ? 'that’s new or was changed wasn’t' : 'that are new or were changed weren’t'} read`;
+  if (FROM_SCRIPTS.has(id) && unsure) return `${count(unsure, 'thing')} may have been there before, in a script that only one of the maps read`;
+  if (FROM_SCRIPTS.has(id) && (before.isPart || after.isPart)) return 'not all of its scripts were read';
   return oneSided && (id === 'sources' || id === 'libraries') ? 'only one of the two says what it was built from' : null;
 }
 

@@ -2,13 +2,14 @@
 // code isn't read here: that's what a map of its own is for.
 import { elfImage } from './elf.js';
 import type { Borrowed } from './image.js';
+import { printer } from '../print.js';
 import { machoImage } from './macho.js';
 import { Pe } from './pe.js';
 import type { Source } from './zip.js';
 
 /** Names by the library they're from. Empty for a library that isn't said, as in most Linux programs. */
 export type Borrows = Record<string, string[]>;
-const MOST_NAMES = 800;
+const MOST_NAMES = 4_000;
 
 /** Of a Mac program with one copy per processor, the first that can be read. */
 function oneCopy(bytes: Uint8Array): Uint8Array {
@@ -29,8 +30,35 @@ export function borrowedBy(given: Uint8Array): Borrows | null {
   } catch { return null; }
   if (!all) return null;
   const by = new Map<string, Set<string>>();
-  for (const { library, name } of all.slice(0, MOST_NAMES)) { const names = by.get(library); if (names) names.add(name); else by.set(library, new Set([name])); }
-  return Object.fromEntries([...by].map(([library, names]) => [library, [...names]]));
+  for (const { library, name } of all) { const names = by.get(library); if (names) names.add(name); else by.set(library, new Set([name])); }
+  // One library can lend it thousands of functions. What it takes from the others still has its place.
+  let left = MOST_NAMES;
+  const kept = new Map([...by].sort((x, y) => x[1].size - y[1].size).map(([library, names], i, { length }) => { const some = [...names].slice(0, Math.floor(left / (length - i))); left -= some.length; return [library, some]; }));
+  return Object.fromEntries([...by.keys()].map((library) => [library, kept.get(library)!]));
+}
+
+const STEP = 8 * 1024 * 1024;
+/** Up to this size a program is read whole. Of a bigger one for Windows, only the parts that say what it borrows are kept. */
+const WHOLE = 48 * 1024 * 1024;
+const MOST_WHOLE = 200 * 1024 * 1024;
+/** What a file borrows, where it's machine code that can be read, and its mark in any case. Null when it's too big for that. */
+export async function borrowsOf(source: Source): Promise<{ borrows?: Borrows; print: string } | null> {
+  const print = printer(source.size);
+  const head = await source.read(0, Math.min(source.size, HEAD));
+  const pe = source.size > WHOLE ? Pe.open(head) : null;
+  if (!pe && source.size > MOST_WHOLE) return null;
+  // Memory that nothing is put into costs next to nothing.
+  const bytes = new Uint8Array(source.size);
+  const wanted = pe?.sections.filter((s) => [0, 1, 12, 13].some((i) => { const rva = pe.directories[i]?.rva; return rva !== undefined && rva !== 0 && rva >= s.rva && rva < s.rva + s.rawSize; })).map((s) => [s.raw, s.raw + s.rawSize] as const);
+  bytes.set(head);
+  for (let at = 0; at < source.size; at += STEP) {
+    const piece = await source.read(at, Math.min(STEP, source.size - at));
+    print.add(piece);
+    if (!wanted) bytes.set(piece, at);
+    else for (const [from, to] of wanted) { const [a, b] = [Math.max(from, at), Math.min(to, at + piece.length)]; if (a < b) bytes.set(piece.subarray(a - at, b - at), a); }
+  }
+  const borrows = borrowedBy(bytes);
+  return { ...(borrows ? { borrows } : {}), print: print.done() };
 }
 
 const HEAD = 4096;
@@ -52,7 +80,6 @@ export async function detailsOf(source: Source): Promise<Record<string, string>>
 
 /** What Electron says of itself to every server: `Chrome/148.0.7778.97 Electron/42.0.1`. */
 const SAYS = /Chrome\/(\d+(?:\.\d+)+) Electron\/(\d+\.\d+\.\d+[\w.-]{0,30})/u;
-const STEP = 8 * 1024 * 1024;
 /** Which Electron a program is, from the program itself. It can have 200 MB, and is read a piece at a time. */
 export async function electronIn(source: Source): Promise<{ electron: string; chromium: string } | null> {
   const letters = new TextDecoder('latin1');

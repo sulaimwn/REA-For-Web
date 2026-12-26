@@ -1,8 +1,8 @@
-import { basename, capital, nodesOf, type ProjectIndex } from '@rea-studio/anatomy';
+import { basename, capital, nodesOf, readableName, type ProjectIndex } from '@rea-studio/anatomy';
 import { spaceOf, type Space } from '@rea-studio/anatomy/space';
 import type { StudioNode } from '@rea-studio/schema';
 import { createContext, useContext, useMemo, useRef } from 'react';
-import { engineIn, isMappable } from '../../lib/programs';
+import { isMappable } from '../../lib/programs';
 import { megabytes } from '../../lib/sizes';
 import { useMore } from '../Say';
 import { useKept } from '../useKept';
@@ -52,20 +52,21 @@ const Turns = createContext<[Turned, (at: string, on: boolean) => void]>([new Ma
 
 /** `picked`: every node of the picked part. A file can be a process and a module as well. */
 export function FilesView({ ix, picked, onPart, onFile }: { ix: ProjectIndex; picked: ReadonlySet<string>; onPart: (id: string, keyboard?: boolean) => void; onFile: ((path: string) => void) | null }) {
-  const { contents, around, target } = ix.project;
+  const { contents, around, target, unlisted } = ix.project;
   const [turned, setTurned] = useKept<Turned>(ix.project, 'folders', () => new Map());
   const turns = useMemo<[Turned, (at: string, on: boolean) => void]>(() => [turned, (at, on) => setTurned((was) => (was.get(at) === on ? was : new Map(was).set(at, on)))], [turned, setTurned]);
   // Electron's own program is in there too. Its code says nothing about this app, and the app's own code is what's open.
-  const engine = useMemo(() => (target.appKind === 'electron' ? engineIn((around ?? []).filter((c) => !c.files))?.path ?? null : null), [around, target.appKind]);
+  const engine = target.runsOn?.path ?? null;
+  const isMac = around?.some((c) => c.path.startsWith('Contents/')) ?? false;
   const shipped = useMemo(() => {
     // A package.json is a file and the package it's about. The file itself is what's meant here.
     const parts = new Map<string, StudioNode>([...nodesOf(ix, 'package'), ...nodesOf(ix, 'source-map'), ...nodesOf(ix, 'native-addon'), ...nodesOf(ix, 'file')].flatMap((node) => (node.path && (contents || node.kind === 'file') ? [[node.path, node] as const] : [])));
     // The whole list, when the map has it. Otherwise only the files that are parts of the map are known.
-    return treeOf(contents ? contents.map((c) => ({ path: c.path, node: parts.get(c.path) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })) : [...parts].map(([path, node]) => ({ path, node })));
+    return treeOf(contents ? contents.map((c) => ({ path: c.path, node: parts.get(readableName(c.path)) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })) : [...parts].map(([path, node]) => ({ path, node })));
   }, [ix, contents]);
   const beside = useMemo(() => {
     const addons = new Map(nodesOf(ix, 'native-addon').flatMap((n) => (n.path.startsWith('../') ? [[n.path.slice(3), n] as const] : [])));
-    return treeOf((around ?? []).map((c) => ({ path: c.path, node: addons.get(c.path) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })));
+    return treeOf((around ?? []).map((c) => ({ path: c.path, node: addons.get(readableName(c.path)) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })));
   }, [ix, around]);
   const space = useMemo(() => spaceOf(ix.project), [ix]);
   const sources = useMemo(() => treeOf(nodesOf(ix, 'source-file').map((node) => ({ path: node.path, node }))), [ix]);
@@ -83,17 +84,18 @@ export function FilesView({ ix, picked, onPart, onFile }: { ix: ProjectIndex; pi
       {shipped.count > 0 ? (
         <div>
           <h2>Files in the app <span className="muted num">{filesIn(shipped)}</span></h2>
-          <p className="muted small">{contents ? 'Everything that was shipped. The ones that are parts of the map can be opened.' : target.appKind === 'android' ? 'An Android app is an archive of many files. This map only knows the ones that its code points to.' : 'What was actually shipped.'}</p>
+          <p className="muted small">{contents ? 'Everything that was shipped. The ones that are parts of the map can be opened.' : target.appKind === 'android' ? 'An Android app is an archive of many files. This map only knows the ones that its code points to.' : 'The files that this map knows of. An app usually ships more than those.'}</p>
           <Folder dir={shipped} at="app:" depth={0} picked={picked} onPart={onPart} onFile={onFile} />
         </div>
       ) : sources.count === 0 && beside.count === 0 && <p>This kind of app is a single program file, so there are no files to list. Its parts are under Everything.</p>}
       {beside.count > 0 && (
         <div>
-          <h2>{shipped.count > 0 ? 'The rest of its folder' : 'Programs in its folder'} <span className="muted num">{filesIn(beside)}</span></h2>
-          <p className="muted small">{target.appKind === 'electron' ? 'What the app was installed with: Electron itself, and whatever else it brought along.' : 'What lies next to it. Each can have a map of its own.'}</p>
+          <h2>{isMac ? 'The rest of the app' : shipped.count > 0 ? 'The rest of its folder' : 'Programs in its folder'} <span className="muted num">{unlisted?.isCut && 'the first '}{filesIn(beside)}</span></h2>
+          <p className="muted small">{target.appKind === 'electron' ? 'What the app was installed with: Electron itself, and whatever else it brought along.' : isMac ? 'Everything else that’s in it.' : 'What lies next to it. Each can have a map of its own.'}</p>
           <Folder dir={beside} at="beside:" depth={0} picked={picked} onPart={onPart} engine={engine} onFile={onFile && ((path) => onFile(`../${path}`))} />
         </div>
       )}
+      {unlisted?.hushed && <p className="files__hushed muted small">{unlisted.hushed === 1 ? 'One file isn’t listed here, because its name sounds' : `${unlisted.hushed.toLocaleString('en-US')} files aren’t listed here, because their names sound`} like something private: a key, a password, a settings file. Programs always are.</p>}
     </section>
     </Turns.Provider>
   );
@@ -109,7 +111,7 @@ const MEANS: Partial<Record<Space['shares'][number]['id'], string>> = {
 function most(share: Space['shares'][number]): string | null {
   const all = share.most.filter((m) => m.name !== share.title);
   if (!all.length) return null;
-  const said = all.map((m) => `${m.name} (${megabytes(m.bytes)})`);
+  const said = all.map((m) => `${readableName(m.name)} (${megabytes(m.bytes)})`);
   const words = said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : said[0]!;
   return all.reduce((n, m) => n + m.bytes, 0) > share.bytes / 2 ? `mostly ${words}` : `among them ${words}`;
 }
@@ -153,17 +155,17 @@ function Folder({ dir, at, depth, picked, engine = null, onPart, onFile = null }
       {dirs.map((d) => (
         <li key={d.path}>
           <details open={turned.get(`${at}${d.path}`) ?? (depth === 0 && (dir.dirs.size === 1 || dir.count <= MANY))} onToggle={(e) => { e.stopPropagation(); turn(`${at}${d.path}`, e.currentTarget.open); }}>
-            <summary><span className="code">{d.name.replace(/^\//u, '')}</span> <span className="muted num">{filesIn(d)}</span></summary>
+            <summary><span className="code">{readableName(d.name.replace(/^\//u, ''))}</span> <span className="muted num">{filesIn(d)}</span></summary>
             <Folder dir={d} at={at} depth={depth + 1} picked={picked} engine={engine} onPart={onPart} onFile={onFile} />
           </details>
         </li>
       ))}
       {shown.map((f) => (
         <li key={f.path}>
-          {f.node ? <button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={(e) => onPart(f.node!.id, e.detail === 0)}>{f.name}</button> : f.of ? <span className="tree__plain">{f.of.toLocaleString('en-US')} more files</span> : <span className="tree__plain code">{f.name}</span>}
+          {f.node ? <button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={(e) => onPart(f.node!.id, e.detail === 0)}>{readableName(f.name)}</button> : f.of ? <span className="tree__plain">{f.of.toLocaleString('en-US')} more files</span> : <span className="tree__plain code">{f.name}</span>}
           {f.bytes !== undefined && <span className="muted small">{f.of ? ', ' : ' '}{megabytes(f.bytes)}</span>}
           {f.path === engine && <span className="muted small">, Electron itself</span>}
-          {onFile && !f.of && f.path !== engine && isMappable(f.path) && <> <button type="button" className="act small" onClick={() => onFile(f.path)}>Map it<span className="sr-only"> by itself: {f.name}</span></button></>}
+          {onFile && !f.of && f.path !== engine && isMappable(f.path) && <> <button type="button" className="act small" onClick={() => onFile(f.path)}>Map it<span className="sr-only"> by itself: {readableName(f.name)}</span></button></>}
         </li>
       ))}
       {files.length > shown.length && <li><button type="button" className="act small" onClick={(e) => { more(e, `${(files.length - shown.length).toLocaleString('en-US')} more shown`, () => list.current?.children[dirs.length + shown.length]?.querySelector('button') ?? list.current?.querySelector('summary, button')); turn(`all ${place}`, true); }}>Show {files.length - shown.length === 1 ? 'one more file' : `${(files.length - shown.length).toLocaleString('en-US')} more files`} here</button></li>}
