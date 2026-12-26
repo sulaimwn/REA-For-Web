@@ -50,7 +50,7 @@ test('following a message numbers its steps and says how sure each one is', asyn
   await button(page, 'notesApi.save()').click();
   await expect(page.getByText('Following notesApi.save()')).toBeVisible();
   const steps = details(page).locator('.steps li');
-  expect(await steps.count()).toBeGreaterThanOrEqual(3);
+  await expect(steps.nth(3)).toBeVisible();
   await expect(steps.nth(0)).toContainText('renderer.js calls notesApi.save()');
   await expect(steps.nth(1)).toContainText('src/preload.js:4');
   await expect(steps.nth(2)).toContainText('src/main/main.js:17');
@@ -116,6 +116,8 @@ test('the list of everything can be searched and narrowed, and opens parts', asy
   await ready(page);
   await page.getByRole('tab', { name: 'Everything' }).click();
   const rows = page.getByRole('tabpanel', { name: 'Everything' }).locator('tbody tr');
+  // The list comes with its tab, a moment after the click.
+  await expect(rows.first()).toBeVisible();
   const all = await rows.count();
   await page.getByRole('searchbox').fill('notes');
   await expect.poll(() => rows.count()).toBeLessThan(all);

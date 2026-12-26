@@ -96,6 +96,7 @@ test('nothing about someone’s own app is sent before they agree to it', async 
   await ready(page);
   await page.getByRole('tab', { name: 'Ask' }).click();
   const panel = details(page);
+  await expect(panel.locator('.asks__item').first()).toBeVisible();
   for (const q of await panel.locator('.asks__item').allInnerTexts()) {
     await button(page, 'Start over').click({ timeout: 500 }).catch(() => undefined);
     await button(page, q).click();
