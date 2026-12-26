@@ -8,8 +8,8 @@ import './styles/base.css';
 import './styles/mat.css';
 import './styles/explorer.css';
 import './styles/site.css';
-import { THEME_SCRIPT } from '../components/ThemeSwitch';
 import { pageMetadata, SITE_ICONS, SITE_NAME, SITE_URL } from '../lib/site';
+import { THEME_SCRIPT } from '../lib/theme';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

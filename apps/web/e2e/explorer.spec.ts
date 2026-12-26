@@ -215,3 +215,21 @@ test('the theme is remembered', async ({ page }) => {
   await page.goto('/upload');
   await expect(html).toHaveAttribute('data-theme', after!);
 });
+
+test('going from page to page never makes React draw one again', async ({ browser, baseURL }) => {
+  // Shared scripts are in the cache by the second page while its own are not, which is when it used to happen
+  // (lib/theme.ts). A redrawn page loses the theme, so that gives it away even when the error isn't seen.
+  for (let round = 0; round < 3; round++) for (const [from, to] of [['/open', '/'], ['/', '/upload'], ['/upload', '/open']] as const) {
+    const context = await browser.newContext({ colorScheme: 'dark', baseURL: baseURL! });
+    const page = await context.newPage();
+    await page.goto(from);
+    await page.waitForTimeout(300);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(to);
+    await page.waitForTimeout(300);
+    expect(errors, `${from} → ${to}`).toEqual([]);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await context.close();
+  }
+});

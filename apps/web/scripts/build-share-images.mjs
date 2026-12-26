@@ -56,14 +56,14 @@ function card({ title, appKind }, preview) {
   const { boxes, lines, scale } = fit(lanes, preview.wires);
   const across = (v) => MAP.x + (v - PAD) * scale;
   const down = (v) => MAP.y + (v - PAD) * scale;
-  // One size for the names in a lane, small enough for its longest.
+  // One size for the names in a lane, small enough for its longest. A letter is about 0.53 of its size wide.
   const names = lanes.flatMap((l) => l.cards.map((c) => ({ name: c.title, longest: Math.max(...l.cards.map((x) => x.title.length)) })));
   const cards = boxes.map((b, i) => {
     const tall = b.h * scale;
     // The share of a card its name gets, as in thumbOf. Without rows it's the whole card.
     const head = b.rows ? tall * 9 / (9 + 3.6 * b.rows) : tall;
     const wide = b.w * scale;
-    const size = Math.min(23, head * 0.78, Math.max(16, (wide - 26) / (names[i].longest * 0.5)));
+    const size = Math.min(23, head * 0.78, Math.max(14, (wide - 26) / (names[i].longest * 0.53)));
     return { ...b, name: names[i].name, x: across(b.x), y: down(b.y), w: wide, h: tall, head, pitch: b.rows ? (tall - head) / b.rows : 0, size };
   });
   const starts = [...new Set(cards.map((c) => c.x))];

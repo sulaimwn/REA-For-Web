@@ -1,15 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-
-const KEY = 'rea-theme';
-type Theme = 'light' | 'dark';
-
-/**
- * Runs before the page paints, so there's no flash of the wrong theme. The visitor's own choice wins; without
- * one the site follows the system, also when that changes.
- */
-export const THEME_SCRIPT = `(function(){var d=document.documentElement,m=matchMedia('(prefers-color-scheme: dark)');function s(){var t;try{t=localStorage.getItem('${KEY}')}catch(e){}d.dataset.theme=t==='light'||t==='dark'?t:m.matches?'dark':'light'}s();m.addEventListener('change',s)})()`;
+import { THEME_KEY, type Theme } from '../lib/theme';
 
 export function ThemeSwitch() {
   const [theme, setTheme] = useState<Theme | null>(null);
@@ -24,7 +16,7 @@ export function ThemeSwitch() {
   return (
     <button type="button" className="theme" aria-label={`Switch to ${next} mode`} title={`Switch to ${next} mode`} onClick={() => {
       document.documentElement.dataset['theme'] = next;
-      try { localStorage.setItem(KEY, next); } catch { /* It just won't be remembered. */ }
+      try { localStorage.setItem(THEME_KEY, next); } catch { /* It just won't be remembered. */ }
     }}>
       <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {theme === 'dark'

@@ -6,7 +6,7 @@ const SITE = 'https://reaforweb.com';
  * The upload server. The running site reads its address from REA_UPLOAD_ORIGIN in wrangler.jsonc. This file is read
  * when the site is built, so a copy of the site with its own upload server sets the variable for the build too.
  */
-const UPLOADS = process.env.REA_UPLOAD_ORIGIN ?? 'https://uploads.reaforweb.com';
+const UPLOADS = new URL(process.env.REA_UPLOAD_ORIGIN || 'https://uploads.reaforweb.com').origin;
 /** `next dev` runs its own code with eval and reloads pages over a websocket. The policy allows both only then. */
 const dev = process.env.NODE_ENV === 'development';
 
@@ -14,8 +14,8 @@ const dev = process.env.NODE_ENV === 'development';
  * What a page may load and talk to.
  *
  * A visitor's own Claude key lives in their browser, so connect-src matters most: a script that got into a page
- * can't post the key to a server of its own. Claude's address is given down to its path, because the same host also
- * keeps files for whoever's key is used.
+ * can't quietly send the key to a server of its own. (It could still take the visitor there. No policy stops that.)
+ * Claude's address is given down to its path, because the same host also keeps files for whoever's key is used.
  * - 'unsafe-inline' scripts: the theme script, and the data Next writes into every page. The stricter way, a nonce,
  *   would mean drawing each page again for every visit.
  * - static.cloudflareinsights.com: Cloudflare's visit counter. Cloudflare adds it to our pages by itself.
@@ -23,7 +23,7 @@ const dev = process.env.NODE_ENV === 'development';
  * - the upload server: people's files go there straight from the upload page, and their maps come back from it.
  * - https://reaforweb.com: free questions asked on the upload server's own pages or a local copy. Only the main site
  *   can answer them.
- * With PIPELINE_STORAGE=r2, files go to https://<account>.r2.cloudflarestorage.com instead: add it to connect-src.
+ * With PIPELINE_STORAGE=r2, files go to https://<bucket>.<account>.r2.cloudflarestorage.com: add that to connect-src.
  */
 const POLICY = [
   "default-src 'self'",
