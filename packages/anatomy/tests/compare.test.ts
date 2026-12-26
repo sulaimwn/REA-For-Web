@@ -8,12 +8,12 @@ import { prepareAnatomy } from '../src/index.js';
 import { project } from './apps.js';
 
 type Made = { kind: StudioNode['kind'] } & Record<string, unknown>;
-type Extra = { version?: string; sha256?: string; name?: string; reader?: string; partly?: boolean } & Partial<Pick<StudioProject, 'contents' | 'findings'>>;
+type Extra = { version?: string; sha256?: string; name?: string; reader?: string; partly?: boolean } & Partial<Pick<StudioProject, 'contents' | 'around' | 'findings'>>;
 const base = project('tiny-electron.asar.rea-7.2.0.json');
 /** A map with only these parts in it, made by this site. */
-function app(kind: StudioProject['target']['appKind'], nodes: Made[], { version = '1.0.0', sha256 = version, name = 'notes', reader = '2', partly = false, contents, findings = [] }: Extra = {}): StudioProject {
+function app(kind: StudioProject['target']['appKind'], nodes: Made[], { version = '1.0.0', sha256 = version, name = 'notes', reader = '2', partly = false, contents, around, findings = [] }: Extra = {}): StudioProject {
   return {
-    ...base, id: sha256, target: { name, version, sha256, format: 'asar', appKind: kind }, edges: [], findings, ...(contents ? { contents } : {}),
+    ...base, id: sha256, target: { name, version, sha256, format: 'asar', appKind: kind }, edges: [], findings, ...(contents ? { contents } : {}), ...(around ? { around } : {}),
     analysis: { ...base.analysis, engine: { package: 'rea-for-web', version: reader, operation: 'first-look' }, coverage: { ...base.analysis.coverage, status: partly ? 'partial' : 'complete' } },
     nodes: nodes.map((n, i) => ({ id: `${version} ${i}`, label: String(i), origin: { source: 'studio-heuristic', heuristic: 'first-look', basis: '' }, evidence: [], ...n }) as unknown as StudioNode),
   };
@@ -142,6 +142,14 @@ describe('two versions of an app', () => {
   it('counts how big it is', () => {
     const c = compareMaps(app('electron', [], { contents: [{ path: 'a', bytes: 1_048_576 }] }), app('electron', [], { version: '2', contents: [{ path: 'a', bytes: 1_048_576 }, { path: 'img/', bytes: 9_437_184, files: 90 }] }));
     assert.deepEqual(said(c, 'made'), { added: [], gone: [], changed: ['Everything in it, unpacked: 1.0 MB → 10.0 MB'] });
+  });
+
+  it('says what a whole folder grew by, and only when both are whole folders', () => {
+    const folder = (version: string, engine: number, helper: number) => app('electron', [], { version, contents: [{ path: 'main.js', bytes: 9_437_184 }], around: [{ path: 'Notes.exe', bytes: engine * 1_048_576 }, { path: 'helper.dll', bytes: helper * 1_048_576 }] });
+    const c = compareMaps(folder('1', 180, 20), folder('2', 200, 20));
+    assert.deepEqual(said(c, 'made'), { added: [], gone: [], changed: ['Its whole folder: 209 MB → 229 MB', 'Electron itself: 180 MB → 200 MB'] });
+    const { around: _, ...alone } = folder('2', 200, 20);
+    assert.equal(said(compareMaps(folder('1', 180, 20), alone), 'made'), null);
   });
 });
 

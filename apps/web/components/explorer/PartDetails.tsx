@@ -2,7 +2,7 @@ import { bridgeFunctions, isGuess, capital, count, isUnlikelyEndpoint, ownerWord
 import type { Evidence } from '@rea-studio/schema';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
-import { isProgram } from '../../lib/programs';
+import { isMappable } from '../../lib/programs';
 import type { Joined } from '../../lib/leads';
 import { spots } from '../../lib/trace';
 import { Name } from '../Name';
@@ -65,7 +65,7 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
   const wholeFile = part.nodes.some((n) => n.kind === 'file' || n.kind === 'module' || n.kind === 'bundle-chunk');
   /** Machine code, which has a map of its own. */
   const program = part.nodes.flatMap((n) => {
-    if (n.kind === 'native-addon' || n.kind === 'file') return isProgram(n.path) ? [n.path] : [];
+    if (n.kind === 'native-addon' || n.kind === 'file') return isMappable(n.path) ? [n.path] : [];
     // A file it borrows from, when that lies in the same folder. Windows doesn't care how its name is written.
     const library = n.kind === 'native-import' ? n.library.toLowerCase() : null;
     const file = library && ix.project.around?.find((f) => f.path.slice(f.path.lastIndexOf('/') + 1).toLowerCase() === library);

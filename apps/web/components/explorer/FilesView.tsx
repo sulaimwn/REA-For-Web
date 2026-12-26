@@ -1,7 +1,8 @@
-import { basename, nodesOf, type ProjectIndex } from '@rea-studio/anatomy';
+import { basename, capital, nodesOf, type ProjectIndex } from '@rea-studio/anatomy';
+import { spaceOf, type Space } from '@rea-studio/anatomy/space';
 import type { StudioNode } from '@rea-studio/schema';
 import { useMemo, useState } from 'react';
-import { isProgram } from '../../lib/programs';
+import { isMappable } from '../../lib/programs';
 import { megabytes } from '../../lib/sizes';
 
 /** `node`: the part of the map that a file is, if it's one. `of`: how many files a folder has that nobody needs to see one by one. */
@@ -56,9 +57,11 @@ export function FilesView({ ix, picked, onPart, onFile }: { ix: ProjectIndex; pi
     const addons = new Map(nodesOf(ix, 'native-addon').flatMap((n) => (n.path.startsWith('../') ? [[n.path.slice(3), n] as const] : [])));
     return treeOf((around ?? []).map((c) => ({ path: c.path, node: addons.get(c.path) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })));
   }, [ix, around]);
+  const space = useMemo(() => spaceOf(ix.project), [ix]);
   const sources = useMemo(() => treeOf(nodesOf(ix, 'source-file').map((node) => ({ path: node.path, node }))), [ix]);
   return (
     <section className="files" aria-label="Files">
+      {space && space.shares.length > 1 && <SpaceView space={space} isWhole={beside.count > 0 || target.appKind === 'android'} />}
       {sources.count > 0 && (
         <div>
           <h2>Original source files <span className="muted num">{sources.count.toLocaleString('en-US')}</span></h2>
@@ -81,6 +84,41 @@ export function FilesView({ ix, picked, onPart, onFile }: { ix: ProjectIndex; pi
         </div>
       )}
     </section>
+  );
+}
+
+/** What each share is, where its name doesn't say it all. */
+const MEANS: Partial<Record<Space['shares'][number]['id'], string>> = {
+  engine: 'a whole browser and Node.js. Every Electron app brings its own copy.',
+  packages: 'code that others wrote and shared.',
+  maps: 'they lead from the packed code back to how it was written.',
+};
+/** The biggest things in a share: `mostly copilot (222 MB) and git (106 MB)`. */
+function most(share: Space['shares'][number]): string | null {
+  const all = share.most.filter((m) => m.name !== share.title);
+  if (!all.length) return null;
+  const said = all.map((m) => `${m.name} (${megabytes(m.bytes)})`);
+  const words = said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : said[0]!;
+  return all.reduce((n, m) => n + m.bytes, 0) > share.bytes / 2 ? `mostly ${words}` : `among them ${words}`;
+}
+
+/** What the app takes up, and what for. The bars only repeat the numbers. */
+function SpaceView({ space, isWhole }: { space: Space; isWhole: boolean }) {
+  const biggest = Math.max(...space.shares.map((s) => s.bytes));
+  return (
+    <div className="space">
+      <h2>Where the space goes <span className="muted num">{megabytes(space.bytes)}</span></h2>
+      {!isWhole && <p className="muted small">This is only the app’s own code. Drop its whole folder to see what comes with it, such as Electron itself.</p>}
+      <ul className="space__list">
+        {space.shares.map((s) => (
+          <li key={s.id} className={s.id === 'scripts' || s.id === 'code' ? 'is-own' : undefined}>
+            <span className="space__line"><strong>{s.title}</strong> <span className="num">{megabytes(s.bytes)}</span> <span className="muted num small">{s.bytes < space.bytes / 100 ? 'under 1' : Math.round(100 * s.bytes / space.bytes)}%</span></span>
+            <span className="space__bar" aria-hidden="true"><span style={{ width: `${Math.max(0.5, 100 * s.bytes / biggest)}%` }} /></span>
+            {(MEANS[s.id] ?? most(s)) && <span className="muted small">{capital(MEANS[s.id] ?? most(s)!)}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -107,7 +145,7 @@ function Folder({ dir, depth, picked, onPart, onFile = null }: { dir: Dir; depth
         <li key={f.path}>
           {f.node ? <button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={() => onPart(f.node!.id)}>{f.name}</button> : f.of ? <span className="tree__plain">{f.of.toLocaleString('en-US')} more files</span> : <span className="tree__plain code">{f.name}</span>}
           {f.bytes !== undefined && <span className="muted small">{f.of ? ', ' : ' '}{megabytes(f.bytes)}</span>}
-          {onFile && !f.of && isProgram(f.path) && <> <button type="button" className="act small" onClick={() => onFile(f.path)}>Map it<span className="sr-only"> by itself: {f.name}</span></button></>}
+          {onFile && !f.of && isMappable(f.path) && <> <button type="button" className="act small" onClick={() => onFile(f.path)}>Map it<span className="sr-only"> by itself: {f.name}</span></button></>}
         </li>
       ))}
       {files.length > shown.length && <li><button type="button" className="act small" onClick={() => setAll(true)}>Show {files.length - shown.length === 1 ? 'one more file' : `${(files.length - shown.length).toLocaleString('en-US')} more files`} here</button></li>}

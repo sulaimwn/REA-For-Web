@@ -194,6 +194,15 @@ summary { cursor: pointer; }
 .edits__sign { color: var(--ink-2); font-weight: 700; user-select: none; }
 .edits__gap { display: block; padding: 2px 0 2px 24px; color: var(--ink-3); }
 
+.space { grid-column: 1 / -1; max-width: 760px; }
+.space__list { display: grid; gap: 14px; margin: 14px 0 0; padding: 0; list-style: none; }
+.space__list li { display: grid; gap: 3px; }
+.space__line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.space__line strong { flex: 1 1 200px; font-weight: 600; }
+.space__line .small { min-width: 4.5ch; text-align: right; }
+.space__bar { display: block; height: 10px; background: var(--wash); }
+.space__bar span { display: block; height: 100%; background: var(--wire); }
+.space__list .is-own .space__bar span { background: var(--message); }
 .tree { margin-top: 8px; }
 .tree .tree { margin: 0 0 6px 7px; padding-left: 13px; border-left: 1px solid var(--line); }
 .tree summary { padding: 3px 0; overflow-wrap: anywhere; }

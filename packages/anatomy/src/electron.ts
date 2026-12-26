@@ -13,6 +13,7 @@ import { importKey, isCode, isScript, isTypeScript, packageUses } from './packag
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
 import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, onWindow, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
+import { sizeText, spaceOf } from './space.js';
 import { topicsOf } from './topics.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Row, Sentence } from './types.js';
 import { builtinName, capital, count, isNodeBuiltin, list, plainText, ref, say } from './words.js';
@@ -666,6 +667,11 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
   const { runsOn } = ix.project.target;
   out.push(say`It’s made with Electron${runsOn ? ` ${runsOn.electron}, which has Chromium ${runsOn.chromium.split('.')[0]!} inside` : ''}: web pages, plus a main process that can use the whole computer.`);
+  // With only the app's own code at hand, its size would say the opposite: that it's small.
+  const space = ix.project.around ? spaceOf(ix.project) : null;
+  const engine = space?.shares.find((x) => x.id === 'engine');
+  const scripts = space?.shares.find((x) => x.id === 'scripts');
+  if (space && engine) out.push(say`It takes up ${sizeText(space.bytes)}. Electron itself is ${sizeText(engine.bytes)} of that${scripts ? `, and its own scripts and pages are ${sizeText(scripts.bytes)}` : ''}.`);
   if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(page), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
   if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);
 

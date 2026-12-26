@@ -5,6 +5,7 @@ import { eventMeaning, permissionMeaning } from './android-words.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes, PURPOSE } from './purposes.js';
+import { sizeText as size, spaceOf } from './space.js';
 import { table } from './tables.js';
 import { capital, count, isNodeBuiltin, list, plainText, wordFor } from './words.js';
 
@@ -84,7 +85,6 @@ const item = (label: string, ids: string[], note: string | null = null, code = f
 const own = (path: string | null | undefined) => !/(?:^|\/)node_modules\//u.test(path ?? '');
 const isScripted = (ix: ProjectIndex) => ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript';
 const number = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-const size = (bytes: number) => { const mb = bytes / 1_048_576; return mb >= 100 ? `${Math.round(mb)} MB` : mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`; };
 /** Some names have a part that's made up anew for every build. */
 const MADE_UP = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|(?<![\da-z])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{16,}(?![\da-z])/giu;
 const steady = (name: string) => name.replace(MADE_UP, '…');
@@ -216,6 +216,10 @@ const KINDS: readonly Kind[] = [
     const bytes = project.contents ? project.contents.reduce((n, f) => n + f.bytes, 0) : whole?.bytes ?? null;
     const lines = nodesOf(ix, 'source-file').reduce((n, s) => n + (own(s.path) ? s.lines ?? 0 : 0), 0);
     if (lines) yield ['lines', { ...item('Lines in the original files', []), state: lines.toLocaleString('en-US') }];
+    // Of a folder it's known what it takes up as a whole, and what for.
+    const space = project.around ? spaceOf(project) : null;
+    if (space) yield ['folder', { ...item('Its whole folder', []), state: size(space.bytes) }];
+    for (const s of space?.shares ?? []) if (s.id !== 'rest') yield [`space:${s.id}`, { ...item(s.title, []), state: size(s.bytes) }];
     if (bytes) yield ['size', { ...item(project.contents ? 'Everything in it, unpacked' : 'Size', []), state: size(bytes) }];
     for (const [category, label] of [['functions', 'Functions found'], ['types', 'Classes found'], ['methods', 'Methods found']] as const) { const f = project.findings.find((x) => x.category === category); if (f?.count) yield [category, { ...item(label, []), state: f.count.toLocaleString('en-US') }]; }
     const { runsOn } = project.target;
