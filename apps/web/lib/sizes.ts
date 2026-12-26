@@ -13,3 +13,6 @@ export function timeLeft(loaded: number, total: number, elapsedMs: number): stri
   const minutes = Math.round(seconds / 60);
   return minutes <= 1 ? 'about a minute left' : `about ${minutes} minutes left`;
 }
+
+/** What the server takes from one visitor at a time. */
+export const MOST_UPLOAD = 512 * 1_048_576;

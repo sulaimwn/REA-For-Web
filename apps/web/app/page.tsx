@@ -54,7 +54,7 @@ export default function HomePage() {
             <thead><tr><th scope="col">Kind of app</th><th scope="col">File</th><th scope="col">Where it usually is</th></tr></thead>
             <tbody>
               <tr>
-                <th scope="row">Electron apps <span>desktop programs made of web pages, such as Discord, Slack and Obsidian</span></th>
+                <th scope="row">Electron apps <span>desktop programs made of web pages, such as Slack and Notion</span></th>
                 <td className="code">app.asar</td>
                 <td><p>Windows: right-click the app’s shortcut, open its file location, then look in <span className="code">resources</span>.</p><p>Mac: right-click the app, choose Show Package Contents, then <span className="code">Contents/Resources</span>.</p></td>
               </tr>
@@ -65,7 +65,7 @@ export default function HomePage() {
               </tr>
               <tr>
                 <th scope="row">Android apps</th>
-                <td className="code">.apk, .xapk</td>
+                <td className="code">.apk, .apks, .xapk</td>
                 <td>Download one from F-Droid or APKMirror, or copy it off your own phone with <span className="code">adb</span>.</td>
               </tr>
               <tr>
@@ -97,8 +97,8 @@ export default function HomePage() {
               <li>It stays with you. Your browser reads the app by itself, and the map is gone when you close the tab, unless you save it.</li>
               <li>Nothing in it is ever started. It’s read the way you’d read a document.</li>
               <li>For Electron apps there’s more to have: <a href={REA_REPO_URL}>REA</a>, the open-source analyzer this site is built around, also reads the packages inside and how every file loads the others. From the finished map you can hand your app to it.</li>
-              <li>Only then is it uploaded, up to 512 MB. It’s read in a sealed container with no network, and deleted right after. The map stays on the server for a day, and only the tab that sent the app can open it.</li>
-              <li>Rather run REA yourself? <a href="/open#rea">One command</a> does it on your own computer.</li>
+              <li>Only then is it uploaded, up to 512 MB. It’s read in a sealed container with no network, and deleted right after. The map stays on the server. Only the tab that sent the app can open it, for a day.</li>
+              <li>Rather run REA yourself? For an Electron app, <a href="/open#rea-alone">one command</a> does it on your own computer.</li>
             </ul>
           </section>
         </div>
