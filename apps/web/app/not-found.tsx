@@ -3,7 +3,8 @@ import { Page } from '../components/site/Chrome';
 import { loadDemos } from '../lib/demos';
 import { pageMetadata, SITE_NAME } from '../lib/site';
 
-export const metadata: Metadata = pageMetadata({ title: `Page not found | ${SITE_NAME}`, index: false });
+// Next tells search engines to skip this page by itself.
+export const metadata: Metadata = pageMetadata({ title: `Page not found | ${SITE_NAME}` });
 
 export default function NotFound() {
   return (

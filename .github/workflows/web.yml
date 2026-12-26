@@ -1,4 +1,7 @@
-name: Web usability
+name: Browser tests
+
+# Builds the site, checks how much JavaScript its pages load, and drives it in Chrome.
+# Pull requests run this directly. For main, the deploy workflow calls it and waits for it.
 on:
   pull_request:
     paths:
@@ -8,6 +11,7 @@ on:
       - 'package*.json'
       - 'tsconfig.base.json'
       - '.github/workflows/web.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -16,7 +20,9 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    env:
+      PW_CHANNEL: chrome # Already on GitHub's machines, so there's no browser to download.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,9 +31,18 @@ jobs:
         with:
           node-version: '24.22.1'
           cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build:packages
-      - run: npm run build -w @rea-studio/web
-      - run: npm test -w @rea-studio/web
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser -w @rea-studio/web
+      - name: Install workspace dependencies without package scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build shared packages
+        run: npm run build:packages
+      - name: Build the site
+        run: npm run build --workspace=@rea-studio/web
+      - name: Check how much JavaScript each page loads
+        working-directory: apps/web
+        run: node scripts/check-budget.mjs
+      # The deploy workflow has them in its `verify` job. A pull request gets them nowhere else.
+      - name: Unit tests
+        if: github.event_name == 'pull_request'
+        run: npm test --workspace=@rea-studio/web
+      - name: Use the site in Chrome
+        run: npm run test:browser --workspace=@rea-studio/web

@@ -184,9 +184,19 @@ After the analysis site is verified, set **REA_UPLOAD_ORIGIN** to its HTTPS
 origin in the website Worker's runtime variables, for example
 `https://uploads.your-domain.example` (no path, query, credentials or fragment).
 Use a non-secret runtime variable, not `NEXT_PUBLIC_*` or an API credential.
-The dynamic homepage/navigation links to that site's `/upload`, and the existing
-Cloudflare `/upload` page offers the same link. The analysis site hosts its own
-form, API and job pages. No cross-origin API proxy or token sharing is involved.
+Set the same variable when the website is built: its security policy names the
+servers a page may talk to, and that is fixed at build time.
+
+The website's own `/upload` page then sends files straight to the analysis site,
+and shows the finished maps itself (T082). With `PIPELINE_PUBLIC_UPLOADS=1` the
+analysis site lets that one origin, `SITE_URL` in `apps/web/lib/site.ts`, use its
+API from a browser. Everyone else is refused as before, and job tokens still
+travel only in headers. Its own `/upload` page sends people to the website;
+`/upload?here` opens the local form, for a website that can't upload directly.
+The website finds out which it is by asking `GET /api/uploads`: an analysis site
+from before T082 doesn't answer it, and visitors are then handed over with the
+right file already checked. **Deploy the web and worker images together**, so the
+form's promises about files match what the worker accepts.
 
 Before setting this variable, Cloudflare continues to offer local mode. Do not
 set `PIPELINE_STORAGE` or R2/Redis credentials on the Cloudflare frontend for this
@@ -209,8 +219,8 @@ deployment. Those belong only to the Node service and host queue.
    Malformed inputs and wrong hashes must not publish a project.
 5. Verify R2 raw-object deletion after success/failure and one-day expiry, staging
    cleanup and zero remaining `rea-studio.worker=true` containers after each job.
-6. Only then enable the Cloudflare link and test that navigation from the public
-   site reaches the correct analysis site, without any token/key in the URL.
+6. Only then connect the website, upload a small app from its `/upload` page and
+   check that the map opens there, without any token or key in the address.
 
 The existing `test:http` fixture tests refuse non-loopback destinations. That is
 deliberate. Production validation uses the browser and operator checks rather
