@@ -1,0 +1,365 @@
+// The app in a folder that was dropped or picked: which one it is, its code in one file, and what else belongs to it.
+// Files are pointed to and not read, apart from the few that say what's what. Nothing is sent.
+import { appsIn, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
+import { extract, identifyUpload, MAX_DIRECTORY, MIB, read, rename, stem, text, utf8, zipEntries, type AsarEntry } from './identify-upload.ts';
+import { isProgram } from './programs.ts';
+
+const listFolder = (dir: FileSystemEntry) => new Promise<FileSystemEntry[]>((resolve, reject) => {
+  const reader = (dir as FileSystemDirectoryEntry).createReader(), all: FileSystemEntry[] = [];
+  const next = () => reader.readEntries((batch) => { if (batch.length) { all.push(...batch); next(); } else resolve(all); }, reject);
+  next();
+});
+const openFile = (entry: FileSystemEntry) => new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+const disk: Disk<FileSystemEntry, File> = { list: listFolder, open: openFile, text: (f) => f.text(), manifest: (f) => asarText(f, 'package.json') };
+
+/** What a folder, or a file that was picked, came down to. */
+export interface Found {
+  file: File;
+  /** Files the app lists but the folder doesn't have. They're left out, so tell the visitor. */
+  missing: string[];
+  /** Files and folders that couldn't be opened: some paths are too long for the browser, and some nobody may read. */
+  unread?: string[];
+  /** For an app folder that was packed here: the files that went in, and the ones that stay on the visitor's disk. */
+  packed?: Packed;
+  /** A file of the folder that stayed out, and what those are. Nothing about them leaves this computer. `hushed`: how many aren't even named. */
+  beside?: { take: (path: string) => Promise<File | null>; list: () => Promise<{ path: string; bytes: number }[]>; hushed: number };
+  /** The rest of the folder that a desktop app is installed in, outside its own code. */
+  around?: Surroundings;
+  /** The release before this one, when both lay in the folder. */
+  older?: { version: string; take: () => Promise<Found> };
+  /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
+  prepared?: boolean;
+}
+export interface Packed { sent: string[]; kept: string[] }
+/** Files in a folder, by their place in it. They're only listed once somebody wants to know. */
+export interface Surroundings {
+  rest: () => Promise<Rest<File>>;
+  /** The folder is the app's own. In any other, only the programs in it are listed, and nothing says that they belong to it. */
+  isInstalled: boolean;
+  take: (path: string) => Promise<File | null>;
+}
+/** Several apps are in the folder, and only the visitor knows which one is meant. */
+export interface Several { of: 'android' | 'desktop'; apps: { label: string; take: () => Promise<Found> }[] }
+
+/** A file out of the archive that an Electron app's code is in. Null when it's not there, or kept outside. */
+async function asarFileAt(archive: File, path: string): Promise<File | null> {
+  try {
+    const head = await read(archive, 0, 16);
+    const [headerSize, jsonSize] = [head.getUint32(4, true), head.getUint32(12, true)];
+    if (head.getUint32(0, true) !== 4 || headerSize > MAX_DIRECTORY || jsonSize > headerSize) return null;
+    let entry: AsarEntry | undefined = JSON.parse(utf8(await read(archive, 16, jsonSize), 0, jsonSize)) as AsarEntry;
+    for (const step of path.split('/')) entry = entry?.files && Object.hasOwn(entry.files, step) ? entry.files[step] : undefined;
+    if (!entry || entry.unpacked || typeof entry.size !== 'number' || typeof entry.offset !== 'string') return null;
+    const from = 8 + headerSize + Number(entry.offset);
+    return from + entry.size <= archive.size ? rename(archive.slice(from, from + entry.size), path.split('/').at(-1)!) : null;
+  } catch { return null; }
+}
+async function asarText(archive: File, name: string): Promise<string> {
+  const file = await asarFileAt(archive, name);
+  return file && file.size <= MIB ? file.text() : '';
+}
+
+/** A file out of an Android app, or out of the part of it that has it. */
+async function zipFileAt(file: File, path: string, signal: AbortSignal | undefined, isPart = false): Promise<File | null> {
+  const entries = await zipEntries(file) ?? [];
+  const found = entries.find((e) => e.name === path) ?? entries.find((e) => e.name.endsWith(`/${path}`));
+  if (found) return extract(file, found, path.split('/').at(-1)!, signal);
+  for (const part of isPart ? [] : entries.filter((e) => /\.apk$/iu.test(e.name))) {
+    // The list of files says which part it's in. The map knows it by its place in the app.
+    const isNamed = path.startsWith(`${part.name}/`);
+    if (!isNamed && path.includes('.apk/')) continue;
+    const inner = await zipFileAt(await extract(file, part, part.name, signal), isNamed ? path.slice(part.name.length + 1) : path, signal, true);
+    if (inner) return inner;
+  }
+  return null;
+}
+
+/** One file of an app, to be looked at by itself. Null when it isn't in what was picked. `../` leads to what's around its code. */
+export async function fileInside({ file, beside, around }: Found, path: string, signal?: AbortSignal): Promise<File | null> {
+  if (path.startsWith('../')) return await around?.take(path.slice(3)) ?? null;
+  const start = text(await read(file, 0, 4), 0, 4);
+  if (start.startsWith('PK')) return zipFileAt(file, path, signal);
+  return await asarFileAt(file, path) ?? await beside?.take(path) ?? null;
+}
+
+const ANDROID = /\.(?:apk|apks|xapk|apkm|aab)$/iu;
+const SPLIT = /^(?:split_|config[._]).*\.apk$/iu;
+/** At the end of whatever is put together here, for the newest of its files. */
+const latest = (files: readonly File[]) => files.reduce((n, f) => Math.max(n, f.lastModified), 0);
+
+/**
+ * The parts of one Android app, as they're copied off a phone, in one file: base.apk, split_config.arm64_v8a.apk and so on.
+ * Null when these aren't that. Nothing is copied: the file points to where the parts are.
+ */
+export function partsTogether(files: readonly File[]): File | null {
+  const others = files.filter((f) => !SPLIT.test(f.name));
+  const bytes = files.reduce((n, f) => n + f.size, 0);
+  if (files.length < 2 || others.length !== 1 || !files.every((f) => /\.apk$/iu.test(f.name)) || bytes > 0xf0000000) return null;
+  const [out, list]: [BlobPart[], BlobPart[]] = [[], []];
+  let [at, listed] = [0, 0];
+  for (const f of files) {
+    const name = new TextEncoder().encode(f.name);
+    const [local, entry] = [new DataView(new ArrayBuffer(30 + name.length)), new DataView(new ArrayBuffer(46 + name.length))];
+    // What both headers say of a file: how it's stored, how big it is, and how long its name is.
+    const say = (v: DataView<ArrayBuffer>, mark: number, from: number) => { v.setUint32(0, mark); v.setUint16(from, 20, true); v.setUint16(from + 2, 0x800, true); v.setUint32(from + 14, f.size, true); v.setUint32(from + 18, f.size, true); v.setUint16(from + 22, name.length, true); };
+    say(local, 0x504b0304, 4);
+    say(entry, 0x504b0102, 6);
+    entry.setUint32(42, at, true);
+    new Uint8Array(local.buffer, 30).set(name);
+    new Uint8Array(entry.buffer, 46).set(name);
+    out.push(local.buffer, f);
+    list.push(entry.buffer);
+    at += local.byteLength + f.size;
+    listed += entry.byteLength;
+  }
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x504b0506);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, listed, true);
+  end.setUint32(16, at, true);
+  return new File([...out, ...list, end.buffer], `${stem(others[0]!.name)}.apks`, { type: 'application/octet-stream', lastModified: latest(files) });
+}
+
+/**
+ * For a dropped folder (a macOS .app is a folder too): the file worth reading, or null.
+ * 1. An app that ships as a plain folder, when that's the one that was dropped, packed into an .asar.
+ * 2. Android apps, such as in Downloads. Several are named, to pick one of.
+ * 3. app.asar or resources/app, a few levels down. Of several releases side by side, the one that says it's the newest,
+ *    and of several apps, whichever the visitor picks. Files kept in app.asar.unpacked are put back into the archive.
+ * 4. A native macOS app: the program in Contents/MacOS.
+ * 5. Any other Windows or Linux program: the one that goes by the folder's name, or else the biggest.
+ */
+export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: How = {}): Promise<Found | Several | null> {
+  const top = await listFolder(root).catch(() => { throw new Error(`Your browser couldn’t look into ${root.name}. If you dropped it, try the button that picks a folder instead.`); });
+  if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how);
+  const phone = top.filter((e) => e.isFile && ANDROID.test(e.name)).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true })).slice(0, 40);
+  const files = (await Promise.all(phone.map((e) => openFile(e).catch(() => null)))).filter((f) => f !== null);
+  if (files.length) {
+    const whole = files.length === 1 ? files[0]! : partsTogether(files);
+    return whole ? { file: whole, missing: [], prepared: false } : { of: 'android', apps: files.map((file) => ({ label: file.name, take: async () => ({ file, missing: [] }) })) };
+  }
+  const apps = releasesOf(await appsIn(disk, root, how));
+  if (apps.length === 1) return take(apps[0]!, root, how);
+  if (apps.length) return { of: 'desktop', apps: apps.map((releases) => ({ label: [releases[0]!.name || 'An app without a name', releases[0]!.version].filter(Boolean).join(' '), take: () => take(releases, root, how) })) };
+  if (/\.app$/iu.test(root.name)) {
+    const inside = async (dir: FileSystemEntry | undefined, name: string) => (dir ? (await listFolder(dir).catch(() => [])).find((e) => e.isDirectory && e.name === name) : undefined);
+    const folder = await inside(await inside(root, 'Contents'), 'MacOS');
+    const programs = folder ? (await listFolder(folder).catch(() => [])).filter((e) => e.isFile) : [];
+    const program = programs.find((e) => e.name === stem(root.name)) ?? programs[0];
+    return program ? { file: await openFile(program), missing: [], around: surroundings({ folder: root, release: null }, true, how) } : null;
+  }
+  const found = await findProgram(root);
+  return found && { ...found, around: surroundings({ folder: root, release: null }, false, how) };
+}
+
+/** The app in its newest release here, with what lies around it, and the release before. */
+async function take([newest, before]: readonly AppHere<FileSystemEntry>[], root: FileSystemDirectoryEntry, how: How): Promise<Found> {
+  const { code, isArchive, dir, home } = newest!;
+  let found = isArchive ? await whole(code, dir) : await packFolder(code as FileSystemDirectoryEntry, `${root.name}.asar`, how);
+  // Discord's own archive only shows its start-up screen. The rest comes along as a module.
+  const isStarter = isArchive && (await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity })).id === 'asar-discord-bootstrap';
+  const core = isStarter ? await deepFile(home?.folder ?? root, /^core\.asar$/iu, 5) : null;
+  if (core) found = { file: await openFile(core.entry), missing: [] };
+  return {
+    ...found,
+    ...(home ? { around: surroundings(home, true, how, (path) => path === core?.path) } : {}),
+    ...(before?.version && before.version !== newest!.version ? { older: { version: before.version, take: () => take([before], root, {}) } } : {}),
+  };
+}
+
+/** An archive, with the files that were kept next to it put back in. */
+async function whole(code: FileSystemEntry, dir: FileSystemEntry): Promise<Found> {
+  const archive = await openFile(code);
+  const outside = (await listFolder(dir).catch(() => [])).find((e) => e.isDirectory && e.name.toLowerCase() === `${code.name.toLowerCase()}.unpacked`);
+  return outside ? mergeUnpacked(archive, outside as FileSystemDirectoryEntry) : { file: archive, missing: [] };
+}
+
+function surroundings(home: Home<FileSystemEntry>, isInstalled: boolean, { signal }: How, isCode: (path: string) => boolean = () => false): Surroundings {
+  let found: Promise<Rest<File>> | null = null;
+  const rest = () => found ??= restOf(disk, home, { signal, skip: isCode, ...(isInstalled ? {} : { only: isProgram }) });
+  return { rest, isInstalled, take: async (path) => (await rest()).files.get(path) ?? null };
+}
+
+/** The first file with such a name, the newest folder of each level first. `path`: from the folder that the search began in. */
+async function deepFile(dir: FileSystemEntry, name: RegExp, depth: number, at = ''): Promise<{ entry: FileSystemEntry; path: string } | null> {
+  const entries = (await listFolder(dir).catch(() => [])).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }));
+  const here = entries.find((e) => e.isFile && name.test(e.name));
+  if (here) return { entry: here, path: `${at}${here.name}` };
+  for (const e of depth > 0 ? entries : []) { const found = e.isDirectory && !/^(?:locales|node_modules)$/iu.test(e.name) ? await deepFile(e, name, depth - 1, `${at}${e.name}/`) : null; if (found) return found; }
+  return null;
+}
+
+/** Programs that come with another one: they install, update or remove it, or report when it falls over. */
+const HELPER = /^(?:unins\w*|\w*uninstall\w*|setup\w*|install\w*|update\w*|\w*updater|\w*crash\w*|\w*helper|squirrel|elevate|createdump|7z\w*|vc_?redist.*|dxsetup)\.exe$/iu;
+
+/** A program for Linux, by its first bytes: nothing in its name says so. */
+async function isLinuxProgram(file: File): Promise<boolean> {
+  const head = await read(file, 0, 20);
+  return head.byteLength === 20 && head.getUint32(0) === 0x7f454c46 && [2, 3].includes(head.getUint16(16, head.getUint8(5) === 1));
+}
+
+async function findProgram(root: FileSystemDirectoryEntry): Promise<Found | null> {
+  let folders = [root];
+  for (let depth = 0; depth < 2 && folders.length; depth++) {
+    const inside = await Promise.all(folders.slice(0, 40).map(async (dir) => ({ dir, entries: await listFolder(dir).catch(() => []) })));
+    const named = (pattern: RegExp) => Promise.all(inside.flatMap(({ dir, entries }) => entries.filter((e) => e.isFile && pattern.test(e.name) && !HELPER.test(e.name)).slice(0, 40).map(async (e) => ({ dir, entries, file: await openFile(e).catch(() => null) })))).then((all) => all.flatMap((p) => (p.file ? [{ ...p, file: p.file }] : [])));
+    let programs = await named(/\.exe$/iu);
+    if (!programs.length) { const plain = await named(/^[^.]+$|\.(?:bin|x86_64|elf)$/iu); const fits = await Promise.all(plain.map((p) => isLinuxProgram(p.file))); programs = plain.filter((_, i) => fits[i]); }
+    const plain = (name: string) => stem(name).toLowerCase().replace(/[^a-z0-9]/gu, '');
+    const isNamed = (p: (typeof programs)[number]) => Number(plain(p.file.name) === plain(`${root.name}.`) || plain(p.file.name) === plain(`${p.dir.name}.`));
+    const best = programs.sort((a, b) => isNamed(b) - isNamed(a) || b.file.size - a.file.size)[0];
+    if (best) {
+      // .NET's .exe may only start the program. The code is in the .dll beside it.
+      const code = best.entries.find((e) => e.isFile && e.name.toLowerCase() === `${stem(best.file.name).toLowerCase()}.dll`);
+      const isStarter = code !== undefined && (await identifyUpload(best.file)).id === 'dotnet-apphost';
+      return { file: isStarter ? await openFile(code) : best.file, missing: [] };
+    }
+    folders = inside.flatMap(({ entries }) => entries.filter((e) => e.isDirectory) as FileSystemDirectoryEntry[]);
+  }
+  return null;
+}
+
+/** The archive with this file list in front of these bytes. Offsets in `tree` count from the end of the list. `changed`: when its files last were. */
+function asarFile(tree: AsarEntry, body: (Blob | File)[], name: string, changed: number): File {
+  const json = new TextEncoder().encode(JSON.stringify(tree));
+  const padded = Math.ceil(json.length / 4) * 4;
+  const header = new DataView(new ArrayBuffer(16 + padded));
+  [4, 8 + padded, 4 + padded, json.length].forEach((value, i) => header.setUint32(i * 4, value, true));
+  new Uint8Array(header.buffer, 16).set(json);
+  return new File([header.buffer, ...body], name, { type: 'application/octet-stream', lastModified: changed });
+}
+
+/**
+ * Puts the files from app.asar.unpacked back into the archive, so the analyzer gets the whole app.
+ * Files already inside keep their offsets; the others are added after them. An archive that can't be
+ * read is returned unchanged (identifyUpload then explains what's wrong).
+ */
+export async function mergeUnpacked(archive: File, folder: FileSystemDirectoryEntry): Promise<Found> {
+  const head = await read(archive, 0, 16);
+  const headerSize = head.byteLength === 16 ? head.getUint32(4, true) : 0;
+  if (headerSize < 8 || headerSize > MAX_DIRECTORY) return { file: archive, missing: [] };
+  let tree: AsarEntry;
+  try { tree = JSON.parse(utf8(await read(archive, 16, head.getUint32(12, true)), 0, headerSize)) as AsarEntry; } catch { return { file: archive, missing: [] }; }
+  const packed = archive.slice(8 + headerSize);
+  const added: File[] = [];
+  const missing: string[] = [];
+  let offset = packed.size;
+  const walk = async (entry: AsarEntry, path: string): Promise<void> => {
+    delete entry.unpacked;
+    for (const [name, child] of Object.entries(entry.files ?? {})) {
+      const at = path ? `${path}/${name}` : name;
+      if (child.files) { await walk(child, at); continue; }
+      if (!child.unpacked) continue;
+      const file = await new Promise<File | null>((resolve) => folder.getFile(at, {}, (e) => (e as FileSystemFileEntry).file(resolve, () => resolve(null)), () => resolve(null)));
+      if (!file) { missing.push(at); delete entry.files?.[name]; continue; }
+      // No integrity value: signing after packing changes these files, so the recorded hash is often stale.
+      (entry.files as Record<string, AsarEntry>)[name] = { size: file.size, offset: String(offset) };
+      offset += file.size;
+      added.push(file);
+    }
+  };
+  await walk(tree, '');
+  return { file: asarFile(tree, [packed, ...added], archive.name, archive.lastModified), missing };
+}
+
+/**
+ * The files the analyzer reads. Everything else in a folder says nothing about how the app works. Of the .json files
+ * that's only what a package says about itself: the others are settings, keys and data.
+ */
+const READ = /(?:\.(?:[cm]?jsx?|[cm]?tsx?|html?|css|map|node|wasm|asar)|^package\.json)$/iu;
+/** A project folder also holds things nobody means to hand over: `.env`, `.git`, and files whose name says what's in them. `secretary.js`, `reset-password.tsx` and `url-without-credentials.ts` are code like any other. */
+const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_rsa)[^/]*\.(?:map|html?)$|^(?:secrets?|credentials?|passwords?|api[-_ ]?keys?)(?:\.[\w-]+)?\.[cm]?[jt]sx?$|(?:[-_ ]secrets|\.secrets?)\.[cm]?[jt]sx?$/iu;
+
+/**
+ * Packs an app folder into the .asar format the analyzer reads. File contents are referenced, not read.
+ * Only what the analyzer can use goes in; the rest is named, so a visitor sees what leaves their computer.
+ * Sorted by name, so the same folder always gives the same bytes and can reuse an earlier result.
+ */
+export async function packFolder(root: FileSystemDirectoryEntry, name: string, { signal, onSeen }: How = {}): Promise<Found> {
+  const packed: Packed = { sent: [], kept: [] };
+  const unread: string[] = [];
+  /** Those that stay, for the list of what was shipped. */
+  const others = new Map<string, FileSystemEntry>();
+  let [hushed, seen] = [0, 0];
+  const top = await listFolder(root);
+  const manifest = top.find((e) => e.isFile && e.name === 'package.json');
+  let tools: string[] = [];
+  try {
+    const { devDependencies, dependencies } = JSON.parse(await (await openFile(manifest!)).text()) as Record<string, object | undefined>;
+    tools = Object.keys(devDependencies ?? {}).filter((d) => !Object.hasOwn(dependencies ?? {}, d)).map((d) => `node_modules/${d}`);
+  } catch { /* no list of tools to leave out */ }
+
+  // First what's in all of its folders, many at a time: a project has thousands of them.
+  type Folder = { entries: FileSystemEntry[]; inside: Map<string, Folder> };
+  const whole: Folder = { entries: top, inside: new Map() };
+  let level: { folder: Folder; path: string }[] = [{ folder: whole, path: '' }];
+  while (level.length) {
+    const next: { folder: Folder; path: string; dir: FileSystemEntry }[] = [];
+    for (const { folder, path } of level) for (const e of folder.entries) {
+      const at = `${path}${e.name}`;
+      // Named as a whole: a project's tools and its history are thousands of files.
+      if (!e.isDirectory || e.name.startsWith('.') || tools.includes(at)) continue;
+      const inner: Folder = { entries: [], inside: new Map() };
+      folder.inside.set(e.name, inner);
+      next.push({ folder: inner, path: `${at}/`, dir: e });
+    }
+    for (let i = 0; i < next.length; i += 24) {
+      signal?.throwIfAborted();
+      await Promise.all(next.slice(i, i + 24).map(async ({ folder, path, dir }) => { try { folder.entries = await listFolder(dir); } catch { unread.push(path); } seen += folder.entries.length; }));
+      onSeen?.(seen);
+    }
+    level = next;
+  }
+  // Then the files that go in, in their order.
+  const wanted: { path: string; entry: FileSystemEntry; put: (file: File) => void }[] = [];
+  const sort = (folder: Folder, path: string): Record<string, AsarEntry> => {
+    const files: Record<string, AsarEntry> = {};
+    for (const entry of folder.entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const at = `${path}${entry.name}`;
+      if (entry.isDirectory) {
+        const inner = folder.inside.get(entry.name);
+        if (!inner) { packed.kept.push(`${at}/`); continue; }
+        const inside = sort(inner, `${at}/`);
+        if (Object.keys(inside).length) files[entry.name] = { files: inside };
+      } else if (!READ.test(entry.name) || PRIVATE.test(entry.name)) {
+        packed.kept.push(at);
+        if (isPrivateName(entry.name) && !isProgram(entry.name)) hushed++; else others.set(at, entry);
+      } else {
+        const place = files[entry.name] = {} as AsarEntry;
+        wanted.push({ path: at, entry, put: (file) => { place.size = file.size; place.offset = String(offset); offset += file.size; } });
+      }
+    }
+    return files;
+  };
+  let offset = 0;
+  const tree = { files: sort(whole, '') };
+  const contents: File[] = [];
+  for (let i = 0; i < wanted.length; i += 200) {
+    signal?.throwIfAborted();
+    const some = wanted.slice(i, i + 200);
+    for (const [k, file] of (await Promise.all(some.map(({ entry }) => openFile(entry).catch(() => null)))).entries()) {
+      const { path, put } = some[k]!;
+      if (!file) { unread.push(path); continue; }
+      put(file);
+      contents.push(file);
+      packed.sent.push(path);
+    }
+  }
+  const beside = {
+    hushed,
+    take: async (path: string) => { const entry = others.get(path); return entry ? openFile(entry).catch(() => null) : null; },
+    list: async () => {
+      const all = [...others].slice(0, 20_000);
+      const sizes: { path: string; bytes: number }[] = [];
+      for (let i = 0; i < all.length; i += 200) { signal?.throwIfAborted(); sizes.push(...await Promise.all(all.slice(i, i + 200).map(async ([path, entry]) => ({ path, bytes: await openFile(entry).then((f) => f.size, () => 0) })))); }
+      return sizes;
+    },
+  };
+  return { file: asarFile(without(tree), contents, name, latest(contents)), missing: [], ...(unread.length ? { unread } : {}), packed, beside };
+}
+/** Files that couldn't be opened have no size, and can't be in the archive. */
+function without(tree: AsarEntry): AsarEntry {
+  for (const [name, entry] of Object.entries(tree.files ?? {})) { if (entry.files) without(entry); else if (entry.size === undefined) delete tree.files![name]; }
+  return tree;
+}

@@ -18,11 +18,14 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
   // and sends files over itself. "?here" is the way in when it can't.
   if (api === '' && process.env.PIPELINE_PUBLIC_UPLOADS === '1' && (await searchParams)['here'] === undefined) redirect(`${SITE_URL}/upload`);
   const userAgent = (await headers()).get('user-agent') ?? '';
+  const isApple = /iPhone|iPad|iPod/u.test(userAgent);
+  const isPhone = isApple || /Android/u.test(userAgent);
   return (
-    <MapApp here="upload" api={api ?? null} publicSiteKey={publicUploadSiteKey()} isPhone={/Android/u.test(userAgent)} heading={
+    <MapApp here="upload" api={api ?? null} publicSiteKey={publicUploadSiteKey()} isPhone={isPhone} isApple={isApple} heading={
       <>
         <h1>Map an app</h1>
-        <p className="page__lead">{/Android/u.test(userAgent) ? 'Pick one' : 'Drop one here'} and see what’s inside. Your browser reads it by itself, in seconds. It isn’t uploaded, and it’s never run.</p>
+        <p className="page__lead">{isPhone ? 'Pick one' : 'Drop one here'} and see what’s inside. Your browser reads it by itself, in seconds. It isn’t uploaded, and it’s never run.</p>
+        {isApple && <p className="notice">Apps from the App Store can’t be read, here or anywhere else: Apple encrypts them. This page reads apps for Android, Windows, Mac and Linux, if you have the file of one. <a href="/#examples">The examples</a> show what you’d see.</p>}
       </>
     }>
       <WhereToFind userAgent={userAgent} />

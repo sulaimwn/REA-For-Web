@@ -62,6 +62,11 @@ describe('changed lines', () => {
     assert.deepEqual([many.added, many.gone, many.hunks.length + many.more], [2_000, 2_000, 2_000]);
     assert.ok(many.hunks.length < 800);
     assert.equal(editsBetween('', 'x'.repeat(5_000)).hunks[0]!.lines[0]!.text.length, 401);
+    // Of two long lines that differ far in, the parts that differ.
+    const long = (word: string) => `${'a, '.repeat(400)}${word}${', b'.repeat(400)}`;
+    const [gone, added] = editsBetween(long('old'), long('new')).hunks[0]!.lines.map((l) => l.text);
+    assert.ok(gone!.startsWith('…') && gone!.includes('old') && gone!.endsWith('…') && added!.includes('new') && added!.length <= 402, `${gone}\n${added}`);
+    assert.deepEqual(editsBetween(long('old'), long('new'), { wide: Infinity }).hunks[0]!.lines.map((l) => l.text), [long('old'), long('new')]);
   });
 
   it('aren’t looked for in packed code', () => {

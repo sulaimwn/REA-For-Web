@@ -1,7 +1,7 @@
 // Parts: the things a reader would point at. One JavaScript file is a `process`, a `file` and a `module`
 // in REA's graph; here it's one part, with one name and one set of links.
 import type { StudioEdge, StudioNode } from '@rea-studio/schema';
-import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, KIND_FAMILY, KIND_ORDER, nodesOf, pushTo, strongest, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, dirname, displayName, exactly, isUnlikelyEndpoint, KIND_FAMILY, KIND_ORDER, nodesOf, pushTo, strongest, whereOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Part, PartLink } from './types.js';
 import { relationWords, typeName } from './words.js';
@@ -70,8 +70,8 @@ const RUNTIME_FUNCTION = new RegExp([
 /** `.part.0`, `.cold`: GCC splits functions, and names the pieces after the whole. */
 export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name.replace(/(?:\.(?:part|cold|constprop|isra|lto_priv)(?:\.\d+)?)+$/u, ''));
 
-/** The package a file is kept in: `node_modules/react/index.js` is React's. */
-export const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(path)?.[1] ?? null;
+/** The package a file is kept in: `node_modules/react/index.js` is React's. Of a package inside a package, the inner one. */
+export const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!(?:.*\/)?node_modules\/)/u.exec(path)?.[1] ?? null;
 
 /** Answers "whose code is this?" for every node of a project. */
 function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
@@ -138,7 +138,8 @@ function whereFor(n: StudioNode): string | null {
     case 'native-function': return n.address;
     case 'managed-type': return n.namespace || null;
     case 'android-component': return n.className.split('.').slice(0, -1).join('.') || null;
-    default: return null;
+    // Two windows are both opened in main.js. The line says which is which.
+    default: return exactly(n.evidence) ? whereOf(n.evidence) : null;
   }
 }
 

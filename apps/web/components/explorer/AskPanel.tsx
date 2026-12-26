@@ -4,10 +4,12 @@
 // day. The lookups run in this browser and only the conversation leaves it. With the visitor's own key, Claude
 // answers instead, straight from this browser to Anthropic. Nothing about someone's own app leaves before they say so.
 import type { Anatomy, PartIndex, ProjectIndex } from '@rea-studio/anatomy';
+import type { Comparison } from '@rea-studio/anatomy/compare';
 import { settle } from '@rea-studio/ask/answer';
 import { describeAskError } from '@rea-studio/ask/errors';
-import { FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, FreeConversation, FROM_THE_MAP } from '@rea-studio/ask/free';
+import { asksWhatChanged, FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, FreeConversation, FROM_THE_MAP } from '@rea-studio/ask/free';
 import { ASK_MODELS, DEFAULT_ASK_MODEL, type AskModel } from '@rea-studio/ask/models';
+import { citedNodeIds } from '@rea-studio/ask/answer';
 import { askable } from '@rea-studio/ask/tools';
 import type { AskAnswer } from '@rea-studio/ask/types';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +17,7 @@ import { forgetKey, keepKey, keepModel, readKey, readModel } from '../../lib/ask
 import { createFreeChat } from '../../lib/free-ask-transport';
 import { MAX_CITES } from '../../lib/view';
 import { useSay } from '../Say';
+import { boxOf, useKept } from '../useKept';
 import type { Workspace } from '../useWorkspace';
 import { Answer } from './Answer';
 
@@ -30,6 +33,17 @@ interface Turn {
 }
 type Service = 'free' | 'claude';
 
+/** What was said so far, for each of the two that can answer, and where this app's names and code may go. Asked once for each. */
+interface Talk {
+  free: FreeConversation | null;
+  /** With the key it was opened with. Another key needs another conversation. */
+  claude: { key: string; talk: import('@rea-studio/ask/claude').ClaudeConversation } | null;
+  allowed: Set<Service>;
+  next: number;
+  /** Asks whoever is there now. The conversation may be older than this panel. */
+  maySend: (to: Service, signal: AbortSignal) => Promise<void>;
+}
+
 /** What an answer puts on the map: a path to follow, or parts to mark. */
 export interface Marks { cites: string[]; path: string | null }
 
@@ -43,6 +57,10 @@ export interface AskProps {
   isPrivate: boolean;
   /** A question asked from elsewhere on the page; `n` tells repeats apart. */
   asked: { text: string; n: number } | null;
+  /** The questions that the page answers by itself. */
+  ready: readonly string[];
+  /** The other version that's held against this one. Null while there's none. */
+  changes: () => Promise<{ comparison: Comparison; open: 'before' | 'after' } | null>;
   /** What the map marks now, and whether it's in sight beside this panel. */
   marks: Marks;
   mapInSight: boolean;
@@ -65,6 +83,9 @@ function doingWords(name: string, input: unknown, nameOf: (id: string) => string
   }
 }
 
+const changing = () => import('@rea-studio/ask/changes');
+/** Everything that answers without a model, fetched ahead: it works without a connection. */
+export const loadAnswers = changing;
 /** After a release, a page that's still open can't load the parts it hasn't fetched yet. */
 const OUTDATED = 'The site was updated since you opened this page. Reload it to ask Claude.';
 const STOPPED = 'Stopped.';
@@ -76,10 +97,12 @@ const nameOfModel = (model: AskModel | 'free') => (model === 'free' ? FREE_ASK_M
 const marksOf = (a: AskAnswer): Marks => (a.path ? { cites: [], path: a.path } : { cites: a.cites.slice(0, MAX_CITES), path: null });
 const sameMarks = (a: Marks, b: Marks) => a.path === b.path && a.cites.join(' ') === b.cites.join(' ');
 
-export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, marks, mapInSight, onStart, onMark, onNotes }: AskProps) {
+export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, ready: readyMade, changes, marks, mapInSight, onStart, onMark, onNotes }: AskProps) {
   const app = useMemo(() => askable(ix, parts, anatomy, title), [ix, parts, anatomy, title]);
-  const [turns, setTurns] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState('');
+  // The conversation is about the map, and lasts as long as that is open. Into one of its files and back finds it again.
+  const [turns, setTurns] = useKept<Turn[]>(ix.project, 'turns', () => []);
+  const talk = boxOf<Talk>(ix.project, 'talk', () => ({ free: null, claude: null, allowed: new Set(), next: 1, maySend: () => Promise.reject(new Error(NOT_SENT)) })).value;
+  const [draft, setDraft] = useKept(ix.project, 'question', () => '');
   const [key, setKey] = useState(readKey);
   const [model, showModel] = useState<AskModel | 'free'>(() => readModel(readKey() !== ''));
   const setModel = (m: AskModel | 'free') => { keepModel(m); showModel(m); };
@@ -88,20 +111,15 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
   /** `ready`: one of the ready-made questions, which the page answers by itself whoever is chosen for the rest. */
   const waiting = useRef<{ id: number; question: string; ready: boolean; isDeeper: boolean }[]>([]);
   const [busy, setBusy] = useState(false);
-  const free = useRef<FreeConversation | null>(null);
-  const claude = useRef<import('@rea-studio/ask/claude').ClaudeConversation | null>(null);
-  const next = useRef(1);
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLDivElement>(null);
-  /** Where this app's names and code may go. Asked once for each. */
-  const allowed = useRef(new Set<Service>());
   const [consent, setConsent] = useState<{ to: Service; answer: (yes: boolean) => void } | null>(null);
 
   const change = (id: number, to: Partial<Turn> | ((t: Turn) => Partial<Turn>)) => setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...(typeof to === 'function' ? to(t) : to) } : t)));
 
   /** Resolves when the visitor lets this app's names and code go there. Called right before anything is sent. */
   const maySend = (to: Service, signal: AbortSignal) => {
-    if (!isPrivate || allowed.current.has(to)) return Promise.resolve();
+    if (!isPrivate || talk.allowed.has(to)) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       const stop = () => { setConsent(null); reject(signal.reason as Error); };
       signal.addEventListener('abort', stop, { once: true });
@@ -109,18 +127,20 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
         signal.removeEventListener('abort', stop);
         setConsent(null);
         if (!yes) return reject(new Error(NOT_SENT));
-        allowed.current.add(to);
+        talk.allowed.add(to);
         resolve();
       } });
     });
   };
 
+  talk.maySend = maySend;
+
   /** Puts a question in line. One is answered at a time. `isDeeper`: the map's own answer wasn't what was meant. */
-  function ask(text: string, isDeeper = false, ready = !isDeeper && anatomy.questions.includes(text)) {
+  function ask(text: string, isDeeper = false, ready = !isDeeper && readyMade.includes(text)) {
     const question = text.trim();
     if (!question) return;
     setDraft('');
-    const id = next.current++;
+    const id = talk.next++;
     setTurns((all) => [...all, { id, question, doing: running.current ? WAITING : 'Thinking', draft: '', answer: null, by: '', error: null }]);
     waiting.current.push({ id, question, ready, isDeeper });
     void work();
@@ -143,19 +163,23 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     };
     try {
       let answer: AskAnswer;
-      if (model === 'free' || ready) {
-        if (!free.current) {
-          const chat = createFreeChat(location.origin);
-          free.current = new FreeConversation(app, async (request, signal) => { await maySend('free', signal ?? new AbortController().signal); return chat(request, signal); });
-        }
-        answer = await free.current.ask(question, events, isDeeper);
+      if (!isDeeper && asksWhatChanged(question)) {
+        // One map alone can't say. The comparison can, better than any model.
+        const [{ changesAnswer, NOTHING_TO_COMPARE }, held] = await Promise.all([changing(), changes()]).catch(() => { throw new Error(OUTDATED); });
+        abort.signal.throwIfAborted();
+        const text = held ? changesAnswer(held.comparison, held.open, (x) => ix.byId.has(x)) : NOTHING_TO_COMPARE;
+        talk.free?.remember(question, text);
+        answer = { answer: text, cites: citedNodeIds(text, ix), lookups: 0, model: FROM_THE_MAP, truncated: false };
+      } else if (model === 'free' || ready) {
+        const chat = createFreeChat(location.origin);
+        talk.free ??= new FreeConversation(app, async (request, signal) => { await talk.maySend('free', signal ?? new AbortController().signal); return chat(request, signal); });
+        answer = await talk.free.ask(question, events, isDeeper);
       } else {
         await maySend('claude', abort.signal);
         // Only this needs Anthropic's client, so it loads with the first question to Claude.
         const { ClaudeConversation } = await import('@rea-studio/ask/claude').catch(() => { throw new Error(OUTDATED); });
-        if (claude.current?.isLong) claude.current = null;
-        claude.current ??= new ClaudeConversation(app, key);
-        answer = await claude.current.ask(question, model, events);
+        if (talk.claude?.key !== key || talk.claude.talk.isLong) talk.claude = { key, talk: new ClaudeConversation(app, key) };
+        answer = await talk.claude.talk.ask(question, model, events);
       }
       change(id, { answer, doing: null, draft: '' });
       const found = marksOf(answer);
@@ -188,10 +212,13 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     const soon = setTimeout(() => latest.current.ask(asked.text));
     return () => clearTimeout(soon);
   }, [asked]);
-  useEffect(() => () => { waiting.current = []; running.current?.abort(); }, []);
+  // Nothing goes on being asked behind somebody's back. What was cut off this way can be asked again.
+  useEffect(() => () => {
+    const ids = new Set(waiting.current.splice(0).map((w) => w.id));
+    setTurns((all) => (ids.size ? all.map((t) => (ids.has(t.id) ? { ...t, doing: null, error: { message: STOPPED, retry: true } } : t)) : all));
+    running.current?.abort();
+  }, [setTurns]);
   useEffect(() => { last.current?.scrollIntoView({ block: 'nearest' }); }, [turns.length, consent]);
-  // A new key needs a new conversation; the old one was opened with the old key.
-  useEffect(() => { claude.current = null; }, [key, app]);
 
   /** Stops what's running, and whatever waits behind it. */
   const stop = () => {
@@ -204,8 +231,8 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     running.current?.abort();
     running.current = null;
     setBusy(false);
-    free.current = null;
-    claude.current = null;
+    talk.free = null;
+    talk.claude = null;
     setTurns([]);
     onStart();
     box.current?.focus();
@@ -221,7 +248,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
         <>
           <p>Answers come from what {ix.reader} found in this app, with links to the evidence. These are answered right here, from the map:</p>
           <ul className="asks panel__part">
-            {anatomy.questions.map((q) => <li key={q}><button type="button" className="asks__item" onClick={() => { ask(q); box.current?.focus({ preventScroll: true }); }}>{q}</button></li>)}
+            {readyMade.map((q) => <li key={q}><button type="button" className="asks__item" onClick={() => { ask(q); box.current?.focus({ preventScroll: true }); }}>{q}</button></li>)}
           </ul>
         </>
       )}
@@ -232,7 +259,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
           <h3 className="turn__question">{t.question}</h3>
           {t.doing && !(consent && t.doing !== WAITING) && <p className="turn__doing" aria-hidden="true">{t.doing}…</p>}
           {consent && t.doing && t.doing !== WAITING && <Consent to={consent.to} model={t.by} onAnswer={(yes) => { consent.answer(yes); box.current?.focus(); }} />}
-          {t.draft && <Answer text={settle(claude.current?.readable(t.draft) ?? t.draft)} ix={ix} />}
+          {t.draft && <Answer text={settle(talk.claude?.talk.readable(t.draft) ?? t.draft)} ix={ix} />}
           {t.error && (
             <div className={`notice${t.error.message === STOPPED || t.error.message === NOT_SENT ? '' : ' notice--bad'}`} role="alert">
               <p>{t.error.message}</p>
@@ -240,7 +267,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
             </div>
           )}
           {t.answer && <Finished turn={t} answer={t.answer} ix={ix} workspace={workspace} shown={mapInSight && sameMarks(marks, marksOf(t.answer))} onMark={onMark} onNotes={onNotes}
-            deeper={busy || anatomy.questions.includes(t.question) || i !== turns.length - 1 ? null : { model: nameOfModel(model), ask: () => { ask(t.question, true); box.current?.focus({ preventScroll: true }); } }} />}
+            deeper={busy || readyMade.includes(t.question) || i !== turns.length - 1 ? null : { model: nameOfModel(model), ask: () => { ask(t.question, true); box.current?.focus({ preventScroll: true }); } }} />}
         </div>
       ))}
 

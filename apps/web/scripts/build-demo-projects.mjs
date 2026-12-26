@@ -16,7 +16,7 @@ const out = new URL('../public/projects/', import.meta.url);
 
 /** The app the landing page follows a message through, and a stretch of an update that it shows. */
 const ON_LANDING = 'tiny-electron';
-const UPDATE_ON_LANDING = { slug: 'github-desktop', kinds: ['libraries', 'messages', 'stored', 'sources'], file: 'app/src/lib/git/cherry-pick.ts', has: 'pathExists(cherryPickHeadPath)' };
+const UPDATE_ON_LANDING = { slug: 'github-desktop', kinds: ['libraries', 'servers', 'messages', 'sources', 'programs', 'native-files'], file: 'app/src/lib/git/cherry-pick.ts', has: 'pathExists(cherryPickHeadPath)' };
 
 /**
  * In the order the site lists them: well-known apps first, then our own small ones with answer keys.
@@ -26,8 +26,9 @@ const UPDATE_ON_LANDING = { slug: 'github-desktop', kinds: ['libraries', 'messag
 const OURS = 'A small notes app that we wrote ourselves, to check this site’s maps against.';
 const DEMOS = [
   {
-    // A finished map, made with `npm run analyze` from the app as it's installed and cut down by scripts/trim-map.mjs.
-    // What changed since an earlier version: scripts/compare-maps.mjs, from this site's own maps of both.
+    // A finished map of the folder that the app is installed in: made with `npm run analyze` and scripts/map-app.mjs, and
+    // cut down by scripts/trim-map.mjs. What changed since an earlier version: scripts/compare-maps.mjs, from this site's
+    // own maps of both. fixtures/README.md has the commands.
     slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json', changes: 'github-desktop-3.5.5-3.6.3',
     what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
     blurb: 'A Git client. Follow one of the 75 messages between its pages and its main process to the line of TypeScript that answers it, or see what the update from 3.5.5 changed.',

@@ -39,14 +39,17 @@ test('an Electron app becomes a map in this browser, and is sent nowhere until i
   await button(page, 'Save map').click();
   expect((await saved).suggestedFilename()).toBe('tiny-electron.studio.json');
 
-  // Back leads through the map to the page it was dropped on, and Forward to the map again.
+  // Another app is one step on. Back leads to this one's map, and through it to the page it was dropped on.
   await onMap(page, 'window.notesApi').click();
   await button(page, 'Another app').click();
   await expect(page.getByRole('heading', { name: 'Map an app' })).toBeVisible();
+  await page.goBack();
+  await ready(page);
+  await expect(details(page).getByRole('heading', { name: 'window.notesApi' })).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Map an app' })).toBeVisible();
   await page.goForward();
   await ready(page);
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Map an app' })).toBeVisible();
   expect(out).toEqual([]);
   clean();
 });
@@ -231,7 +234,8 @@ test('a program inside an app opens as a map of its own, and Back leads out of i
   // From the list of files as well. One that can't be read says why, and the app's map stays.
   await page.getByRole('tab', { name: 'Files' }).click();
   await button(page, 'Map it by itself: broken.dll').click();
-  await expect(page.getByRole('alert').filter({ hasText: 'broken.dll: ' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('alert').filter({ hasText: 'broken.dll: ' })).toBeVisible();
+  await button(page, 'Back to the map').click();
   await expect(page.getByRole('heading', { level: 1, name: 'notes' })).toBeVisible();
   await button(page, 'Map it by itself: helper.exe').click();
   await expect(page.getByRole('heading', { level: 1, name: 'helper.exe' })).toBeVisible();

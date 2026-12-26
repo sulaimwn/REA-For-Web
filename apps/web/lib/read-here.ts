@@ -1,6 +1,7 @@
 // Maps of apps made in the visitor's own browser: in seconds, and without the app leaving their device.
 import type { Unread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
+import { notHere } from './not-here';
 
 export interface Job {
   app: File;
@@ -10,10 +11,11 @@ export interface Job {
   project?: StudioProject;
   /** The app came as a folder and was put together here. */
   folder?: boolean;
-  /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. */
+  /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. `hushed`: how many of them aren't named. */
   beside?: { path: string; bytes: number }[];
-  /** What's in the folder that a desktop app is installed in, outside its own code. `engine`: the program with Electron in it. */
-  around?: { list: { path: string; bytes: number }[]; addons: { path: string; file: File }[]; engine: File | null; info: File | null };
+  hushed?: number;
+  /** What's in the folder that a desktop app is installed in, outside its own code. `engines`: the programs that may have Electron in them. */
+  around?: { list: { path: string; bytes: number }[]; hushed: number; isCut: boolean; addons: { path: string; file: File }[]; engines: { path: string; file: File }[]; info: File | null };
   /** Characters of code there's memory for. The reader has a number of its own when this says nothing. */
   room?: number | undefined;
 }
@@ -21,14 +23,18 @@ type Problem = 'other-app' | Unread;
 /** `ready`: the thread's own script is there and runs. */
 export type News = { ready: true } | { share: number } | { project: StudioProject } | { problem: Problem };
 
+/** Its message is for whoever picked the app. */
 export class ReadHereError extends Error {
-  constructor(readonly problem: Problem | 'slow' | 'stopped' | 'broken' | 'not-loaded') { super(problem); }
+  constructor(readonly problem: Problem | 'slow' | 'stopped' | 'broken' | 'not-loaded') {
+    const stuck = whyNot(problem);
+    super(stuck ? `${stuck.title}. ${stuck.message}` : problem === 'other-app' ? 'This map wasn’t made from this app. An app that updates itself can change between the two: make the map again, then open both.' : problem === 'stopped' ? 'Stopped.' : notHere('reads apps'));
+  }
 }
 
 /** Nobody waits longer than this for something that usually takes seconds. */
 const PATIENCE_MS = 3 * 60_000;
 /** Every million characters take about 60 MB. Browsers that don't say how much there is get the usual room. */
-const roomHere = (): number | undefined => ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8 ? 6_000_000 : undefined;
+const roomHere = (): number | undefined => { const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8; return memory < 8 ? 6_000_000 : memory < 16 ? undefined : 24_000_000; };
 
 const start = () => new Worker(new URL('./read-here.worker.ts', import.meta.url), { type: 'module' });
 let waiting: Worker | null = null;
@@ -70,14 +76,14 @@ export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; 
   });
 }
 
-/** Why there's no map, for whoever picked the app. `rea`: REA may do better, on the server or on the visitor's own computer. */
-export interface Stuck { title: string; message: string; rea: boolean }
+/** Why there's no map, for whoever picked the app. `rea`: that REA may do better, on the server or on the visitor's own computer, for where it can be asked to. */
+export interface Stuck { title: string; message: string; rea: string | null }
 const STUCK: Record<Unread | 'slow' | 'broken', Stuck> = {
-  processor: { title: 'Your browser can’t read this one', message: 'It’s made for a processor that this site’s own reader doesn’t know. REA may.', rea: true },
-  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: false },
-  damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: false },
-  'too-big': { title: 'This program is too big for a browser to hold', message: 'REA can read it on your own computer.', rea: true },
-  slow: { title: 'This app takes too long to read in a browser', message: 'REA can take more time over it.', rea: true },
-  broken: { title: 'Your browser couldn’t finish reading this app', message: 'It probably ran out of memory. Closing other tabs may help, and REA can still read it.', rea: true },
+  processor: { title: 'Your browser can’t read this one', message: 'It’s made for a processor that this site’s own reader doesn’t know.', rea: 'REA may.' },
+  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: null },
+  damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: null },
+  'too-big': { title: 'This program is too big for a browser to hold', message: 'No tab gets enough memory for it.', rea: 'REA can read it on your own computer.' },
+  slow: { title: 'This app takes too long to read in a browser', message: 'It was stopped after three minutes.', rea: 'REA can take more time over it.' },
+  broken: { title: 'Your browser couldn’t finish reading this app', message: 'It probably ran out of memory. Closing other tabs may help.', rea: 'REA can still read it.' },
 };
 export const whyNot = (problem: ReadHereError['problem']): Stuck | null => (Object.hasOwn(STUCK, problem) ? STUCK[problem as keyof typeof STUCK] : null);

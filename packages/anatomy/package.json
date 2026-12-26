@@ -17,6 +17,14 @@
       "types": "./dist/unfold.d.ts",
       "import": "./dist/unfold.js"
     },
+    "./space": {
+      "types": "./dist/space.d.ts",
+      "import": "./dist/space.js"
+    },
+    "./laid": {
+      "types": "./dist/laid.d.ts",
+      "import": "./dist/laid.js"
+    },
     "./lines": {
       "types": "./dist/lines.d.ts",
       "import": "./dist/lines.js"

@@ -32,14 +32,16 @@ const NO_PATHS: Partial<Record<Anatomy['appKind'], string>> = {
 };
 
 /** Above the map on small screens, where the panel is out of sight. */
-export function AppIntro({ title, what = null, anatomy, following, onFollow, onMore }: Pick<Props, 'title' | 'what' | 'following' | 'onFollow'> & { anatomy: Pick<Told, 'summary' | 'paths' | 'appKind'>; onMore?: () => void }) {
-  const { summary, paths, appKind } = anatomy;
+export function AppIntro({ title, what = null, anatomy, following, onFollow, onMore }: Pick<Props, 'title' | 'what' | 'following' | 'onFollow'> & { anatomy: Pick<Told, 'summary' | 'checks' | 'paths' | 'appKind'>; onMore?: () => void }) {
+  const { summary, checks, paths, appKind } = anatomy;
+  const notable = [...new Set(checks.map((c) => c.title[0]!.toLowerCase() + c.title.slice(1)))];
   return (
     <div className="about">
       <h2 className="panel__title">{title}, in short</h2>
       {what && <p className="about__line">{what}</p>}
       {summary.slice(0, what ? 1 : 2).map((s, i) => <p key={i} className="about__line"><Words text={s} /></p>)}
-      {onMore && <button type="button" className="act" onClick={onMore}>{summary.length > 2 ? 'Read the rest' : 'More about it'}</button>}
+      {onMore && notable.length > 0 && <p className="about__line"><strong>Worth a look:</strong> {notable.slice(0, 2).join(', ')}{notable.length > 2 && ` and ${notable.length === 3 ? 'one more thing' : `${notable.length - 2} more things`}`}.</p>}
+      {onMore && <button type="button" className="act" onClick={onMore}>{summary.length > 2 || checks.length > 0 ? 'Read more about it' : 'More about it'}</button>}
       {onFollow && paths.length > 0 && (
         <div className="about__follow" role="group" aria-label={PATHS_TITLE[appKind]}>
           <span aria-hidden="true">{PATHS_TITLE[appKind]}</span>
@@ -65,18 +67,6 @@ export function AboutApp({ title, what = null, anatomy, following, onFollow, onA
         : <p className="muted">{capital(reader)} didn’t find enough in this app to sum it up. The list of everything it found is under Everything.</p>}
       {more}
 
-      {onFollow && (paths.length > 0 || NO_PATHS[appKind]) && (
-        <section className="panel__part">
-          <h3>{PATHS_TITLE[appKind]}</h3>
-          {paths.length > 0 ? (
-            <ul className="follow">
-              {paths.slice(0, 8).map((p) => <FollowItem key={p.id} path={p} open={p.id === following} onToggle={() => onFollow(p.id === following ? null : p.id)} />)}
-            </ul>
-          ) : <p className="muted">{capital(reader)} {NO_PATHS[appKind]}{elsewhere && <> <a href={elsewhere.href}>{elsewhere.title}</a> has some.</>}</p>}
-          {paths.length > 8 && <p className="muted small">{paths.length - 8} more. Pick a part on the map to see the paths through it.</p>}
-        </section>
-      )}
-
       {checks.length > 0 && (
         <section className="panel__part">
           <h3>Worth a look</h3>
@@ -86,6 +76,18 @@ export function AboutApp({ title, what = null, anatomy, following, onFollow, onA
               <p><Words text={c.text} /></p>
             </div>
           ))}
+        </section>
+      )}
+
+      {onFollow && (paths.length > 0 || NO_PATHS[appKind]) && (
+        <section className="panel__part">
+          <h3>{PATHS_TITLE[appKind]}</h3>
+          {paths.length > 0 ? (
+            <ul className="follow">
+              {paths.slice(0, 8).map((p) => <FollowItem key={p.id} path={p} open={p.id === following} onToggle={() => onFollow(p.id === following ? null : p.id)} />)}
+            </ul>
+          ) : <p className="muted">{capital(reader)} {NO_PATHS[appKind]}{elsewhere && <> <a href={elsewhere.href}>{elsewhere.title}</a> has some.</>}</p>}
+          {paths.length > 8 && <p className="muted small">{paths.length - 8} more. Pick a part on the map to see the paths through it.</p>}
         </section>
       )}
 

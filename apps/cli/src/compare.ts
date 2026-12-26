@@ -1,17 +1,20 @@
 // rea-studio compare <older> <newer>: what an update of an app changed. Both versions are read by this project's own
 // reader, in seconds and without REA. Nothing in them is run, and nothing leaves this computer.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { open, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
-import { prepareFor } from '@rea-studio/anatomy';
-import { changesText, COMPARED, compareMaps, type Comparison, type TextAt } from '@rea-studio/anatomy/compare';
-import { editsBetween, isPacked, patchText } from '@rea-studio/anatomy/lines';
+import { basename, dirname, join, resolve } from 'node:path';
+import { prepareFor, visible } from '@rea-studio/anatomy';
+import { cantTell, changesText, COMPARED, compareMaps, newIn, type Comparison, type TextAt } from '@rea-studio/anatomy/compare';
+import { changesIn } from '@rea-studio/anatomy/laid';
+import { patchText } from '@rea-studio/anatomy/lines';
 import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
-import { sourcesIn } from '@rea-studio/rea-adapter/code';
+import { aroundApp, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
+import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
-import { STUDIO_SCHEMA_VERSION, type StudioProject } from '@rea-studio/schema';
+import type { StudioProject } from '@rea-studio/schema';
+import { parseStudioProject } from '@rea-studio/schema/check';
 
 export const COMPARE_USAGE = `Usage: rea-studio compare <older> <newer> [--lines] [--json <file>] [--fail-on <kinds>]
 
@@ -21,39 +24,47 @@ export const COMPARE_USAGE = `Usage: rea-studio compare <older> <newer> [--lines
   --lines          Also print the lines that changed, for files with text.
   --json <file>    Write the whole comparison to a file.
   --fail-on <…>    End with code 2 when the newer version has something new of
-                   these kinds, such as permissions,libraries,servers. For
-                   checks that run on every build. All of them:
+                   these kinds, such as permissions,libraries,servers, and
+                   with code 3 when that can't be told, because an app is too
+                   big to be read in full. For checks that run on every
+                   build. All of them:
                    ${COMPARED.map((k) => k.id).join(', ').replace(/(.{40,55}?), /gu, '$1,\n                   ')}`;
 
 class CompareError extends Error { override name = 'CompareError'; }
 
 interface Version { project: StudioProject; /** Its files, when there's an app and not only a map. */ files: ListedApp | null }
 
-/** Where a desktop app keeps its code, from its folder on. */
-const INSIDE = ['app.asar', 'resources/app.asar', 'Contents/Resources/app.asar', 'resources/app', 'Contents/Resources/app'];
-function appIn(path: string): string {
-  if (!existsSync(path)) throw new CompareError(`Not found: ${path}`);
-  if (!statSync(path).isDirectory() || existsSync(join(path, 'package.json'))) return path;
-  const inside = INSIDE.map((at) => join(path, at)).find((at) => existsSync(at));
-  if (!inside) throw new CompareError(`No app was found in ${path}. Give its app.asar, its program, or the folder with its package.json.`);
-  return inside;
+/** The file or folder with the code, and the folder that's the app's. */
+async function appIn(given: string): Promise<FoundApp> {
+  if (!existsSync(given)) throw new CompareError(`Not found: ${given}`);
+  const path = realpathSync(given);
+  if (!statSync(path).isDirectory()) return { path, home: null };
+  const found = await findAppIn(path).catch((e: unknown) => { throw e instanceof SeveralApps ? new CompareError(`${given}: ${e.message}`) : e; });
+  if (!found) throw new CompareError(`No app was found in ${given}. Give its app.asar, its program, or the folder with its package.json.`);
+  return found;
 }
 
 const WHY: Record<Awaited<ReturnType<typeof whyUnread>>, string> = {
   processor: 'it’s made for a processor that this reader doesn’t know', 'no-code': 'there’s no code in it', damaged: 'it’s damaged, cut short, or no program', 'too-big': 'it’s too big',
 };
 
+/** With what its native modules borrow, and what else is in its folder. */
+async function whole(project: StudioProject | null, files: ListedApp, given: string, app: FoundApp): Promise<Version> {
+  if (!project) { await files.close(); throw new CompareError(`${given}: there’s no code in it.`); }
+  return { project: await withMachineCode(project, files, await aroundApp(app)), files };
+}
+
 async function read(given: string): Promise<Version> {
-  const path = appIn(given);
+  const app = await appIn(given);
+  const { path } = app;
+  if (app.home) process.stderr.write(`Reading ${path}\n`);
   const name = basename(path) === 'app.asar' || basename(path) === 'app' ? basename(given) : basename(path);
   if (statSync(path).isDirectory()) {
     const files = await openListed(path);
     // A folder has no bytes of its own to tell it by: the files in it do.
     const all = createHash('sha256');
     for (const f of files.list()) { all.update(`${f.path}\0${f.bytes}\0`); for await (const part of createReadStream(join(path, f.path))) all.update(part as Buffer); }
-    const project = await firstLook(files, { name, sha256: all.digest('hex'), format: 'directory' });
-    if (!project) throw new CompareError(`${given}: there’s no code in it.`);
-    return { project, files };
+    return whole(await firstLook(files, { name, sha256: all.digest('hex'), format: 'directory' }), files, given, app);
   }
   const handle = await open(path, 'r');
   try {
@@ -65,10 +76,8 @@ async function read(given: string): Promise<Version> {
     for await (const part of createReadStream(path)) all.update(part as Buffer);
     const sha256 = all.digest('hex');
     if (head[0] === 4 && !head[1] && !head[2] && !head[3]) {
-      const files = await openListed(path);
-      const project = await firstLook(files, { name, sha256, format: 'asar' });
-      if (!project) throw new CompareError(`${given}: there’s no code in it.`);
-      return { project, files };
+      const files = await openListed(path).catch(() => { throw new CompareError(`${given} couldn’t be read: ${WHY.damaged}.`); });
+      return whole(await firstLook(files, { name, sha256, format: 'asar' }), files, given, app);
     }
     const source = { size, read: bytes };
     const project = await lookAtApp(source, { name, sha256 });
@@ -80,10 +89,8 @@ async function read(given: string): Promise<Version> {
 }
 
 async function mapFrom(path: string): Promise<StudioProject> {
-  let map: Partial<StudioProject>;
-  try { map = JSON.parse(await readFile(path, 'utf8')) as Partial<StudioProject>; } catch { throw new CompareError(`${path} isn’t a map: it’s no valid JSON.`); }
-  if (map.schemaVersion !== STUDIO_SCHEMA_VERSION || !Array.isArray(map.nodes) || !map.target) throw new CompareError(`${path} isn’t a map that this version can read.`);
-  return map as StudioProject;
+  const text = await readFile(path, 'utf8');
+  try { return parseStudioProject(text); } catch (e) { throw new CompareError(`${path}: ${(e as Error).message}`); }
 }
 
 /** Looks up texts in one version. A source map is read once, however many files are in it. */
@@ -105,14 +112,19 @@ async function* changedLines(comparison: Comparison, before: ListedApp, after: L
     for (const [from, to] of pairs) {
       if (!from && !to) continue;
       const [a, b] = [await old(from), await now(to)];
-      if (a === null || b === null || isPacked(a) || isPacked(b)) continue;
-      const edits = editsBetween(a, b);
-      if (edits.hunks.length) yield patchText(from?.file ?? null, to?.file ?? null, edits);
+      const file = (to ?? from)!.file;
+      if (a === null || b === null) { yield `${file}: its text couldn’t be found any more.\n`; continue; }
+      const edits = changesIn(file, a, b, { wide: Infinity });
+      if (!edits) { yield `${file}: packed into a few endless lines, so there’s nothing to hold side by side.\n`; continue; }
+      if (!edits.hunks.length) { yield `${file}: ${edits.laid ? 'only names and marks that its build tools made up are different' : 'its lines are the same. Only how they end, or a mark at the start of the file, is different'}.\n`; continue; }
+      // An app can hold characters that move the cursor or colour what comes after them. They're printed for what they are.
+      const hunks = edits.hunks.map((h) => ({ ...h, lines: h.lines.map((l) => ({ ...l, text: visible(l.text) })) }));
+      yield `${edits.laid ? `${file} is packed into a few endless lines. This is its code laid out, so the line numbers aren’t the file’s.\n` : ''}${patchText(from?.file ?? null, to?.file ?? null, { ...edits, hunks })}`;
     }
   }
 }
 
-/** What to end with: 0, or 2 when there's something new that shouldn't be. */
+/** What to end with: 0, or 2 when there's something new that shouldn't be, or 3 when that can't be told. */
 export async function compare(argv: string[]): Promise<number> {
   // `npm run compare -w rea-studio -- …` runs in apps/cli. Paths are meant from where npm was run.
   const cwd = process.env['INIT_CWD'] ?? process.cwd();
@@ -122,7 +134,7 @@ export async function compare(argv: string[]): Promise<number> {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     const value = () => { const v = argv[++i]; if (!v || v.startsWith('--')) throw new CompareError(`${arg} needs a value`); return v; };
-    if (arg === '--help' || arg === '-h') throw new CompareError(COMPARE_USAGE);
+    if (arg === '--help' || arg === '-h') { process.stdout.write(`${COMPARE_USAGE}\n`); return 0; }
     else if (arg === '--lines') lines = true;
     else if (arg === '--json') json = resolve(cwd, value());
     else if (arg === '--fail-on') watched = value().split(',').map((k) => k.trim()).filter(Boolean);
@@ -133,19 +145,27 @@ export async function compare(argv: string[]): Promise<number> {
   const unknown = watched.filter((k) => !COMPARED.some(({ id }) => id === k));
   if (unknown.length) throw new CompareError(`--fail-on doesn’t know ${unknown.join(', ')}. It knows ${COMPARED.map((k) => k.id).join(', ')}.`);
 
+  // Known before minutes of reading, not after.
+  if (json && existsSync(json)) throw new CompareError(`Output already exists: ${json}. Choose another name.`);
+  if (json && !existsSync(dirname(json))) throw new CompareError(`There’s no folder ${dirname(json)} to write to.`);
+
   const [before, after] = [await read(apps[0]!), await read(apps[1]!)];
   try {
     await Promise.all([before, after].map((v) => prepareFor(v.project)));
     const comparison = compareMaps(before.project, after.project);
     process.stdout.write(changesText(comparison));
+    if (lines && !(before.files && after.files)) process.stderr.write('--lines needs the app itself on both sides: a saved map, or a program without text files, has no lines to show.\n');
     if (lines && before.files && after.files) for await (const patch of changedLines(comparison, before.files, after.files)) process.stdout.write(`\n${patch}`);
-    if (json) await writeFile(json, `${JSON.stringify(comparison)}\n`, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => { throw e.code === 'EEXIST' ? new CompareError(`Output already exists: ${json}. Choose another name.`) : e; });
+    // Whatever becomes of the file, whoever waits for the verdict gets it.
+    const written = json ? await writeFile(json, `${JSON.stringify(comparison)}\n`, { flag: 'wx' }).then(() => true, (e: Error) => { process.stderr.write(`Couldn’t write ${json}: ${e.message}\n`); return false; }) : true;
 
-    const found = comparison.sections.filter((s) => watched.includes(s.id) && s.added.length);
-    const blind = COMPARED.filter((k) => watched.includes(k.id) && comparison.tooMany.includes(k.id));
-    if (blind.length) process.stderr.write(`Can’t tell for ${blind.map((k) => k.id).join(', ')}: an app this big has more of them than a map holds.\n`);
-    for (const s of found) process.stderr.write(`New, and watched for (${s.id}): ${s.added.map((x) => x.label).join(', ')}\n`);
-    return found.length ? 2 : 0;
+    let [isNew, isBlind] = [false, false];
+    for (const id of watched) {
+      const [found, why] = [newIn(comparison, id), cantTell(comparison, id)];
+      if (found.length) { isNew = true; process.stderr.write(`New, and watched for (${id}): ${found.map(visible).join(', ')}\n`); }
+      if (why) { isBlind = true; process.stderr.write(`Can’t tell for ${id}: ${why}.\n`); }
+    }
+    return isNew ? 2 : isBlind ? 3 : written ? 0 : 1;
   } finally {
     await before.files?.close();
     await after.files?.close();

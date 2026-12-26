@@ -25,8 +25,8 @@ export interface Image {
   stubs: Map<number, Borrowed>;
   /** Everything it borrows, used or not. */
   borrowed: Borrowed[];
-  /** Of a library: where the functions start that it offers other programs. */
-  offers?: Set<number>;
+  /** Of a library: the functions that it offers other programs, by name, and where they start. */
+  offers?: Map<string, number>;
   /** The files it says it can't start without. */
   needs?: string[];
   /** What places in memory point to, where the file keeps that in a list of its own instead of in the place. */

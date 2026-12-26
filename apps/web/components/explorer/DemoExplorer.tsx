@@ -28,7 +28,7 @@ export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' |
   }, [demo.slug, preview.appKind, attempt]);
   if (project) return <Explorer project={project} title={demo.title} what={demo.what} source={demo.source && `${REPO_URL}/tree/main/fixtures/sample-apps/${demo.source}`} note={demo.sample} address="link" changes={demo.since === null ? null : { since: demo.since, file: `/projects/${demo.slug}.changes.json`, lines: `/projects/${demo.slug}.lines.json` }} actions={<a className="btn btn--small bar__extra" href="/upload">Map your own app</a>} />;
   return (
-    <Preview anatomy={preview} title={demo.title} what={demo.what} version={preview.version}>
+    <Preview anatomy={preview} title={demo.title} what={demo.what} version={preview.version} canCompare={demo.since !== null}>
       {failed ? (
         <p className="map-line" role="alert">The details behind this map didn’t load. <button type="button" className="act" onClick={() => setAttempt(attempt + 1)}>Try again</button></p>
       ) : <p className="map-line" role="status">Loading the evidence behind it…</p>}

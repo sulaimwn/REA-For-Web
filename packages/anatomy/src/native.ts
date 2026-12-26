@@ -9,7 +9,7 @@ import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
 import { basename, certaintyOf, displayName, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type PurposeGroup } from './purposes.js';
-import { isSystemLibrary } from './system-libraries.js';
+import { isLoader, isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
 import { borrowingOf, type Built } from './built.js';
@@ -434,9 +434,10 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
     const telling = groups.filter((p) => p.telling);
     const largest = groups.filter((p) => ['math', 'text', 'threads', 'time'].includes(p.words.id)).sort((x, y) => y.items.length - x.items.length)[0];
     const group = (p: PurposeGroup<Import>) => ref(p.words.noun, p.items.map((i) => i.id), false);
-    const foreign = borrowed.filter((i) => isSystemLibrary(i.library) === false);
+    const foreign = borrowed.filter((i) => isSystemLibrary(i.library) === false && !isLoader(i.library));
+    const loaders = borrowed.filter((i) => isLoader(i.library)).length;
     const isAllSystem = borrowed.every((i) => isSystemLibrary(i.library));
-    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)}${isAllSystem ? ' from the system' : ''}${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}${foreign.length ? say` ${capital(count(foreign.length, '', '').trim())} ${foreign.length === 1 ? 'comes' : 'come'} from ${format === 'pe' ? 'files that don’t come with Windows' : format === 'macho' ? 'files that don’t come with macOS' : 'other libraries'}: ${list([...new Map(foreign.map((i) => [basename(i.library).toLowerCase(), ref(basename(i.library), [i.id])])).values()], 3)}.` : ''}`);
+    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)}${isAllSystem ? ' from the system' : ''}${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}${foreign.length ? say` ${capital(count(foreign.length, '', '').trim())} ${foreign.length === 1 ? 'comes' : 'come'} from ${format === 'pe' ? 'files that don’t come with Windows' : format === 'macho' ? 'files that don’t come with macOS' : 'other libraries'}: ${list([...new Map(foreign.map((i) => [basename(i.library).toLowerCase(), ref(basename(i.library), [i.id])])).values()], 3)}.` : ''}${loaders ? ` ${capital(count(loaders, '', '').trim())} ${loaders === 1 ? 'comes' : 'come'} from the program that loads it.` : ''}`);
     if (table('native').importCaveats(borrowed.map((i) => ({ library: i.library, name: i.entryPoint }))).goRuntime) out.push(['It looks like a Go program. Those find most of the system functions they need while running, so little of it shows here.']);
   }
   if (!told) {

@@ -57,7 +57,7 @@ test('following a message numbers its steps and says how sure each one is', asyn
   // Each step has the app's own line of code, and the function around it is one press away.
   await expect(steps.nth(3).locator('.source')).toContainText('fs.writeFileSync(file(), JSON.stringify(notes));');
   await expect(steps.nth(3).locator('.source')).not.toContainText('function saveNote');
-  await button(steps.nth(3), 'Show more code').click();
+  await button(steps.nth(3), /^Show more code/).click();
   await expect(steps.nth(3).locator('.source')).toContainText('function saveNote(note) {');
   await expect(page.locator('.hop')).toHaveCount(await steps.count());
   await button(page, 'Stop').click();
@@ -71,11 +71,11 @@ test('an app that ships its source maps shows its code as it was written, and as
   const answers = details(page).locator('.steps li').filter({ hasText: 'main.js answers open-external' });
   await expect(answers).toContainText('app/src/main-process/main.ts:581');
   await expect(answers.locator('.source')).toContainText('ipcMain.handle(\'open-external\', async (_, path: string) => {');
-  await button(answers, 'Show it as it runs').click();
+  await button(answers, /^Show it as it runs/).click();
   await expect(answers).toContainText('main.js:2');
   await expect(answers.locator('.source')).toHaveText(/^ae\("open-external", async \(e, t\) => \{\n {2}const n = t\.toLowerCase\(\);\n/u);
   await expect(answers).toContainText('laid out for reading');
-  await button(answers, 'Show it as written').click();
+  await button(answers, /^Show it as written/).click();
   await expect(answers).toContainText('main.ts:581');
   // Of 29 lines between two cards only the picked one is drawn next to the one that stands for them all.
   await expect(page.locator('.hop:not(.hop--beside)')).not.toHaveCount(0);
@@ -89,7 +89,8 @@ test('an example says what its last update changed, and leads to the new parts',
   await expect(page).toHaveURL(/view=changes/);
   const changes = page.getByRole('region', { name: 'What changed' });
   await expect(changes.getByRole('heading', { name: 'From 3.5.5 to 3.6.3' })).toBeVisible();
-  await expect(changes.getByText('39 are new, 151 were changed and 4 are gone', { exact: false })).toBeVisible();
+  await expect(changes.getByText('38 are new, 152 were changed and 3 are gone', { exact: false })).toBeVisible();
+  await expect(changes.getByText('It grew from 462 MB to 719 MB.', { exact: false })).toBeVisible();
   // The table leads to each list, and the list to the map's parts.
   await changes.getByRole('row', { name: /^Messages between page and app/ }).getByRole('button').click();
   await expect(changes.getByRole('heading', { name: /^Messages between page and app/ })).toBeFocused();
@@ -210,7 +211,7 @@ test.describe('on a phone', () => {
     await page.goto(TINY);
     await ready(page);
     await fits(page);
-    await button(page, 'Read the rest').tap();
+    await button(page, 'Read more about it').tap();
     const panel = details(page);
     await expect(panel).toBeInViewport();
     await panel.getByRole('button', { name: 'notesApi.save()', exact: true }).tap();

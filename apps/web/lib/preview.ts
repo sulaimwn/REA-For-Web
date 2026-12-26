@@ -39,7 +39,7 @@ export function thumbOf(lanes: Preview['lanes'], wires: readonly Wire[], w = 320
       const box = { x: pad + i * (cw + gutter), y, w: cw, h: tall(c) * scale, quiet: c.quiet, gap: c.family === 'gap', rows: c.quiet ? 0 : Math.min(8, c.rows.length) };
       boxes.push(box);
       columns[i]!.cards.push({ top: box.y, bottom: box.y + box.h });
-      at.set(c.id, { ...box, lane: i, row: new Map(c.rows.map((r, n) => [r.id, y + (11 + 3.6 * Math.min(n, 7)) * scale])) });
+      at.set(c.id, { ...box, lane: i, row: new Map(c.rows.map((r, n) => [r.id, y + (c.quiet ? 3.5 : 11 + 3.6 * Math.min(n, 7)) * scale])) });
       for (const r of c.rows) cardOf.set(r.id, c.id);
       y += box.h + 5 * scale;
     }

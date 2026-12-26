@@ -148,6 +148,66 @@ describe('ways of writing that real apps use', () => {
     assert.deepEqual(await messagesIn({ 'build/main.js': main, 'page/main-53.js': chunk }), []);
   });
 
+  it('knows a module that a bundler hands through a helper, and a file in Node.js’s own wrapper', async () => {
+    // Rolldown, which Vite 8 packs with, writes every import in two steps.
+    const packed = js`let electron = require("electron"), all = e.a(electron, 1); electron = e.a(electron); let fs = require("node:fs"); fs = __toESM(fs); electron.ipcMain.handle("save", () => {}); all.default.ipcMain.handle("load", () => {});`;
+    assert.deepEqual(await messagesIn({ 'main.js': packed }), ['load', 'save']);
+    assert.deepEqual(await messagesIn({ 'main.js': `(function (exports, require, module, __filename, __dirname) { ${packed}\n})` }), ['load', 'save']);
+    // Given something else, it is something else.
+    const then = (again: string) => messagesIn({ 'main.js': `let e = require("electron"); ${again} const { ipcMain: m } = e; m.handle("save", () => {});` });
+    assert.deepEqual([await then('e = around(e);'), await then('e = pretend();')], [['save'], []]);
+  });
+
+  it('opens bridges that functions put together and a loop exposes, guarded or not', async () => {
+    const f = await read({ 'preload.js': js`
+      const { contextBridge, ipcRenderer } = require('electron');
+      const notes = { save(text) { return ipcRenderer.invoke('save', text); } }, windows = { hide() { ipcRenderer.send('hide'); } };
+      const addNotes = (to) => { if (allowed()) { to['notes.app'] = to['notes.app'] || {}; to['notes.app'].Notes = notes; } };
+      const addWindows = (to) => { to['notes.app'] = to['notes.app'] || {}; to['notes.app'].Windows = windows; };
+      const all = {}; addNotes(all); addWindows(all);
+      for (const [name, api] of Object.entries(all)) contextBridge.exposeInMainWorld(name, guarded(api));` });
+    assert.deepEqual(f.bridges.map((b) => [b.key, [...b.members].sort(), b.open]), [['notes.app', ['Notes.save', 'Windows.hide'], false]]);
+    assert.deepEqual(f.found.map((x) => [x.text, x.member]), [['save', 'notes.app.Notes.save'], ['hide', 'notes.app.Windows.hide']]);
+  });
+
+  it('shows what it knows of a bridge, and never says that’s all when it can’t be sure', async () => {
+    const of = async (code: string) => (await read({ 'preload.js': `const { contextBridge } = require('electron'); ${code} contextBridge.exposeInMainWorld('api', api);` })).bridges.map((b) => [[...b.members].sort(), b.open]);
+    assert.deepEqual(await of(`const api = { save() {}, load() {} };`), [[['load', 'save'], false]]);
+    assert.deepEqual(await of(`const api = { save() {} }; for (const n of names()) api[n] = () => {};`), [[['save'], true]]);
+    assert.deepEqual(await of(`const api = { save() {}, [name()]: () => {} };`), [[['save'], true]]);
+    assert.deepEqual(await of(`const api = { ...theirs(), save() {} };`), [[['save'], true]]);
+    assert.deepEqual(await of(`const api = make(); api.save = () => {};`), [[['save'], true]]);
+    assert.deepEqual(await of(`const api = Object.assign({}, { save() {} }, { load() {} });`), [[['load', 'save'], false]]);
+    assert.deepEqual(await of(`const api = {}; api.files = { open() {} }; api.files.close = () => {};`), [[['files.close', 'files.open'], false]]);
+    assert.deepEqual(await of(`const api = make();`), [[[], true]]);
+  });
+
+  it('puts what several windows’ preload scripts expose under one name together', async () => {
+    const f = await read({ 'a.js': js`require('electron').contextBridge.exposeInMainWorld('api', { save() {} });`, 'b.js': js`require('electron').contextBridge.exposeInMainWorld('api', { save() {}, print() {} });` });
+    assert.deepEqual(f.bridges.map((b) => [b.key, [...b.members].sort(), b.open]), [['api', ['print', 'save'], false]]);
+  });
+
+  it('takes translations in a file called .js for data, and broken code for broken', async () => {
+    const f = await read({ 'main.js': js`require('electron').ipcMain.on('x', () => {}); require('./de.js'); require('./odd.js');`, 'de.js': '{"hello":"Hallo","app":"https://notes.app/de"}', 'odd.js': 'const = https://' });
+    assert.deepEqual(f.odd, ['odd.js']);
+  });
+
+  it('reads the one big file that says the most before a crowd of small ones that say little', async () => {
+    const big = `${js`const { ipcMain } = require('electron');`}${Array.from({ length: 60 }, (_, i) => `ipcMain.handle('do-${i}', () => {});`).join('')}${'x();'.repeat(20_000)}`;
+    const crowd = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`p${i}.js`, `// webContents\n${'y();'.repeat(1_000)}`]));
+    const f = await readApp({ read: async (n) => ({ ...crowd, 'main.js': big })[n] ?? null }, [...Object.keys(crowd), 'main.js'], { room: 120_000 });
+    assert.equal(f.found.length, 60);
+    assert.ok(f.skipped.length > 0 && !f.skipped.includes('main.js'));
+  });
+
+  it('reads a file that doesn’t fit once, however many others import it', async () => {
+    const reads = new Map<string, number>();
+    const importers = Array.from({ length: 40 }, (_, i) => `p${i}.js`);
+    await readApp({ read: async (f) => { reads.set(f, (reads.get(f) ?? 0) + 1); return f === 'big.js' ? `const { ipcRenderer } = require('electron');${'z();'.repeat(20_000)}` : `const { ipcRenderer } = require('electron'); require('./big.js');`; } }, ['big.js', ...importers], { room: 90_000 });
+    // Looked through, and tried: once more than that would be once for every file that asks for it.
+    assert.ok(reads.get('big.js')! <= 2, `${reads.get('big.js')} times`);
+  });
+
   it('reads as much as there’s room for, and what matters most first', async () => {
     const small = `require('electron').ipcMain.on('small', () => {});`;
     const big = `${'x();'.repeat(30_000)}require('electron').ipcMain.on('big', () => {});`;

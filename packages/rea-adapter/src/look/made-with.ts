@@ -41,7 +41,8 @@ function goVersion(areas: Uint8Array[]): string | null {
     // Since 1.18 the text itself follows, with its length in front.
     const version = /^go(\d[\w.]*)/u.exec(readable(a, at + 33, 40))?.[1];
     if (version) return `Go ${version}`;
-    if ((a[at + 15] ?? 0) < 4) return 'Go';
+    // Next comes the size of an address. Other programs hold the mark to recognize Go's.
+    if (/^[48]$/u.test(String(a[at + 14])) && (a[at + 15] ?? 0) < 4) return 'Go';
   }
   return null;
 }

@@ -2,32 +2,60 @@
 import { prepareAnatomy, prepareFor, titleOf } from '@rea-studio/anatomy';
 import { compareVersions } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
+import { enginesIn } from '@rea-studio/rea-adapter/app-finder';
+import { fileInside, findInDroppedFolder, partsTogether, type Found, type Surroundings } from './app-in-folder';
 import { nameOf, type InHand } from './dropped';
-import { fileInside, findInDroppedFolder, isReadableHere, openUp, partsTogether, type Found, type Identified, type Surroundings } from './identify-upload';
+import { isReadableHere, openUp, type Identified } from './identify-upload';
 import { ProjectFileError, readProjectFile } from './open-project';
 import { readHere, ReadHereError, warmUp, whyNot, type Job, type Stuck } from './read-here';
+import { inOrder, type Release } from './versions';
 
 export { ProjectFileError } from './open-project';
 export { ReadHereError, whyNot } from './read-here';
+export { inOrder } from './versions';
 
-export interface Opened {
+/** One version of an app: its map, with the app that this was made from where that's at hand. */
+export interface Version {
   project: StudioProject;
+  app: File | null;
+  /** What it's called on the visitor's disk, and when it was last changed there. They tell versions apart that don't say which they are. */
+  called: string | null;
+  changed: number | null;
+}
+export const releaseOf = ({ project: { target }, called, changed }: Pick<Version, 'project' | 'called' | 'changed'>): Release => ({ name: target.name, version: target.version, called, changed });
+
+/** Several apps came as one, and only the visitor knows which is meant. */
+export class WhichOne extends Error { constructor(message: string, readonly options: { label: string; take: () => Promise<InHand> }[]) { super(message); } }
+
+export interface Opened extends Pick<Version, 'project' | 'called' | 'changed'> {
   title: string;
   note: string;
   /** The app this browser made the map from, for REA to read next. */
   app: Found | null;
   /** A finished map without its app: what it says of itself can't be checked. */
   hearsay: boolean;
-  /** Another version of it that came along, with its app where that's at hand. */
-  other?: { project: StudioProject; app: File | null };
+  /** Another version of it that came along. */
+  other?: Version;
 }
 /** An app that was looked at. `stuck`: it was read too, and why there's no map of it. */
-export interface Picked { app: Found; /** What it's called on the visitor's disk. */ name: string; what: Identified; deeper: boolean; stuck?: Stuck }
+export interface Picked {
+  app: Found;
+  /** What it's called on the visitor's disk: the file that's read, and the folder it's in where that was picked. */
+  name: string;
+  called: string;
+  changed: number;
+  what: Identified;
+  deeper: boolean;
+  stuck?: Stuck;
+  /** Several apps came as one: to pick one of them. */
+  which?: { label: string; take: () => Promise<Found> }[];
+}
 /** Whether its map can be made right away, without a word from whoever picked it. */
 export const isPlain = ({ what, deeper }: Picked) => !deeper && what.verdict === 'ok' && isReadableHere(what);
 export const canMap = ({ what, stuck }: Picked) => !stuck && isReadableHere(what);
 
-type How = { signal: AbortSignal; onShare: (share: number) => void };
+/** `onSeen`: how many files and folders of a big folder were looked at so far. */
+type How = { signal: AbortSignal; onShare: (share: number) => void; onSeen?: (n: number) => void };
 
 /** Maps are JSON. Programs for Linux and Mac have no ending to know them by, so what's inside decides. */
 const isMap = async (f: File) => (await f.slice(0, 64).text()).trimStart().startsWith('{');
@@ -44,64 +72,74 @@ export async function openMap({ folder, files, found }: InHand, how: How): Promi
   const [project, note] = app ? [await readHere({ app, project: read }, how), opened]
     : [read, read.excerpts?.length ? `${opened}. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there` : opened];
   await prepareFor(project);
-  return { project, title: titleOf(project), note, app: null, hearsay: !app };
+  return { project, title: titleOf(project), note, app: null, hearsay: !app, called: map.name, changed: app?.lastModified ?? null };
 }
 
 /** What was picked, looked at from the outside: which app it is, or why it isn't one. */
-export async function look(given: InHand, signal: AbortSignal): Promise<Picked> {
+export async function look(given: InHand, { signal, onSeen }: Pick<How, 'signal' | 'onSeen'>): Promise<Picked> {
   const { folder, found, deeper = false } = given;
   const whole = partsTogether(given.files);
   const files = whole ? [whole] : given.files;
   if (!folder && !found && files.length > 1) throw new ProjectFileError('One app at a time, please. Pick a single file, or drop the app’s whole folder.');
-  const inside = folder ? await findInDroppedFolder(folder) : null;
+  const inside = folder ? await findInDroppedFolder(folder, { signal, onSeen }) : null;
   if (folder && !inside) throw new ProjectFileError(`No program was found in ${folder.name}. Pick the app’s own file instead.`);
-  if (Array.isArray(inside)) return {
-    app: { file: inside[0]!, missing: [] }, name: folder!.name, deeper,
-    what: { verdict: 'fixable', id: 'several', title: `${inside.length} Android apps are in ${folder!.name}`, message: 'Which one shall it be?', fixes: inside.map((f) => ({ label: f.name, run: async () => f })) },
+  if (inside && 'apps' in inside) return {
+    app: { file: new File([], folder!.name), missing: [] }, name: folder!.name, called: folder!.name, changed: 0, deeper, which: inside.apps,
+    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length} ${inside.of === 'android' ? 'Android apps' : 'apps'} are in ${folder!.name}`, message: 'Which one shall it be?' },
   };
   const first: Found = found ?? (inside ? { prepared: true, ...inside } : { file: files[0]!, missing: [] });
   // How big it may be depends on where it's read, so that's asked when it's sent.
   const { found: what, file, taken } = await openUp(first.file, { unpackedAsarSupported: true, maxBytes: Infinity, signal });
   // Programs for Linux and the Mac have no ending. The server wants one, and people don't.
   const isRenamed = file.name.startsWith(`${first.file.name}.`);
-  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name: isRenamed ? first.file.name : file.name, what, deeper };
+  const name = isRenamed ? first.file.name : file.name;
+  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name, called: folder?.name ?? name, changed: first.file.lastModified, what, deeper };
 }
 
-/** What the reader looks at in the folder an app is installed in: native add-ons, and the program that holds Electron, the biggest there is. */
-async function surroundings({ files }: Surroundings): Promise<Job['around']> {
-  const all = [...await files()].map(([path, file]) => ({ path, file }));
-  const engines = all.filter(({ path, file }) => file.size > 40_000_000 && (/^[^/]+$/u.test(path) || /\.framework\//u.test(path)) && !/\.(?:dll|pak|bin|dat|so)$/iu.test(path));
-  return { list: all.map(({ path, file }) => ({ path, bytes: file.size })), addons: all.filter(({ path }) => /\.node$/iu.test(path)), engine: engines.sort((a, b) => b.file.size - a.file.size)[0]?.file ?? null, info: all.find(({ path }) => path === 'Contents/Info.plist')?.file ?? null };
+/** What the reader looks at in the folder an app is installed in: native add-ons, and the programs that may hold Electron. In any other folder nothing says whose those are. */
+async function surroundings({ rest, isInstalled }: Surroundings): Promise<Job['around']> {
+  const { files, hushed, isCut } = await rest();
+  const all = [...files].map(([path, file]) => ({ path, file }));
+  return {
+    list: all.map(({ path, file }) => ({ path, bytes: file.size })), hushed, isCut,
+    addons: isInstalled ? all.filter(({ path }) => /\.node$/iu.test(path)) : [], engines: isInstalled ? enginesIn(files) : [], info: (isInstalled && files.get('Contents/Info.plist')) || null,
+  };
 }
 
 /** Its map, made here. */
-export async function mapOf({ app, name }: Picked, how: How): Promise<Opened> {
+export async function mapOf({ app, name, called, changed }: Picked, how: How): Promise<Opened> {
   const [beside, around] = await Promise.all([app.beside?.list(), app.around && surroundings(app.around)]);
-  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside } : {}), ...(around ? { around } : {}) }, how);
+  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), ...(around ? { around } : {}) }, how);
   await prepareFor(project);
-  const lost = app.missing.length;
-  return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
+  const [lost, unread] = [app.missing.length, app.unread?.length ?? 0];
+  const notes = [lost ? `It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : '', unread ? `${unread === 1 ? 'One file or folder in it' : `${unread.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so ${unread === 1 ? 'that one is' : 'those are'} missing here` : ''];
+  return { project, title: titleOf(project), app, hearsay: false, called, changed, note: ['Your browser read the app by itself, without uploading it', ...notes].filter(Boolean).join('. ') };
 }
 
 /** An app or a map, without a question on the way. Errors are written for whoever picked it. */
 export async function openOne(given: InHand, how: How): Promise<Opened> {
+  if (given.other) throw new ProjectFileError('Only one other version at a time can be held against this one. Drop one of the two.');
   const made = await openMap(given, how);
   if (made) return made;
-  const picked = await look(given, how.signal);
+  const picked = await look(given, how);
+  const { what, which } = picked;
+  if (which) throw new WhichOne(`${what.title}. ${what.message}`, which.map(({ label, take }) => ({ label, take: async () => ({ folder: null, files: [], found: await take() }) })));
   const stop = ({ title, message }: { title: string; message: string }) => new ProjectFileError(`${picked.name}: ${title}. ${message}`);
-  if (!canMap(picked)) throw stop(picked.what);
+  if (!canMap(picked)) throw stop(what);
   try { return await mapOf(picked, how); } catch (e) {
     const stuck = e instanceof ReadHereError ? whyNot(e.problem) : null;
     throw stuck ? stop(stuck) : e;
   }
 }
 
-/** The map of one file inside an app, such as a native add-on or a program that comes along. */
+/** The map of one file inside an app, such as a native add-on or a program that comes along. It goes by the name it was picked by: three programs of one maker can call themselves the same. */
 export async function openInside(app: Found, path: string, how: How): Promise<Opened> {
   const file = await fileInside(app, path, how.signal);
   const name = path.split('/').at(-1)!;
   if (!file) throw new ProjectFileError(`${name} isn’t in the file that was picked. The app keeps it next to that one: drop it on this site by itself.`);
-  return openOne({ folder: null, files: [], found: { file, missing: [], prepared: true } }, how);
+  // Its advice for a picked file is to look for the app next to it. Here that's the map that is open.
+  if ((await openUp(file, { maxBytes: Infinity, signal: how.signal })).found.id === 'electron-exe') throw new ProjectFileError(`${name} is Electron itself: a whole browser, the same in every app that’s made with it. The app’s own code is the map you have open.`);
+  return { ...await openOne({ folder: null, files: [], found: { file, missing: [], prepared: true } }, how), title: name, called: name };
 }
 
 /** Two apps, two maps, or one of each. Null when what was picked is something else. */
@@ -127,13 +165,14 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
   if (a.project.target.sha256 === b.project.target.sha256) return a.app ? a : b;
   // Another app altogether, or the same version made anew: a slip of the hand, and no update.
   if (wrong && (a.project.target.name !== b.project.target.name || compareVersions(a.project.target.version, b.project.target.version) === 0)) throw wrong;
-  const [now, before] = compareVersions(a.project.target.version, b.project.target.version) >= 0 ? [a, b] : [b, a];
-  return { ...now, other: { project: before.project, app: before.app?.file ?? null } };
+  // Two that say nothing of which came first are taken in the order they came in.
+  const [now, before] = inOrder(releaseOf(a), releaseOf(b)).order > 0 ? [a, b] : [b, a];
+  return { ...now, other: { project: before.project, app: before.app?.file ?? null, called: before.called, changed: before.changed } };
 }
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */
 export async function getReady(): Promise<void> {
-  await Promise.all([warmUp(), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
+  await Promise.all([warmUp(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
 }
 
 export { nameOf };

@@ -134,6 +134,11 @@ describe('a first look at an app', () => {
     assert.equal(ofKind(many, 'endpoint').length, 21);
   });
 
+  it('doesn’t take an address that only helps to take a path apart for a server', async () => {
+    const p = await look({ 'package.json': '{"main":"main.js"}', 'main.js': 'const query = (u) => new URL(u, "http://s.io").search.slice(1); const real = new URL(path, "https://notes.app").href;' });
+    assert.deepEqual(ofKind(p, 'endpoint').map((n) => n.value), ['https://notes.app']);
+  });
+
   it('keeps a bridge whose contents it can’t work out, and knows Node.js’s database from the package', async () => {
     const p = await look({ 'package.json': '{"main":"main.js"}', 'main.js': 'new (require("electron").BrowserWindow)({ webPreferences: { preload: __dirname + "/preload.js" } }); const { DatabaseSync } = require("node:sqlite"); new DatabaseSync("x");', 'preload.js': 'const { contextBridge } = require("electron"); contextBridge.exposeInMainWorld("client", make(window));', 'other.js': 'require("electron"); require("sqlite")' });
     assert.deepEqual(ofKind(p, 'bridge-api').map((b) => [b.apiKey, b.members]), [['client', []]]);

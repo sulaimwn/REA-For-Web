@@ -13,8 +13,8 @@ what it found, so the map can show them. It needs Node.js 24
 
 ```sh
 # from the repository root
-npm run analyze -w rea-studio -- path/to/app          # extracted Electron app directory
-npm run analyze -w rea-studio -- path/to/app.asar     # or an .asar archive
+npm run analyze -w rea-studio -- path/to/MyApp        # the folder an Electron app is installed in, or its unpacked code
+npm run analyze -w rea-studio -- path/to/app.asar     # or only its code, an .asar archive
 npm run analyze -w rea-studio -- path/to/Program.exe  # or a .NET program (.exe or .dll)
 npm run analyze -w rea-studio -- path/to/app.apk      # Android, with JADX configured
 npm run analyze -w rea-studio -- https://example.com # capture a website in fresh Chrome
@@ -31,6 +31,8 @@ programs also use Ghidra and require a Linux or macOS host. Android APKs need
 a full JDK 17+ (including the compiler, not a JRE) and the JADX headless MCP
 0.8.0 JAR at `REA_JADX_MCP_JAR`; website URLs need
 Chrome (optionally at `CHROME_PATH`). See the [target/provider notes](../../docs/targets.md).
+From the folder that an app is installed in, REA gets the app's own code. The map also lists everything else in
+there: its native modules, the other programs, and which release of Electron runs it.
 Then open [the site's /open page](https://reaforweb.com/open) (locally: `npm run dev`, then
 http://localhost:3000/open) and drop the file in. Your browser reads it; it
 isn't sent anywhere.
@@ -50,13 +52,26 @@ npm run compare -w rea-studio -- old.apk new.apk --fail-on permissions,features,
 
 This says what an update changed, the way the site's "What changed" does: permissions, libraries, addresses, messages,
 settings, classes and files. It uses this project's own reader and not REA, so it takes seconds and needs nothing
-else installed. Either side can be an app folder, an `.asar`, a program, an Android app or a saved `.studio.json`.
+else installed. Either side can be an app's folder, an `.asar`, a program, an Android app or a saved `.studio.json`.
+
+Give it the whole folder that an Electron app is installed in, if you can. Then the comparison covers its native
+modules, the other programs in there and the Electron release too. Of several releases side by side, as Discord and
+GitHub Desktop keep them, the newest is read; give the `app-…` folder itself to read another one.
 
 | Option | |
 |---|---|
-| `--lines` | Also print the changed lines of files whose text is in the app: original files in its source maps, and scripts that aren't packed |
+| `--lines` | Also print the changed lines: of the original files in its source maps, and of its scripts. A script that's packed into a few endless lines is laid out first, and names that only its build tools made up don't count as changes |
 | `--json <file>` | Write the whole comparison to a file |
-| `--fail-on <kinds>` | End with code 2 when the newer version has something new of these kinds, e.g. `permissions,servers`. Put it in the checks that run on every build, and no update brings along a tracker or a new permission unseen |
+| `--fail-on <kinds>` | End with code 2 when the newer version has something new of these kinds, e.g. `permissions,servers`. `--help` lists all of them |
+
+| It ends with | |
+|---|---|
+| 0 | Compared, and nothing new of the kinds that `--fail-on` watches for |
+| 1 | It didn't work: something wasn't found or couldn't be read, or the `--json` file couldn't be written. The message says what |
+| 2 | There's something new of a kind that's watched for |
+| 3 | Whether there is can't be told, because an app was too big to be read in full |
+
+Put `--fail-on` in the checks that run on every build, and no update brings along a tracker or a new permission unseen.
 
 ## What to know about `analyze`
 

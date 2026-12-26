@@ -56,7 +56,7 @@ const KEPT = 'keep';
 export const uploadKey = (id: string, kind: UploadKind = 'asar') => `uploads/${id}.${kind}`;
 /** Raise the adapter's number whenever the same file would come out differently, so nobody gets an older map of it. */
 export const resultKey = (hash: string, kind: UploadKind = 'asar') =>
-  `results/schema-0.1.0-rea-7.2.0-adapter-16/${kind}/${hash}.json.gz`;
+  `results/schema-0.1.0-rea-7.2.0-adapter-17/${kind}/${hash}.json.gz`;
 function safeKey(key: string) {
   if (
     // Published results remain readable; new 7.2 analyses use their own namespace.

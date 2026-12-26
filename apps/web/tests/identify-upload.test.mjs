@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { dropped, nameOf, pickedFolder } from '../lib/dropped.ts';
-import { fileInside, findInDroppedFolder, identifyUpload, isReadableHere, openUp, partsTogether } from '../lib/identify-upload.ts';
+import { fileInside, findInDroppedFolder, partsTogether } from '../lib/app-in-folder.ts';
+import { identifyUpload, isReadableHere, openUp } from '../lib/identify-upload.ts';
 import { readApp } from '../lib/read-app.ts';
 import { asar, dotnetStarter, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
@@ -156,9 +157,9 @@ describe('a dropped folder', () => {
 
   it('knows what else is in the folder that an app is installed in, and nothing about anybody’s other folders', async () => {
     const code = asar({ 'package.json': PACKAGE, 'main.js': 'one' });
-    const names = async (found) => [...(await found.around.files()).keys()].sort();
-    const installed = { 'Notes.exe': 'x', 'ffmpeg.dll': 'x', '.env': 'x', locales: { 'en.pak': 'x' }, modules: { voice: { 'voice.node': 'native' } }, resources: { 'app.asar': code, 'app.asar.unpacked': { 'a.node': 'x' }, 'icon.png': 'x' } };
-    const all = ['Notes.exe', 'ffmpeg.dll', 'locales/en.pak', 'modules/voice/voice.node', 'resources/icon.png'];
+    const names = async (found) => [...(await found.around.rest()).files.keys()].sort();
+    const installed = { 'Notes.exe': 'x', 'icudtl.dat': 'x', 'ffmpeg.dll': 'x', '.env': 'x', locales: { 'en.pak': 'x' }, modules: { voice: { 'voice.node': 'native' } }, resources: { 'app.asar': code, 'app.asar.unpacked': { 'a.node': 'x' }, 'icon.png': 'x' } };
+    const all = ['Notes.exe', 'ffmpeg.dll', 'icudtl.dat', 'locales/en.pak', 'modules/voice/voice.node', 'resources/icon.png'];
     for (const root of [folder('app-1.2.0', installed), folder('Notes', { 'app-1.1.0': { resources: { 'app.asar': code } }, 'app-1.2.0': installed })]) {
       const found = await findInDroppedFolder(root);
       assert.deepEqual(await names(found), all);
@@ -167,9 +168,11 @@ describe('a dropped folder', () => {
     }
     const mac = await findInDroppedFolder(folder('Notes.app', { Contents: { 'Info.plist': 'x', MacOS: { Notes: 'x' }, Resources: { 'app.asar': code } } }));
     assert.deepEqual(await names(mac), ['Contents/Info.plist', 'Contents/MacOS/Notes']);
-    // The same file in a folder of somebody's own: only programs count there.
-    const downloads = await findInDroppedFolder(folder('Downloads', { 'app.asar': code, 'taxes.pdf': 'x', 'tool.exe': 'x', letters: { 'to-anna.txt': 'x' } }));
-    assert.deepEqual(await names(downloads), ['tool.exe']);
+    // The same file in a folder of somebody's own: whatever lies next to it belongs to nobody known, and isn't even looked at.
+    for (const root of [folder('Downloads', { 'app.asar': code, 'taxes.pdf': 'x', 'tool.exe': 'x', letters: { 'to-anna.txt': 'x' } }), folder('Documents', { 'old laptop': { 'app.asar': code, 'bank.pdf': 'x', 'id_ed25519': 'x' } }), folder('home', { resources: { 'app.asar': code }, 'recovery codes.txt': 'x' })])
+      assert.equal((await findInDroppedFolder(root)).around, undefined, root.name);
+    // A copy of the resources folder alone is the app's, as the guide for Linux has it.
+    assert.deepEqual(await names(await findInDroppedFolder(folder('resources', { 'app.asar': code, 'app.asar.unpacked': { 'a.node': 'x' }, 'hook.node': 'x' }))), ['hook.node']);
     const program = await findInDroppedFolder(folder('Tool', { 'Tool.exe': sample('tiny-native/tiny-notes.exe'), 'helper.dll': 'x', 'diary.txt': 'x' }));
     assert.deepEqual([program.file.name, await names(program)], ['Tool.exe', ['Tool.exe', 'helper.dll']]);
   });
@@ -207,7 +210,9 @@ describe('a dropped folder', () => {
     const apk = sample('tiny-android/tiny-notes.apk');
     const one = await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'cat.png': 'x', 'setup.exe': 'x' }));
     assert.deepEqual([one.file.name, one.prepared], ['notes.apk', false]);
-    assert.deepEqual((await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'Maps.apks': apk, 'cat.png': 'x' }))).map((f) => f.name).sort(), ['Maps.apks', 'notes.apk']);
+    const several = await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'Maps.apks': apk, 'cat.png': 'x' }));
+    assert.deepEqual([several.of, several.apps.map((a) => a.label).sort()], ['android', ['Maps.apks', 'notes.apk']]);
+    assert.equal((await several.apps.find((a) => a.label === 'notes.apk').take()).file.size, apk.length);
   });
 
   it('puts the parts of one Android app together, the way they come off a phone', async () => {

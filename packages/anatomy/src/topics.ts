@@ -12,6 +12,11 @@ const wordsOf = (name: string): string[] => name.match(/[^:/._\-\s$]*[:/._\-\s$]
 /** `get-window-state` and `get-guid` have nothing in common but the verb. Before a dot or a colon it would be a name. */
 const VERB = /^(?:add|allow|are|ask|can|cancel|change|check|clear|close|copy|create|cut|delete|did|disable|do|emit|enable|execute|exit|fetch|find|focus|get|handle|has|hide|init|install|invoke|is|launch|list|load|log|make|maximize|minimize|move|new|notify|on|open|paste|pause|pick|play|post|quit|read|register|reload|remove|rename|request|reset|resize|resolve|restart|restore|resume|run|save|search|select|send|set|should|show|start|stop|submit|sync|test|toggle|trigger|uninstall|unregister|unsafe|update|upload|use|was|will|write)[-_\s]+$/iu;
 
+/** `_$_` between the parts of a name is how one maker of such names writes it: `web_$_Session_$_stop`. */
+export const readable = (name: string): string => name.replaceAll('_$_', ' › ');
+/** A topic's title without the marks at its end: `CLIPBOARD` for `CLIPBOARD_`. */
+export const bareTitle = (title: string): string => readable(title).replace(/[^\p{L}\p{N}]+$/u, '') || title;
+
 /** `start`: what nearly all names start with, which `title` leaves out. `rest`: names that are alone, or only start with a verb. */
 export function topicsOf<T>(items: readonly T[], nameOf: (item: T) => string, least = 3): { start: string; topics: Topic<T>[]; rest: T[] } {
   const all = items.map((item) => ({ item, words: wordsOf(nameOf(item)) }));

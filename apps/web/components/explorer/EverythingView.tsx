@@ -1,20 +1,22 @@
 import { isUnlikelyEndpoint, ownerWords, type Lane, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef } from 'react';
 import { findParts, indexParts, listable } from '../../lib/find';
 import { Name } from '../Name';
 import { useMore } from '../Say';
 import { Shape } from '../Shape';
+import { useKept } from '../useKept';
 
 const PAGE = 60;
 
 /** Every part REA found, searchable. Nothing is left out: packages and unlikely addresses are a tick away. */
-export function EverythingView({ ix, parts, lanes, picked, onPart }: { ix: ProjectIndex; parts: PartIndex; lanes: readonly Lane[]; picked: string | null; onPart: (id: string) => void }) {
+export function EverythingView({ ix, parts, lanes, picked, onPart }: { ix: ProjectIndex; parts: PartIndex; lanes: readonly Lane[]; picked: string | null; onPart: (id: string, keyboard?: boolean) => void }) {
   const all = useMemo(() => listable(parts), [parts]);
   const index = useMemo(() => indexParts(all, ix, lanes), [all, ix, lanes]);
-  const [query, setQuery] = useState('');
-  const [type, setType] = useState('');
-  const [others, setOthers] = useState(false);
-  const [shown, setShown] = useState(PAGE);
+  // Whoever looks at something in the list and comes back goes on where they were.
+  const [query, setQuery] = useKept(ix.project, 'list query', () => '');
+  const [type, setType] = useKept(ix.project, 'list type', () => '');
+  const [others, setOthers] = useKept(ix.project, 'list others', () => false);
+  const [shown, setShown] = useKept(ix.project, 'list shown', () => PAGE);
   const search = useDeferredValue(query);
   const rows = useRef<HTMLTableSectionElement>(null);
   const more = useMore();
@@ -37,7 +39,7 @@ export function EverythingView({ ix, parts, lanes, picked, onPart }: { ix: Proje
     <section className="everything" aria-label="Everything found">
       <div className="everything__bar">
         <input className="field" type="search" placeholder="Name, file or id" aria-label="Search everything" value={query} onChange={(e) => { setQuery(e.target.value); reset(); }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && list[0]) onPart(list[0].id); }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && list[0]) onPart(list[0].id, true); }} />
         <select className="field" aria-label="Kind" value={type} onChange={(e) => { setType(e.target.value); reset(); }}>
           <option value="">All kinds</option>
           {types.map(([t, n]) => <option key={t} value={t}>{t} ({n.toLocaleString('en-US')})</option>)}
@@ -56,7 +58,7 @@ export function EverythingView({ ix, parts, lanes, picked, onPart }: { ix: Proje
           <tbody ref={rows}>
             {list.slice(0, shown).map((p) => [p, picked !== null && p.nodes.some((n) => n.id === picked)] as const).map(([p, here]) => (
               <tr key={p.id} className={here ? 'is-picked' : undefined}>
-                <td><button type="button" className="table__name code" aria-current={here || undefined} onClick={() => onPart(p.id)}><Name>{p.name}</Name></button></td>
+                <td><button type="button" className="table__name code" aria-current={here || undefined} onClick={(e) => onPart(p.id, e.detail === 0)}><Name>{p.name}</Name></button></td>
                 <td><span className="table__type"><Shape family={p.family} />{p.type}{isUnlikelyEndpoint(p.nodes[0]!) && <span className="muted">, unlikely</span>}</span></td>
                 <td className="table__where code"><Name>{p.where ?? ''}</Name>{p.owner && <span className="table__owner"> {ownerWords(ix, p)}</span>}</td>
                 <td className="table__num num">{links(p)}</td>

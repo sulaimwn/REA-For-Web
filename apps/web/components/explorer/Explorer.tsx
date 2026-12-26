@@ -1,25 +1,30 @@
 'use client';
 
-import { buildAnatomy, buildAround, buildParts, codeIn, count, idCodec, indexProject, type Anatomy, type AppKind, type Card, type Lane, type Part, type Row } from '@rea-studio/anatomy';
+import { buildAround, count, idCodec, type Anatomy, type AppKind, type Card, type Lane, type Part, type Row } from '@rea-studio/anatomy';
+import type { Comparison } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { joinedTo } from '../../lib/leads';
+import { notHere } from '../../lib/not-here';
+import type { Version } from '../../lib/open-app';
+import { tell } from '../../lib/told';
 import { spots } from '../../lib/trace';
 import { MAX_CITES, searchFromView, START, type Side, type Tab, type View } from '../../lib/view';
 import { anchorSelector, Mat } from '../Mat';
 import { nameOf, type InHand } from '../../lib/dropped';
-import type { Found } from '../../lib/identify-upload';
+import type { Found } from '../../lib/app-in-folder';
 import { Announcer, useSay } from '../Say';
 import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
 import { tabId, Tabs } from '../Tabs';
 import { ThemeSwitch } from '../ThemeSwitch';
+import { useCopy } from '../useCopy';
 import { useDrop } from '../useDrop';
 import { useNarrow, useView } from '../useView';
 import { useWorkspace } from '../useWorkspace';
 import { AboutApp, AppIntro, Steps } from './AboutApp';
 import type { AskProps, Marks } from './AskPanel';
 import { CodeContext } from './Code';
-import { useAgainst, type Version } from './useAgainst';
+import { useAgainst } from './useAgainst';
 import { Finder, type Action } from './Finder';
 import { NoteEditor } from './NoteEditor';
 import { GroupDetails, PartDetails } from './PartDetails';
@@ -64,11 +69,12 @@ const LATER = {
   limits: () => import('./LimitsView').then((m) => ({ default: m.LimitsView }), () => ({ default: NotThere })),
   notes: () => import('./Notebook').then((m) => ({ default: m.Notebook }), () => ({ default: NotThere })),
 };
+const askPanel = () => import('./AskPanel');
 /** All of it at once, so that nobody waits for it later, and it's there without a connection. */
-export const loadRest = () => Promise.all(Object.values(LATER).map((load) => load()));
+export const loadRest = () => Promise.all([askPanel().then((m) => m.loadAnswers()), ...Object.values(LATER).map((load) => load())]);
 const [ChangesView, EverythingView, FilesView, LimitsView, Notebook] = [lazy(LATER.changes), lazy(LATER.parts), lazy(LATER.files), lazy(LATER.limits), lazy(LATER.notes)];
 /** A part of the page that's only fetched when it's needed. After a new release of the site it's gone from the server. */
-function NotThere() { return <p className="notice" role="alert">This part of the page didn’t load. The site may have been updated since you opened it: save what you need, then reload the page.</p>; }
+function NotThere() { return <p className="notice" role="alert">{notHere('shows this')}</p>; }
 /** An example with messages to follow, for apps that have none. */
 const WITH_PATHS = { title: 'Tiny Notes for Electron', href: '/explore/tiny-electron' };
 
@@ -92,8 +98,10 @@ export interface ExplorerProps {
   address: 'link' | 'private';
   /** The map came as a file, without the app. What it says of itself, nobody here can check. */
   hearsay?: boolean;
-  /** The app this map was made from, on the visitor's own disk. */
+  /** The app this map was made from, on the visitor's own disk, with what it's called there and when it was last changed. */
   app?: File | null;
+  called?: string | null;
+  changed?: number | null;
   /** Another version of the app, that came along with it. */
   other?: Version | null;
   /** An older version that lay in the same folder. */
@@ -102,8 +110,10 @@ export interface ExplorerProps {
   within?: HeadProps['within'];
   /** Opens the map of one file of the app. Null where the app isn't at hand. */
   onFile?: ((path: string) => void) | null;
-  /** Why a file has none. */
-  trouble?: string | null;
+  /** Makes room for another app, on a page where that can't be a link: it would throw this map away. */
+  onAnother?: (() => void) | null;
+  /** The other version of an app can be a folder. Not on a phone. */
+  canPickFolders?: boolean;
   /** An example's comparison with an earlier version: which one, the file that has it, and the one with the lines. */
   changes?: { since: string; file: string; lines: string } | null;
 }
@@ -116,11 +126,8 @@ export function Explorer(props: ExplorerProps) {
 const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
 const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
 
-function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, app = null, other = null, beside = null, changes = null, within = null, onFile = null, trouble = null }: ExplorerProps) {
-  const ix = useMemo(() => indexProject(project), [project]);
-  const parts = useMemo(() => buildParts(ix), [ix]);
-  const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
-  const code = useMemo(() => codeIn(project), [project]);
+function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, app = null, called = null, changed = null, other = null, beside = null, changes = null, within = null, onFile = null, onAnother = null, canPickFolders = false }: ExplorerProps) {
+  const { ix, parts, anatomy, code } = tell(project);
   const { view, visit } = useView(ix, address, project);
   const { side } = view;
   const narrow = useNarrow();
@@ -130,7 +137,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const say = useSay();
   const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
   const [everAsked, setEverAsked] = useState(false);
-  const { panel: askPanel, load: loadAsk } = useAskPanel();
+  const { panel: asking, load: loadAsk } = useAskPanel();
   const panel = useRef<HTMLDivElement>(null);
   const aside = useRef<HTMLElement>(null);
 
@@ -160,13 +167,23 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   /** An example has no other version than the one that may have come with it. */
   const canCompare = address === 'private' || changes !== null;
   const tab = view.tab === 'changes' && !canCompare ? 'map' : view.tab;
-  const versions = useAgainst(project, { app, first: other, ready: changes, wanted: tab === 'changes' });
+  const mine = useMemo(() => ({ app, called, changed }), [app, called, changed]);
+  const versions = useAgainst(project, { mine, first: other, ready: changes, wanted: tab === 'changes' });
   /** Another app dropped on an open map is held against it. */
   const compare = (name: string, find: () => Promise<InHand>) => { visit({ tab: 'changes', open: false }); versions.read(name, find); };
   const compareWith = (given: InHand) => { if (given.folder || given.found || given.files.length) compare(nameOf(given), async () => given); };
   const compareBeside = () => { if (beside) compare(`${title} ${beside.version}`, async () => ({ folder: null, files: [], found: await beside.take() })); };
-  const over = useDrop(address === 'private' ? (what) => { if (!covered) compareWith(what); } : null);
-  useEffect(() => { if (other) visit({ tab: 'changes' }, true); }, [other, visit]);
+  /** For a question about it. An example's comes with the page, and is only fetched once somebody wants to know. */
+  const known = versions.against.is === 'known' ? versions.against : null;
+  const changedIn = useCallback(async (): Promise<{ comparison: Comparison; open: 'before' | 'after' } | null> => {
+    if (known || !changes) return known;
+    const answer = await fetch(changes.file);
+    if (!answer.ok) throw new Error();
+    return { comparison: await answer.json() as Comparison, open: 'after' };
+  }, [known, changes]);
+  const since = known ? known.comparison[known.open === 'after' ? 'before' : 'after'].version : changes?.since ?? null;
+  const questions = useMemo(() => [...anatomy.questions.slice(0, 1), ...(since ? [`What changed ${known?.open === 'before' ? 'in' : 'since'} ${since}?`] : []), ...anatomy.questions.slice(1)], [anatomy.questions, since, known?.open]);
+  const over = useDrop(address === 'private' ? compareWith : null);
   const joined = useMemo(() => (picked && !around ? joinedTo(picked, lanes, anatomy.wires) : null), [picked, around, lanes, anatomy.wires]);
 
   // Focus. Pressing something can remove it or cover it, and then the keyboard has to be put somewhere that makes
@@ -187,7 +204,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     toTheBox.current = box === null;
     return box;
   };
-  useEffect(() => { if (askPanel && toTheBox.current) theBox()?.focus({ preventScroll: true }); }, [askPanel]);
+  useEffect(() => { if (asking && toTheBox.current) theBox()?.focus({ preventScroll: true }); }, [asking]);
   const cameFrom = useRef<HTMLElement | null>(null);
   const theMap = () => document.getElementById('view');
   const theOpened = () => panel.current?.querySelector('[data-focus]') ?? panel.current;
@@ -208,6 +225,20 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     visit({ open: false }, true);
     goBack();
   }, [visit, goBack]);
+  // The browser's own Back can close it too.
+  const wasCovered = useRef(covered);
+  useEffect(() => {
+    const now = document.activeElement;
+    if (wasCovered.current && !covered && (now === null || now === document.body || aside.current?.contains(now))) goBack();
+    wasCovered.current = covered;
+  }, [covered, goBack]);
+  /** What was picked on the map stays in sight: the panel opens on the other side. */
+  const [isLeft, setIsLeft] = useState(false);
+  useLayoutEffect(() => {
+    if (!covered) return;
+    const at = picked ? theMap()?.querySelector(anchorSelector(picked))?.getBoundingClientRect() : undefined;
+    setIsLeft(at !== undefined && at.left + at.width / 2 > window.innerWidth / 2);
+  }, [covered, picked]);
 
   /** What's marked was chosen somewhere else than on the map, so the map has to move to it. */
   const bring = useRef(true);
@@ -244,7 +275,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     const several = (at: string[]): Partial<View> => ({ tab: 'map', around: null, part: null, at: null, path: null, cites: at.slice(0, MAX_CITES) });
     return {
       open: (at) => { if (isOne(at)) openPart(at[0]!); else { bring.current = true; visit({ ...several(at), open: false }); say(`${count(new Set(at.map((id) => parts.partOf.get(id)?.id)).size, 'part')} marked on the map.`); showMap(); } },
-      href: (at) => (address === 'private' ? '#explorer-main' : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
+      href: (at) => (address === 'private' ? null : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ix, parts, openPart, visit, address, narrow, say]);
@@ -332,9 +363,21 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     if (address === 'private') document.querySelector<HTMLElement>('.bar__app h1')?.focus({ preventScroll: true });
   }, [address]);
 
+  // Reading another version can take a minute, and whoever waits for it may be anywhere on the page by then.
+  const { against } = versions;
+  const wasComing = useRef(false);
+  useEffect(() => {
+    const isDone = wasComing.current && against.is !== 'coming';
+    wasComing.current = against.is === 'coming';
+    // An example's comparison comes by itself with the page, and nobody waited for it.
+    if (!isDone || (against.is === 'known' && !against.told)) return;
+    if (against.is === 'known') { const [from, to] = [against.comparison.before, against.comparison.after].map((r) => r.version ?? r.name); say(`Compared: from ${from} to ${to}.${tab === 'changes' ? '' : ' It’s under What changed.'}`); }
+    if (tab === 'changes' && (document.activeElement === null || document.activeElement === document.body)) focusOn(() => theMap()?.querySelector('h2') ?? theMap());
+  }, [against, tab, say, focusOn]);
+
   useEffect(() => {
     const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_000));
-    const id = later(() => void loadRest());
+    const id = later(() => void loadRest().catch(() => { /* said when it's needed */ }));
     return () => (window.cancelIdleCallback ?? window.clearTimeout)(id);
   }, []);
   const copy = useCopy();
@@ -363,16 +406,16 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   };
   const version = /^\d+(?:\.\d+)*$/u.test(project.analysis.engine.version) ? ` ${project.analysis.engine.version}` : '';
   /** Some of it REA had no room for, or couldn't name, and this site read. */
-  const alsoOurs = useMemo(() => project.nodes.some((n) => n.origin.source === 'studio-heuristic' && n.origin.heuristic === 'code-reading'), [project]);
+  const alsoOurs = useMemo(() => project.nodes.some((n) => n.origin.source === 'studio-heuristic' && /^(?:code-reading|first-look)$/u.test(n.origin.heuristic)), [project]);
   const kept = workspace.records.bookmarks.length + workspace.records.answers.length;
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
   /** The first thing to do with an app whose earlier version is at hand. */
-  const since = beside && versions.against.is === 'nothing' ? { version: beside.version, words: 'The version before it was in the same folder.', go: compareBeside }
+  const earlier = beside && versions.against.is === 'nothing' ? { version: beside.version, words: 'The version before it was in the same folder.', go: compareBeside }
     : changes && tab !== 'changes' ? { version: changes.since, words: 'This example comes with an earlier version to compare with.', go: () => { visit({ tab: 'changes', open: false }); showMap(); } } : null;
-  const doMore = (since || more) && (
+  const doMore = (earlier || more) && (
     <>
-      {since && <div className="about__more"><p>{since.words}</p><button type="button" className="btn btn--small" onClick={since.go}>What changed since {since.version}?</button></div>}
+      {earlier && <div className="about__more"><p>{earlier.words}</p><button type="button" className="btn btn--small" onClick={earlier.go}>What changed since {earlier.version}?</button></div>}
       {more}
     </>
   );
@@ -382,7 +425,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   return (
     <RefContext.Provider value={refs}><CodeContext.Provider value={code}>
     <div className="explorer">
-      <a className="skip" href="#explorer-main">Skip to the map</a>
+      <button type="button" className="skip" onClick={() => { if (covered) visit({ open: false }, true); focusOn(theMap); }}>Skip to the map</button>
       <button type="button" className="skip" onClick={() => openSide('about')}>Skip to the details</button>
       <ExplorerHead title={title} within={within} version={ix.project.target.version} appKind={project.target.appKind} tools={<>
         <Finder ix={ix} parts={parts} lanes={anatomy.lanes} actions={tools} onPart={(id) => openPart(id, true)} />
@@ -392,7 +435,6 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
       {over && tab !== 'changes' && <div className="drop-here" aria-hidden="true"><p>Drop it to see what changed</p></div>}
       <div className="explorer__body">
         <main id="explorer-main" className="explorer__main" inert={covered}>
-          {trouble && <p className="notice notice--bad" role="alert">{trouble}</p>}
           <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onMore={() => openSide('about')} /></div>
           <Tabs name="Views" panel="view" at={tab} onGo={(to) => visit({ tab: to })}
             tabs={TABS.filter(([id]) => id !== 'changes' || canCompare).map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="Only part of this app could be read">partly read</span></> : label] as const)} />
@@ -421,10 +463,10 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
               {tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
               {tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} onFile={onFile} />}
               {tab === 'changes' && (
-                <ChangesView against={versions.against} over={over} beside={beside?.version ?? null} onOther={address === 'private' ? compareWith : null} onBeside={compareBeside}
-                  onSwap={versions.swap} onForget={versions.forget} onPart={openPart} isHere={(id) => ix.byId.has(id)} />
+                <ChangesView against={versions.against} over={over} beside={beside?.version ?? null} appKind={project.target.appKind} canPickFolders={canPickFolders} onOther={address === 'private' ? compareWith : null} onBeside={compareBeside}
+                  onWhich={({ label, take }) => versions.read(label, take)} onSwap={versions.swap} onForget={() => { versions.forget(); focusOn(theMap); }} onPart={openPart} isHere={(id) => ix.byId.has(id)} />
               )}
-              {tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} note={address === 'link' ? note : null} onPart={openPart} />}
+              {tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} canMapFiles={onFile !== null} note={address === 'link' ? note : null} onPart={openPart} />}
             </Suspense>
           </div>
           <p className="credits">
@@ -432,11 +474,11 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
             {source && <>To check this map, <a href={source}>read the app’s source code</a>. </>}
             {hearsay ? <>The file says that {ix.reader === 'REA' ? <><a href={REA_REPO_URL}>REA</a>{version}</> : 'this site'} read the app. This page can’t check that: open the app itself to be sure. Drawn by <a href={REPO_URL}>REA for Web</a>.</>
               : ix.reader === 'REA' ? <>Read by <a href={REA_REPO_URL}>REA</a>{version}{alsoOurs && ' and by this site'}, {project.target.appKind === 'web' ? 'which opened the page once in Chrome and read its scripts' : 'without running the app'}. Drawn by <a href={REPO_URL}>REA for Web</a>.</>
-              : <>Read and drawn by <a href={REPO_URL}>REA for Web</a> in a browser, without running the app. <a href={REA_REPO_URL}>REA</a>, the analyzer behind this site’s other maps, hasn’t seen it.</>} You can <a href="/upload">map an app of your own</a>.
+              : <>Read and drawn by <a href={REPO_URL}>REA for Web</a> in a browser, without running the app. <a href={REA_REPO_URL}>REA</a>, the analyzer behind this site’s other maps, hasn’t seen it.</>} {onAnother ? <button type="button" className="act" onClick={onAnother}>{hearsay ? 'Open another map or app' : 'Map another app'}</button> : <>You can <a href="/upload">map an app of your own</a>.</>}
           </p>
         </main>
 
-        <aside ref={aside} className={`panel${view.open ? ' is-open' : ''}`} aria-label="Details">
+        <aside ref={aside} className={`panel${view.open ? ' is-open' : ''}${isLeft ? ' panel--left' : ''}`} aria-label="Details">
           <div className="panel__tabs">
             <Tabs name="Details, questions and notes" panel="panel" at={side} onGo={turnTo}
               tabs={[['about', part ? 'Details' : 'About'], ['ask', 'Ask'], ['notes', kept ? <>Notes <span className="muted num">{kept}</span></> : 'Notes']]} />
@@ -454,9 +496,9 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
             ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} reader={ix.reader} more={doMore} />)}
             {everAsked && (
               <div hidden={side !== 'ask'}>
-                {!askPanel ? <p className="muted">One moment…</p> : askPanel === 'failed' ? (
-                  <div className="notice" role="alert"><p>The part of this page that answers questions didn’t load. The site may have been updated since you opened it.</p><button type="button" className="act" onClick={loadAsk}>Try again</button></div>
-                ) : <askPanel.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked}
+                {!asking ? <p className="muted">One moment…</p> : asking === 'failed' ? (
+                  <div className="notice" role="alert"><p>{notHere('answers questions')}</p><button type="button" className="act" onClick={loadAsk}>Try again</button></div>
+                ) : <asking.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked} ready={questions} changes={changedIn}
                   marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
               </div>
             )}
@@ -479,7 +521,7 @@ function useAskPanel() {
   const [panel, setPanel] = useState<{ View: ComponentType<AskProps> } | 'failed' | null>(null);
   const load = useCallback(() => {
     setPanel((p) => (p === 'failed' ? null : p));
-    import('./AskPanel').then(({ AskPanel }) => setPanel({ View: AskPanel }), () => setPanel('failed'));
+    askPanel().then(({ AskPanel }) => setPanel({ View: AskPanel }), () => setPanel('failed'));
   }, []);
   useEffect(() => {
     const t = setTimeout(load, 400);
@@ -500,18 +542,8 @@ export function Legend({ kind }: { kind: AppKind }) {
   );
 }
 
-function useCopy() {
-  const [done, setDone] = useState(false);
-  useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(false), 2500);
-    return () => clearTimeout(t);
-  }, [done]);
-  return { done, run: (text: string, then: () => void) => void navigator.clipboard?.writeText(text).then(() => { setDone(true); then(); }, () => undefined) };
-}
-
 /** The first look, drawn from data built ahead of time, while the full project loads. */
-export function Preview({ anatomy, title, what = null, version, children }: { anatomy: Pick<Anatomy, 'appKind' | 'lanes' | 'wires' | 'summary'>; title: string; what?: string | null; version: string | null; children?: ReactNode }) {
+export function Preview({ anatomy, title, what = null, version, canCompare = false, children }: { anatomy: Pick<Anatomy, 'appKind' | 'lanes' | 'wires' | 'summary'>; title: string; what?: string | null; version: string | null; /** It comes with an earlier version. */ canCompare?: boolean; children?: ReactNode }) {
   const told = { ...anatomy, checks: [], paths: [], questions: [] };
   return (
     <div className="explorer" aria-busy="true">
@@ -519,7 +551,7 @@ export function Preview({ anatomy, title, what = null, version, children }: { an
       <div className="explorer__body">
         <main className="explorer__main">
           <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={told} following={null} /></div>
-          <div className="tabs" aria-hidden="true">{TABS.map(([id, label]) => <span key={id} className="tabs__tab" aria-selected={id === 'map'}>{label}</span>)}</div>
+          <div className="tabs" aria-hidden="true">{TABS.filter(([id]) => id !== 'changes' || canCompare).map(([id, label]) => <span key={id} className="tabs__tab" aria-selected={id === 'map'}>{label}</span>)}</div>
           <div className="mapped"><Mat name={`Map of ${title}`} lanes={anatomy.lanes} wires={anatomy.wires} /></div>
           {children}
         </main>

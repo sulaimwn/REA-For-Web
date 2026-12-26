@@ -67,7 +67,7 @@ function read(bytes: Uint8Array): Image | null {
   const size = is64 ? 24 : 16;
   const symbol = (at: number) => (is64 ? { name: v.getUint32(at, true), info: v.getUint8(at + 4), section: v.getUint16(at + 6, true), value: word(at + 8), size: word(at + 16) }
     : { name: v.getUint32(at, true), info: v.getUint8(at + 12), section: v.getUint16(at + 14, true), value: word(at + 4), size: word(at + 8) });
-  const offers = new Set<number>();
+  const offers = new Map<string, number>();
   const isShared = type === 3 && !hasInterpreter();
   const take = (table: number, count: number, texts: number, isOffered = false) => {
     for (let i = 1; i < Math.min(count, MOST.symbols) && table + (i + 1) * size <= bytes.length; i++) {
@@ -78,7 +78,7 @@ function read(bytes: Uint8Array): Image | null {
       const name = cstring(bytes, texts + s.name, 2_048).replace(/@.*$/u, '');
       if (!name) continue;
       starts.add(at);
-      if (isOffered && isShared && s.info >> 4 !== 0) offers.add(at);
+      if (isOffered && isShared && s.info >> 4 !== 0) offers.set(name, at);
       const known = names.get(at);
       // Several names for one place: the one without marks is what people know it by.
       if (!known || /^[_.]/u.test(known)) names.set(at, name);

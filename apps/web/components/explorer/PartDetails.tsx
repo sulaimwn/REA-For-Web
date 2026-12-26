@@ -2,7 +2,7 @@ import { bridgeFunctions, isGuess, capital, count, isUnlikelyEndpoint, ownerWord
 import type { Evidence } from '@rea-studio/schema';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
-import { isProgram } from '../../lib/programs';
+import { isMappable } from '../../lib/programs';
 import type { Joined } from '../../lib/leads';
 import { spots } from '../../lib/trace';
 import { Name } from '../Name';
@@ -65,7 +65,7 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
   const wholeFile = part.nodes.some((n) => n.kind === 'file' || n.kind === 'module' || n.kind === 'bundle-chunk');
   /** Machine code, which has a map of its own. */
   const program = part.nodes.flatMap((n) => {
-    if (n.kind === 'native-addon' || n.kind === 'file') return isProgram(n.path) ? [n.path] : [];
+    if (n.kind === 'native-addon' || n.kind === 'file') return isMappable(n.path) ? [n.path] : [];
     // A file it borrows from, when that lies in the same folder. Windows doesn't care how its name is written.
     const library = n.kind === 'native-import' ? n.library.toLowerCase() : null;
     const file = library && ix.project.around?.find((f) => f.path.slice(f.path.lastIndexOf('/') + 1).toLowerCase() === library);
@@ -82,8 +82,8 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
       <h2 className="part__name code" tabIndex={-1} data-focus=""><Name>{topic ? `${part.name}.${topic.slice(0, -1)}` : own.length ? `${part.name}.${member}()` : part.name}</Name></h2>
       {part.where && <p className="part__where code"><Name>{part.where}</Name></p>}
       {(meaning || purpose) && <p className="part__meaning">{[meaning, purpose].filter(Boolean).join(' ')}</p>}
-      {guess?.source === 'studio-heuristic' && (guess.heuristic === 'code-reading'
-        ? <p className="part__meaning">{guess.basis} <span className="muted">This site read that in the app’s code. REA didn’t list it.</span></p>
+      {guess?.source === 'studio-heuristic' && (guess.heuristic === 'code-reading' || guess.heuristic === 'first-look'
+        ? <p className="part__meaning">{guess.basis} <span className="muted">This site read that in the app’s {guess.heuristic === 'first-look' ? 'files' : 'code'}. REA didn’t list it.</span></p>
         : <p className="notice small">This is this site’s own guess{ix.reader === 'REA' && ', not something REA reported'}. {guess.basis}</p>)}
       <div className="part__actions">
         {(into.length > 0 || out.length > 0) && (
@@ -141,10 +141,12 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
 /** Places on the map at the other end of a part's lines, by lane. */
 function Places({ title, joined, onPlace }: { title: string; joined: Joined[]; onPlace: (ids: string[], anchor: string) => void }) {
   const [all, setAll] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  const more = useMore();
   const total = joined.reduce((n, j) => n + j.places.length, 0);
   let left = all ? Infinity : 14;
   return (
-    <section className="panel__part">
+    <section className="panel__part" ref={box}>
       <h3>{title}</h3>
       {joined.map((j) => {
         const shown = j.places.slice(0, left);
@@ -166,7 +168,7 @@ function Places({ title, joined, onPlace }: { title: string; joined: Joined[]; o
           </div>
         );
       })}
-      {(all || total > 14) && <button type="button" className="act small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total.toLocaleString('en-US')}`}</button>}
+      {(all || total > 14) && <button type="button" className="act small" onClick={(e) => { if (!all) more(e, `${total - 14} more shown`, () => box.current?.querySelectorAll('.links__item')[14]); setAll(!all); }}>{all ? 'Show fewer' : `Show all ${total.toLocaleString('en-US')}`}</button>}
     </section>
   );
 }
@@ -175,11 +177,13 @@ function Places({ title, joined, onPlace }: { title: string; joined: Joined[]; o
 function Paths({ paths }: { paths: Anatomy['paths'] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(8);
+  const list = useRef<HTMLUListElement>(null);
+  const more = useMore();
   return (
     <section className="panel__part">
       <h3>{capital(count(paths.length, 'path'))} through it</h3>
-      <ul className="follow">{paths.slice(0, shown).map((p) => <FollowItem key={p.id} path={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}</ul>
-      {paths.length > shown && <button type="button" className="act small" onClick={() => setShown(shown + 20)}>Show {Math.min(20, paths.length - shown)} more</button>}
+      <ul className="follow" ref={list}>{paths.slice(0, shown).map((p) => <FollowItem key={p.id} path={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}</ul>
+      {paths.length > shown && <button type="button" className="act small" onClick={(e) => { more(e, `${Math.min(20, paths.length - shown)} more shown`, () => list.current?.children[shown]?.querySelector('button')); setShown(shown + 20); }}>Show {Math.min(20, paths.length - shown)} more</button>}
     </section>
   );
 }
@@ -257,6 +261,8 @@ function Links({ links, side, parts, onPart }: { links: PartLink[]; side: 'from'
 
 function LinkGroup({ words, group, side, parts, onPart }: { words: string; group: PartLink[]; side: 'from' | 'to'; parts: PartIndex; onPart: (id: string) => void }) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  const more = useMore();
   const others = group.map((link) => ({ link, other: parts.partOf.get(link[side])! }))
     .sort((a, b) => Number(isUnlikelyEndpoint(a.other.nodes[0]!)) - Number(isUnlikelyEndpoint(b.other.nodes[0]!)) || Number(a.other.owner !== null) - Number(b.other.owner !== null) || a.other.name.localeCompare(b.other.name));
   // Strings that only look like addresses stay out of the way until someone asks for them.
@@ -265,7 +271,7 @@ function LinkGroup({ words, group, side, parts, onPart }: { words: string; group
   return (
     <div className="links">
       <h4>{words[0]!.toUpperCase() + words.slice(1)}{group.length > SHOWN && <span className="muted"> {group.length.toLocaleString('en-US')}</span>}</h4>
-      <ul>
+      <ul ref={list}>
         {shown.map(({ link, other }) => {
           const at = link.edges.map((e) => whereOf(e.evidence)).find((w) => w !== null && /:\d+$/u.test(w));
           return (
@@ -281,7 +287,7 @@ function LinkGroup({ words, group, side, parts, onPart }: { words: string; group
         })}
       </ul>
       {(others.length > SHOWN || likely.length < others.length) && (
-        <button type="button" className="act small" onClick={() => setAll(!all)}>
+        <button type="button" className="act small" onClick={(e) => { if (!all) more(e, `${Math.min(300, others.length) - shown.length} more shown`, () => list.current?.children[shown.length]?.querySelector('button')); setAll(!all); }}>
           {all ? 'Show fewer' : likely.length === others.length ? `Show all ${others.length.toLocaleString('en-US')}` : `Show all ${others.length.toLocaleString('en-US')}, ${(others.length - likely.length).toLocaleString('en-US')} of them probably not addresses`}
         </button>
       )}
@@ -295,14 +301,16 @@ const CONFIDENCE: Record<Evidence['confidence'], string> = { exact: 'exact', hig
 
 function EvidenceList({ records }: { records: Evidence[] }) {
   const [shown, setShown] = useState(3);
+  const list = useRef<HTMLUListElement>(null);
+  const more = useMore();
   if (records.length === 0) return <p className="muted">There’s no record of where this was found.</p>;
   return (
     <>
-      <ul className="evidence">
+      <ul className="evidence" ref={list}>
         {records.slice(0, shown).map((e, i) => {
           const loc = e.location;
           return (
-            <li key={i} className="evidence__item">
+            <li key={i} className="evidence__item" tabIndex={-1}>
               <p>{STATE[e.state]}{loc && <> at <span className="code"><Name>{loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}` : loc.file}</Name></span></>}{loc?.kind === 'source-range' && loc.original && <>, written in <span className="code"><Name>{`${loc.original.file}:${loc.original.start.line}`}</Name></span></>}</p>
               <p className="muted small">{CONFIDENCE[e.confidence]}, {e.authority === 'studio-heuristic' ? 'worked out by this site' : e.extractor === 'first-look' ? 'found by this site' : <>from <span className="code">{e.extractor}</span></>}</p>
               {e.limitations.length > 0 && (
@@ -315,7 +323,7 @@ function EvidenceList({ records }: { records: Evidence[] }) {
           );
         })}
       </ul>
-      {shown < records.length && <button type="button" className="act small" onClick={() => setShown(shown + 20)}>Show {records.length - shown > 20 ? `20 more of ${(records.length - shown).toLocaleString('en-US')}` : `${records.length - shown} more`}</button>}
+      {shown < records.length && <button type="button" className="act small" onClick={(e) => { more(e, `${Math.min(20, records.length - shown)} more shown`, () => list.current?.children[shown]); setShown(shown + 20); }}>Show {records.length - shown > 20 ? `20 more of ${(records.length - shown).toLocaleString('en-US')}` : `${records.length - shown} more`}</button>}
     </>
   );
 }
