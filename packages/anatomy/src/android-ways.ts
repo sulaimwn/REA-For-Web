@@ -19,6 +19,8 @@ export interface Ways {
   classes: Map<string, Map<string, Certainty>>;
 }
 
+/** As far as the reader follows a part's code. Beyond that everything seems to lead to everything. */
+const FAR = 12;
 /** Few enough steps, and sure enough ones, to say what a part does rather than what it could get to. */
 export const isClose = (w: Pick<Way, 'through' | 'guesses'>): boolean => w.through.length <= 5 && w.guesses <= 1;
 
@@ -33,23 +35,27 @@ export function waysOut(ix: ProjectIndex, holder: (id: string) => string): Ways 
   for (const part of parts) {
     const from = new Map<string, StudioEdge | null>((functionsOf.get(part.id) ?? []).map((m) => [m.id, null]));
     const queue = [...from.keys()];
+    /** How many hops lead to each function, and how sure the least sure of them is. */
+    const met = new Map<string, { hops: number; sure: Certainty }>(queue.map((id) => [id, { hops: 0, sure: 'observed' }]));
     const found = new Set<string>();
     const seen = new Map<string, Certainty>();
     const started: StudioEdge[] = [];
     /** The hops that lead to a function, and that function's place among them. */
-    const back = (at: string) => { const hops: StudioEdge[] = []; for (let e = from.get(at); e; e = from.get(e.source)) hops.unshift(e); return hops; };
+    const back = (at: string) => { const hops: StudioEdge[] = []; for (let e = from.get(at); e; e = from.get(e.source)) hops.push(e); return hops.reverse(); };
     for (let i = 0; i < queue.length; i++) {
       const at = queue[i]!;
       const type = typeOf.get(at);
-      if (type && type !== part.id && !seen.has(type)) seen.set(type, weakest(back(at).map(certaintyOf)));
+      const here = met.get(at)!;
+      if (type && type !== part.id && !seen.has(type)) seen.set(type, here.sure);
       for (const e of ix.outgoing.get(at) ?? []) {
         const next = ix.byId.get(e.target);
         if (!next || e.relation === 'contains') continue;
         if (next.kind === 'managed-method') {
           // The code of another part is that part's story.
           const h = holder(next.id);
-          if (from.has(next.id) || (isPart.has(h) && h !== part.id)) continue;
+          if (from.has(next.id) || here.hops >= FAR || (isPart.has(h) && h !== part.id)) continue;
           from.set(next.id, e);
+          met.set(next.id, { hops: here.hops + 1, sure: weakest([here.sure, certaintyOf(e)]) });
           queue.push(next.id);
         } else if (!found.has(next.id) && next.id !== part.id) {
           found.add(next.id);

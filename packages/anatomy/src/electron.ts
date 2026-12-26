@@ -312,7 +312,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     if (key === null) continue;
     if (key === 'electron') {
       const name = e.details.importedName;
-      if (name && ELECTRON_REACH[name]) pushTo(features, name, e);
+      if (name && Object.hasOwn(ELECTRON_REACH, name)) pushTo(features, name, e);
       continue;
     }
     const known = imports.get(key) ?? { edges: [], ids: new Set<string>() };

@@ -286,6 +286,13 @@ for (const line of FEATURES.trim().split('\n')) {
 }
 const fields = FIELDS.trim().split('\n').flatMap((line) => { const [is, starts] = line.split(': ') as [string, string]; return starts.split(' ').map((s) => ({ is, start: s.slice(0, -1) })); });
 
+/**
+ * Classes that every phone has. An app that brings an empty one of its own by such a name, so that calls to it look like
+ * calls to its own code, still gets the phone's when it runs.
+ */
+const PHONES = new Set(['android.content.Context', 'android.content.ContextWrapper', 'android.content.Intent', 'android.content.ComponentName', 'android.content.BroadcastReceiver', 'android.content.ContentProvider', 'android.app.Activity', 'android.app.Service', 'android.app.Application', 'android.app.Fragment', 'android.database.sqlite.SQLiteOpenHelper', 'android.database.sqlite.SQLiteDatabase', 'android.preference.PreferenceManager', 'java.lang.Object', 'java.lang.Class', 'java.lang.System', 'java.lang.Thread', 'java.net.InetSocketAddress']);
+export const isPhonesOwn = (name: string): boolean => /^(?:android|java|javax|dalvik)\./u.test(name) && (PHONES.has(name) || byClass.has(name) || ASKS.has(name) || fields.some((f) => name.startsWith(f.start)));
+
 export const FEATURE_NAMES: ReadonlySet<string> = new Set([...[...byClass.values()].flatMap((m) => [...m.values()]), ...fields.map((f) => f.is), ...TEXTS.map(([is]) => is)]);
 export const FEATURE_FUNCTIONS: ReadonlyMap<string, ReadonlyMap<string, string>> = byClass;
 

@@ -23,7 +23,7 @@ export interface Spot { fn: number; at: number }
  * follow one part's code. A function that leads to more than `crossing` places is one that everything goes through, such
  * as the one that makes all of an app's objects: past it, every part would seem to do everything.
  */
-const MOST = { answers: 8, heirs: 256, labels: 3, crossing: 60, hops: 12, registers: 1_024 };
+const MOST = { answers: 8, heirs: 256, labels: 3, crossing: 60, hops: 12, registers: 1_024, /** Pieces of code gone through, two bytes each. The biggest app on hand has 20 million. */ units: 150_000_000, followed: 60_000_000 };
 
 export class DexApp {
   readonly types: string[] = [];
@@ -63,7 +63,11 @@ export class DexApp {
   private users: Map<number, number[]> | null = null;
   private readonly wasCalled: Uint8Array;
 
-  constructor(readonly dexes: readonly Dex[], isLibrary: (name: string) => boolean) {
+  /** Whether all of the code was gone through. An app can be made so that this would take forever. */
+  isWhole = true;
+
+  /** `isPhones`: a class that every phone has. The phone takes its own, even when an app brings one by that name. */
+  constructor(readonly dexes: readonly Dex[], isLibrary: (name: string) => boolean, isPhones: (name: string) => boolean = () => false) {
     const total = dexes.reduce((n, d) => n + d.methods, 0);
     [this.typeOf, this.nameOf, this.protoOf, this.codeOf, this.flagsOf] = [0, 0, 0, 0, 0].map(() => new Int32Array(total)) as [Int32Array, Int32Array, Int32Array, Int32Array, Int32Array];
     this.dexOf = new Uint8Array(total);
@@ -80,7 +84,7 @@ export class DexApp {
     this.wasCalled = new Uint8Array(this.functions);
     this.callsFrom = new Int32Array(this.functions + 1);
     this.usesFrom = new Int32Array(this.functions + 1);
-    for (const [d, dex] of dexes.entries()) { const map = this.maps[d]; if (map) this.takeClasses(d, dex, map, isLibrary); }
+    for (const [d, dex] of dexes.entries()) { const map = this.maps[d]; if (map) this.takeClasses(d, dex, map, isLibrary, isPhones); }
   }
 
   /** Each file numbers its classes, names and functions its own way. These turn its numbers into the shared ones. */
@@ -128,11 +132,11 @@ export class DexApp {
     }
   }
 
-  private takeClasses(d: number, dex: Dex, map: { types: Int32Array; functions: Int32Array }, isLibrary: (name: string) => boolean): void {
+  private takeClasses(d: number, dex: Dex, map: { types: Int32Array; functions: Int32Array }, isLibrary: (name: string) => boolean, isPhones: (name: string) => boolean): void {
     for (let row = 0; row < dex.classes; row++) {
       const type = map.types[dex.classType(row)] ?? 0;
       // Android takes the first of two classes with one name.
-      if (this.rowOf[type] !== -1) continue;
+      if (this.rowOf[type] !== -1 || isPhones(this.types[type]!)) continue;
       this.rowOf[type] = row;
       this.dexOfType[type] = d;
       if (!isLibrary(this.types[type]!)) this.isRead[type] = 1;
@@ -240,15 +244,18 @@ export class DexApp {
   }
 
   /**
-   * Goes through all the code once. `telling` says whether a function of somebody else's is worth a note, `onText` gets
-   * every text, and `watches` get the calls whose arguments they want to know.
+   * Goes through all the code once. `telling` says whether a function of somebody else's is worth a note, `toLibrary`
+   * whether a call into a library is, `onText` gets every text, and `watches` get the calls whose arguments they want to
+   * know. Code in classes named like a library's is only skimmed, for telling calls and web addresses: the name is all
+   * that says it's a library's.
    */
-  read({ telling, watches, onCall, onText, onField, onNumber }: {
-    telling: (outside: string, name: string) => boolean; watches: readonly Watch[];
+  read({ telling, toLibrary = () => false, watches, onCall, onText, onField, onNumber, onSkimmed }: {
+    telling: (outside: string, name: string) => boolean; toLibrary?: (outside: string) => boolean; watches: readonly Watch[];
+    onSkimmed?: (found: { callee: number; outside: string } | { address: string }, fn: number) => void;
     onCall: (callee: number, outside: string, at: Spot) => void; onText: (text: string, at: Spot) => void;
     onField: (type: string, name: string, at: Spot) => void; onNumber: (n: number, at: Spot) => void;
   }): void {
-    /** By function of somebody else's: 1 nothing, 2 telling, 4 watched. */
+    /** By function of somebody else's: 1 nothing, 2 telling, 4 watched, 8 a library's. */
     const interest = new Uint8Array(this.functions);
     const watched = new Map<number, { watch: Watch; outside: string }[]>();
     const byName = new Map<string, Watch[]>();
@@ -259,6 +266,7 @@ export class DexApp {
       if (outside !== null) {
         const name = this.name(f);
         if (telling(outside, name)) is |= 2;
+        if (toLibrary(outside)) is |= 8;
         const fits = (byName.get(name) ?? []).filter((w) => !w.takes || w.takes.test(`${outside}(${this.takes(f).join()})`));
         if (fits.length) { is |= 4; watched.set(f, fits.map((watch) => ({ watch, outside }))); }
       }
@@ -266,16 +274,32 @@ export class DexApp {
     };
     const called = new Int32Array(this.functions).fill(-1);
     const used = new Int32Array(this.types.length).fill(-1);
+    let [left, following] = [MOST.units, MOST.followed];
     for (let f = 0; f < this.functions; f++) {
       this.callsFrom[f] = this.calls.length;
       this.usesFrom[f] = this.uses.length;
       const code = this.codeOf[f]!;
-      if (code === 0 || !this.isRead[this.typeOf[f]!]) continue;
+      if (code === 0) continue;
+      const isOthers = !this.isRead[this.typeOf[f]!];
+      if (isOthers && !onSkimmed) continue;
       const d = this.dexOf[f]!;
       const [dex, map] = [this.dexes[d]!, this.maps[d]!];
       const { u16 } = dex;
       const start = (code + 16) >> 1;
       const end = Math.min(u16.length, start + (u16[start - 2]! + u16[start - 1]! * 65_536));
+      if ((left -= end - start) < 0) { this.isWhole = false; continue; }
+      if (isOthers) {
+        for (let i = start; i < end;) {
+          const word = u16[i]!, op = word & 0xff;
+          if (op >= 0x6e && op <= 0x78 && op !== 0x73) {
+            const callee = map.functions[u16[i + 1]!];
+            if (callee !== undefined && (interest[callee]! || judge(callee)) & 2) onSkimmed!({ callee, outside: this.outside(callee)! }, f);
+          } else if (op === 0x1a || op === 0x1b) { const row = op === 0x1a ? u16[i + 1]! : u16[i + 1]! + u16[i + 2]! * 65_536; if (dex.isAddress(row)) onSkimmed!({ address: dex.text(row) }, f); }
+          else if (op === 0 && word !== 0) { i += Math.max(1, tableLength(u16, i)); continue; }
+          i += LENGTH[op]!;
+        }
+        continue;
+      }
       let wants = false;
       for (let i = start; i < end;) {
         const word = u16[i]!, op = word & 0xff;
@@ -283,7 +307,7 @@ export class DexApp {
           const callee = map.functions[u16[i + 1]!];
           if (callee !== undefined) {
             const is = interest[callee]! || judge(callee);
-            if (is & 2) onCall(callee, this.outside(callee)!, { fn: f, at: i - start });
+            if (is & 10) onCall(callee, this.outside(callee)!, { fn: f, at: i - start });
             if (is & 4) wants = true;
             if (called[callee] !== f) { called[callee] = f; this.calls.push(callee * 2 + (op === 0x6e || op === 0x72 || op === 0x74 || op === 0x78 ? 1 : 0)); this.wasCalled[callee] = 1; }
           }
@@ -301,7 +325,9 @@ export class DexApp {
         else if (op === 0 && word !== 0) { i += Math.max(1, tableLength(u16, i)); continue; }
         i += LENGTH[op]!;
       }
-      if (wants) this.follow(f, dex, map, start, end, watched);
+      if (!wants) continue;
+      following -= (end - start) * Math.max(1, u16[start - 8]! >> 4);
+      if (following < 0) this.isWhole = false; else this.follow(f, dex, map, start, end, watched);
     }
     this.callsFrom[this.functions] = this.calls.length;
     this.usesFrom[this.functions] = this.uses.length;

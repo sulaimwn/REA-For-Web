@@ -2,7 +2,7 @@
 // manifest and the texts are written another way, as protocol buffers (aapt2's Resources.proto).
 import { VALUE, type Table, type Value, type Xml } from './resources.js';
 
-const MOST = { depth: 64, elements: 200_000, entries: 1_000_000 };
+const MOST = { depth: 64, elements: 200_000, entries: 1_000_000, text: 4_096 };
 const letters = new TextDecoder();
 
 /** One message: its fields by number, each a whole number or a stretch of bytes. */
@@ -21,7 +21,7 @@ function* fields(b: Uint8Array): Generator<{ field: number; number: number; byte
   }
 }
 const one = (b: Uint8Array | null, field: number) => { if (b) for (const f of fields(b)) if (f.field === field) return f; return null; };
-const textOf = (b: Uint8Array | null | undefined) => (b ? letters.decode(b) : '');
+const textOf = (b: Uint8Array | null | undefined) => (b ? letters.decode(b.subarray(0, MOST.text * 3)).slice(0, MOST.text) : '');
 
 /** An `Item`: a reference, a text, or a plain value such as a number or yes and no. */
 function item(b: Uint8Array | null): Value | null {

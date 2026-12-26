@@ -39,6 +39,9 @@ const LONG_OPERAND: Record<number, number> = { 0x06: 4, 0x07: 4, 0x09: 2, 0x0a: 
 /** Instructions that lead to another method, or load a text. */
 const CALLS: Record<number, string> = { 0x27: 'jmp', 0x28: 'call', 0x6f: 'callvirt', 0x73: 'newobj' };
 
+/** Past these, a name or a list of names is one that nobody reads to its end. The longest in real programs are far shorter. */
+const LONGEST = { name: 512, signature: 4_096 };
+
 export class Clr {
   private readonly view: DataView;
   private readonly tables = new Map<number, Table>();
@@ -130,7 +133,7 @@ export class Clr {
     if (heap && at < heap.size) {
       const from = heap.at + at;
       let end = from;
-      while (end < heap.at + heap.size && end - from < 2_048 && this.view.getUint8(end) !== 0) end++;
+      while (end < heap.at + heap.size && end - from < LONGEST.name && this.view.getUint8(end) !== 0) end++;
       text = new TextDecoder().decode(this.pe.bytes.subarray(from, end));
     }
     this.names.set(at, text);
@@ -209,6 +212,9 @@ export class Clr {
 
   /** What a method takes and gives back, the way C# writes it. */
   signature(at: number): { takes: string[]; gives: string; generic: number } {
+    // 255 things that are all of one class with an endless name: past a point, the rest is only "…".
+    let room = LONGEST.signature;
+    const cut = (written: string) => { if (written.length > room) return '…'; room -= written.length; return written; };
     const b = this.blob(at);
     let p = 1;
     const number = () => { const [value, next] = this.number(b, p); p = next; return value; };
@@ -221,7 +227,7 @@ export class Clr {
       switch (kind) {
         case 0x0f: return `${type(depth + 1)}*`;
         case 0x10: return `ref ${type(depth + 1)}`;
-        case 0x11: case 0x12: { const [of, next] = this.typeIn(b, p); p = next; return this.typeName(of) ?? '?'; }
+        case 0x11: case 0x12: { const [of, next] = this.typeIn(b, p); p = next; return cut(this.typeName(of) ?? '?'); }
         case 0x13: return `T${number() || ''}`;
         case 0x1e: return `M${number() || ''}`;
         case 0x14: { const of = type(depth + 1); const rank = number(); for (let n = number(); n > 0; n--) number(); for (let n = number(); n > 0; n--) number(); return `${of}[${','.repeat(Math.max(0, rank - 1))}]`; }
@@ -275,7 +281,7 @@ export class Clr {
     const b = this.blob(blobAt);
     if (b[0] !== 1 || b[1] !== 0 || b[2] === undefined || b[2] === 0xff) return null;
     const [length, from] = this.number(b, 2);
-    return new TextDecoder().decode(b.subarray(from, from + length));
+    return new TextDecoder().decode(b.subarray(from, from + Math.min(length, 4_096)));
   }
   resourceSize(offset: number): number | null {
     try { return this.resourcesAt === null ? null : this.view.getUint32(this.resourcesAt + offset, true); } catch { return null; }

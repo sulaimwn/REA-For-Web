@@ -14,7 +14,7 @@ export interface Table {
   settle(value: Value | undefined): Value | null;
 }
 
-const MOST = { depth: 64, elements: 200_000, texts: 2_000_000, entries: 65_536 };
+const MOST = { depth: 64, elements: 200_000, texts: 2_000_000, entries: 65_536, text: 4_096 };
 
 /** Android writes a picture letter such as 🌿 as two halves of three bytes each, which no other reader of UTF-8 takes. */
 function letters(bytes: Uint8Array): string {
@@ -50,13 +50,13 @@ class Texts {
     if (v.getUint32(at + 16, true) & 0x100) {
       const length = () => { const a = v.getUint8(p++); return a & 0x80 ? ((a & 0x7f) << 8) | v.getUint8(p++) : a; };
       length();
-      const bytes = length();
-      return letters(new Uint8Array(v.buffer, v.byteOffset + p, bytes));
+      const bytes = Math.min(length(), MOST.text * 3);
+      return letters(new Uint8Array(v.buffer, v.byteOffset + p, bytes)).slice(0, MOST.text);
     }
     let length = v.getUint16(p, true);
     p += 2;
     if (length & 0x8000) { length = ((length & 0x7fff) << 16) | v.getUint16(p, true); p += 2; }
-    return new TextDecoder('utf-16le').decode(new Uint8Array(v.buffer, v.byteOffset + p, length * 2));
+    return new TextDecoder('utf-16le').decode(new Uint8Array(v.buffer, v.byteOffset + p, Math.min(length, MOST.text) * 2));
   }
 }
 

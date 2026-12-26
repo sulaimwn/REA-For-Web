@@ -13,7 +13,7 @@ export { buildParts, partRank, type PartIndex } from './parts.js';
 export { buildAround, type Around } from './around.js';
 export { topicsOf, type Topic } from './topics.js';
 export { codeIn, codeText, type CodeLine, type FindCode, type Snippet, type SourceRange } from './code.js';
-export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName } from './words.js';
+export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName, wordFor } from './words.js';
 export { permissionMeaning, upTo } from './android-words.js';
 export { knownPurpose } from './known.js';
 export { ownerWords, purposeOf } from './plain.js';

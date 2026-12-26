@@ -1,6 +1,7 @@
 // Android's permission and intent names in plain words.
 import { nodesOf, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
+import { wordFor } from './words.js';
 
 /** `sensitive`: Android asks the user at run time, or sends them to settings, before the app gets it. */
 export interface PermissionMeaning {
@@ -46,7 +47,7 @@ const HEALTH = /^android\.permission\.health\.(READ|WRITE)_(\w+)$/u;
 /** Null for a permission this site doesn't know, such as another app's own. */
 const AFTER: Record<string, string> = { tap: 'After a tap', 'long press': 'After a long press', choice: 'When something is chosen', switch: 'When a switch is flipped', touch: 'When the screen is touched', later: 'Later' };
 /** Starts a sentence about code that waits: `After a tap`. Null for code that runs right away. */
-export const afterWords = (when: string | undefined): string | null => (when === undefined ? null : AFTER[when] ?? AFTER['later']!);
+export const afterWords = (when: string | undefined): string | null => (when === undefined ? null : wordFor(AFTER, when) ?? AFTER['later']!);
 
 /** Parts that other apps can start, besides the screen behind the icon: anyone's, and the ones that ask the caller for a permission first. */
 export function openParts(ix: ProjectIndex): { free: NodeOf<'android-component'>[]; guarded: NodeOf<'android-component'>[] } {
@@ -89,7 +90,7 @@ const EVENTS: Record<string, string> = {
   'android.service.wallpaper.WallpaperService': 'it’s used as live wallpaper', 'android.net.VpnService': 'it’s used as a VPN', 'android.media.browse.MediaBrowserService': 'a media app or car connects', 'android.service.autofill.AutofillService': 'a form needs filling in', 'android.app.action.DEVICE_ADMIN_ENABLED': 'it’s made a device admin',
 };
 /** What another app or the user does to reach a component. */
-export const actionMeaning = (action: string): string | null => ACTIONS[action] ?? /^to (.+?)(?: (?:with|to|from|in) it)?$/u.exec(table('android').ANDROID_ACTIONS[action] ?? '')?.[1] ?? null;
+export const actionMeaning = (action: string): string | null => wordFor(ACTIONS, action) ?? /^to (.+?)(?: (?:with|to|from|in) it)?$/u.exec(wordFor(table('android').ANDROID_ACTIONS, action) ?? '')?.[1] ?? null;
 /** What the system announces to reach a component. */
-export const eventMeaning = (action: string): string | null => EVENTS[action] ?? /^when (.+)$/u.exec(table('android').ANDROID_ACTIONS[action] ?? '')?.[1] ?? null;
+export const eventMeaning = (action: string): string | null => wordFor(EVENTS, action) ?? /^when (.+)$/u.exec(wordFor(table('android').ANDROID_ACTIONS, action) ?? '')?.[1] ?? null;
 export const shortAction = (action: string) => action.replace(/^android\.(intent\.action|service|net|provider|media|bluetooth)\./u, '').split('.').pop() ?? action;

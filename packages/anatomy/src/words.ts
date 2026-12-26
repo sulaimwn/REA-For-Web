@@ -24,6 +24,9 @@ export function say(strings: TemplateStringsArray, ...values: (Phrase | Sentence
 }
 
 /** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
+/** A word for something an app or a map file names. Looked up plainly, the name `constructor` would give one of JavaScript's own functions. */
+export const wordFor = <T>(words: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(words, name) ? words[name] : undefined);
+
 export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and' | 'or' = 'and'): Sentence {
   const shown = items.length > max + 1 ? items.slice(0, max) : items;
   const rest = items.length - shown.length;
@@ -58,7 +61,7 @@ export function typeName(n: StudioNode): string {
     case 'native-addon': return 'Native add-on';
     case 'endpoint': return n.endpointKind === 'route' ? 'Route' : 'Web address';
     case 'storage':
-      return ({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' } as Record<string, string>)[n.storageKind] ?? 'Saved data';
+      return wordFor<string>({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' }, n.storageKind) ?? 'Saved data';
     case 'worker': return 'Worker';
     case 'link-scheme': return 'App link';
     case 'package': return n.path === '' ? 'Library' : 'Package';

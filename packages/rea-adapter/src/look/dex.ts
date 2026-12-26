@@ -10,7 +10,8 @@ export type Fixed = { kind: 'number'; value: number } | { kind: 'text'; value: s
 export interface Mark { type: number; values: Map<string, Fixed> }
 
 export const FLAG = { public: 1, static: 8, bridge: 0x40, native: 0x100, interface: 0x200, abstract: 0x400, synthetic: 0x1000, constructor: 0x10000 } as const;
-const MOST = { members: 65_536, list: 65_536, depth: 6 };
+/** `text`: the longest name in real apps has 165 letters. Something longer is a text that nobody reads to its end. */
+const MOST = { members: 65_536, list: 65_536, depth: 6, text: 4_096 };
 
 export class Dex {
   readonly u8: Uint8Array;
@@ -65,12 +66,22 @@ export class Dex {
     while (u8[p]! & 0x80) p++;
     p++;
     let out = '';
-    for (let a = u8[p]; a !== undefined && a !== 0; a = u8[p]) {
+    for (let a = u8[p]; a !== undefined && a !== 0 && out.length < MOST.text; a = u8[p]) {
       if (a < 0x80) { out += String.fromCharCode(a); p++; }
       else if (a < 0xe0) { out += String.fromCharCode(((a & 0x1f) << 6) | (u8[p + 1]! & 0x3f)); p += 2; }
       else { out += String.fromCharCode(((a & 0xf) << 12) | ((u8[p + 1]! & 0x3f) << 6) | (u8[p + 2]! & 0x3f)); p += 3; }
     }
     return (this.known[i] = out);
+  }
+  /** Whether a text starts like a web address, without making a text of it. */
+  isAddress(i: number): boolean {
+    if (i >= this.texts) return false;
+    const { u8 } = this;
+    let p = this.view.getUint32(this.at.texts + i * 4, true);
+    while (u8[p]! & 0x80) p++;
+    p++;
+    const [a, b, c, d] = [u8[p], u8[p + 1], u8[p + 2], u8[p + 3]];
+    return (a === 0x68 && b === 0x74 && c === 0x74 && d === 0x70) || (a === 0x77 && b === 0x73 && (c === 0x3a || (c === 0x73 && d === 0x3a)));
   }
   /** `Lcom/example/Main;` */
   type(i: number): string { return i < this.types ? this.text(this.view.getUint32(this.at.types + i * 4, true)) : ''; }

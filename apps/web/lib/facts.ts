@@ -1,6 +1,6 @@
 // What REA recorded about a part, as label and value pairs in plain words.
 import type { Part, Reader } from '@rea-studio/anatomy';
-import { bridgeFunctions, capital, isNodeBuiltin, upTo } from '@rea-studio/anatomy';
+import { bridgeFunctions, capital, isNodeBuiltin, upTo, wordFor } from '@rea-studio/anatomy';
 import type { StudioNode } from '@rea-studio/schema';
 
 export type Fact = [label: string, value: string];
@@ -49,19 +49,19 @@ const some = (names: string[], most = 40) => (names.length > most + 5 ? `${names
 function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
   switch (n.kind) {
     case 'process':
-      return [['File', n.path], ['Written as', n.declaredPath === n.path ? null : n.declaredPath], ['Found because', FOUND_BY[n.mechanism] ?? n.mechanism.replace(/^call:/u, 'code calls ')]];
+      return [['File', n.path], ['Written as', n.declaredPath === n.path ? null : n.declaredPath], ['Found because', wordFor(FOUND_BY, n.mechanism) ?? n.mechanism.replace(/^call:/u, 'code calls ')]];
     case 'window':
       return [['Opened in', n.sourcePath], ['Preload script', n.preloadPath ?? 'none found'], ...n.webPreferences.filter((w) => w.name !== 'preload').map((w): Loose => [w.name, w.value === null ? w.expression ?? w.status : typeof w.value === 'boolean' ? setting(w.name, w.value) : String(w.value)])];
     case 'bridge-api':
       return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', some(bridgeFunctions(n).map((m) => `${m}()`)) || `functions ${reader} couldn’t read`], ['Not resolved', n.readMembers ? null : n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
     case 'ipc-channel':
-      return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', (u.variant && VARIANTS[u.variant]) ?? SENDS[u.operation] ?? u.operation])];
+      return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', (u.variant && wordFor(VARIANTS, u.variant)) ?? wordFor(SENDS, u.operation) ?? u.operation])];
     case 'ipc-handler':
       return [['Runs in', n.side === 'main' ? 'the main process' : 'the page or its preload script'], ['Answers', n.channel ?? `a name set while running (written as ${n.channelExpression ?? '?'})`], ['Registered with', n.variant === 'handle-once' ? 'handleOnce, so only the first sender gets a reply' : n.operation === 'handle' ? 'handle, so the sender gets a reply' : n.variant ?? n.operation], ['Handler', n.handlerKind === 'inline-function' ? 'written in place' : n.handlerKind === 'identifier' ? 'a named function' : n.handlerKind]];
     case 'native-addon':
       return [['File', n.path], ['Size', size(n.bytes)], ['The app asks it for', n.requestedMembers?.map((m) => `${m}()`).join(', ') || null]];
     case 'link-scheme':
-      return [['Links look like', n.scheme ? `${n.scheme}://…` : `a name set while running (written as ${n.schemeExpression ?? '?'})`], ['What the app does', n.roles?.map((r) => ROLES[r]).join('; ') || null]];
+      return [['Links look like', n.scheme ? `${n.scheme}://…` : `a name set while running (written as ${n.schemeExpression ?? '?'})`], ['What the app does', n.roles?.map((r) => wordFor(ROLES, r)).filter(Boolean).join('; ') || null]];
     case 'endpoint':
       return [['Written as', n.value], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the code' : n.mechanism.replace(/^call:/u, 'a call to ').replace(/^property:/u, 'a property called ')],
         ['This site’s guess', n.assessment ? `${n.assessment.verdict === 'plausible' ? 'Probably a real address.' : 'Probably not an address.'} ${n.assessment.basis}` : 'Not judged. It may not be a real address.']];

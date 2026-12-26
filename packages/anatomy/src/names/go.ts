@@ -22,7 +22,7 @@ const BY_PACKAGE: [RegExp, Purpose, telling?: RegExp][] = [
 export function classifyGo(pack: string, name: string): NamePurpose {
   if (/^(?:runtime(?:\/.+)?|internal\/.+|reflect|unsafe|type:.*|go:.*|unique|weak|iter)$/u.test(pack)) return { purpose: 'basics', weak: true, runtime: /^(?:runtime$|type:|go:|internal\/)/u.test(pack) };
   // A small letter first: a helper that the compiler reached into the library for.
-  if (pack === 'os') return { purpose: /^Process\./u.test(name) ? 'processes' : OS[name] ?? 'files', weak: OPEN_FILE.test(name) || name === 'Exit' || (/^[a-z]/u.test(name) && !Object.hasOwn(OS, name)), runtime: false };
+  if (pack === 'os') return { purpose: /^Process\./u.test(name) ? 'processes' : Object.hasOwn(OS, name) ? OS[name]! : 'files', weak: OPEN_FILE.test(name) || name === 'Exit' || (/^[a-z]/u.test(name) && !Object.hasOwn(OS, name)), runtime: false };
   const found = BY_PACKAGE.find(([p]) => p.test(pack));
   return found ? { purpose: found[1], weak: found[2] !== undefined && !found[2].test(name), runtime: false } : { purpose: 'basics', weak: true, runtime: false };
 }

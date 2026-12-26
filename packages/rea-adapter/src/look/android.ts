@@ -3,7 +3,7 @@
 import type { AndroidComponentNode, Evidence, ManagedTypeNode, StudioNode, StudioProject } from '@rea-studio/schema';
 import { manifestComponents, permissionLimits } from '../android-manifest.js';
 import { assessEndpoint } from '../heuristics.js';
-import { asksAList, featureOf, featureOfField, featureOfText, LOGGED_BY_LIBRARIES } from './android-features.js';
+import { asksAList, featureOf, featureOfField, featureOfText, isPhonesOwn, LOGGED_BY_LIBRARIES } from './android-features.js';
 import { isEverywhere, libraryOf } from './android-libraries.js';
 import { codeInside } from './android-inside.js';
 import { BundleResources, readBundleXml } from './bundle.js';
@@ -15,7 +15,7 @@ import { Zip, type Source } from './zip.js';
 
 const MB = 1024 * 1024;
 /** What a map can hold and still be read by a person, and what a browser can hold in memory. */
-const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000, callers: 40, listed: 4_000 };
+const MOST = { dex: 100, dexBytes: 400 * MB, functions: 6_000, ownFunctions: 5_000, types: 3_000, addresses: 600, libraries: 200, marked: 60_000, callers: 40, listed: 4_000, together: 60, parts: 60, partBytes: 1_024 * MB, libraryUses: 40, libraryAddresses: 20 };
 
 /** An address that somebody could go to: `https://images` is only the start of one. */
 const WEB = /^(?:https?|wss?):\/\/(?:[^\s/?#]*\w\.\w|localhost\b|\[)/iu;
@@ -55,9 +55,10 @@ const dotted = (name: string) => name.replaceAll('$', '.');
 
 /** Null when it isn't an Android app, or holds no code. */
 export async function lookAtAndroid(source: Source, app: LookedAt): Promise<StudioProject | null> {
-  const outer = await Zip.open(source);
+  const outer = await Zip.open(source).then((z) => z && inOnePiece(z));
   if (!outer) return null;
   // What developers send to Google Play keeps the same things in other places, and the manifest in another format.
+  const cameIn = outer.parts;
   const isBundle = outer.files.has('base/manifest/AndroidManifest.xml');
   const zip = isBundle ? outer.within((name) => /^base\/(?:manifest|dex|root)\/(.+)$/u.exec(name)?.[1] ?? /^base\/((?:assets|lib|res|resources\.pb).*)$/u.exec(name)?.[1] ?? null) : outer;
   const packed = await zip.read('AndroidManifest.xml', 16 * MB);
@@ -67,11 +68,16 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const files = [...zip.files.keys()];
   const dexes: Dex[] = [];
   let size = 0;
-  const lists = files.filter((n) => /^classes\d*\.dex$/u.test(n)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  const lists = files.filter((n) => /^(?:[^/]+\.apk\/)?classes\d*\.dex$/u.test(n)).sort((a, b) => a.length - b.length || a.localeCompare(b, 'en', { numeric: true }));
+  /** Where the ones that were read start. In a file made to be hard to read, a hundred names can stand for the same bytes. */
+  const taken = new Set<string>();
   for (const name of lists.slice(0, MOST.dex)) {
-    size += zip.files.get(name)!.size;
-    const bytes = size > MOST.dexBytes ? null : await zip.read(name, MOST.dexBytes);
-    if (bytes) dexes.push(...Dex.all(bytes));
+    const { at, source: from } = zip.files.get(name)!;
+    const place = `${from ? name.split('/')[0]! : ''}:${at}`;
+    if (taken.has(place)) continue;
+    taken.add(place);
+    const bytes = size > MOST.dexBytes ? null : await zip.read(name, MOST.dexBytes - size);
+    if (bytes) { size += bytes.length; dexes.push(...Dex.all(bytes)); }
   }
   if (!dexes.length) return null;
 
@@ -84,6 +90,13 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const full = (name: string) => (name.startsWith('.') ? `${id}${name}` : name.includes('.') ? name : `${id}.${name}`);
   const text = asText(manifest, table);
   const components = manifestComponents(text, id);
+  // A feature that came as a part of its own can bring screens and ask for things in a manifest of its own.
+  for (const name of files.filter((n) => /^[^/]+\.apk\/AndroidManifest\.xml$/u.test(n))) {
+    const more = await zip.read(name, 16 * MB).then((b) => b && readXml(b));
+    if (!more) continue;
+    for (const c of manifestComponents(asText(more, table), id)) if (!components.some((x) => x.className === c.className)) components.push(c);
+    elements.push(...[...everyElement(more)].filter((e) => e.name.startsWith('uses-permission')));
+  }
   const titles = new Map<string, string>();
   const label = said(application, 'label');
   for (const e of elements) {
@@ -94,7 +107,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   // --- whose the classes are
   const self = libraryOf(`${id}.X`);
   const library = (name: string) => { const l = libraryOf(name); return l === self ? null : l; };
-  const code = new DexApp(dexes, (name) => library(name) !== null);
+  const code = new DexApp(dexes, (name) => library(name) !== null, isPhonesOwn);
   const roots = new Set([`${id}.`]);
   const above = (name: string) => { const parts = name.split('.').slice(0, -1); return parts.length > 1 ? `${parts.slice(0, 3).join('.')}.` : null; };
   for (const c of components) if (library(c.className) === null && !isCut(c.className)) { const root = above(c.className); if (root) roots.add(root); }
@@ -138,6 +151,8 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     if (is === undefined) { is = code.isLibrary(className) ? libraryOf(className) : null; if (is !== null && (is === self || isEverywhere(is))) is = null; whose.set(className, is); }
     return is;
   };
+  /** What the code in classes named like each library's uses of the phone, and which addresses it names. */
+  const borrowed = new Map<string, { uses: Map<string, { is: string; owner: string; name: string; by: Set<string> }>; addresses: Set<string> }>();
   /** The parts whose class is in the app. A manifest may also name ones that a download brings later. */
   const parts = new Map(components.map((c) => [code.type(c.className), c] as const).filter(([type]) => type >= 0));
   const opened = (at: Spot, type: number) => { if (parts.has(type)) opens.push({ at, type }); };
@@ -175,7 +190,21 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     return known;
   };
   code.read({
-    telling: (outside, name) => featureOf(outside, name) !== null || asksAList(outside, name) || tellingLibrary(outside) !== null, watches,
+    telling: (outside, name) => featureOf(outside, name) !== null || asksAList(outside, name), toLibrary: (outside) => tellingLibrary(outside) !== null, watches,
+    onSkimmed: (what, fn) => {
+      const from = code.types[code.typeOf[fn]!]!;
+      const lib = library(from);
+      if (!lib) return;
+      const known = borrowed.get(lib) ?? { uses: new Map(), addresses: new Set() };
+      borrowed.set(lib, known);
+      if ('address' in what) { if (known.addresses.size < MOST.libraryAddresses && WEB.test(what.address)) known.addresses.add(what.address.trim()); return; }
+      const [name, is] = [code.name(what.callee), featureOf(what.outside, code.name(what.callee))];
+      // What a library calls in itself is only how it's made.
+      if (!is || libraryOf(what.outside) === lib) return;
+      const key = `${what.outside}.${name}`;
+      const use = known.uses.get(key);
+      if (use) { if (use.by.size < 8) use.by.add(from); } else if (known.uses.size < MOST.libraryUses) known.uses.set(key, { is, owner: what.outside, name, by: new Set([from]) });
+    },
     onCall: (callee, outside, at) => {
       const is = featureOf(outside, code.name(callee));
       if (is) feature(at, is, outside, code.name(callee));
@@ -454,6 +483,23 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     if (!inside.has(name) || !d.nodes.some((n) => n.id === `library:${name}`)) continue;
     for (const [f, at] of found) if (functions <= MOST.functions && (isShown(f) || near.from(f).length || start?.from(f).length)) d.link(functionNode(home(f)), 'calls', `library:${name}`, 'The function’s code calls it.', { mechanism: 'invoke', ...lead(f) }, evidenceAt(at));
   }
+  for (const [name, { uses, addresses }] of borrowed) {
+    const from = `library:${name}`;
+    if (!inside.has(name) || !d.nodes.some((n) => n.id === from)) continue;
+    const list = (all: Set<string>) => [...all].slice(0, 3).map((x) => dotted(x)).join(', ');
+    for (const [key, { is, owner, name: member, by }] of uses) {
+      const to = `use:${key}`;
+      if (!made.has(to)) { made.add(to); d.nodes.push({ ...seen, id: to, kind: 'external-member', label: `${dotted(owner)}.${member}`, declaringType: dotted(owner), name: member, parameterTypes: [], returnType: null, feature: is }); }
+      d.link(from, 'calls', to, `Code in classes named like this library’s calls it: ${list(by)}.`, { mechanism: 'invoke' });
+    }
+    for (const value of addresses) {
+      const assessment = assessEndpoint({ value, mechanism: 'string-literal' });
+      if (assessment.verdict === 'unlikely' || value.length > 500) continue;
+      const to = `address:${value}`;
+      if (!made.has(to)) { if (made.size > MOST.addresses * 6) break; made.add(to); d.nodes.push({ ...seen, id: to, kind: 'endpoint', label: value, endpointKind: 'network', value, mechanism: 'string-literal', assessment }); }
+      d.link(from, 'calls', to, 'Code in classes named like this library’s has this address in it.', { mechanism: 'string-literal' });
+    }
+  }
   const native = nativeFiles(files);
   for (const path of native) { d.nodes.push({ ...seen, id: `file:${path}`, kind: 'file', label: path.split('/').pop()!, path, fileKind: 'other', bytes: zip.files.get(path)!.size, parseStatus: null, analysisIssue: null }); d.link('app', 'contains', `file:${path}`, 'It’s in the app.'); }
   for (const { at, name } of libraries) {
@@ -486,19 +532,22 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const all = own.length;
   const cut = [...code.classes()].filter((t) => isCut(code.types[t]!)).length;
   const isCutApp = cut > all;
-  const truncated = left > 0 || functions > MOST.functions || !whole || dexes.length < lists.length;
+  const skimmed = [...inside.values()].reduce((x, y) => x + y, 0);
+  const truncated = left > 0 || functions > MOST.functions || !whole || dexes.length < taken.size || !code.isWhole;
   const coverage = truncated ? 'partial' : 'complete';
   const count = (kind: StudioNode['kind']) => d.nodes.filter((n) => n.kind === kind).length;
   const n = (x: number) => x.toLocaleString('en-US');
   const launched = components.find((c) => c.launcher)?.className;
   const project = d.project({
-    target: { name: id, version: said(manifest, 'versionName'), format: 'apk', appKind: 'android', about: label && label !== id && !label.startsWith('@') ? { productName: label.replace(/\s+/gu, ' ').trim().slice(0, 100) } : {} },
+    target: { name: id, version: said(manifest, 'versionName')?.slice(0, 60) ?? null, format: 'apk', appKind: 'android', about: label && label !== id && !label.startsWith('@') ? { productName: label.replace(/\s+/gu, ' ').trim().slice(0, 100) } : {} },
     limitations: [
       'REA had no part in this map. This site read the app’s manifest and its compiled code by itself.',
       ...(isCutApp ? [`Most of the app’s classes had their names cut to a letter or two when it was built: ${n(cut)} of them.`] : []),
       ...(whole ? [] : ['The app has too many functions to show them all. This map has the ones that reach outside or open another part, and the ways that lead to them.']),
       'A way through the code says that it can get there, not that it does. Calls that are worked out while the app runs, by name or by number, stay out of sight.',
-      'The code of well-known libraries inside wasn’t followed.',
+      ...(code.isWhole ? [] : ['Going through all of the app’s code would take too long, so some of it was left out.']),
+      ...(skimmed ? [`${n(skimmed)} classes are named like those of ${n(inside.size)} well-known libraries. Their code was only skimmed, for what it uses of the phone and which addresses it names. Anybody can give a class such a name.`] : []),
+      ...(cameIn.length > 1 ? [`The app came in ${n(cameIn.length)} parts, which were read as one: ${cameIn.slice(0, 12).join(', ')}${cameIn.length > 12 ? ' and more' : ''}.`] : []),
     ],
     truncated,
     findings: [
@@ -507,13 +556,52 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
       found('bridge-apis', count('bridge-api'), coverage, []),
       found('endpoints', count('endpoint'), coverage, ['Addresses written in the code or its texts']),
       found('storage', count('storage'), coverage, ['Names that the code opens them by']),
-      found('types', count('managed-type'), coverage, [`${n(all)} classes of the app’s own; components are listed as components`, ...(isCutApp ? [`${n(cut)} classes have cut names`] : [])]),
+      found('types', count('managed-type'), coverage, [`${n(all)} classes of the app’s own; components are listed as components`, ...(skimmed ? [`${n(skimmed)} more classes are named like those of ${[...inside.keys()].slice(0, 3).join(', ')}${inside.size > 3 ? ` and ${n(inside.size - 3)} other libraries` : ''}, and were only skimmed. Anybody can give a class such a name`] : []), ...(isCutApp ? [`${n(cut)} classes have cut names`] : [])]),
       found('methods', count('managed-method'), coverage, []),
     ],
   });
   const sources = own.filter((t) => !MADE.test(code.types[t]!)).map(sourceOf).filter((s) => s !== null);
   const by = madeOf(files, inside, kotlin || sources.filter((s) => s.endsWith('.kt')).length > sources.length / 3 ? 'Kotlin' : sources.length > 0 ? 'Java' : null);
-  return by ? { ...project, target: { ...project.target, madeWith: by } } : project;
+  return { ...project, ...(by ? { target: { ...project.target, madeWith: by } } : {}), contents: listed(outer) };
+}
+
+/**
+ * An app can come in several parts: one with its code, one with the machine code for a kind of phone, one for each
+ * feature that's added later. An .apks, .xapk or .apkm file holds them all, and they're read as the one app they make.
+ */
+async function inOnePiece(zip: Zip): Promise<Zip> {
+  if (zip.files.has('AndroidManifest.xml') || zip.files.has('base/manifest/AndroidManifest.xml')) return zip;
+  const all = [...zip.files.values()].filter((f) => /^(?:[^/]+\/)?[^/]+\.apk$/iu.test(f.name));
+  // Tools for testing add the same app again, whole, once for each kind of phone.
+  const split = all.some((f) => !/^standalones?\//iu.test(f.name)) ? all.filter((f) => !/^standalones?\//iu.test(f.name)) : all.slice(0, 1);
+  const isExtra = (name: string) => /(?:^|\/)(?:split_|config[._])|(?:^|\/)base-(?!master)/iu.test(name);
+  const main = split.find((f) => /(?:^|\/)base(?:-master)?\.apk$/iu.test(f.name)) ?? split.filter((f) => !isExtra(f.name)).sort((a, b) => b.size - a.size)[0];
+  const open = async (name: string) => { const inside = await zip.inner(name, MOST.partBytes); return inside && Zip.open(inside); };
+  const whole = main && await open(main.name);
+  if (!whole) return zip;
+  whole.parts.push(main.name.split('/').pop()!);
+  for (const f of split.filter((x) => x !== main).sort((a, b) => a.name.localeCompare(b.name)).slice(0, MOST.parts)) {
+    const more = await open(f.name);
+    const name = f.name.split('/').pop()!;
+    // Pictures for other screens and texts in other languages add nothing.
+    if (more && [...more.files.keys()].some((n) => /^(?:classes\d*\.dex|lib\/|assets\/)/u.test(n))) { whole.add(more, name); whole.parts.push(name); }
+  }
+  return whole;
+}
+
+/** Everything in the archive, for the list of files. Folders with very many are one entry. */
+function listed(zip: Zip): { path: string; bytes: number; files?: number }[] {
+  const folders = new Map<string, { path: string; bytes: number }[]>();
+  for (const f of zip.files.values()) {
+    if (f.name.endsWith('/')) continue;
+    const folder = f.name.slice(0, f.name.lastIndexOf('/') + 1);
+    const list = folders.get(folder);
+    const entry = { path: f.name.slice(0, 300), bytes: f.size };
+    if (list) list.push(entry); else folders.set(folder, [entry]);
+  }
+  const sum = (all: { bytes: number }[]) => all.reduce((n, f) => n + f.bytes, 0);
+  const out = [...folders].flatMap(([path, all]) => (path && all.length > MOST.together ? [{ path, bytes: sum(all), files: all.length }] : all));
+  return out.length <= MOST.listed ? out : [...folders].slice(0, MOST.listed).map(([path, all]) => ({ path, bytes: sum(all), files: all.length }));
 }
 
 /** Classes that nobody wrote: lists of the app's texts and pictures, and what Android's tools add. */

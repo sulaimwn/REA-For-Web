@@ -169,6 +169,8 @@ export interface PhoneUse {
   standing: 'can' | 'named' | 'refused';
   /** The functions of Android's that it's told by. */
   ids: string[];
+  /** The libraries whose code does it, when the app's own code doesn't. */
+  libraries: string[];
   /** The permissions that go with it, of those the app asks for. */
   permissions: string[];
   /** The parts of the app whose code gets there, the closest first. */

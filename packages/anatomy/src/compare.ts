@@ -5,7 +5,7 @@ import { eventMeaning, permissionMeaning } from './android-words.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, nodesOf, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes, PURPOSE } from './purposes.js';
 import { table } from './tables.js';
-import { isNodeBuiltin } from './words.js';
+import { isNodeBuiltin, wordFor } from './words.js';
 
 export interface Item {
   label: string;
@@ -70,7 +70,7 @@ const KINDS: Kind[] = [
   ['background', 'Background parts', function* (ix) { for (const c of nodesOf(ix, 'android-component')) if (c.componentType !== 'activity') yield [c.className, item(displayName(c), [c.id], { service: 'service', receiver: 'receiver', provider: 'data provider' }[c.componentType], true)]; }],
   ['messages', 'Messages between page and app', function* (ix) { for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(m.channel, [m.id], null, true)]; }],
   ['bridges', 'What pages may call', function* (ix) { for (const api of nodesOf(ix, 'bridge-api')) for (const f of bridgeFunctions(api)) yield [`${api.apiKey}.${f}`, item(`window.${api.apiKey ?? '?'}.${f}()`, [api.id], null, true)]; }],
-  ['stored', 'Stored data', function* (ix) { for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], ({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', registry: 'registry', file: 'file' } as Record<string, string>)[x.storageKind] ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }]; }],
+  ['stored', 'Stored data', function* (ix) { for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', registry: 'registry', file: 'file' }, x.storageKind) ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }]; }],
   ['borrowed', 'Borrowed functions', function* (ix) {
     const imports = nodesOf(ix, 'native-import');
     const purposes = ix.project.target.appKind === 'native' ? importPurposes(imports) : null;

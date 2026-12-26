@@ -45,7 +45,9 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
     d.link('assembly', 'contains', typeId(t), 'The class is in the program.');
   }
   const starts = clr.entry.table === T.MethodDef ? clr.entry.row : 0;
-  const codes = Array.from({ length: methods }, (_, i) => { try { return clr.code(i + 1); } catch { return null; } });
+  // Thousands of methods can share one long body in a file made to be hard to read, so what's kept is counted as it comes.
+  let kept = 0;
+  const codes = Array.from({ length: methods }, (_, i) => { if (kept > MOST.calls) return null; try { const code = clr.code(i + 1); kept += code ? code.calls.length + code.texts.length : 0; return code; } catch { return null; } });
   /** A method declared here and written elsewhere, in a file that isn't .NET. */
   const native = new Map<number, number>();
   for (let i = 1; i <= clr.rows(T.ImplMap); i++) { const of = clr.ref(T.ImplMap, i, 1); if (of.table === T.MethodDef) native.set(of.row, i); }
@@ -54,12 +56,13 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
     d.nodes.push({ ...seen, id: methodId(m), kind: 'managed-method', label: `${type}.${name}`, declaringType: type, name, ilSize: codes[m - 1]?.size ?? (native.has(m) ? 0 : null), pinvoke: native.has(m), entryPoint: m === starts });
     if (typeOf[m] && typeOf[m]! <= types) d.link(typeId(typeOf[m]!), 'contains', methodId(m), 'The method is in the class.');
   }
+  const imported = new Set<string>();
   for (const [m, i] of native) {
     if (m > methods) continue;
     const [flags, scope, name] = [clr.cell(T.ImplMap, i, 0), clr.text(T.ModuleRef, clr.cell(T.ImplMap, i, 3), 0), clr.text(T.ImplMap, i, 2) || clr.text(T.MethodDef, m, 3)];
     const library = /\.\w{2,5}$/u.test(scope) || !scope ? scope : `${scope}.dll`;
     const id = `native:${library}!${name}`;
-    if (!d.nodes.some((n) => n.id === id)) d.nodes.push({ ...seen, id, kind: 'native-import', label: `${library}!${name}`, library, entryPoint: name, managedName: clr.text(T.MethodDef, m, 3), callingConvention: CONVENTION[flags & 0x700] ?? null, charSet: LETTERS[flags & 6] ?? 'not-specified' });
+    if (!imported.has(id) && imported.add(id)) d.nodes.push({ ...seen, id, kind: 'native-import', label: `${library}!${name}`, library, entryPoint: name, managedName: clr.text(T.MethodDef, m, 3), callingConvention: CONVENTION[flags & 0x700] ?? null, charSet: LETTERS[flags & 6] ?? 'not-specified' });
     d.link(methodId(m), 'imports', id, 'The method is declared as a call into that file.');
   }
 
@@ -149,7 +152,7 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
   };
   d.nodes.unshift(program);
 
-  const truncated = clr.rows(T.TypeDef) > types || clr.rows(T.MethodDef) > methods || calls > MOST.calls;
+  const truncated = clr.rows(T.TypeDef) > types || clr.rows(T.MethodDef) > methods || calls > MOST.calls || kept > MOST.calls;
   const coverage = truncated ? 'partial' : 'complete';
   const all = <K extends StudioNode['kind']>(kind: K) => d.nodes.filter((n): n is Extract<StudioNode, { kind: K }> => n.kind === kind);
   const [made, imports, texts] = [all('managed-type').filter((t) => t.compilerGenerated).length, all('native-import'), all('storage').length];

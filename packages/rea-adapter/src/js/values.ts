@@ -31,6 +31,8 @@ const DEEP = 24;
 /** Wrappers around an import that hand back what they're given. */
 const HANDS_BACK = /^(?:__importDefault|__importStar|__toESM|__toCommonJS|__toModule|_interop(?:Require)?(?:Default|Namespace|Wildcard)\w*|promisify|bindActionCreators)$/u;
 const text = (s: string): Value => ({ t: 'text', text: s });
+/** Nothing with a name is longer. A text that doubles itself 25 times over would be more than JavaScript can hold. */
+const LONGEST = 10_000;
 /** `node:fs` and `fs` are one module. */
 const bare = (specifier: string) => specifier.replace(/^node:/u, '');
 
@@ -70,13 +72,14 @@ export class Values {
           const part = this.of(x, scope, file);
           if (part?.t !== 'text') return null;
           all += part.text + e['quasis'][i + 1].value.cooked;
+          if (all.length > LONGEST) return null;
         }
         return text(all);
       }
       case 'BinaryExpression': {
         if (e['operator'] !== '+') return null;
         const [a, b] = [this.of(e['left'], scope, file), this.of(e['right'], scope, file)];
-        return a?.t === 'text' && b?.t === 'text' ? text(a.text + b.text) : null;
+        return a?.t === 'text' && b?.t === 'text' && a.text.length + b.text.length <= LONGEST ? text(a.text + b.text) : null;
       }
       case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': return { t: 'function', node: e, file };
       case 'ClassDeclaration': case 'ClassExpression': return { t: 'class', node: e, file };

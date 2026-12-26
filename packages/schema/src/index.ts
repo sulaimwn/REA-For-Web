@@ -790,4 +790,9 @@ export interface StudioProject {
   edges: StudioEdge[];
   /** Code behind the evidence, sorted by place. Absent when the app's files weren't at hand, or aren't text. */
   excerpts?: CodeExcerpt[];
+  /**
+   * Android: everything in the app's archive, most of which is no part of the map. A folder with very many files is one
+   * entry that ends in a slash and says how many. Only in maps made without REA.
+   */
+  contents?: { path: string; bytes: number; files?: number }[];
 }
