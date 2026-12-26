@@ -20,40 +20,47 @@ function endOfText(code: string, i: number): number {
   for (i++; i < code.length; i++) if (code[i] === '\\') i++; else if (code[i] === quote) return i + 1; else if (code[i] === '\n') return i;
   return code.length;
 }
-function endOfTemplate(code: string, i: number): number {
+/** Nobody writes templates inside templates this deep, but a file may be made to. */
+const DEEP = 40;
+function endOfTemplate(code: string, i: number, depth: number): number {
   for (i++; i < code.length; i++) {
     if (code[i] === '\\') i++;
     else if (code[i] === '`') return i + 1;
-    else if (code[i] === '$' && code[i + 1] === '{') i = endOfHole(code, i + 2) - 1;
+    else if (code[i] === '$' && code[i + 1] === '{') i = endOfHole(code, i + 2, depth + 1) - 1;
   }
   return code.length;
 }
-/** The end of what's between `${` and `}`. */
-function endOfHole(code: string, i: number): number {
-  for (let depth = 1; i < code.length;) {
-    const c = code[i]!;
-    if (c === '`') i = endOfTemplate(code, i);
-    else if (c === '"' || c === "'") i = endOfText(code, i);
-    else { if (c === '{') depth++; else if (c === '}' && --depth === 0) return i + 1; i++; }
-  }
+/** The end of what's between `${` and `}`. That's code like any other, with texts and patterns that may hold brackets and quotes. */
+function endOfHole(code: string, i: number, depth: number): number {
+  if (depth > DEEP) return code.length;
+  let open = 1;
+  for (const t of tokens(code, i, depth)) if (t.kind === 'mark') { if (t.text === '{') open++; else if (t.text === '}' && --open === 0) return t.at + 1; }
   return code.length;
 }
 
-function* tokens(code: string, from: number): Generator<Token> {
+export function* tokens(code: string, from: number, depth = 0): Generator<Token> {
   let last: Token | null = null;
+  let before: Token | null = null;
+  // Whether each open round bracket belongs to an `if (…)`, which a pattern can follow. After a call's, a slash divides.
+  const asks: boolean[] = [];
+  let hasAsked = false;
   for (let i = from; i < code.length;) {
     const c = code[i]!;
     if (/\s/u.test(c)) { i++; continue; }
     const sticky = (pattern: RegExp) => { pattern.lastIndex = i; return pattern.exec(code)?.[0] ?? null; };
     let [kind, text]: [Kind, string | null] = ['mark', null];
     if (c === '"' || c === "'") [kind, text] = ['text', code.slice(i, endOfText(code, i))];
-    else if (c === '`') [kind, text] = ['text', code.slice(i, endOfTemplate(code, i))];
+    else if (c === '`') [kind, text] = ['text', code.slice(i, endOfTemplate(code, i, depth))];
     else if (c === '/' && (code[i + 1] === '*' || code[i + 1] === '/')) { const end = code.indexOf(code[i + 1] === '*' ? '*/' : '\n', i + 2); [kind, text] = ['comment', code.slice(i, end < 0 ? code.length : code[i + 1] === '*' ? end + 2 : end)]; }
-    else if (c === '/' && (!last || (last.kind === 'mark' ? !/^[)\]}]$|^(?:\+\+|--)$/u.test(last.text) : last.kind === 'word' && BEFORE_VALUE.test(last.text)))) { text = sticky(PATTERN); if (text) kind = 'text'; }
+    else if (c === '/' && (!last || (last.kind === 'mark' ? !/^[)\]}]$|^(?:\+\+|--)$/u.test(last.text) || (last.text === ')' && hasAsked) : last.kind === 'word' && BEFORE_VALUE.test(last.text)))) { text = sticky(PATTERN); if (text) kind = 'text'; }
     if (text === null) { text = sticky(WORD); if (text) kind = 'word'; }
     text ??= sticky(MARKS) ?? c;
     const token: Token = { kind, text, at: i };
-    if (kind !== 'comment') last = token;
+    if (kind !== 'comment') {
+      if (text === '(') asks.push(last?.kind === 'word' && /^(?:if|while|for|with)$/u.test(last.text) && before?.text !== '.' && before?.text !== '?.');
+      else if (text === ')') hasAsked = asks.pop() ?? false;
+      [before, last] = [last, token];
+    }
     yield token;
     i += text.length;
   }
@@ -92,8 +99,21 @@ interface Open {
   isList: boolean;
 }
 
+/** Names this short are what packers make up. The next build deals them out anew. */
+const MADE_UP = /^(?!(?:if|do|in|of|as|for|let|var|new|try|get|set|NaN)$)[A-Za-z_$][\w$]{0,2}$/u;
+/** Numbers that a tool gives every build anew: `8f3a74ef-799c-4c76-918a-4c1b5b114ed8`. */
+const MARKS_OF_A_BUILD = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|(?<![\da-z])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{16,}(?![\da-z])/giu;
+/** What a token is known by when two builds are held against each other: made-up names and the numbers of packed modules are all alike. */
+function keyOf(t: Token, last: Token | undefined, next: Token | undefined, holds: Holds, before: Token | undefined): string {
+  if (t.kind === 'text') return t.text.length < 16 ? t.text : t.text.replace(MARKS_OF_A_BUILD, '…');
+  if (t.kind !== 'word') return t.text;
+  const isKey = next?.text === ':' && holds === 'object';
+  if (/^\d{2,6}$/u.test(t.text) && (isKey || (last?.text === '(' && next?.text === ')' && before?.kind === 'word' && before.text.length < 3))) return '#';
+  return MADE_UP.test(t.text) && last?.text !== '.' && last?.text !== '?.' && !isKey ? '_' : t.text;
+}
+
 /** The tokens as lines. Each piece knows whether it's part of the place that was asked for. */
-function layout(all: readonly Token[], [from, to]: readonly [number, number]): { indent: number; pieces: { text: string; isHit: boolean }[] }[] {
+function layout(all: readonly Token[], [from, to]: readonly [number, number]): { indent: number; pieces: { text: string; isHit: boolean; key: string }[] }[] {
   // Where each bracket closes, how wide it is in one line, and how wide without what's in blocks on lines of their own.
   const holds = new Map<number, Holds>();
   const width = new Map<number, number>();
@@ -128,7 +148,7 @@ function layout(all: readonly Token[], [from, to]: readonly [number, number]): {
   const opened: Open[] = [{ holds: 'statements', isWide: true, indent: 0, asked: 0, extra: 0, isNew: true, isList: false }];
   const here = () => opened.at(-1)!;
   const line = () => lines.at(-1)!;
-  const put = (text: string, isHit: boolean) => { line().pieces.push({ text, isHit }); };
+  const put = (text: string, isHit: boolean, key = text) => { line().pieces.push({ text, isHit, key }); };
   const newLine = (indent = here().indent + here().extra) => { if (line().pieces.length) lines.push({ indent, pieces: [] }); else line().indent = indent; };
   all.forEach((t, i) => {
     const [last, next] = [all[i - 1], all[i + 1]];
@@ -147,7 +167,7 @@ function layout(all: readonly Token[], [from, to]: readonly [number, number]): {
     if (held === 'statements' && t.kind === 'word' && (t.text === 'case' || (t.text === 'default' && next?.text === ':'))) { here().extra = 0; newLine(); }
     if (here().isNew && t.kind !== 'comment') { here().isNew = false; here().isList = t.kind === 'word' && /^(?:let|const|var|return)$/u.test(t.text); }
     if (line().pieces.length && last && spaceBetween(last, t, all[i - 2], here())) put(' ', isHit && last.at + last.text.length > from && last.at < to);
-    put(t.text, isHit);
+    put(t.text, isHit, keyOf(t, last, next, held, all[i - 2]));
     if (t.kind === 'comment') { if (t.text.startsWith('//') || held === 'statements') newLine(); return; }
     if (!isMark) return;
     if (isOpen(t)) {
@@ -229,6 +249,16 @@ function endOf(all: readonly Token[], start: number, to: number): number {
 const INDENT = '  ';
 /** How far back a statement's beginning is looked for, and how much of it is laid out. A map can hold anything. */
 const MOST = { back: 400, on: 6_000 };
+
+/** A line of a whole file, and what it's known by in another build of the same code. */
+export interface Laid { text: string; key: string }
+export function unfoldAll(code: string): Laid[] {
+  return layout([...tokens(code, 0)], [0, 0]).flatMap(({ indent, pieces }) => {
+    // A comment, or a text between backticks, may have lines of its own.
+    const keys = pieces.map((p) => p.key).join('').split('\n');
+    return pieces.map((p) => p.text).join('').split('\n').map((text, i) => ({ text: i ? text.trimEnd() : INDENT.repeat(Math.min(indent, 20)) + text.trimEnd(), key: keys[i]!.trimEnd() }));
+  });
+}
 
 /**
  * The statement around a place, laid out. `isStart` and `isEnd`: the piece begins or ends where the file does. Null when
