@@ -26,12 +26,12 @@ export function createFreeChat(origin: string, fetcher: typeof fetch = fetch): F
       credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
       ...(signal ? { signal } : {}),
     });
-    const body = (await response.json().catch(() => ({}))) as { message?: string; response?: string; tool_calls?: [] };
+    const body = (await response.json().catch(() => ({}))) as { message?: string; response?: string; tool_calls?: []; cut?: boolean };
     if (!response.ok) {
       const message = body.message ?? `Free questions failed (${response.status}).`;
       if ([403, 429, 503].includes(response.status)) throw new FreeAskUnavailableError(message);
       throw new Error(message);
     }
-    return { response: body.response ?? '', tool_calls: body.tool_calls ?? [] };
+    return { response: body.response ?? '', tool_calls: body.tool_calls ?? [], cut: body.cut === true };
   };
 }

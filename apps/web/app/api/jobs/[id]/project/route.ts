@@ -4,7 +4,9 @@ import {
   uploadError,
   uploads,
 } from '../../../../../lib/uploads-server';
+import { preflight, shared } from '../../../../../lib/upload-sharing';
 export const runtime = 'nodejs';
+export { preflight as OPTIONS };
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -12,8 +14,8 @@ export async function GET(
   try {
     const { id } = await params,
       stream = await uploads().project(id, jobToken(request));
-    return uploadProjectResponse(stream);
+    return shared(request, uploadProjectResponse(stream));
   } catch (error) {
-    return uploadError(error);
+    return shared(request, uploadError(error));
   }
 }

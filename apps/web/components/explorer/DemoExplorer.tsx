@@ -1,5 +1,6 @@
 'use client';
 
+import { prepareAnatomy } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useState } from 'react';
 import type { DemoEntry } from '../../lib/demos';
@@ -14,16 +15,17 @@ export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' |
   useEffect(() => {
     const abort = new AbortController();
     setFailed(false);
-    fetch(`/projects/${demo.slug}.json`, { signal: abort.signal })
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json() as Promise<StudioProject>;
-      })
-      .then(setProject)
+    const load = async () => {
+      const r = await fetch(`/projects/${demo.slug}.json`, { signal: abort.signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.json() as StudioProject;
+    };
+    Promise.all([load(), prepareAnatomy(preview.appKind)])
+      .then(([loaded]) => setProject(loaded))
       .catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
-  }, [demo.slug, attempt]);
-  if (project) return <Explorer project={project} title={demo.title} note={demo.sample} shareable />;
+  }, [demo.slug, preview.appKind, attempt]);
+  if (project) return <Explorer project={project} title={demo.title} note={demo.sample} address="link" />;
   return (
     <Preview anatomy={preview} title={demo.title} version={preview.version}>
       {failed ? (

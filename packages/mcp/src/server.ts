@@ -4,7 +4,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { jsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/types.js';
-import { idCodec, type IdCodec } from '@rea-studio/anatomy';
+import { idCodec, prepareAnatomy, type IdCodec } from '@rea-studio/anatomy';
 import { ASK_TOOLS, coverageOf, indexApp, runLookup, type AppIndex } from '@rea-studio/ask/tools';
 import type { StudioProject } from '@rea-studio/schema';
 
@@ -97,6 +97,7 @@ export function createReaMcpServer(source: ProjectSource, info = { name: 'rea-fo
     if (!open) {
       const project = id ? await source.load(id) : null;
       if (!project) return text(JSON.stringify({ error: `No project "${id}". Call list_projects for the available ids.` }), true);
+      await prepareAnatomy(project.target.appKind);
       const title = (await source.list()).find((p) => p.id === id)?.name;
       const app = indexApp(project, title);
       open = { app, ids: idCodec(app.ix) };

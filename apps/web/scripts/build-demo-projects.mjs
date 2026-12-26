@@ -2,7 +2,7 @@
 // that lets its page draw the map before the project loads, and a manifest with a thumbnail and summary for each.
 // Output: apps/web/public/projects/ (gitignored; rebuilt before dev, build and typecheck).
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { buildAnatomy, plainText } from '@rea-studio/anatomy';
+import { buildAnatomy, plainText, prepareAnatomy } from '@rea-studio/anatomy';
 import { recoverDroppedRelationships, toStudioProject } from '@rea-studio/rea-adapter';
 import { thumbOf } from '../lib/preview.ts';
 
@@ -76,11 +76,13 @@ function previewLanes(lanes) {
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const index = DEMOS.map(({ slug, title, file, blurb, note, targetName, isolated = [] }) => {
+const index = [];
+for (const { slug, title, file, blurb, note, targetName, isolated = [] } of DEMOS) {
   const { raw, project: whole } = load(file, targetName ? { targetName } : {});
   const project = isolated.length ? recoverDroppedRelationships(whole, isolated.map((run) => ({ path: run.path, project: load(run.file).project }))).project : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
+  await prepareAnatomy(project.target.appKind);
   const anatomy = buildAnatomy(project);
   const lanes = previewLanes(anatomy.lanes);
   const drawn = new Set(lanes.flatMap((l) => l.cards.flatMap((c) => [c.id, ...c.rows.map((r) => r.id)])));
@@ -93,14 +95,14 @@ const index = DEMOS.map(({ slug, title, file, blurb, note, targetName, isolated 
   writeFileSync(new URL(`${slug}.preview.json`, out), JSON.stringify(preview));
 
   const trim = raw._fixture_trim?.graph;
-  return {
+  index.push({
     slug, title, blurb,
     name: project.target.name, version: project.target.version, appKind: project.target.appKind,
     nodes: project.nodes.length, edges: project.edges.length, coverage: project.analysis.coverage.status,
     sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items REA found` : null].filter(Boolean).join('. ') || null,
     summary: anatomy.summary.slice(0, 3).map(plainText).join(' '),
     thumb: thumbOf(lanes, wires),
-  };
-});
+  });
+}
 writeFileSync(new URL('index.json', out), JSON.stringify(index));
 console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);

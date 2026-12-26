@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-/** A line to copy: a command or an address. */
+/** A command or an address to copy. Long ones wrap or scroll; what's copied is always the whole of it. */
 export function CopyLine({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -10,9 +10,10 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
     const t = setTimeout(() => setDone(false), 2500);
     return () => clearTimeout(t);
   }, [done]);
+  const tall = text.includes('\n');
   return (
-    <div className="copy">
-      <code tabIndex={0}>{text}</code>
+    <div className={`copy${tall ? ' copy--tall' : ''}`}>
+      {tall ? <pre tabIndex={0}><code>{text}</code></pre> : <code tabIndex={0}>{text}</code>}
       <button type="button" className="btn btn--small" aria-label={`Copy ${label}`} onClick={() => void navigator.clipboard?.writeText(text).then(() => setDone(true), () => undefined)}>{done ? 'Copied' : 'Copy'}</button>
     </div>
   );

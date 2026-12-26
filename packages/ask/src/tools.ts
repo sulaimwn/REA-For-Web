@@ -7,7 +7,7 @@ import {
   type Anatomy, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
 } from '@rea-studio/anatomy';
 import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
-import { APP_WORDS, askBrief, type AboutApp } from './brief.js';
+import { APP_WORDS, askBrief, ShortIds, type AboutApp } from './brief.js';
 import { searchableText } from './graph.js';
 
 export { citedNodeIds } from './answer.js';
@@ -22,10 +22,34 @@ export interface AppIndex {
   about: AboutApp;
 }
 
+/** An app that's already indexed for the page, ready for questions. */
+export function askable(ix: ProjectIndex, parts: PartIndex, anatomy: Anatomy, title: string): AppIndex {
+  const { target, analysis: a } = ix.project;
+  const lost = a.filesWithAnalysisIssues;
+  const partly = a.coverage.status === 'complete' && !a.coverage.truncated ? null
+    : `The analysis is incomplete${lost ? `: for ${lost.toLocaleString('en-US')} files it couldn’t record what they’re joined to` : ''}. Missing facts don’t mean the app lacks something.`;
+  // An app's package name can be short and odd (`desktop`), so a model gets both names when they differ.
+  const named = title.toLowerCase() === target.name.toLowerCase() ? title : `${title} (called ${target.name} in its own files)`;
+  return { ix, parts, anatomy, about: { title: named, version: target.version, what: APP_WORDS[target.appKind], partly } };
+}
+
+/** Await `prepareAnatomy(project.target.appKind)` first. */
 export function indexApp(project: StudioProject, title = project.target.name): AppIndex {
   const ix = indexProject(project);
   const parts = buildParts(ix);
-  return { ix, parts, anatomy: buildAnatomy(project, ix, parts), about: { title, version: project.target.version, what: APP_WORDS[project.target.appKind] } };
+  return askable(ix, parts, buildAnatomy(project, ix, parts), title);
+}
+
+/** Short ids for one conversation, which also know the app's part names. */
+export function idsFor(app: AppIndex): ShortIds {
+  let byName: Map<string, string | null> | null = null;
+  return new ShortIds((id) => app.ix.byId.has(id), (name) => {
+    if (!byName) {
+      byName = new Map();
+      for (const p of app.parts.parts) byName.set(p.name, byName.has(p.name) ? null : p.id);
+    }
+    return byName.get(name) ?? null;
+  });
 }
 
 const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object' as const, properties, required, additionalProperties: false });

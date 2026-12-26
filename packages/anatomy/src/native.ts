@@ -7,7 +7,8 @@ import type { StudioNode } from '@rea-studio/schema';
 import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
 import { certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
-import { importPurpose, PURPOSE, PURPOSES, type Purpose } from './purposes.js';
+import { groupByPurpose, importPurposes, type NamePurpose, type PurposeGroup } from './purposes.js';
+import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
 import type { Built } from './electron.js';
 import { capital, count, list, ref, say } from './words.js';
@@ -25,6 +26,7 @@ export interface CallGraph {
   callees: Map<string, Fn[]>;
   callers: Map<string, Fn[]>;
   imports: Map<string, Import[]>;
+  purposeOf: Map<string, NamePurpose>;
 }
 
 export function callGraph(ix: ProjectIndex): CallGraph {
@@ -44,7 +46,7 @@ export function callGraph(ix: ProjectIndex): CallGraph {
       } else if (to?.kind === 'native-import') pushTo(imports, f.id, to);
     }
   }
-  return { functions, callees, callers, imports };
+  return { functions, callees, callers, imports, purposeOf: importPurposes(nodesOf(ix, 'native-import')) };
 }
 
 /** How many functions can be reached from one, itself included. */
@@ -87,7 +89,7 @@ export function findMain(ix: ProjectIndex, g: CallGraph): MainFunction | null {
     const before = [entry];
     for (let depth = 0; depth < 4; depth++) {
       const next = g.callees.get(at.id) ?? [];
-      const startup = (g.imports.get(at.id) ?? []).filter((i) => importPurpose(i) === 'startup').length;
+      const startup = (g.imports.get(at.id) ?? []).filter((i) => g.purposeOf.get(i.id)?.purpose === 'startup').length;
       if (startup >= 2 && next.length > 0) {
         const ranked = next.filter((f) => !isRuntimeFunction(f.name)).map((fn) => ({ fn, reach: reachOf(g, fn.id) })).sort((a, b) => b.reach - a.reach);
         const [first, second] = ranked;
@@ -111,13 +113,9 @@ export function findMain(ix: ProjectIndex, g: CallGraph): MainFunction | null {
 }
 
 /** The purposes of the system functions a function calls itself, most telling first. */
-export function directPurposes(g: CallGraph, id: string): { purpose: Purpose; imports: Import[] }[] {
-  const by = new Map<Purpose, Import[]>();
-  for (const i of g.imports.get(id) ?? []) pushTo(by, importPurpose(i), i);
-  return PURPOSES.filter((p) => by.has(p.id)).map((p) => ({ purpose: p.id, imports: by.get(p.id)! }));
-}
+export const directPurposes = (g: CallGraph, id: string): PurposeGroup<Import>[] => groupByPurpose(g.imports.get(id) ?? [], (i) => g.purposeOf.get(i.id));
 
-const titles = (list: { purpose: Purpose }[], max = 2) => list.slice(0, max).map((p) => PURPOSE.get(p.purpose)!.noun.replace(/^the /u, '')).join(', ');
+const titles = (list: PurposeGroup<Import>[], max = 2) => list.slice(0, max).map((p) => p.words.noun.replace(/^the /u, '')).join(', ');
 
 export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const b = new MapBuilder();
@@ -135,10 +133,10 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const big = own.length > LIST_ALL + 1;
   const describe = (f: Fn): string | null => {
     const uses = directPurposes(g, f.id);
-    const telling = uses.filter((u) => !PURPOSE.get(u.purpose)!.everyday);
+    const telling = uses.filter((u) => u.telling);
     if (telling.length) return titles(telling);
     const calls = g.callees.get(f.id)?.length ?? 0;
-    return uses.length ? titles(uses.filter((u) => u.purpose !== 'errors' || uses.length === 1), 2) || null : calls ? `calls ${calls}` : null;
+    return uses.length ? titles(uses.filter((u) => u.words.id !== 'errors' || uses.length === 1), 2) || null : calls ? `calls ${calls}` : null;
   };
   const addFunction = (card: Card, f: Fn) => b.row(card, { id: f.id, label: f.name, detail: describe(f), ids: [f.id], unresolved: isUnnamedFunction(f) });
 
@@ -176,7 +174,7 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
       const reach = new Map(direct.slice(0, 200).map((f) => [f.id, reachOf(g, f.id)]));
       add('from-main', 'Called from main', 'the ones that lead furthest', [...direct].sort((x, y) => (reach.get(y.id) ?? 0) - (reach.get(x.id) ?? 0)).slice(0, ROWS));
     }
-    const telling = others.filter((f) => directPurposes(g, f.id).some((p) => !PURPOSE.get(p.purpose)!.everyday));
+    const telling = others.filter((f) => directPurposes(g, f.id).some((p) => p.telling));
     add('reaching', 'Reach outside', 'use files, the network and so on', [...telling].sort((x, y) => directPurposes(g, y.id).length - directPurposes(g, x.id).length || calls(y) - calls(x)).slice(0, ROWS));
     add('busiest', 'Busiest', 'call the most other functions', [...others].sort((x, y) => calls(y) - calls(x)).slice(0, ROWS / 2));
     add('most-used', 'Most used', 'called from the most places', [...others].sort((x, y) => (g.callers.get(y.id)?.length ?? 0) - (g.callers.get(x.id)?.length ?? 0)).slice(0, ROWS / 2));
@@ -185,15 +183,20 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
     for (const f of rest) addFunction(card, f);
   }
 
-  const groups = new Map<Purpose, Import[]>();
-  for (const i of nodesOf(ix, 'native-import')) pushTo(groups, importPurpose(i), i);
+  const imports = nodesOf(ix, 'native-import');
+  const groups = groupByPurpose(imports, (i) => g.purposeOf.get(i.id));
   const usedBy = (i: Import) => new Set((ix.incoming.get(i.id) ?? []).map((e) => e.source)).size;
-  for (const p of PURPOSES) {
-    const found = groups.get(p.id);
-    if (!found) continue;
-    const card = b.card(borrowed, { id: `purpose:${p.id}`, title: p.title, note: count(found.length, 'function'), family: 'boundary', quiet: p.everyday });
-    for (const i of [...found].sort((x, y) => usedBy(y) - usedBy(x) || x.entryPoint.localeCompare(y.entryPoint))) b.row(card, { id: i.id, label: i.entryPoint, ids: [i.id] });
-  }
+  const cardOf = new Map<string, string>();
+  const group = (id: string, title: string, note: string, found: Import[], quiet: boolean) => {
+    const card = b.card(borrowed, { id, title, note, family: 'boundary', quiet });
+    for (const i of [...found].sort((x, y) => usedBy(y) - usedBy(x) || x.entryPoint.localeCompare(y.entryPoint))) {
+      cardOf.set(i.id, id);
+      b.row(card, { id: i.id, label: i.entryPoint, ids: [i.id] });
+    }
+  };
+  for (const { words, items, telling } of [...groups].sort((x, y) => Number(y.telling) - Number(x.telling))) group(`purpose:${words.id}`, words.title, count(items.length, 'function'), items, !telling);
+  const added = imports.filter((i) => g.purposeOf.get(i.id)?.runtime);
+  if (added.length) group('purpose:runtime', 'Support code', 'most programs have these', added, true);
 
   const stored = nodesOf(ix, 'storage');
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
@@ -217,7 +220,7 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
       if (!big || e.source === main?.fn.id) b.wire(b.at(e.source), lit.has(to.id) ? b.at(to.id) : null, 'call', certaintyOf(e));
     } else {
       // In a big program each function gets one line per purpose; the rows inside would be a tangle.
-      const card = to.kind === 'native-import' ? `purpose:${importPurpose(to)}` : null;
+      const card = to.kind === 'native-import' ? cardOf.get(to.id) : null;
       b.wire(b.at(e.source), big && card ? card : b.at(to.id), 'use', certaintyOf(e));
     }
   }
@@ -248,14 +251,14 @@ function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFu
   const out: Path[] = [];
   for (const f of g.callees.get(main.fn.id) ?? []) {
     if (!ownIds.has(f.id)) continue;
-    const touches = directPurposes(g, f.id).filter((p) => !PURPOSE.get(p.purpose)!.everyday);
+    const touches = directPurposes(g, f.id).filter((p) => p.telling);
     const named = (ix.outgoing.get(f.id) ?? []).map((e) => ({ e, n: ix.byId.get(e.target)! })).filter(({ n }) => n.kind === 'storage' || (n.kind === 'endpoint' && !isUnlikelyEndpoint(n)));
     if (!touches.length && !named.length) continue;
     const steps: PathStep[] = [
       { from: b.at(main.fn.id), at: b.at(f.id), ids: [main.fn.id, f.id], where: null, certainty: 'observed', text: say`${ref(main.fn.name, [main.fn.id])} calls ${ref(f.name, [f.id])}` },
-      ...touches.map(({ purpose, imports }): PathStep => ({
-        from: b.at(f.id), at: `purpose:${purpose}`, ids: imports.map((i) => i.id), where: null, certainty: 'observed',
-        text: say`${PURPOSE.get(purpose)!.title}: it calls ${list(imports.map((i) => ref(i.entryPoint, [i.id])), 3)}`,
+      ...touches.map(({ words, items }): PathStep => ({
+        from: b.at(f.id), at: `purpose:${words.id}`, ids: items.map((i) => i.id), where: null, certainty: 'observed',
+        text: say`${words.title}: it calls ${list(items.map((i) => ref(i.entryPoint, [i.id])), 3)}`,
       })),
       ...named.map(({ e, n }): PathStep => ({ from: b.at(f.id), at: b.at(n.id), ids: [n.id], where: null, certainty: certaintyOf(e), text: say`It mentions ${ref(n.kind === 'endpoint' ? n.value : (n as NodeOf<'storage'>).name ?? 'a name', [n.id])}` })),
     ];
@@ -264,7 +267,7 @@ function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFu
   return out.slice(0, 60);
 }
 
-function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: MainFunction | null, own: Fn[], runtime: Fn[], groups: Map<Purpose, Import[]>): Sentence[] {
+function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: MainFunction | null, own: Fn[], runtime: Fn[], groups: PurposeGroup<Import>[]): Sentence[] {
   const out: Sentence[] = [];
   const unnamed = own.filter(isUnnamedFunction).length;
   const total = g.functions.length;
@@ -280,21 +283,22 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
   const first = main ? (g.callees.get(main.fn.id) ?? []).filter((f) => own.includes(f) && !isUnnamedFunction(f)) : [];
   let told = 0;
   for (const f of first) {
-    const uses = directPurposes(g, f.id).filter((p) => !PURPOSE.get(p.purpose)!.everyday);
+    const uses = directPurposes(g, f.id).filter((p) => p.telling);
     const named = (ix.outgoing.get(f.id) ?? []).map((e) => ix.byId.get(e.target)!).filter((n): n is NodeOf<'storage'> | NodeOf<'endpoint'> => n.kind === 'storage' || (n.kind === 'endpoint' && !isUnlikelyEndpoint(n)));
     if ((!uses.length && !named.length) || told === 4) continue;
     told++;
-    const does: Phrase[] = uses.map((u) => PURPOSE.get(u.purpose)!.does);
+    const does: Phrase[] = uses.map((u) => u.words.does);
     const mentions = named.length ? say`${does.length ? ' and ' : ' '}mentions ${list(named.map((n) => ref(n.kind === 'endpoint' ? n.value : n.name ?? 'a name', [n.id])), 2)}` : [];
     const doing = named.length ? does.flatMap((d, i) => (i ? [', ', d] : [d])) : list(does, 3);
     out.push(say`${ref(f.name, [f.id])}${does.length ? ' ' : ''}${doing}${mentions}.`);
   }
   const borrowed = nodesOf(ix, 'native-import');
   if (borrowed.length) {
-    const telling = PURPOSES.filter((p) => !p.everyday && groups.has(p.id));
-    const largest = PURPOSES.filter((p) => ['math', 'text', 'threads', 'time'].includes(p.id) && groups.has(p.id)).sort((x, y) => groups.get(y.id)!.length - groups.get(x.id)!.length)[0];
-    const group = (p: (typeof PURPOSES)[number]) => ref(p.noun, groups.get(p.id)!.map((i) => i.id), false);
-    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)} from the system${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && groups.get(largest.id)!.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${groups.get(largest.id)!.length}.` : ''}`);
+    const telling = groups.filter((p) => p.telling);
+    const largest = groups.filter((p) => ['math', 'text', 'threads', 'time'].includes(p.words.id)).sort((x, y) => y.items.length - x.items.length)[0];
+    const group = (p: PurposeGroup<Import>) => ref(p.words.noun, p.items.map((i) => i.id), false);
+    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)} from the system${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}`);
+    if (table('native').importCaveats(borrowed.map((i) => ({ library: i.library, name: i.entryPoint }))).goRuntime) out.push(['It looks like a Go program. Those find most of the system functions they need while running, so little of it shows here.']);
   }
   if (!told) {
     const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));

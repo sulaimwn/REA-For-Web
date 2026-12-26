@@ -285,13 +285,14 @@ async function main() {
       // Websites: the page loads in Chrome like a normal visit; REA captures and statically analyzes its scripts.
       const chrome = findChrome();
       if (!chrome) throw new CliError('Website analysis needs Google Chrome or Chromium. Install it, or set CHROME_PATH.');
-      const browser = await openPage(chrome, opts.target);
+      const browser = await openPage(chrome, opts.target).catch((error: Error) => { throw new CliError(error.message); });
       try {
         const raw = join(work, 'web-bundle.json');
         await runRea(rea.script, ['analyze-web-bundle', browser.endpoint, browser.targetId, '--observation-ms', '3000'], raw);
         ({ project } = await adaptReaFile(raw, adapterOptions));
       } finally {
-        await browser.close();
+        // A cleanup problem must not discard a finished analysis or hide why one failed.
+        await browser.close().catch((error: Error) => process.stderr.write(`Chrome cleanup failed: ${error.message}\n`));
       }
     } else if (opts.kind === 'managed') {
       // .NET: three read-only metadata inspections, then REA's projection of them into a graph.

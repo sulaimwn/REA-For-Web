@@ -33,6 +33,8 @@ export interface Seed {
   /** For the `search_nodes` call shown to the model. */
   query: string;
   text: string;
+  /** Whether any part's name matched. */
+  found: boolean;
 }
 
 /** Null when the question has no word worth searching; the overview answers those. */
@@ -72,5 +74,5 @@ export function seedLookups(parts: PartIndex, ids: Pick<IdCodec, 'short'>, quest
     if (text.length + row.length > max) break;
     text += row;
   }
-  return { query: asked.slice(0, 4).join(' '), text: found.length ? text : 'No part has a name that matches the question. That doesn’t prove the app lacks it.' };
+  return { query: asked.slice(0, 4).join(' '), found: found.length > 0, text: found.length ? text : 'No part has a name that matches the question. That doesn’t prove the app lacks it.' };
 }

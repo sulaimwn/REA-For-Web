@@ -7,6 +7,7 @@ import {
   UPLOAD_BUSY_MESSAGE,
   verifyChallenge,
 } from '@rea-studio/pipeline/server';
+import { mayUpload } from './upload-sharing';
 export { PipelineError };
 let control: UploadControl | undefined;
 export function uploads() {
@@ -16,8 +17,7 @@ export function publicUploadSiteKey() {
   return process.env.PIPELINE_PUBLIC_UPLOADS === '1' ? configFromEnv().publicChallenge?.siteKey : undefined;
 }
 export function authorizeOrigin(request: Request) {
-  const config = uploads().config;
-  if (request.headers.get('Origin') !== config.origin)
+  if (!mayUpload(request.headers.get('Origin')))
     throw new PipelineError(403, 'Upload request origin is not allowed.');
 }
 function ownerKey(request: Request) {

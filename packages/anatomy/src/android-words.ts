@@ -1,7 +1,13 @@
 // Android's permission and intent names in plain words.
+import { table } from './tables.js';
 
 /** `sensitive`: Android asks the user at run time, or sends them to settings, before the app gets it. */
-export interface PermissionMeaning { label: string; sensitive: boolean }
+export interface PermissionMeaning {
+  label: string;
+  sensitive: boolean;
+  /** Only the phone's maker gets it. An ordinary app that lists it gets nothing. */
+  reserved?: boolean;
+}
 
 const P = (label: string, sensitive = false): PermissionMeaning => ({ label, sensitive });
 const PERMISSIONS: Record<string, PermissionMeaning> = {
@@ -36,9 +42,11 @@ const OTHERS: [RegExp, PermissionMeaning][] = [
 
 export function permissionMeaning(name: string): PermissionMeaning | null {
   const short = name.replace(/^android\.permission\./u, '');
-  if (Object.hasOwn(PERMISSIONS, short)) return PERMISSIONS[short]!;
-  if (name.startsWith('com.android.launcher.permission.INSTALL_SHORTCUT')) return PERMISSIONS['INSTALL_SHORTCUT']!;
-  return OTHERS.find(([p]) => p.test(name))?.[1] ?? null;
+  const mine = Object.hasOwn(PERMISSIONS, short) ? PERMISSIONS[short]! : name.startsWith('com.android.launcher.permission.INSTALL_SHORTCUT') ? PERMISSIONS['INSTALL_SHORTCUT']! : OTHERS.find(([p]) => p.test(name))?.[1] ?? null;
+  // How it's granted comes from Android's own list; the short label from ours, where there is one.
+  const listed = table('android').ANDROID_PERMISSIONS.get(name);
+  if (!listed) return mine;
+  return { label: mine?.label ?? listed.to, sensitive: listed.grant === 'asks' || listed.grant === 'settings', reserved: listed.grant === 'system' };
 }
 
 const ACTIONS: Record<string, string> = {
@@ -58,7 +66,7 @@ const EVENTS: Record<string, string> = {
   'android.service.wallpaper.WallpaperService': 'it’s used as live wallpaper', 'android.net.VpnService': 'it’s used as a VPN', 'android.media.browse.MediaBrowserService': 'a media app or car connects', 'android.service.autofill.AutofillService': 'a form needs filling in', 'android.app.action.DEVICE_ADMIN_ENABLED': 'it’s made a device admin',
 };
 /** What another app or the user does to reach a component. */
-export const actionMeaning = (action: string): string | null => ACTIONS[action] ?? null;
+export const actionMeaning = (action: string): string | null => ACTIONS[action] ?? /^to (.+?)(?: (?:with|to|from|in) it)?$/u.exec(table('android').ANDROID_ACTIONS[action] ?? '')?.[1] ?? null;
 /** What the system announces to reach a component. */
-export const eventMeaning = (action: string): string | null => EVENTS[action] ?? null;
+export const eventMeaning = (action: string): string | null => EVENTS[action] ?? /^when (.+)$/u.exec(table('android').ANDROID_ACTIONS[action] ?? '')?.[1] ?? null;
 export const shortAction = (action: string) => action.replace(/^android\.(intent\.action|service|net|provider|media|bluetooth)\./u, '').split('.').pop() ?? action;

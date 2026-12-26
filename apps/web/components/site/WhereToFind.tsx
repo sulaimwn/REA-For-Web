@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from 'react';
 import type { Identified } from '../../lib/identify-upload';
+import { CopyLine } from './CopyLine';
 
 type Help = Exclude<NonNullable<Identified['help']>, 'local'>;
 const anchor = (help: Help) => `find-${help}`;
@@ -29,42 +30,51 @@ export function WhereToFind() {
   }, []);
   return (
     <section className="where" aria-labelledby="where-title">
-      <h2 id="where-title">Finding the right file</h2>
-      <p>What you download is usually an installer. The app itself is the file that ends up on your computer afterwards.</p>
+      <h2 id="where-title">Finding your app’s file</h2>
+      <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Drag that folder onto the mat above: the right file is picked out here in your browser, and only that one is sent.</p>
 
       <Guide id="windows" title="An app on Windows">
         <ol className="numbered">
-          <li>Open the app. Press <Keys>Ctrl Shift Esc</Keys> for Task Manager, right-click the app in the list and choose <strong>Open file location</strong>.</li>
-          <li>If there’s a <P>resources</P> folder there, it’s an Electron app. Its code is <P>app.asar</P> inside that folder. Discord, Slack and Notion work this way.</li>
-          <li>If not, pick the <P>.exe</P> itself.</li>
+          <li>Open the app. Press <Keys>Ctrl Shift Esc</Keys> for Task Manager, right-click the app and choose <strong>Open file location</strong>.</li>
+          <li>Is there a folder called <P>resources</P>? Then drag it onto the mat. It’s an Electron app, like Discord, Slack or Notion, and its code is in a file called <P>app.asar</P> in there.</li>
+          <li>No such folder? Drag the highlighted program. If a <P>.dll</P> with the same name sits next to it, take that instead.</li>
         </ol>
-        <p>You can also drop the whole folder on the green mat, and we’ll look for <P>app.asar</P> in it.</p>
+        <p>Discord’s <P>app.asar</P> only holds its start-up screen. For the rest, go from its <P>app-…</P> folder through <P>modules</P>, <P>discord_desktop_core-1</P> and <P>discord_desktop_core</P> to <P>core.asar</P>.</p>
+        <p>Not sure which of your apps will work? Paste this into PowerShell to list the ones that keep their code in <P>app.asar</P>. Microsoft Store apps aren’t included.</p>
+        <CopyLine label="the PowerShell command" text={`Get-ChildItem $env:LOCALAPPDATA, $env:ProgramFiles, \${env:ProgramFiles(x86)} -Filter app.asar -Recurse -Depth 4 -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object LastWriteTime, FullName`} />
       </Guide>
-      <Guide id="windows-store" title="An app from the Microsoft Store">
-        <p>Windows keeps these in a locked folder, but Task Manager’s <strong>Open file location</strong> still gets you there. Copy the file to your desktop and pick the copy.</p>
+      <Guide id="windows-store" title="Slack and other Microsoft Store apps">
+        <p>Windows may not let you open their folder. Paste this into PowerShell with your app’s name in place of <P>slack</P>. It copies what’s needed to a <P>my-app</P> folder in your Downloads. Drag that folder onto the mat.</p>
+        <CopyLine label="the PowerShell commands" text={`$to = New-Item -ItemType Directory "$HOME\\Downloads\\my-app" -Force
+Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\\resources\\app.asar*" -ErrorAction SilentlyContinue } | Copy-Item -Destination $to -Recurse`} />
       </Guide>
-      <Guide id="dotnet" title="A .NET program">
-        <p>In newer .NET programs the <P>.exe</P> is only a starter. The code is in the <P>.dll</P> with the same name, right next to it.</p>
+      <Guide id="dotnet" title="A .NET program, or something you built yourself">
+        <p>Take the <P>.dll</P> with your program’s name, in the same folder as the <P>.exe</P>. In newer .NET the <P>.exe</P> only starts it. Older .NET Framework programs have no such <P>.dll</P>: use the <P>.exe</P>.</p>
       </Guide>
       <Guide id="macos" title="An app on a Mac">
-        <ol className="numbered">
-          <li>Drag the app out of your Applications folder and drop it on the green mat. We’ll find the right file inside.</li>
-          <li>To look yourself, right-click the app and choose <strong>Show Package Contents</strong>. An Electron app has <P>Contents/Resources/app.asar</P>. For any other, pick the program in <P>Contents/MacOS</P>.</li>
-        </ol>
-        <p>Many Mac programs hold one copy for Intel and one for Apple silicon. We’ll offer to take one out.</p>
+        <p>In Finder, open Applications and drag the app itself onto the mat. The right file inside is found for you.</p>
+        <p>To pick it by hand: right-click the app, choose <strong>Show Package Contents</strong>, then open <P>Contents</P> and <P>Resources</P> and look for <P>app.asar</P>, or for <P>app-arm64.asar</P> and <P>app-x64.asar</P>, where either will do. If there’s no <P>.asar</P> file, open <P>Contents</P> and <P>MacOS</P> and pick the program named after the app.</p>
+        <p>Many Mac programs hold one copy for Intel and one for Apple silicon. You’ll be offered to take one out.</p>
       </Guide>
       <Guide id="linux" title="A program on Linux">
-        <ol className="numbered">
-          <li>For a command, <P>readlink -f $(which name)</P> prints its real file.</li>
-          <li>Desktop apps are usually under <P>/opt</P>, <P>/usr/lib</P> or <P>/snap</P>. If there’s a <P>resources</P> folder, pick <P>app.asar</P> in it.</li>
-          <li>An AppImage is a whole app in one file. Run it with <P>--appimage-extract</P>, then look in <P>squashfs-root</P>.</li>
-        </ol>
+        <p>This finds installed Electron apps. Copy the <P>resources</P> folder a file is in to your home folder, then drag the copy onto the mat.</p>
+        <CopyLine label="the find command" text="find /opt /usr/lib /usr/share /snap /var/lib/flatpak ~/.local/share/flatpak -name app.asar 2>/dev/null" />
+        <p>For any other program, such as htop:</p>
+        <CopyLine label="the copy command" text={'cp "$(readlink -f "$(command -v htop)")" ~/htop.elf'} />
+        <p>An AppImage is a whole app in one file. Run it with <P>--appimage-extract</P>, then drag the new <P>squashfs-root</P> folder onto the mat.</p>
       </Guide>
       <Guide id="android" title="An Android app">
+        <h3>Without a computer</h3>
+        <ul className="bullets">
+          <li>Open-source apps: find the app on <a href="https://f-droid.org">F-Droid</a> and tap <strong>Download APK</strong>.</li>
+          <li>An app you’ve installed: an APK extractor app can save a copy. Pick the <P>.apk</P> or <P>.apks</P> file it makes.</li>
+          <li>From APKMirror, take a version marked <strong>APK</strong>. A <strong>BUNDLE</strong> works too: the right part is taken out for you.</li>
+        </ul>
+        <h3>With a computer</h3>
         <ol className="numbered">
-          <li>Open-source apps: get the <P>.apk</P> from <a href="https://f-droid.org">F-Droid</a> or from the project’s own page.</li>
-          <li>An app on your phone: connect it, then run <P>adb shell pm path com.example.app</P> and <P>adb pull</P> the <P>base.apk</P> it lists.</li>
-          <li>Got an <P>.xapk</P> or <P>.apks</P>? Drop it as it is. We’ll take the right part out.</li>
+          <li>On the phone, open Settings and About phone, and tap <strong>Build number</strong> seven times. Then turn on <strong>USB debugging</strong> in Developer options.</li>
+          <li>Install Google’s platform tools on the computer, connect the phone and accept the question on its screen. Then list your apps:<CopyLine label="the list command" text="adb shell pm list packages -3" /></li>
+          <li>Ask where the app is. The first line is the one you need. Copy that file over:<CopyLine label="the copy commands" text={'adb shell pm path com.example.app\nadb pull /data/app/…/base.apk app.apk'} /></li>
         </ol>
       </Guide>
     </section>

@@ -12,7 +12,11 @@ export const CATEGORY: Record<FindingCategory, string> = {
 /** What the count is a count of. A bare 0 would read as "it has none", which static analysis never shows. */
 function foundWords(ix: ProjectIndex, f: ProjectIndex['project']['findings'][number]): string {
   const n = (v: number) => v.toLocaleString('en-US');
-  if (f.category === 'imports') return `${n(nodesOf(ix, 'external-module').length)} modules, used in ${n(f.count)} places`;
+  if (f.category === 'imports') {
+    // The app's own files import each other too; those links don't use a module.
+    const used = ix.project.edges.filter((e) => e.relation === 'imports' && ix.byId.get(e.target)?.kind === 'external-module').length;
+    return `${n(nodesOf(ix, 'external-module').length)} modules, used in ${n(used)} places`;
+  }
   if (f.category === 'endpoints') {
     const likely = findingCount(ix, f);
     const unlikely = nodesOf(ix, 'endpoint').length - likely;

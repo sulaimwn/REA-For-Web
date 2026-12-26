@@ -2,7 +2,6 @@
 
 import { buildAnatomy, buildAround, buildParts, idCodec, indexProject, type Anatomy, type AppKind } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MAX_CITES, searchFromView, START, type Tab, type View } from '../../lib/view';
 import { Mat } from '../Mat';
@@ -11,6 +10,7 @@ import { ThemeSwitch } from '../ThemeSwitch';
 import { useView } from '../useView';
 import { useWorkspace } from '../useWorkspace';
 import { AboutApp } from './AboutApp';
+import { AskPanel } from './AskPanel';
 import { EverythingView } from './EverythingView';
 import { FilesView } from './FilesView';
 import { Finder, type Action } from './Finder';
@@ -18,9 +18,6 @@ import { LimitsView } from './LimitsView';
 import { NoteEditor, Notebook } from './Notebook';
 import { PartDetails } from './PartDetails';
 import { RefContext, type Refs } from './RefLink';
-
-// The model client is large and most visitors never open Ask, so it loads when they do.
-const AskPanel = dynamic(() => import('./AskPanel').then((m) => m.AskPanel), { loading: () => <p className="muted">Opening Ask…</p> });
 
 export const APP_KIND: Record<AppKind, string> = {
   electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app',
@@ -59,18 +56,19 @@ interface Props {
   note?: string | null;
   /** Extra controls for the top bar. */
   actions?: ReactNode;
-  /** Opened from this computer: keep its names out of the address bar. */
-  localFile?: boolean;
-  /** The address can be shared with someone else. */
-  shareable?: boolean;
+  /**
+   * `link`: the address carries the view and can be shared. `private`: someone's own app, whose part names shouldn't
+   * end up in the address bar, the browser's history or a server's log.
+   */
+  address: 'link' | 'private';
 }
 
 /** The explorer for a loaded project. */
-export function Explorer({ project, title, note = null, actions, localFile = false, shareable = false }: Props) {
+export function Explorer({ project, title, note = null, actions, address }: Props) {
   const ix = useMemo(() => indexProject(project), [project]);
   const parts = useMemo(() => buildParts(ix), [ix]);
   const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
-  const { view, visit } = useView(ix, localFile ? 'private' : 'link');
+  const { view, visit } = useView(ix, address);
   const workspace = useWorkspace(project.id, title, true);
   const [side, setSide] = useState<Side>('about');
   /** On small screens the panel is a sheet over the page; this opens it. */
@@ -118,19 +116,23 @@ export function Explorer({ project, title, note = null, actions, localFile = fal
     const several = (at: string[]): Partial<View> => ({ tab: 'map', around: null, part: null, path: null, cites: at.slice(0, MAX_CITES) });
     return {
       open: (at) => { if (isOne(at)) openPart(at[0]!); else visit(several(at)); },
-      href: (at) => (localFile ? '#explorer-main' : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
+      href: (at) => (address === 'private' ? '#explorer-main' : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
     };
-  }, [ix, parts, openPart, visit, localFile]);
+  }, [ix, parts, openPart, visit, address]);
+  /** On small screens the panel covers the map. Anything that changes the map has to bring it back into view. */
+  const showMap = useCallback(() => {
+    if (!window.matchMedia('(max-width: 1200px)').matches) return;
+    setSheet(false);
+    document.getElementById('view')?.scrollIntoView({ block: 'start' });
+  }, []);
   // An answer marks its parts on the map by itself, but only there: it never closes or moves what someone is reading.
   const cite = useCallback((ids: string[], arrived = false) => {
     if (arrived) visit((v) => (ids.length && (v.tab !== 'map' || v.around) ? {} : { cites: ids.slice(0, MAX_CITES), ...(ids.length ? { path: null } : {}) }), true);
     else {
       visit({ tab: 'map', around: null, path: null, part: null, cites: ids.slice(0, MAX_CITES) });
-      // On a phone the answer covers the map it's pointing at.
-      setSheet(false);
-      document.getElementById('view')?.scrollIntoView({ block: 'start' });
+      showMap();
     }
-  }, [visit]);
+  }, [visit, showMap]);
   const ask = useCallback((text: string) => {
     setSide('ask');
     setEverAsked(true);
@@ -162,7 +164,7 @@ export function Explorer({ project, title, note = null, actions, localFile = fal
   ];
   const about = (compact: boolean) => (
     <AboutApp title={title} anatomy={compact ? { ...anatomy, paths: [], checks: [], questions: [] } : anatomy} following={view.path}
-      {...(compact ? {} : { onFollow: (path: string | null) => visit({ tab: 'map', around: null, part: null, cites: [], path }), onAsk: ask })} />
+      {...(compact ? {} : { onFollow: (path: string | null) => { visit({ tab: 'map', around: null, part: null, cites: [], path }); if (path) showMap(); }, onAsk: ask })} />
   );
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
@@ -172,7 +174,7 @@ export function Explorer({ project, title, note = null, actions, localFile = fal
       <a className="skip" href="#explorer-main">Skip to the map</a>
       <ExplorerHead title={title} version={project.target.version} appKind={project.target.appKind} tools={<>
         <Finder parts={parts} actions={tools} onPart={openPart} />
-        {shareable && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href)}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
+        {address === 'link' && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href)}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
         {actions}
       </>} />
       <div className="explorer__body">
@@ -232,7 +234,7 @@ export function Explorer({ project, title, note = null, actions, localFile = fal
             {workspace.error && <p role="alert" className="notice notice--bad">{workspace.error}</p>}
             {side === 'about' && (part ? (
               <PartDetails key={`${part.id} ${anchor}`} part={part} parts={parts} anatomy={anatomy} appKind={project.target.appKind} anchor={anchor} around={aroundPart === part} onPart={openPart}
-                onAround={(on) => visit({ tab: 'map', around: on ? part.id : null, path: null, cites: [] })} onClose={() => { setAnchor(null); visit({ part: null, around: null }); setSheet(false); }}
+                onAround={(on) => { visit({ tab: 'map', around: on ? part.id : null, path: null, cites: [] }); showMap(); }} onClose={() => { setAnchor(null); visit({ part: null, around: null }); setSheet(false); }}
                 note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
             ) : about(false))}
             {everAsked && <div hidden={side !== 'ask'}><AskPanel ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} asked={asked} onCite={cite} /></div>}

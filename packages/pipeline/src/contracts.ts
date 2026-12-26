@@ -22,6 +22,14 @@ export type UploadTicket = {
   headers: Record<string, string>;
   expiresAt: string;
 };
+/** What a visitor may still upload. Asking doesn't use anything up. */
+export type UploadLimits = {
+  /** Uploads one network gets a day (UTC), or null when nobody is counting. */
+  perDay: number | null;
+  left: number | null;
+  /** The bot check's public key, when the server uses one. */
+  siteKey: string | null;
+};
 export type JobStatus = {
   jobId: string;
   /** The authorized job's own filename; never taken from the shared result cache. */

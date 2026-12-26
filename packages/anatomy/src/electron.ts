@@ -5,9 +5,11 @@
 import type { StudioEdge, StudioNode } from '@rea-studio/schema';
 import { knownPurpose, knownRank } from './known.js';
 import { MapBuilder } from './map.js';
-import { edgesFrom, edgesInto, partNode, type PartIndex } from './parts.js';
-import { basename, certaintyOf, dirname, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, weakest, whereOf, type NodeOf, type ProjectIndex } from './project.js';
-import type { Card, Lane, Part, Path, PathStep, Phrase, Sentence } from './types.js';
+import { memberDoing } from './members.js';
+import { edgesFrom, partNode, type PartIndex } from './parts.js';
+import { basename, certaintyOf, dirname, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
+import { table } from './tables.js';
+import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Sentence } from './types.js';
 import { builtinName, capital, count, isNodeBuiltin, list, ref, say } from './words.js';
 
 /** Node.js modules that reach outside the app, most telling first. Helpers such as `path` and `util` aren't listed. */
@@ -153,44 +155,54 @@ function bridges(ix: ProjectIndex, b: MapBuilder, lane: Lane, s: Sides) {
   }
 }
 
+const acts = (m: Message) => [...new Set(m.nodes.flatMap((n) => n.usages).map((u) => ACTS[u.operation]))].join(', ');
 const ACTS: Record<NodeOf<'ipc-channel'>['usages'][number]['operation'], string> = { send: 'sends', 'send-sync': 'asks', invoke: 'asks', on: 'listens', handle: 'answers' };
 
 /** `vscode:browserView:setTheme` → `vscode:browserView:`. Null when the name has no such structure. */
 const channelPrefix = (name: string) => /^(.+[:/.])[^:/.]+$/u.exec(name)?.[1] ?? null;
 const FEW_CHANNELS = 8;
 
-function direction(c: NodeOf<'ipc-channel'>): 'to app' | 'to page' | 'both ways' | null {
-  const up = c.usages.some((u) => (u.side === 'renderer' && u.operation !== 'on') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
-  const down = c.usages.some((u) => (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
+type Channel = NodeOf<'ipc-channel'>;
+/** One message, with every node REA made for it: it can keep the sending and the answering side apart. */
+export interface Message { id: string; name: string | null; owner: string | null; nodes: Channel[]; ids: string[] }
+export function messagesOf(ix: ProjectIndex, parts: PartIndex): Message[] {
+  return [...new Set(nodesOf(ix, 'ipc-channel').map((c) => parts.partOf.get(c.id)!))].map((p) => {
+    const nodes = p.nodes.filter((n): n is Channel => n.kind === 'ipc-channel');
+    return { id: p.id, name: nodes[0]!.channel, owner: p.owner, nodes, ids: nodes.map((n) => n.id) };
+  });
+}
+
+function direction(m: Message): 'to app' | 'to page' | 'both ways' | null {
+  const usages = m.nodes.flatMap((n) => n.usages);
+  const up = usages.some((u) => (u.side === 'renderer' && u.operation !== 'on') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
+  const down = usages.some((u) => (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
   return up && down ? 'both ways' : up ? 'to app' : down ? 'to page' : null;
 }
 
-function messages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane) {
-  const all = nodesOf(ix, 'ipc-channel');
-  const own = all.filter((c) => parts.partOf.get(c.id)!.owner === null);
-  const named = own.filter((c): c is NodeOf<'ipc-channel'> & { channel: string } => c.channel !== null);
+function messages(all: Message[], b: MapBuilder, lane: Lane) {
+  const own = all.filter((m) => m.owner === null);
+  const named = own.filter((m): m is Message & { name: string } => m.name !== null);
   const groups = new Map<string, typeof named>();
-  if (named.length > FEW_CHANNELS) for (const c of named) pushTo(groups, channelPrefix(c.channel) ?? '', c);
+  if (named.length > FEW_CHANNELS) for (const c of named) pushTo(groups, channelPrefix(c.name) ?? '', c);
   const rest = named.length > FEW_CHANNELS ? [...groups].filter(([prefix, list]) => prefix === '' || list.length < 3).flatMap(([, list]) => list) : named;
   for (const [prefix, list] of [...groups].filter(([p, l]) => p !== '' && l.length >= 3).sort((x, y) => y[1].length - x[1].length)) {
     const card = b.card(lane, { id: `messages:${prefix}`, title: prefix, note: count(list.length, 'message'), code: true, family: 'boundary' });
-    for (const c of list) b.row(card, { id: c.id, label: c.channel.slice(prefix.length), detail: direction(c), ids: [c.id] });
+    for (const c of list) b.row(card, { id: c.id, label: c.name.slice(prefix.length), detail: direction(c), ids: c.ids });
   }
   if (rest.length) {
     const card = b.card(lane, { id: 'messages', title: lane.cards.length ? 'Other messages' : capital(count(rest.length, 'message')), family: 'boundary' });
-    for (const c of rest) b.row(card, { id: c.id, label: c.channel, detail: direction(c), ids: [c.id] });
+    for (const c of rest) b.row(card, { id: c.id, label: c.name, detail: direction(c), ids: c.ids });
   }
-  const unnamed = own.filter((c) => c.channel === null);
+  const unnamed = own.filter((c) => c.name === null);
   if (unnamed.length) {
     const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the name is set while the app runs', family: 'gap' });
-    for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c)?.replace(/:\d+$/u, '') ?? 'somewhere', detail: list([...new Set(c.usages.map((u) => ACTS[u.operation]))]).join(''), ids: [c.id], unresolved: true });
+    for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', detail: acts(c), ids: c.ids, unresolved: true });
   }
-  const foreign = all.filter((c) => parts.partOf.get(c.id)!.owner !== null);
-  const byOwner = new Map<string, typeof foreign>();
-  for (const c of foreign) pushTo(byOwner, parts.partOf.get(c.id)!.owner!, c);
+  const byOwner = new Map<string, Message[]>();
+  for (const c of all) if (c.owner !== null) pushTo(byOwner, c.owner, c);
   for (const [owner, list] of byOwner) {
     const card = b.card(lane, { id: `messages:in:${owner}`, title: owner, note: `${count(list.length, 'message')} inside this package`, code: true, family: 'boundary', quiet: true });
-    for (const c of list) b.row(card, { id: c.id, label: c.channel ?? `${c.usages[0]?.operation ?? 'use'}(${c.channelExpression ?? '…'})`, detail: c.channel ? direction(c) : lineOf(c.evidence), ids: [c.id], unresolved: c.channel === null });
+    for (const c of list) b.row(card, { id: c.id, label: c.name ?? whereShort(c.nodes[0]!) ?? 'somewhere', detail: c.name ? direction(c) : acts(c), ids: c.ids, unresolved: c.name === null });
   }
 }
 
@@ -294,7 +306,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
   const packages = [...imports].filter(([k]) => !k.startsWith('node:'));
   if (packages.length) {
     const card = b.card(lane, { id: 'packages', title: 'Packages', note: 'code from other people', family: 'code' });
-    for (const [name, use] of packages.sort((x, y) => y[1].edges.length - x[1].edges.length || x[0].localeCompare(y[0]))) b.row(card, { id: `package:${name}`, label: name, ids: [...use.ids] });
+    for (const [name, use] of packages.sort(packageOrder((u) => u.edges.length))) b.row(card, { id: `package:${name}`, label: name, detail: table('node').classifyModule(name)?.means.split(';')[0] ?? null, ids: [...use.ids] });
   }
 
   // Lines from whichever file does the reaching.
@@ -317,70 +329,129 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
   }
 }
 
+/** Packages the app's own code imports, whether they ship inside it or not: which files use each, and its nodes. */
+export function packageUses(ix: ProjectIndex, parts: PartIndex): Map<string, { by: Part[]; ids: string[] }> {
+  const out = new Map<string, { by: Part[]; ids: string[] }>();
+  for (const p of parts.parts) {
+    if (p.owner !== null || !isScript(p)) continue;
+    for (const e of edgesFrom(ix, p)) {
+      if (e.relation !== 'imports') continue;
+      const to = ix.byId.get(e.target)!;
+      const key = to.kind === 'external-module' ? importKey(to.specifier) : parts.partOf.get(to.id)!.owner;
+      if (!key || key === 'electron' || key.startsWith('node:')) continue;
+      const known = out.get(key) ?? { by: [], ids: [] };
+      if (!known.by.includes(p)) known.by.push(p);
+      if (!known.ids.includes(to.id)) known.ids.push(to.id);
+      out.set(key, known);
+    }
+  }
+  return out;
+}
+
+/** Packages we can say something about come first, then the ones used in the most places. */
+const packageOrder = <T>(size: (use: T) => number) => ([a, x]: [string, T], [b, y]: [string, T]) => Number(table('node').classifyModule(a) === null) - Number(table('node').classifyModule(b) === null) || size(y) - size(x) || a.localeCompare(b);
+
 /** `node:fs`, `electron`, or a package's name. Null for relative and unreadable specifiers. */
 function importKey(specifier: string): string | null {
   if (!specifier || /^[./]/u.test(specifier)) return null;
   if (specifier === 'electron' || specifier.startsWith('electron/')) return 'electron';
   if (isNodeBuiltin(specifier)) return `node:${builtinName(specifier)}`;
-  return specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!;
+  const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!;
+  return table('node').platformVariantOf(name) ?? name;
 }
 
-interface Hop { from: string; step: PathStep }
+/** The file whose code holds a message handler. */
+const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode): Part | null => {
+  const holder = (ix.incoming.get(h.id) ?? []).find((e) => e.relation === 'contains');
+  return holder ? parts.partOf.get(holder.source)! : null;
+};
 
-/** Message paths: page script → bridge function → message → the code that answers. */
-function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder): Path[] {
+/** Where on the map something a handler reaches is drawn. */
+function spotFor(b: MapBuilder, to: StudioNode, member: string): string | null {
+  if (to.kind !== 'external-module') return b.at(to.id);
+  const key = importKey(to.specifier);
+  if (key === 'electron') return b.has(`electron:${member.split('.')[0]}`);
+  return key === null ? null : b.has(key.startsWith('node:') ? key : `package:${key}`);
+}
+
+const MAX_REACHES = 2;
+/** The last steps of a path: what the code behind a handler ends up doing, from REA's function-level analysis. */
+function reachSteps(ix: ProjectIndex, b: MapBuilder, handler: StudioNode): PathStep[] {
+  const found = (ix.outgoing.get(handler.id) ?? []).filter((e) => e.relation === 'calls').flatMap((e) => {
+    const to = ix.byId.get(e.target);
+    const member = e.details.member ?? '';
+    if (!to) return [];
+    const module = to.kind === 'external-module' ? importKey(to.specifier)?.replace(/^node:/u, '') ?? '' : '';
+    const doing = to.kind === 'endpoint' ? { does: 'mentions', rank: 1 } : to.kind === 'storage' ? { does: 'uses saved data', rank: 2 } : to.kind === 'window' ? { does: 'opens a window', rank: 2 } : to.kind === 'worker' ? { does: 'starts a worker', rank: 3 } : memberDoing(module, member);
+    return doing ? [{ e, to, member, module, ...doing }] : [];
+  }).sort((x, y) => x.rank - y.rank);
+  const said = new Set<string>();
+  const out: PathStep[] = [];
+  for (const r of found) {
+    if (said.has(r.does) || out.length === MAX_REACHES) continue;
+    said.add(r.does);
+    const by = r.e.details.via?.at(-1)?.name;
+    const what = r.to.kind === 'external-module' ? ref(r.module === 'electron' ? r.member : `${r.module}.${r.member}`, [r.to.id]) : null;
+    out.push({
+      from: b.at(handler.id), at: spotFor(b, r.to, r.member), ids: [handler.id, r.to.id], where: whereOf(r.e.evidence), certainty: certaintyOf(r.e),
+      text: [by ? ref(`${by}()`, [handler.id]) : 'That code', ` ${r.does}`, ...(what ? [' with ', what] : r.to.kind === 'endpoint' ? [' ', ref(shownAddress(r.to.value), [r.to.id])] : [])],
+    });
+  }
+  return out;
+}
+
+/** Message paths: page script → bridge function → message → the code that answers → what that code does. */
+function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Message[]): Path[] {
   const paths: Path[] = [];
-  const answers = (channel: NodeOf<'ipc-channel'>) => (ix.incoming.get(channel.id) ?? [])
-    .filter((e) => e.relation === 'handles')
-    .map((e) => ({ e, h: ix.byId.get(e.source) }))
-    .filter((x): x is { e: StudioEdge; h: NodeOf<'ipc-handler'> } => x.h?.kind === 'ipc-handler' && x.h.side === 'main');
-  const answerSteps = (channel: NodeOf<'ipc-channel'>): PathStep[] => answers(channel).map(({ e, h }) => {
-    const file = (ix.incoming.get(h.id) ?? []).filter((x) => x.relation === 'contains').map((x) => parts.partOf.get(x.source)!)[0];
-    return {
-      from: b.at(channel.id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty: certaintyOf(e),
-      text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(channel.channel ?? 'it', [h.id])}`,
-    };
-  });
-  const covered = new Set<string>();
+  const messageOf = new Map(all.flatMap((m) => m.ids.map((id) => [id, m] as const)));
+  /** `sent`: the node the sender used. An answer found on another node of the same name is our match, not REA's. */
+  const answerSteps = (m: Message, sent: string): PathStep[] => m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles').flatMap((e) => {
+    const h = ix.byId.get(e.source);
+    if (h?.kind !== 'ipc-handler' || h.side !== 'main') return [];
+    const file = fileOfHandler(ix, parts, h);
+    const certainty: Certainty = id === sent ? certaintyOf(e) : 'heuristic';
+    return [{
+      from: b.at(id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty,
+      text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(m.name ?? 'it', [h.id])}`,
+    }, ...reachSteps(ix, b, h)];
+  }));
+  const covered = new Set<Message>();
   for (const api of nodesOf(ix, 'bridge-api')) {
     if (parts.partOf.get(api.id)!.owner !== null) continue;
     const setBy = (ix.incoming.get(api.id) ?? []).filter((e) => e.relation === 'exposes').map((e) => parts.partOf.get(e.source)!)[0];
     for (const e of ix.outgoing.get(api.id) ?? []) {
-      const channel = ix.byId.get(e.target);
+      const message = messageOf.get(e.target);
       const member = bridgeMember(e, api.apiKey);
-      if (channel?.kind !== 'ipc-channel' || !member) continue;
-      covered.add(channel.id);
-      const callers: Hop[] = [];
+      if (!message || !member) continue;
+      covered.add(message);
+      const callers = new Map<string, PathStep>();
       for (const c of ix.incoming.get(api.id) ?? []) {
         if (c.relation !== 'calls' || c.details.mechanism !== `window.${api.apiKey}.${member}`) continue;
         const file = parts.partOf.get(c.source)!;
-        if (callers.some((x) => x.from === file.id)) continue;
-        callers.push({ from: file.id, step: {
+        if (!callers.has(file.id)) callers.set(file.id, {
           from: b.at(file.id), at: `${api.id}#${member}`, ids: [...idsOf(file), api.id], where: whereOf(c.evidence), certainty: certaintyOf(c),
           text: say`${ref(file.name, idsOf(file))} calls ${ref(`${api.apiKey}.${member}()`, [api.id])}`,
-        } });
+        });
       }
       const send: PathStep = {
-        from: `${api.id}#${member}`, at: b.at(channel.id), ids: [api.id, channel.id], where: whereOf(e.evidence), certainty: certaintyOf(e),
-        text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(channel.channel ?? 'a message', [channel.id])}${e.details.operation === 'invoke' ? ' and waits for the answer' : ''}`,
+        from: `${api.id}#${member}`, at: b.at(e.target), ids: [api.id, e.target], where: whereOf(e.evidence), certainty: certaintyOf(e),
+        text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.operation === 'invoke' ? ' and waits for the answer' : ''}`,
       };
-      paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.map((c) => c.step), send, ...answerSteps(channel)] });
+      paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.values(), send, ...answerSteps(message, e.target)] });
     }
   }
   // Messages sent without a bridge REA could follow.
-  for (const channel of nodesOf(ix, 'ipc-channel')) {
-    if (covered.has(channel.id) || channel.channel === null || parts.partOf.get(channel.id)!.owner !== null) continue;
-    const senders = (ix.incoming.get(channel.id) ?? []).filter((e) => (e.relation === 'sends' || e.relation === 'invokes') && ix.byId.get(e.source)?.kind !== 'bridge-api');
-    const replies = answerSteps(channel);
+  for (const m of all) {
+    if (covered.has(m) || m.name === null || m.owner !== null) continue;
+    const senders = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => (e.relation === 'sends' || e.relation === 'invokes') && ix.byId.get(e.source)?.kind !== 'bridge-api'));
+    const replies = answerSteps(m, senders[0]?.target ?? m.id);
     if (!senders.length || !replies.length) continue;
-    const seen = new Set<string>();
-    const sends = senders.flatMap((e): PathStep[] => {
+    const sends = new Map<string, PathStep>();
+    for (const e of senders) {
       const file = parts.partOf.get(e.source)!;
-      if (seen.has(file.id)) return [];
-      seen.add(file.id);
-      return [{ from: b.at(file.id), at: b.at(channel.id), ids: [...idsOf(file), channel.id], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(channel.channel!, [channel.id])}` }];
-    });
-    paths.push({ id: channel.id, title: channel.channel, code: true, steps: [...sends, ...replies] });
+      if (!sends.has(file.id)) sends.set(file.id, { from: b.at(file.id), at: b.at(e.target), ids: [...idsOf(file), e.target], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(m.name, [e.target])}` });
+    }
+    paths.push({ id: m.id, title: m.name, code: true, steps: [...sends.values(), ...replies] });
   }
   return paths;
 }
@@ -391,7 +462,7 @@ export function bridgeMember(e: StudioEdge, apiKey: string | null): string | nul
   return path && apiKey && path.startsWith(`${apiKey}.`) ? path.slice(apiKey.length + 1) : null;
 }
 
-function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder) {
+function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Message[]) {
   for (const api of nodesOf(ix, 'bridge-api')) {
     for (const e of ix.incoming.get(api.id) ?? []) {
       if (e.relation !== 'calls') continue;
@@ -403,22 +474,27 @@ function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder) {
       b.wire(member && api.members.includes(member) ? `${api.id}#${member}` : b.at(api.id), b.at(e.target), 'message', certaintyOf(e));
     }
   }
-  for (const channel of nodesOf(ix, 'ipc-channel')) {
-    const into = ix.incoming.get(channel.id) ?? [];
+  for (const m of all) {
+    const into = m.ids.flatMap((id) => ix.incoming.get(id) ?? []);
     const viaBridge = into.some((e) => ix.byId.get(e.source)?.kind === 'bridge-api');
     for (const e of into) {
       const from = ix.byId.get(e.source);
       if (e.relation === 'handles' && from?.kind === 'ipc-handler') {
         // The main process answers; on the page side a listener receives, so that line runs back to its script.
-        if (from.side === 'main') b.wire(b.at(channel.id), b.at(from.id), 'message', certaintyOf(e));
-        else {
-          const file = (ix.incoming.get(from.id) ?? []).find((x) => x.relation === 'contains')?.source;
-          b.wire(b.at(channel.id), b.at(file), 'message', certaintyOf(e));
-        }
+        if (from.side === 'main') b.wire(b.at(m.id), b.at(from.id), 'message', certaintyOf(e));
+        else b.wire(b.at(m.id), b.at(fileOfHandler(ix, parts, from)?.id), 'message', certaintyOf(e));
       } else if ((e.relation === 'sends' || e.relation === 'invokes') && from && from.kind !== 'bridge-api' && !viaBridge) {
-        b.wire(b.at(from.id), b.at(channel.id), 'message', certaintyOf(e));
+        b.wire(b.at(from.id), b.at(m.id), 'message', certaintyOf(e));
       }
     }
+  }
+}
+
+/** From a handler to what its code ends up using. */
+function wireReach(ix: ProjectIndex, b: MapBuilder) {
+  for (const h of nodesOf(ix, 'ipc-handler')) for (const e of ix.outgoing.get(h.id) ?? []) {
+    const to = ix.byId.get(e.target);
+    if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, to, e.details.member ?? ''), 'use', certaintyOf(e));
   }
 }
 
@@ -435,22 +511,24 @@ export function buildElectron(ix: ProjectIndex, parts: PartIndex): Built {
   windowsAndPages(ix, parts, b, page, s);
   writtenIn(ix, b, page);
   bridges(ix, b, bridge, s);
-  messages(ix, parts, b, message);
+  const all = messagesOf(ix, parts);
+  messages(all, b, message);
   mainProcess(ix, parts, b, main, s);
-  wireMessages(ix, parts, b);
+  wireMessages(ix, parts, b, all);
   const own = parts.parts.filter((p) => p.owner === null && isScript(p));
   system(ix, parts, b, reach, own);
   // Handlers stay in file order; messages follow their handlers, and bridge functions follow their messages.
   for (const card of message.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
   for (const card of bridge.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
-  const paths = messagePaths(ix, parts, b);
+  wireReach(ix, b);
+  const paths = messagePaths(ix, parts, b, all);
   const drawn = b.lanes.flatMap((l) => l.cards.flatMap((c) => c.rows.map((r) => r.id)));
   const position = new Map(drawn.map((id, i) => [id, i]));
   paths.sort((x, y) => (position.get(x.id) ?? 0) - (position.get(y.id) ?? 0));
-  return { b, paths, summary: electronSummary(ix, parts, s, paths, drawn) };
+  return { b, paths, summary: electronSummary(ix, parts, s, paths, drawn, all) };
 }
 
-function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Path[], drawn: string[]): Sentence[] {
+function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Path[], drawn: string[], all: Message[]): Sentence[] {
   const out: Sentence[] = [];
   const file = (p: Part) => ref(p.name, idsOf(p));
   const windows = nodesOf(ix, 'window');
@@ -474,19 +552,19 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     const own = s.preloads.filter((p) => p.owner === null);
     if (own.length) out.push(say`${capital(count(own.length, 'preload script'))} ${own.length === 1 ? 'runs' : 'run'} before its pages load: ${list(own.map(file), 3)}. REA didn’t find what ${own.length === 1 ? 'it hands' : 'they hand'} to the page.`);
   }
-  const channels = nodesOf(ix, 'ipc-channel').filter((c) => parts.partOf.get(c.id)!.owner === null);
+  const channels = all.filter((m) => m.owner === null);
   const order = new Map([...drawn].map((id, i) => [id, i]));
-  const named = channels.filter((c) => c.channel !== null).sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
+  const named = channels.filter((c) => c.name !== null).sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
   const unnamed = channels.length - named.length;
   if (named.length) {
     const answered = paths.filter((p) => p.steps.some((x) => /answers/u.test(String(x.text[1] ?? '')))).length;
-    out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.channel!, [c.id])), 4)}.${answered && answered === named.length ? ' REA found the code that answers each one.' : ''}`);
+    out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ' REA found the code that answers each one.' : ''}`);
   }
   if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} REA couldn’t read, because ${unnamed === 1 ? 'it’s' : 'they’re'} set while the app runs.`);
   else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but REA couldn’t read their names, because they’re set while the app runs.`);
-  const inPackages = nodesOf(ix, 'ipc-channel').filter((c) => parts.partOf.get(c.id)!.owner !== null);
+  const inPackages = all.filter((m) => m.owner !== null);
   if (!channels.length && inPackages.length) {
-    const owners = [...new Set(inPackages.map((c) => parts.partOf.get(c.id)!.owner!))];
+    const owners = [...new Set(inPackages.map((c) => c.owner!))];
     out.push(say`REA found no messages in its own code. The ${ref(count(inPackages.length, 'message'), inPackages.map((c) => c.id), false)} it did find ${inPackages.length === 1 ? 'belongs' : 'belong'} to ${owners.length === 1 ? ref(owners[0]!, inPackages.map((c) => c.id)) : count(owners.length, 'package')}.`);
   }
 
@@ -503,14 +581,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   // Page code that imports Node.js itself isn't kept behind a bridge.
   const pageCode = [...s.pageScripts.values()].flat().filter((p) => p.owner === null && edgesFrom(ix, p).some((e) => e.relation === 'imports' && /^(node:|electron$)/u.test(importKey(specifierOf(ix.byId.get(e.target))) ?? '')));
   if (pageCode.length && !apis.length) out.push(say`${list(pageCode.map(file), 2)} ${pageCode.length === 1 ? 'uses' : 'use'} Node.js directly from the page, without a bridge in between.`);
-  const packages = new Map<string, string[]>();
-  for (const p of own) for (const e of edgesFrom(ix, p)) {
-    if (e.relation !== 'imports') continue;
-    const to = ix.byId.get(e.target)!;
-    const key = to.kind === 'external-module' ? importKey(to.specifier) : parts.partOf.get(to.id)!.owner;
-    if (key && key !== 'electron' && !key.startsWith('node:')) pushTo(packages, key, to.id);
-  }
-  if (packages.size) out.push(say`Its own code builds on ${count(packages.size, 'package')} by other people, including ${list([...packages].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0])).map(([name, ids]) => ref(name, [...new Set(ids)])), 3)}.`);
+  const packages = packageUses(ix, parts);
+  if (packages.size) out.push(say`Its own code builds on ${count(packages.size, 'package')} by other people, including ${list([...packages].sort(packageOrder((u) => u.by.length)).map(([name, use]) => ref(name, use.ids)), 3)}.`);
   out.push(...reachSentences(ix, parts));
   return out;
 }
@@ -571,4 +643,3 @@ const samePath = (a: string, declared: string) => {
   return a === clean || a === `${clean}.js` || a === `${clean}/index.js`;
 };
 
-export { edgesInto, weakest };

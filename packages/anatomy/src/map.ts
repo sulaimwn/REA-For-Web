@@ -40,6 +40,11 @@ export class MapBuilder {
     return nodeId === undefined ? null : this.places.get(nodeId) ?? null;
   }
 
+  /** An anchor's own id when it's on the map, else null. */
+  has(anchor: string): string | null {
+    return this.anchors.has(anchor) ? anchor : null;
+  }
+
   /** Links two placed cards or rows. Ignores ends that aren't on the map, and repeats. */
   wire(from: string | null, to: string | null, kind: WireKind, certainty: Certainty): void {
     if (!from || !to || from === to || !this.anchors.has(from) || !this.anchors.has(to)) return;

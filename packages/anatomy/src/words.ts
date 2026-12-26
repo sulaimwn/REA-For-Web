@@ -166,8 +166,15 @@ export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): 
       return ['answers', 'answered by'];
     case 'calls':
       return to.kind === 'endpoint' ? ['mentions', 'mentioned by'] : ['calls', 'called by'];
-    case 'persists_to':
+    case 'persists_to': {
+      // REA reports reading, writing and deleting alike; the call it saw tells them apart.
+      const call = e.details.mechanism ?? '';
+      if (from.kind === 'native-function' || from.kind === 'managed-method') return to.kind === 'storage' && (to.storageKind === 'file' || to.storageKind === 'registry') ? ['mentions', 'mentioned by'] : ['opens', 'opened by'];
+      if (/\bsetItem$|\.set$/u.test(call)) return ['writes', 'written by'];
+      if (/\bgetItem$|\.get$/u.test(call)) return ['reads', 'read by'];
+      if (/\b(?:removeItem|clear)$/u.test(call)) return ['deletes', 'deleted by'];
       return ['uses', 'used by'];
+    }
     case 'references':
       return ['refers to', 'referred to by'];
   }

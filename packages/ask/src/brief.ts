@@ -6,7 +6,11 @@ import type { Anatomy, Card, IdCodec, Path, Phrase, Sentence } from '@rea-studio
 export class ShortIds implements IdCodec {
   private readonly toShort = new Map<string, string>();
   private readonly toFull = new Map<string, string>();
-  constructor(private readonly has: (id: string) => boolean) {}
+  /**
+   * `has`: whether a real id exists. `find`: the one part with exactly this name, for links whose id a model got wrong
+   * while copying the right name (T079).
+   */
+  constructor(private readonly has: (id: string) => boolean, private readonly find: (name: string) => string | null = () => null) {}
   short(id: string): string {
     let s = this.toShort.get(id);
     if (!s) {
@@ -25,9 +29,14 @@ export class ShortIds implements IdCodec {
   shorten(answer: string): string {
     return answer.replace(/\]\(node:([^)\n]+)\)/gu, (_, id: string) => `](node:${this.short(id)})`);
   }
-  /** For the page: a new answer's short ids as real ones. A made-up id is left alone, and shows as not found. */
+  /** For the page: a new answer's short ids as real ones. A made-up id with no matching name stays, and shows as not found. */
   restore(answer: string): string {
-    return answer.replace(/\bnode:\s*(n\d+)\b/gu, (whole, id: string) => (this.toFull.has(id) ? `node:${this.toFull.get(id)!}` : whole));
+    return answer
+      .replace(/\[([^\]\n]{1,200})\]\(node:\s*([^)\s]+)\s*\)/gu, (whole, label: string, id: string) => {
+        const real = this.full(id) ?? this.find(label.replaceAll('`', '').trim());
+        return real ? `[${label}](node:${real})` : whole;
+      })
+      .replace(/\bnode:\s*(n\d+)\b/gu, (whole, id: string) => (this.toFull.has(id) ? `node:${this.toFull.get(id)!}` : whole));
   }
 }
 
@@ -40,7 +49,13 @@ const words = (s: string) => s.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCa
 const ABOUT_ACCESS = /\b(?:access|permissions?|reach|touch|privacy|private|safe|secure|send|sent|upload|internet|online|servers?|track|spy|collect|passwords?|camera|microphone|location|files?|store|network)\b/iu;
 const ABOUT_ACTION = /\b(?:what happens|happen when|when i|when you|how does it|how do(?:es)? (?:the|this)|step by step|trace|click|press|save|open)\b/iu;
 
-export interface AboutApp { title: string; version: string | null; what: string }
+export interface AboutApp {
+  title: string;
+  version: string | null;
+  what: string;
+  /** What the analysis had to leave out, in a sentence; null when it read everything it knows how to read. */
+  partly: string | null;
+}
 
 export const APP_WORDS: Record<Anatomy['appKind'], string> = {
   electron: 'a desktop app built with Electron: web pages, plus a main process with full access to the computer', javascript: 'a JavaScript app', dotnet: 'a .NET program',
@@ -70,9 +85,13 @@ export function askBrief(a: Anatomy, app: AboutApp, ids: Pick<IdCodec, 'short'>,
     const rows = c.rows.slice(0, 8).map((r) => `${link(r.label, r.ids[0])}${r.detail ? ` ${cleanLabel(r.detail)}` : ''}`).join(', ');
     return `${link(c.title, c.ids[0])}${c.note ? ` (${cleanLabel(c.note)})` : ''}${rows ? `: ${rows}` : ''}${c.rows.length > 8 ? ` and ${c.rows.length - 8} more` : ''}`;
   };
+  // Folded cards hold what most apps have. They're named with a count, except permissions: people ask about each.
+  const folded = (c: Card) => (c.rows.length && c.id.startsWith('asks:') ? `${cleanLabel(c.title)}: ${c.rows.map((r) => link(r.label, r.ids[0])).join(', ')}` : `${cleanLabel(c.title)}${c.rows.length ? ` (${c.rows.length})` : ''}`);
   const lanes = a.lanes.map((l) => {
     const cards = l.cards.filter((c) => !c.quiet);
-    return cards.length ? `- ${l.title}, ${l.hint.toLowerCase()}: ${cards.slice(0, 6).map(card).join('; ')}` : `- ${l.title}: ${l.empty}.`;
+    const rest = l.cards.filter((c) => c.quiet);
+    if (!l.cards.length) return `- ${l.title}: ${l.empty}.`;
+    return `- ${l.title}, ${l.hint.toLowerCase()}: ${[...cards.slice(0, 6).map(card), ...rest.slice(0, 4).map(folded)].join('; ')}`;
   });
   const sections = {
     summary: ['SUMMARY', ...a.summary.map((s) => `- ${text(s)}`)],
@@ -83,7 +102,7 @@ export function askBrief(a: Anatomy, app: AboutApp, ids: Pick<IdCodec, 'short'>,
   const order: (keyof typeof sections)[] = !question ? ['summary', 'paths', 'parts', 'checks']
     : ABOUT_ACTION.test(question) ? ['paths', 'summary', 'parts', 'checks']
       : ABOUT_ACCESS.test(question) ? ['summary', 'checks', 'parts', 'paths'] : ['summary', 'parts', 'paths', 'checks'];
-  let out = `${cleanLabel(app.title)}${app.version ? ` ${cleanLabel(app.version, 30)}` : ''} is ${app.what}. Everything below comes from the analysis. Links are ready to copy.`;
+  let out = `${cleanLabel(app.title)}${app.version ? ` ${cleanLabel(app.version, 30)}` : ''} is ${app.what}. Everything below comes from the analysis. Links are ready to copy.${app.partly ? ` ${app.partly}` : ''}`;
   for (const key of order) {
     const [title, ...lines] = sections[key] as [string, ...string[]];
     if (!lines.length || out.length + title.length + lines[0]!.length + 4 > max) continue;

@@ -13,7 +13,7 @@
 .theme { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--ink-2); }
 .theme:hover { background: var(--wash); color: var(--ink); }
 
-.explorer__body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(350px, 29vw, 460px); align-items: start; }
+.explorer__body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 28.5vw, 460px); align-items: start; }
 .explorer__main { min-width: 0; padding: 8px 22px 48px; }
 .explorer__intro { display: none; }
 
@@ -193,7 +193,7 @@ summary { cursor: pointer; }
 
 .dock { display: none; }
 
-@media (max-width: 1080px) {
+@media (max-width: 1200px) {
   .explorer__body { display: block; }
   .explorer__intro { display: block; margin: 12px 0 10px; }
   .explorer__intro .panel__title { font-size: 21px; margin-bottom: 8px; }
@@ -208,7 +208,7 @@ summary { cursor: pointer; }
   .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; display: flex; gap: 8px; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
   .dock .btn { flex: 1; }
 }
-@media (min-width: 701px) and (max-width: 1080px) {
+@media (min-width: 701px) and (max-width: 1200px) {
   .panel { left: auto; width: min(560px, 100%); right: 14px; border: 1.5px solid var(--line-2); border-bottom: 0; }
 }
 @media (max-width: 700px) {

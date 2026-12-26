@@ -10,7 +10,7 @@
   box-shadow: inset 0 0 0 9px var(--mat), inset 0 0 0 10px rgb(var(--grid) / 0.34);
 }
 .mat__scroll { container-type: inline-size; overflow-x: auto; padding: 28px 28px 30px; scrollbar-color: rgb(var(--grid) / 0.4) transparent; }
-.mat__lanes { position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 0 clamp(32px, 5cqw, 64px); min-width: calc(var(--lanes) * 150px + (var(--lanes) - 1) * 32px); }
+.mat__lanes { position: relative; display: grid; grid-template-rows: auto auto 1fr; gap: 0 clamp(30px, 5cqw, 64px); min-width: calc(var(--lanes) * 126px + (var(--lanes) - 1) * 30px); }
 .mat__wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 
 /* Headings and hints share rows across lanes, so every lane's labels start level */
@@ -87,7 +87,10 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
 /* Where a row leads, in words: read aloud always, shown on phones, where the lanes stack and no wires are drawn */
 .pin__leads { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 700px) {
-  .mat__scroll { padding: 24px 20px 26px; overflow: visible; }
+  .mat__scroll { padding: 24px 20px 26px; }
+}
+/* Too narrow for five lanes side by side, whatever the screen: they stack */
+@container (max-width: 745px) {
   .mat__lanes { display: block; min-width: 0; }
   .mat__wires, .hop, .mover { display: none; }
   .lane { display: block; }

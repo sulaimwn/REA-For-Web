@@ -5,9 +5,9 @@
 // conversation goes to the site's /api/ask/free route. The route owns the system prompt and the tool list, so it
 // can't be used as a general-purpose free chatbot. Loads no Anthropic SDK code.
 import { citedNodeIds } from './answer.js';
-import { askBrief, ShortIds } from './brief.js';
+import { askBrief, type ShortIds } from './brief.js';
 import { directAnswer } from './direct.js';
-import { ASK_TOOLS, runLookup, type AppIndex } from './tools.js';
+import { ASK_TOOLS, idsFor, runLookup, type AppIndex } from './tools.js';
 import { ASK_SYSTEM_PROMPT, STEP_LIMIT_NOTE } from './prompt.js';
 import { seedLookups } from './seed.js';
 import type { AskAnswer, AskEvents, AskTurn } from './types.js';
@@ -37,7 +37,12 @@ export const FREE_ASK_LIMITS = {
 
 export type FreeMessage = { role: 'user' | 'assistant' | 'tool'; content: string };
 export type FreeToolCall = { name: string; arguments: Record<string, unknown> };
-export type FreeChatResponse = { response: string; tool_calls: FreeToolCall[] };
+export type FreeChatResponse = {
+  response: string;
+  tool_calls: FreeToolCall[];
+  /** The reply ran into its length limit. */
+  cut?: boolean;
+};
 /** One model call through the site's route; `final` asks for an answer without lookups. */
 export type FreeChat = (request: { messages: FreeMessage[]; final: boolean }, signal?: AbortSignal) => Promise<FreeChatResponse>;
 
@@ -102,7 +107,7 @@ export class FreeConversation {
   private turns: AskTurn[] = [];
 
   constructor(private readonly app: AppIndex, private readonly chat: FreeChat) {
-    this.ids = new ShortIds((id) => app.ix.byId.has(id));
+    this.ids = idsFor(app);
   }
 
   /** Everything the model reads before its first word about a question. */
@@ -120,7 +125,8 @@ export class FreeConversation {
     });
     if (past.length) messages.push({ role: 'user', content: question });
     const seed = seedLookups(this.app.parts, this.ids, question);
-    if (seed) messages.push(call('search_nodes', { query: seed.query, kind: 'any' }), { role: 'tool', content: fit(seed.text, 4_000, 8_000) });
+    // "Why does it need that?" names nothing. After an earlier answer, "no match" would only mislead.
+    if (seed && (seed.found || !past.length)) messages.push(call('search_nodes', { query: seed.query, kind: 'any' }), { role: 'tool', content: fit(seed.text, 4_000, 8_000) });
     messages.push({ role: 'user', content: restated(question) });
     return messages;
   }
@@ -150,7 +156,7 @@ export class FreeConversation {
         const answer = this.ids.restore(reply.response.trim());
         if (!answer) throw new Error('The free model returned no answer. Ask it again, or ask something more specific.');
         this.turns.push({ question, answer });
-        return { answer, cites: citedNodeIds(answer, this.app.ix), lookups, model: FREE_ASK_MODEL, truncated: false };
+        return { answer, cites: citedNodeIds(answer, this.app.ix), lookups, model: FREE_ASK_MODEL, truncated: reply.cut === true };
       }
       const fresh = calls.slice(0, 3).filter((c) => {
         const key = JSON.stringify([c.name, c.arguments]);

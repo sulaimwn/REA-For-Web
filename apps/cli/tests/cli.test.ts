@@ -204,4 +204,18 @@ describe('rea-studio analyze <website> (T021)', () => {
       server.close();
     }
   });
+
+  it('says why a page couldn’t load, leaving no output file', { skip }, async () => {
+    // A port that was just released, so nothing listens on it.
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((r) => server.close(r));
+    const out = join(work, 'unreachable.studio.json');
+    const r = await runAsync('analyze', `http://127.0.0.1:${port}/`, '--out', out);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /couldn't load http.*ERR_CONNECTION_REFUSED/);
+    assert.doesNotMatch(r.stderr, /    at /, 'no stack trace');
+    assert.throws(() => readFileSync(out));
+  });
 });

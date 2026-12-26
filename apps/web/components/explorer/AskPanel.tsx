@@ -8,7 +8,7 @@ import { settle } from '@rea-studio/ask/answer';
 import { describeAskError } from '@rea-studio/ask/errors';
 import { FREE_ASK_MODEL_LABEL, FreeAskUnavailableError, FreeConversation, FROM_THE_MAP } from '@rea-studio/ask/free';
 import { ASK_MODELS, DEFAULT_ASK_MODEL, type AskModel } from '@rea-studio/ask/models';
-import { APP_WORDS, type AppIndex } from '@rea-studio/ask/tools';
+import { askable } from '@rea-studio/ask/tools';
 import type { AskAnswer } from '@rea-studio/ask/types';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { forgetKey, keepKey, keepModel, readKey, readModel } from '../../lib/ask-key';
@@ -51,10 +51,12 @@ function doingWords(name: string, input: unknown, nameOf: (id: string) => string
   }
 }
 
+/** After a release, a page that's still open can't load the parts it hasn't fetched yet. */
+const OUTDATED = 'The site was updated since you opened this page. Reload it to ask Claude.';
 const money = (usd: number) => `about $${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}`;
 
 export function AskPanel({ ix, parts, anatomy, title, workspace, asked, onCite }: Props) {
-  const app = useMemo<AppIndex>(() => ({ ix, parts, anatomy, about: { title, version: ix.project.target.version, what: APP_WORDS[ix.project.target.appKind] } }), [ix, parts, anatomy, title]);
+  const app = useMemo(() => askable(ix, parts, anatomy, title), [ix, parts, anatomy, title]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
   const [key, setKey] = useState(readKey);
@@ -95,7 +97,8 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, asked, onCite }
         free.current ??= new FreeConversation(app, createFreeChat(location.origin));
         answer = await free.current.ask(question, events);
       } else {
-        const { ClaudeConversation } = await import('@rea-studio/ask/claude');
+        // Only this needs Anthropic's client, so it loads with the first question to Claude.
+        const { ClaudeConversation } = await import('@rea-studio/ask/claude').catch(() => { throw new Error(OUTDATED); });
         if (claude.current?.isLong) claude.current = null;
         claude.current ??= new ClaudeConversation(app, key);
         answer = await claude.current.ask(question, model, events);
@@ -108,7 +111,8 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, asked, onCite }
         change(id, { doing: null, error: { message: e.message, retry: false } });
         if (!key) setSettings(true);
       } else {
-        const said = describeAskError(e);
+        const said = e instanceof TypeError && model === 'free' ? { message: 'Couldn’t reach this site. Check your connection.', retry: true, showKeyForm: false }
+          : e instanceof Error && e.message === OUTDATED ? { message: OUTDATED, retry: false, showKeyForm: false } : describeAskError(e);
         change(id, { doing: null, draft: '', error: { message: said.message || 'Stopped.', retry: said.retry } });
         if (said.showKeyForm) setSettings(true);
       }
@@ -151,10 +155,11 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, asked, onCite }
         </>
       )}
 
+      <p className="sr-only" role="status">{news(turns.at(-1))}</p>
       {turns.map((t, i) => (
         <div key={t.id} className="turn" ref={i === turns.length - 1 ? last : undefined}>
           <h3 className="turn__question">{t.question}</h3>
-          {t.doing && <p className="turn__doing" role="status">{t.doing}…</p>}
+          {t.doing && <p className="turn__doing" aria-hidden="true">{t.doing}…</p>}
           {t.draft && <Answer text={settle(claude.current?.readable(t.draft) ?? t.draft)} ix={ix} />}
           {t.error && (
             <div className={`notice${t.error.message === 'Stopped.' ? '' : ' notice--bad'}`} role="alert">
@@ -187,6 +192,9 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, asked, onCite }
     </div>
   );
 }
+
+/** What a screen reader says about the latest question. Long answers are left for the reader to go through. */
+const news = (t: Turn | undefined) => (!t ? '' : t.answer ? `Answered: ${t.question}` : t.doing ? `${t.doing}…` : '');
 
 function Finished({ turn, answer, ix, workspace, onCite }: { turn: Turn; answer: AskAnswer; ix: ProjectIndex; workspace: Workspace; onCite: Props['onCite'] }) {
   const fromMap = answer.model === FROM_THE_MAP;

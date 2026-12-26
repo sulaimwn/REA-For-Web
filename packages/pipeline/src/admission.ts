@@ -6,6 +6,26 @@ import { PipelineError, SIGNED_UPLOAD_SECONDS, UPLOAD_TTL_SECONDS } from './cont
 
 export const UPLOAD_BUSY_MESSAGE = 'Upload queue is busy. Try again later.';
 export const MAX_PENDING_UPLOADS = 20;
+/** Uploads counted when a ticket is issued: per network, and for everyone together. */
+export const uploadCeilings = (hosted: boolean) => ({ networkHour: 5, networkDay: hosted ? 3 : 15, day: hosted ? 25 : 100, month: hosted ? 500 : Infinity });
+
+function counters(prefix: string, identity: string) {
+  const hour = Math.floor(Date.now() / 3600000);
+  const day = Math.floor(hour / 24);
+  return {
+    networkHour: `${prefix}:visitor:${identity}:hour:${hour}`, networkDay: `${prefix}:visitor:${identity}:day:${day}`,
+    day: `${prefix}:admission:${day}`, month: `${prefix}:admission-month:${new Date().toISOString().slice(0, 7)}`,
+  };
+}
+
+/** How many uploads a network can still start now. Only reads, so a page can say so before anyone waits for a file. */
+export async function uploadsLeft(redis: Redis, prefix: string, identity: string, hosted: boolean): Promise<number> {
+  const max = uploadCeilings(hosted);
+  const keys = counters(prefix, identity);
+  const names = ['networkHour', 'networkDay', 'day', 'month'] as const;
+  const used = await redis.mget(names.map((n) => keys[n]));
+  return Math.max(0, Math.min(...names.map((n, i) => max[n] - Number(used[i] ?? 0))));
+}
 
 /** Called only with the dedicated proxy's overwritten socket-peer header. */
 export function networkIdentity(address: string | null, secret: string): string {
@@ -85,18 +105,15 @@ export async function reserveAdmission(
 ) {
   if (identity !== undefined && !/^[a-f0-9]{64}$/u.test(identity))
     throw new PipelineError(503, 'Upload visitor identity is unavailable.');
-  const hour = Math.floor(Date.now() / 3600000);
-  const day = Math.floor(hour / 24);
-  const month = new Date().toISOString().slice(0, 7);
+  const keys = counters(prefix, identity ?? 'owner');
+  const max = uploadCeilings(hosted);
   const result = await redis.eval(RESERVE, 11,
-    `${prefix}:admission-pending`, `${prefix}:admission:${day}`,
+    `${prefix}:admission-pending`, keys.day,
     ...['wait', 'paused', 'active', 'delayed', 'prioritized', 'waiting-children'].map(key => queue.toKey(key)),
-    `${prefix}:visitor:${identity ?? 'owner'}:hour:${hour}`,
-    `${prefix}:visitor:${identity ?? 'owner'}:day:${day}`,
-    `${prefix}:admission-month:${month}`,
+    keys.networkHour, keys.networkDay, keys.month,
     id, mode, MAX_PENDING_UPLOADS, identity === undefined ? 'owner' : 'visitor',
     UPLOAD_TTL_SECONDS, SIGNED_UPLOAD_SECONDS,
-    hosted ? 25 : 100, hosted ? 3 : 15, hosted ? 'hosted' : 'beta',
+    max.day, max.networkDay, hosted ? 'hosted' : 'beta',
   ) as number;
   if (result === -1) throw new PipelineError(503, UPLOAD_BUSY_MESSAGE);
   if (result === -2) throw new PipelineError(429, 'The daily upload limit has been reached.');

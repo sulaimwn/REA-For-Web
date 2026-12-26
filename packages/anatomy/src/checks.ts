@@ -1,10 +1,12 @@
 // Settings and facts a reader may want to look at. Each one is something REA read in the app, with a plain
 // explanation of what it means. None of them says the app is unsafe.
-import type { StudioNode } from '@rea-studio/schema';
 import { permissionMeaning } from './android-words.js';
+import { packageUses } from './electron.js';
 import type { PartIndex } from './parts.js';
-import { basename, displayName, isUnlikelyEndpoint, lineOf, nodesOf, type NodeOf, type ProjectIndex } from './project.js';
-import type { Check, Sentence } from './types.js';
+import { basename, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, type NodeOf, type ProjectIndex } from './project.js';
+import { importPurposes } from './purposes.js';
+import { table } from './tables.js';
+import type { Check, Part, Sentence } from './types.js';
 import { capital, count, list, ref, say } from './words.js';
 
 const setting = (w: NodeOf<'window'>, name: string) => w.webPreferences.find((p) => p.name === name)?.value;
@@ -27,8 +29,64 @@ function windowChecks(ix: ProjectIndex): Check[] {
   return out;
 }
 
+/** Own files whose links REA had to leave out, starting with the ones the app runs from. Silence about them means nothing. */
+function unreadChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
+  const weight = (p: Part) => (p.nodes.some((n) => n.kind === 'process' && n.role === 'main') ? 0 : p.nodes.some((n) => n.kind === 'process') ? 1 : (parts.incoming.get(p.id) ?? []).some((l) => l.verb === 'runs') ? 2 : 3);
+  const files = [...new Set(nodesOf(ix, 'file').filter((f) => f.analysisIssue).map((f) => parts.partOf.get(f.id)!))].filter((p) => p.owner === null).sort((x, y) => weight(x) - weight(y));
+  const central = files.filter((p) => weight(p) < 3);
+  if (!central.length) return [];
+  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`REA ran out of room on ${list(central.map((p) => ref(p.name, [p.id])), 3)}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
+}
+
+/** Things an Electron app does that this map can't follow, or that open it up more than usual. */
+function electronChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
+  const out: Check[] = [];
+  const uses = packageUses(ix, parts);
+  const remote = uses.get('@electron/remote');
+  if (remote) out.push({ id: 'remote', title: 'Pages can reach the main process directly', ids: remote.by.map((p) => p.id), text: say`${list(remote.by.map((p) => ref(p.name, [p.id])), 3)} ${remote.by.length === 1 ? 'uses' : 'use'} ${ref('@electron/remote', remote.ids)}, which lets a page work with the main process’s objects without a message for each.` });
+  const carriers = [...table('node').IPC_LIBRARIES].flatMap((name) => { const u = uses.get(name); return u ? [{ name, ...u }] : []; });
+  if (carriers.length) out.push({ id: 'ipc-library', title: 'Some messages aren’t on this map', ids: carriers.flatMap((c) => c.by.map((p) => p.id)), text: say`Its own messages go through ${list(carriers.map((c) => ref(c.name, c.ids)), 2)}. REA can’t follow that package, so their names are missing here.` });
+  for (const api of nodesOf(ix, 'bridge-api')) {
+    const open = (ix.outgoing.get(api.id) ?? []).map((e) => ix.byId.get(e.target)).find((n) => n?.kind === 'ipc-channel' && n.channel === null);
+    if (open && parts.partOf.get(api.id)!.owner === null) out.push({ id: `open-bridge:${api.id}`, title: 'A bridge function may send any message', ids: [api.id, open.id], text: say`${ref(`window.${api.apiKey ?? '?'}`, [api.id])} has a function that sends a ${ref('message whose name isn’t fixed', [open.id], false)}. It’s worth checking that it only accepts names it knows.` });
+  }
+  const sources = nodesOf(ix, 'source-file').filter((s) => s.contentAvailable && parts.partOf.get(s.id)!.owner === null);
+  if (sources.length > 5) out.push({ id: 'sources', title: 'Its original source code is inside', ids: sources.slice(0, 200).map((s) => s.id), text: say`The app ships source maps that hold the code of ${ref(count(sources.length, 'file'), sources.slice(0, 200).map((s) => s.id), false)} as its authors wrote it.` });
+  return out;
+}
+
+const SYSTEM_DLL = /^(?:kernel32|kernelbase|user32|gdi32|advapi32|shell32|shlwapi|ole32|oleaut32|comctl32|comdlg32|ntdll|ws2_32|wininet|winhttp|crypt32|bcrypt|ncrypt|secur32|psapi|dwmapi|uxtheme|version|winmm|setupapi|cfgmgr32|iphlpapi|netapi32|userenv|wtsapi32|dbghelp|imm32|msvcrt|ucrtbase|vcruntime\w*|msi|powrprof|propsys|rpcrt4|wintrust|winspool\.drv|hid|mpr|credui|d3d\w*|dxgi|dwrite|gdiplus|opengl32|avrt|mfplat|taskschd|urlmon|wer|winscard|libc|libdl|libm|libpthread|libsystem\w*|mscoree|clr|coreclr|hostfxr|api-ms-win-[\w-]+|ext-ms-[\w-]+)(?:\.dll|\.dylib|\.so[\d.]*)?$/iu;
+
+/** What functions a native program borrows let it do. Each is ordinary somewhere, and the text says where. */
+const ABILITIES: Record<string, [title: string, text: string]> = {
+  'starts-programs': ['It can start other programs', 'Many ordinary programs do.'],
+  'other-programs-memory': ['It can read or change another program’s memory', 'Debuggers and profilers do this, and so do programs that inject code.'],
+  'installs-service': ['It can install a Windows service', 'A service keeps running in the background, even when nobody is signed in.'],
+  listens: ['It can accept connections from other computers', 'Servers do this, and so do tools that sync or share.'],
+  'keyboard-hooks': ['It can watch keys or the mouse outside its own window', 'Games and shortcut tools use this, and so do key loggers.'],
+  'sends-input': ['It can press keys or move the mouse itself', 'Automation and accessibility tools do this.'],
+  'saved-passwords': ['It can use passwords saved in the system', 'Apps that keep you signed in often do.'],
+  'shuts-down': ['It can shut down or restart the computer', 'Installers and updaters do this.'],
+};
+function nativeChecks(ix: ProjectIndex): Check[] {
+  const { notableFor } = table('native');
+  const imports = nodesOf(ix, 'native-import');
+  const purposes = importPurposes(imports);
+  const by = new Map<string, NodeOf<'native-import'>[]>();
+  for (const i of imports) if (!purposes.get(i.id)?.runtime) for (const id of notableFor(i.library, i.entryPoint)) pushTo(by, id, i);
+  return Object.entries(ABILITIES).flatMap(([id, [title, text]]) => {
+    const found = by.get(id);
+    return found ? [{ id, title, ids: found.map((n) => n.id), text: say`It borrows ${list(found.map((n) => ref(n.entryPoint, [n.id])), 4)}. ${text}` }] : [];
+  });
+}
+
 export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
-  const out = windowChecks(ix);
+  const kind = ix.project.target.appKind;
+  const out = [...unreadChecks(ix, parts), ...windowChecks(ix), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
+  if (kind === 'dotnet') {
+    const odd = nodesOf(ix, 'native-import').filter((i) => i.library && !SYSTEM_DLL.test(basename(i.library)));
+    if (odd.length) out.push({ id: 'other-dlls', title: 'Part of it is in other files', ids: odd.map((i) => i.id), text: say`It calls ${list(odd.map((i) => say`${ref(i.entryPoint, [i.id])} in ${ref(basename(i.library), [i.id])}`), 3)}. REA hasn’t read ${new Set(odd.map((i) => i.library.toLowerCase())).size === 1 ? 'that file' : 'those files'} here.` });
+  }
   const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value));
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. Anything sent there could be read on the way.` });
 
@@ -37,14 +95,5 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const strong = nodesOf(ix, 'android-permission').filter((p) => /\.(SYSTEM_ALERT_WINDOW|MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|PACKAGE_USAGE_STATS|QUERY_ALL_PACKAGES|ACCESS_BACKGROUND_LOCATION|READ_SMS|READ_CALL_LOG|WRITE_SETTINGS)$/u.test(p.name));
   if (strong.length) out.push({ id: 'permissions', title: 'Far-reaching permissions', ids: strong.map((p) => p.id), text: say`It asks for ${list(strong.map((p) => ref(permissionMeaning(p.name)?.label ?? displayName(p), [p.id], false)), 4)}. Few apps need ${strong.length === 1 ? 'this' : 'these'}.` });
 
-  const imports = nodesOf(ix, 'native-import');
-  const named = (pattern: RegExp) => imports.filter((i) => pattern.test(i.entryPoint.replace(/^_+/u, '')));
-  const native: [id: string, title: string, found: StudioNode[], text: string][] = [
-    ['programs', 'It can start other programs', named(/^(CreateProcess(AsUser|WithToken|WithLogon)?[AW]|ShellExecute(Ex)?[AW]|WinExec|system|popen|execl?v?p?e?|posix_spawnp?|fork)$/u), 'These functions start another program. Many ordinary programs use them.'],
-    ['other-memory', 'It can change another program’s memory', named(/^(WriteProcessMemory|VirtualAllocEx|CreateRemoteThread(Ex)?|NtWriteVirtualMemory|NtMapViewOfSection|ptrace)$/u), 'Debuggers and profilers do this, and so do programs that inject code.'],
-    ['keys', 'It can watch the keyboard or mouse', named(/^(SetWindowsHookEx[AW]|GetAsyncKeyState|GetKeyboardState|RegisterRawInputDevices|GetRawInputData)$/u), 'Games and shortcut tools use these, and so do key loggers.'],
-    ['debugger', 'It checks for a debugger', named(/^(CheckRemoteDebuggerPresent|NtQueryInformationProcess)$/u), 'Some programs behave differently while being studied.'],
-  ];
-  for (const [id, title, found, text] of native) if (found.length) out.push({ id, title, ids: found.map((n) => n.id), text: say`It borrows ${list(found.map((n) => ref(displayName(n), [n.id])), 4)}. ${text}` });
   return out;
 }

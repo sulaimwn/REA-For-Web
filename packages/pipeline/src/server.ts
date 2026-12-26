@@ -7,7 +7,7 @@ import {
 import { Redis } from 'ioredis';
 import { Queue } from 'bullmq';
 import { S3Client } from '@aws-sdk/client-s3';
-import { reserveAdmission } from './admission.js';
+import { reserveAdmission, uploadCeilings, uploadsLeft } from './admission.js';
 import { HostedLocalStore } from './hosted-storage.js';
 import type { PublicChallenge } from './turnstile.js';
 export { HostedLocalStore } from './hosted-storage.js';
@@ -24,6 +24,7 @@ import {
   type UploadRequest,
   type UploadTicket,
   type JobStatus,
+  type UploadLimits,
 } from './contracts.js';
 export { PipelineError, LocalStore };
 
@@ -204,6 +205,16 @@ export class UploadControl {
     )
       throw new PipelineError(404, 'Job not found or expired.');
     return r;
+  }
+  /** What a visitor may still upload. Fails like `create` does when the service can't take uploads at all. */
+  async limits(identity?: string): Promise<UploadLimits> {
+    await this.ready();
+    const hosted = this.config.hostedLocal === true;
+    return {
+      perDay: identity ? uploadCeilings(hosted).networkDay : null,
+      left: identity ? await uploadsLeft(this.redis, this.config.prefix, identity, hosted) : null,
+      siteKey: this.config.publicChallenge?.siteKey ?? null,
+    };
   }
   async create(value: unknown, identity?: string, owner = false): Promise<UploadTicket> {
     const request = validateUpload(value);

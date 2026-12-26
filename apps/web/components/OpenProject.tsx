@@ -1,6 +1,7 @@
 'use client';
 
 // Opening a map made on the visitor's own computer. The file is read here in the browser and goes nowhere.
+import { prepareAnatomy } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
 import { useRef, useState, type DragEvent } from 'react';
 import { ProjectFileError, readProjectFile } from '../lib/open-project';
@@ -23,6 +24,7 @@ export function OpenProject() {
     setError(null);
     try {
       const read = await readProjectFile(file);
+      await prepareAnatomy(read.target.appKind);
       if (turn.current === mine) setProject(read);
     } catch (e) {
       if (turn.current === mine) setError(e instanceof ProjectFileError ? e.message : 'Your browser couldn’t read this file. Try copying it somewhere else first.');
@@ -40,7 +42,7 @@ export function OpenProject() {
   if (project) {
     return (
       <ProjectBoundary again="Open another file" onReset={close}>
-        <Explorer localFile project={project} title={project.target.name} note="Opened from a file on this computer. Nothing was uploaded"
+        <Explorer address="private" project={project} title={project.target.name} note="Opened from a file on this computer. Nothing was uploaded"
           actions={<button type="button" className="btn btn--small" onClick={close}>Open another</button>} />
       </ProjectBoundary>
     );

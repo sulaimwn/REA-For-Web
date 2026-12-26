@@ -3,6 +3,7 @@ import { displayName, findingCount, nodesOf, plainText, typeName, whereOf, type 
 import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
 import { groupNotes } from './notes';
+import { saveFile } from './save-file';
 
 export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string, records: Records, note: string | null) {
   const { analysis: a, target, findings } = ix.project;
@@ -41,10 +42,5 @@ export function reportText(sections: ReturnType<typeof reportSections>, format: 
 }
 
 export function downloadReport(sections: ReturnType<typeof reportSections>, format: 'html' | 'md', title: string) {
-  const url = URL.createObjectURL(new Blob([reportText(sections, format)], { type: format === 'html' ? 'text/html' : 'text/markdown' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${slug(title)}-report.${format}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  saveFile(new Blob([reportText(sections, format)], { type: format === 'html' ? 'text/html' : 'text/markdown' }), `${slug(title)}-report.${format}`);
 }

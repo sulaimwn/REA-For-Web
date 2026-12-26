@@ -2,6 +2,7 @@
 
 // Waiting for one upload's map, and then the map. Only the browser tab that uploaded the file holds the job's token,
 // so nobody else can open the result, and a lost connection never means starting over.
+import { prepareAnatomy } from '@rea-studio/anatomy';
 import type { JobStatus } from '@rea-studio/pipeline/contracts';
 import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useRef, useState } from 'react';
@@ -18,7 +19,8 @@ import { Stages } from './Stages';
 type Gone = 'private' | 'expired' | 'missing';
 const read = (key: string) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 
-export function UploadJob({ id }: { id: string }) {
+/** `api`: the upload server's address, empty when it's this site. */
+export function UploadJob({ id, api }: { id: string; api: string }) {
   const [status, setStatus] = useState<JobStatus | null>(null);
   const [project, setProject] = useState<StudioProject | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
@@ -45,19 +47,21 @@ export function UploadJob({ id }: { id: string }) {
       checking = true;
       clearTimeout(timer);
       try {
-        const get = (path: string) => fetch(path, { headers, signal: abort.signal, cache: 'no-store' });
+        const get = (path: string) => fetch(`${api}${path}`, { headers, signal: abort.signal, cache: 'no-store' });
         const response = await get(`/api/jobs/${id}`);
         if ([401, 403, 404, 410].includes(response.status)) return stop('expired');
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const state = await response.json() as JobStatus;
         // The upload got here but the request to start on it was lost. Ask again; it only ever starts once.
-        if (state.status === 'awaiting-upload' && await startAnalysis(id, token!, abort.signal, 1) === 'missing') return stop('missing');
+        if (state.status === 'awaiting-upload' && await startAnalysis(api, id, token!, abort.signal, 1) === 'missing') return stop('missing');
         if (state.status === 'succeeded') {
           setStatus(state);
           const result = await get(`/api/jobs/${id}/project`);
           if ([401, 403, 404, 410].includes(result.status)) return stop('expired');
           if (!result.ok) throw new Error(`HTTP ${result.status}`);
-          setProject(projectForUpload(await result.json() as StudioProject, state.uploadName));
+          const made = projectForUpload(await result.json() as StudioProject, state.uploadName);
+          await prepareAnatomy(made.target.appKind);
+          setProject(made);
           return stop();
         }
         setStatus(state);
@@ -85,7 +89,7 @@ export function UploadJob({ id }: { id: string }) {
       window.removeEventListener('online', soon);
       document.removeEventListener('visibilitychange', soon);
     };
-  }, [id]);
+  }, [id, api]);
 
   const name = status?.uploadName ?? null;
   const failed = status?.status === 'failed';
@@ -96,7 +100,7 @@ export function UploadJob({ id }: { id: string }) {
   if (project) {
     return (
       <ProjectBoundary again="Upload another app" onReset={() => { location.href = '/upload'; }}>
-        <Explorer key={id} project={project} title={project.target.name} note="Only this browser tab can open this map. Save it to keep it"
+        <Explorer key={id} address="private" project={project} title={project.target.name} note="Only this browser tab can open this map. Save it to keep it"
           actions={<><button type="button" className="btn btn--small" onClick={() => saveProject(project)}>Save map</button><a className="btn btn--small bar__extra" href="/upload">Another app</a></>} />
       </ProjectBoundary>
     );

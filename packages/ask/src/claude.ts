@@ -2,8 +2,8 @@
 // Append-only, streamed, cached, and safe to stop half way.
 import Anthropic from '@anthropic-ai/sdk';
 import { citedNodeIds } from './answer.js';
-import { askBrief, ShortIds } from './brief.js';
-import { ASK_TOOLS, runLookup, type AppIndex } from './tools.js';
+import { askBrief, type ShortIds } from './brief.js';
+import { ASK_TOOLS, idsFor, runLookup, type AppIndex } from './tools.js';
 import { estimateCost } from './pricing.js';
 import { ASK_SYSTEM_PROMPT } from './prompt.js';
 import type { AskAnswer, AskEvents } from './types.js';
@@ -42,7 +42,7 @@ export class ClaudeConversation {
 
   constructor(private readonly app: AppIndex, apiKey: string, client?: Anthropic) {
     this.client = client ?? new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-    this.ids = new ShortIds((id) => app.ix.byId.has(id));
+    this.ids = idsFor(app);
     this.brief = askBrief(app.anatomy, app.about, this.ids, '', 24_000);
     // The brief holds text taken from the app, so it goes in a lookup result: never in `system`, never as the visitor's words.
     this.history = [

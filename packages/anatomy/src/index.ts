@@ -17,13 +17,17 @@ export { buildAround, type Around } from './around.js';
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName } from './words.js';
 export { permissionMeaning } from './android-words.js';
 export { knownPurpose } from './known.js';
-export { importPurpose, memberPurpose, PURPOSES, type Purpose } from './purposes.js';
+export { PURPOSES, type Purpose } from './purposes.js';
+export { prepareAnatomy } from './tables.js';
 
 const BUILDERS: Record<AppKind, (ix: ProjectIndex, parts: PartIndex) => Built> = {
   electron: buildElectron, javascript: buildJavascript, native: buildNative, dotnet: buildDotnet, android: buildAndroid, web: buildWeb,
 };
 
-/** Builds the anatomy. Pass indexes you already have to avoid building them twice. */
+/**
+ * Builds the anatomy. Await `prepareAnatomy(appKind)` once before. Pass indexes you already have to avoid building
+ * them twice.
+ */
 export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexProject(project), parts: PartIndex = buildParts(ix)): Anatomy {
   const { b, paths, summary } = BUILDERS[project.target.appKind](ix, parts);
   return {

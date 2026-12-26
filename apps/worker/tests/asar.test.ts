@@ -52,6 +52,13 @@ test("accepts an ASAR made by Electron's official packager, without extraction",
   assert.deepEqual(await readdir(ctx.temp), ["tiny.asar"]);
 });
 
+test("accepts an ASAR that keeps files beside it, as most real Electron apps do", async t => {
+  const ctx = await archiveContext(t);
+  await alterHeader(ctx.path, root => { const file = firstFile(root); file.unpacked = true; delete file.offset; delete file.integrity; });
+  const result = await preflightTarget(ctx.path, "asar", DEFAULT_LIMITS);
+  assert.equal(result.files, 7, "the file outside the archive isn't counted as one inside it");
+});
+
 test("ASAR file cap counts packed contents, including an archive inside a directory", async t => {
   const ctx = await archiveContext(t);
   const limits = resolveLimits({ maxFiles: 2 });
@@ -62,7 +69,7 @@ test("ASAR file cap counts packed contents, including an archive inside a direct
 const mutations: [string, (header: Record<string, any>) => void][] = [
   ["symlink", root => { root.files = { escape: { link: "../secret" } }; }],
   ["traversal name", root => { root.files["../escape"] = firstFile(root); delete root.files.src; }],
-  ["external unpacked file", root => { firstFile(root).unpacked = true; delete firstFile(root).integrity; }],
+  ["unpacked file without a size", root => { const file = firstFile(root); file.unpacked = true; delete file.size; delete file.integrity; }],
   ["out-of-bounds offset", root => { const file = firstFile(root); file.offset = "9007199254740990"; delete file.integrity; }],
   ["nested archive", root => { root.files = { "inner.asar": firstFile(root) }; }],
 ];

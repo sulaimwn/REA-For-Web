@@ -5,7 +5,9 @@ import {
   uploadError,
   uploads,
 } from '../../../../../lib/uploads-server';
+import { mayUpload, preflight, shared } from '../../../../../lib/upload-sharing';
 export const runtime = 'nodejs';
+export { preflight as OPTIONS };
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -14,7 +16,7 @@ export async function PUT(
     const c = uploads();
     if (!(c.config.store instanceof LocalStore))
       throw new PipelineError(404, 'Local upload endpoint is disabled.');
-    if (request.headers.get('Origin') !== c.config.origin)
+    if (!mayUpload(request.headers.get('Origin')))
       throw new PipelineError(403, 'Upload request origin is not allowed.');
     const { id } = await params,
       r = await c.record(id);
@@ -42,8 +44,8 @@ export async function PUT(
     } finally {
       if (hosted) await c.finishTransfer(id, failed);
     }
-    return new Response(null, { status: 204 });
+    return shared(request, new Response(null, { status: 204 }));
   } catch (error) {
-    return uploadError(error);
+    return shared(request, uploadError(error));
   }
 }

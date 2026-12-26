@@ -129,10 +129,11 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   }
 
   const permissions = nodesOf(ix, 'android-permission').map((p) => ({ p, m: permissionMeaning(p.name) }));
-  for (const [id, title, note, wanted] of [['asks:sensitive', 'Asks the user first', 'Android shows a prompt or setting', true], ['asks:normal', 'Granted on install', 'no prompt is shown', false]] as const) {
-    const found = permissions.filter(({ m }) => (m?.sensitive ?? false) === wanted);
+  const grant = (m: ReturnType<typeof permissionMeaning>) => (m?.reserved ? 'reserved' : m?.sensitive ? 'sensitive' : 'normal');
+  for (const [id, title, note] of [['sensitive', 'Asks the user first', 'Android shows a prompt or setting'], ['normal', 'Granted on install', 'no prompt is shown'], ['reserved', 'Only for system apps', 'an ordinary app won’t get these']] as const) {
+    const found = permissions.filter(({ m }) => grant(m) === id);
     if (!found.length) continue;
-    const card = b.card(asks, { id, title, note, family: 'system', quiet: !wanted && permissions.some(({ m }) => m?.sensitive) });
+    const card = b.card(asks, { id: `asks:${id}`, title, note, family: 'system', quiet: id !== 'sensitive' && permissions.some(({ m }) => m?.sensitive) });
     for (const { p, m } of found) b.row(card, { id: p.id, label: m?.label ?? displayName(p), detail: null, ids: [p.id], code: m === null });
   }
 

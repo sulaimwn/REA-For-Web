@@ -2,6 +2,8 @@
 // in REA's graph; here it's one part, with one name and one set of links.
 import type { StudioEdge, StudioNode } from '@rea-studio/schema';
 import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, KIND_FAMILY, KIND_ORDER, nodesOf, pushTo, strongest, type ProjectIndex } from './project.js';
+import { isGeneratedType } from './dotnet.js';
+import { table } from './tables.js';
 import type { Part, PartLink } from './types.js';
 import { relationWords, typeName } from './words.js';
 
@@ -22,6 +24,15 @@ function mainNodeRank(n: StudioNode): number {
   return i === -1 ? MAIN_NODE_ORDER.length : i;
 }
 
+/** Nodes with the same key describe one thing. */
+function sameThing(n: StudioNode, ownerOf: (n: StudioNode) => string | null): string | null {
+  const path = filePath(n);
+  if (path !== null) return `file ${path}`;
+  // REA keeps the sending and the answering side of a message apart unless it could follow every import in the app.
+  // One name is one message.
+  return n.kind === 'ipc-channel' && n.channel !== null ? `message ${ownerOf(n) ?? ''} ${n.channel}` : null;
+}
+
 /** The shipped file a node stands for, when it's one of the kinds that describe a file. */
 function filePath(n: StudioNode): string | null {
   switch (n.kind) {
@@ -36,13 +47,6 @@ function filePath(n: StudioNode): string | null {
       return null;
   }
 }
-
-const LIBRARY_PREFIXES: [prefix: string, name: string][] = [
-  ['androidx.', 'AndroidX'], ['android.support.', 'Android support library'], ['android.', 'Android'], ['com.google.', 'Google libraries'],
-  ['kotlin.', 'Kotlin'], ['kotlinx.', 'Kotlin'], ['java.', 'Java'], ['javax.', 'Java'], ['dalvik.', 'Android'], ['okhttp3.', 'OkHttp'], ['okio.', 'Okio'],
-  ['retrofit2.', 'Retrofit'], ['com.squareup.', 'Square libraries'], ['com.facebook.', 'Facebook libraries'], ['com.bumptech.glide.', 'Glide'],
-  ['io.reactivex.', 'RxJava'], ['org.jetbrains.', 'JetBrains libraries'], ['org.apache.', 'Apache libraries'], ['com.airbnb.lottie.', 'Lottie'],
-];
 
 /**
  * Names that compilers, the C runtime and its start-up code put in every program. They say nothing
@@ -59,21 +63,22 @@ export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name);
 function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
   const kind = ix.project.target.appKind;
   if (kind === 'android') {
+    const { androidLibraryOf } = table('android');
     const app = nodesOf(ix, 'package')[0]?.name ?? '';
-    const own = app.split('.').slice(0, 2).join('.');
+    // The app may itself be one of these libraries' own apps.
+    const self = androidLibraryOf(`${app}.X`)?.name;
     return (n) => {
       const name = n.kind === 'android-component' ? n.className : n.kind === 'managed-type' ? n.fullName : n.kind === 'managed-method' ? n.declaringType : null;
       if (name === null || (app && name.startsWith(`${app}.`))) return null;
-      const library = LIBRARY_PREFIXES.find(([p]) => name.startsWith(p));
-      if (library && !(own.includes('.') && `${own}.`.startsWith(library[0]) && name.startsWith(`${own}.`))) return library[1];
-      return null;
+      const library = androidLibraryOf(name)?.name ?? null;
+      return library === self ? null : library;
     };
   }
   if (kind === 'dotnet') {
     const generated = new Set(nodesOf(ix, 'managed-type').filter((t) => t.compilerGenerated).map((t) => t.fullName));
     return (n) => {
       const type = n.kind === 'managed-type' ? n.fullName : n.kind === 'managed-method' ? n.declaringType : null;
-      return type !== null && generated.has(type) ? 'the compiler' : null;
+      return type !== null && (generated.has(type) || isGeneratedType(type)) ? 'the compiler' : null;
     };
   }
   if (kind === 'native') return (n) => (n.kind === 'native-function' && isRuntimeFunction(n.name) ? 'the C runtime' : null);
@@ -116,21 +121,18 @@ function whereFor(n: StudioNode): string | null {
 
 export function buildParts(ix: ProjectIndex): PartIndex {
   const ownerOf = ownerFinder(ix);
-  const byFile = new Map<string, StudioNode[]>();
+  const known = new Map<string, StudioNode[]>();
   const groups: StudioNode[][] = [];
   for (const n of ix.project.nodes) {
-    const path = filePath(n);
-    if (path === null) {
-      groups.push([n]);
+    const key = sameThing(n, ownerOf);
+    const group = key === null ? undefined : known.get(key);
+    if (group) {
+      group.push(n);
       continue;
     }
-    const known = byFile.get(path);
-    if (known) known.push(n);
-    else {
-      const group = [n];
-      byFile.set(path, group);
-      groups.push(group);
-    }
+    const fresh = [n];
+    if (key !== null) known.set(key, fresh);
+    groups.push(fresh);
   }
   const partOf = new Map<string, Part>();
   const parts = groups.map((nodes): Part => {
