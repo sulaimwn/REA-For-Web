@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { dropped, nameOf, pickedFolder } from '../lib/dropped.ts';
-import { findInDroppedFolder, identifyUpload, isReadableHere, openUp, partsTogether } from '../lib/identify-upload.ts';
+import { fileInside, findInDroppedFolder, identifyUpload, isReadableHere, openUp, partsTogether } from '../lib/identify-upload.ts';
 import { readApp } from '../lib/read-app.ts';
 import { asar, dotnetStarter, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
@@ -152,6 +152,40 @@ describe('a dropped folder', () => {
     // Folders may be named after anything. What an app says of itself decides.
     const said = (v, text) => ({ resources: { app: { 'package.json': `{"name":"code","version":"${v}","main":"main.js"}`, 'main.js': text } } });
     assert.equal((await find(folder('Editor', { '2242ebbb54': said('1.139.0', 'old'), '2a59476c9b': said('1.141.0', 'new'), '1f00': said('1.99.10', 'older') }))).inside['main.js'], 'new');
+  });
+
+  it('knows what else is in the folder that an app is installed in, and nothing about anybody’s other folders', async () => {
+    const code = asar({ 'package.json': PACKAGE, 'main.js': 'one' });
+    const names = async (found) => [...(await found.around.files()).keys()].sort();
+    const installed = { 'Notes.exe': 'x', 'ffmpeg.dll': 'x', '.env': 'x', locales: { 'en.pak': 'x' }, modules: { voice: { 'voice.node': 'native' } }, resources: { 'app.asar': code, 'app.asar.unpacked': { 'a.node': 'x' }, 'icon.png': 'x' } };
+    const all = ['Notes.exe', 'ffmpeg.dll', 'locales/en.pak', 'modules/voice/voice.node', 'resources/icon.png'];
+    for (const root of [folder('app-1.2.0', installed), folder('Notes', { 'app-1.1.0': { resources: { 'app.asar': code } }, 'app-1.2.0': installed })]) {
+      const found = await findInDroppedFolder(root);
+      assert.deepEqual(await names(found), all);
+      assert.equal(await (await fileInside(found, '../modules/voice/voice.node')).text(), 'native');
+      assert.equal(await fileInside(found, '../.env'), null);
+    }
+    const mac = await findInDroppedFolder(folder('Notes.app', { Contents: { 'Info.plist': 'x', MacOS: { Notes: 'x' }, Resources: { 'app.asar': code } } }));
+    assert.deepEqual(await names(mac), ['Contents/Info.plist', 'Contents/MacOS/Notes']);
+    // The same file in a folder of somebody's own: only programs count there.
+    const downloads = await findInDroppedFolder(folder('Downloads', { 'app.asar': code, 'taxes.pdf': 'x', 'tool.exe': 'x', letters: { 'to-anna.txt': 'x' } }));
+    assert.deepEqual(await names(downloads), ['tool.exe']);
+    const program = await findInDroppedFolder(folder('Tool', { 'Tool.exe': sample('tiny-native/tiny-notes.exe'), 'helper.dll': 'x', 'diary.txt': 'x' }));
+    assert.deepEqual([program.file.name, await names(program)], ['Tool.exe', ['Tool.exe', 'helper.dll']]);
+  });
+
+  it('takes one file out of an app, wherever that keeps it', async () => {
+    const text = async (found, path) => (await fileInside(found, path))?.text() ?? null;
+    const archive = { file: file(asar({ 'package.json': PACKAGE, native: { 'a.node': 'inside', 'b.node': UNPACKED } }), 'app.asar'), missing: [] };
+    assert.deepEqual([await text(archive, 'native/a.node'), await text(archive, 'native/b.node'), await text(archive, 'native/c.node'), await text(archive, '__proto__/x')], ['inside', null, null, null]);
+    // An app that ships as a plain folder: programs in it stay out of what's read, and can still be opened.
+    const packed = await findInDroppedFolder(folder('Notes', { resources: { app: { 'package.json': PACKAGE, 'main.js': 'one', git: { 'git.exe': 'a program' }, 'secrets.json': '{}' } } }));
+    assert.deepEqual([await text(packed, 'git/git.exe'), await text(packed, 'secrets.json')], ['a program', null]);
+    assert.deepEqual((await packed.beside.list()).map((f) => [f.path, f.bytes]), [['git/git.exe', 9]]);
+    const part = zip([['AndroidManifest.xml', Buffer.from('x')], ['lib/arm64-v8a/libnotes.so', Buffer.from('machine code'), true]]);
+    const phone = { file: file(zip([['base.apk', zip([['AndroidManifest.xml', Buffer.from('x')], ['classes.dex', Buffer.from('x')]])], ['split_config.arm64_v8a.apk', part]]), 'notes.apks'), missing: [] };
+    for (const path of ['lib/arm64-v8a/libnotes.so', 'split_config.arm64_v8a.apk/lib/arm64-v8a/libnotes.so']) assert.equal(await text(phone, path), 'machine code', path);
+    assert.equal(await text({ file: file(part, 'x.apk'), missing: [] }, 'lib/arm64-v8a/libnotes.so'), 'machine code');
   });
 
   it('gives all of Discord, not just its start-up screen', async () => {

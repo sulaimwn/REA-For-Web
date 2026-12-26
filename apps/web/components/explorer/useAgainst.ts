@@ -1,5 +1,5 @@
 // The other version of the app that's open: read here in the browser, or told by a file that came with an example.
-import { prepareAnatomy } from '@rea-studio/anatomy';
+import { prepareFor } from '@rea-studio/anatomy';
 import type { Comparison } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,7 +30,7 @@ export function useAgainst(project: StudioProject, { app, first, ready, wanted }
 
   const hold = useCallback(async ({ project: other, app: theirs }: Version) => {
     const [{ compareMaps, compareVersions }, { BothApps }] = await Promise.all([comparing(), import('../../lib/read-lines')]).catch(() => { throw new Error(NOT_HERE); });
-    await Promise.all([prepareAnatomy(project.target.appKind), prepareAnatomy(other.target.appKind)]);
+    await Promise.all([prepareFor(project), prepareFor(other)]);
     // Without numbers to go by, the one that's open is taken for the newer one.
     const isNewer = compareVersions(project.target.version, other.target.version) >= 0;
     done();

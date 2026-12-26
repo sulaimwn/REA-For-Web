@@ -4,6 +4,7 @@
 // the message, the main process that answers, and what that reaches on the computer.
 import type { StudioEdge, StudioNode } from '@rea-studio/schema';
 import { knownPurpose, knownRank } from './known.js';
+import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { MapBuilder } from './map.js';
 import { drawMessages, direction, messagesOf, type Message } from './messages.js';
 import { memberDoing } from './members.js';
@@ -355,7 +356,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'addons', title: 'Native code', note: count(addons.length, 'compiled add-on'), family: 'system' });
     for (const same of addons) {
       const n = same[0]!;
-      b.row(card, { id: n.id, label: basename(n.path), detail: knownPurpose(basename(n.path)) ?? (same.length > 1 ? `in ${count(same.length, 'place')}` : parts.partOf.get(n.id)!.owner), ids: same.map((x) => x.id) });
+      b.row(card, { id: n.id, label: basename(n.path), detail: knownPurpose(basename(n.path)) ?? abilitiesBrief(n) ?? (same.length > 1 ? `in ${count(same.length, 'place')}` : parts.partOf.get(n.id)!.owner), ids: same.map((x) => x.id) });
     }
   }
   const packages = [...imports].filter(([k]) => !k.startsWith('node:'));
@@ -659,7 +660,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${page(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(page), 3)}`);
   const { description } = ix.project.target.about ?? {};
   if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
-  out.push(say`It’s made with Electron: web pages, plus a main process that can use the whole computer.`);
+  const { runsOn } = ix.project.target;
+  out.push(say`It’s made with Electron${runsOn ? ` ${runsOn.electron}, which has Chromium ${runsOn.chromium.split('.')[0]!} inside` : ''}: web pages, plus a main process that can use the whole computer.`);
   if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(page), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
   if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);
 
@@ -761,6 +763,11 @@ function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
       const what = knownPurpose(basename(only.path));
       out.push(say`It ships ${ref(basename(only.path), [only.id])}, a native add-on: compiled code that JavaScript loads.${what ? ` Judging by its name, it’s for ${what}.` : ''}${asks.length ? say` The app asks it for ${list(asks.map((m) => ref(`${m}()`, [only.id])), 4)}.` : ''}`);
     } else out.push(say`It ships ${ref(count(addons.length, 'native add-on'), addons.flat().map((n) => n.id), false)}, compiled code that JavaScript loads.${uses.size ? say` Judging by their names, they’re for ${list([...uses].sort((x, y) => knownRank(basename(x[1].path)) - knownRank(basename(y[1].path))).map(([what, n]) => say`${what} (${ref(basename(n.path), [n.id])})`), 5)}.` : say` They include ${list(addons.map(([n]) => ref(basename(n!.path), [n!.id])), 3)}.`}`);
+    // What the files say of themselves tells more than what they're called.
+    const able = new Map<string, NodeOf<'native-addon'>[]>();
+    const rare = addons.flatMap(([n]) => (abilitiesOf(n!)?.can ?? []).filter((a) => a.isRare).map((a) => ({ ...a, n }))).sort((x, y) => x.rank - y.rank);
+    for (const { says, n } of rare) pushTo(able, addons.length === 1 ? says : says.replace('its own', 'their own').replace('itself', 'themselves'), n!);
+    if (able.size) out.push(say`By the functions ${addons.length === 1 ? 'it borrows' : 'they borrow'} from the system, ${addons.length === 1 ? 'it' : 'some of them'} can ${list([...able].slice(0, 4).map(([says, files]) => (addons.length === 1 ? says : say`${says} (${list(files.map((n) => ref(basename(n.path), [n.id])), 2)})`)), 4)}.`);
   }
   return out;
 }

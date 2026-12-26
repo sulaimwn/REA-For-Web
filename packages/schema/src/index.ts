@@ -191,6 +191,8 @@ export interface FileNode extends NodeBase<'file'> {
    * Native, `Dart` for Flutter, `C#` for Unity and .NET. Only its texts were read. Only in maps made without REA.
    */
   ownCode?: string;
+  /** Android's machine code: what it borrows, as for `native-addon`. */
+  borrows?: Record<string, string[]>;
 }
 
 /**
@@ -328,6 +330,8 @@ export interface NativeAddonNode extends NodeBase<'native-addon'> {
   bytes: number | null;
   /** Functions the app's JavaScript takes from it by name (REA `native-export`). Not read from the add-on itself. */
   requestedMembers?: string[];
+  /** What it borrows from the system and other files, by library. The name is empty where the file doesn't say which. Only in maps made without REA. */
+  borrows?: Record<string, string[]>;
 }
 
 /**
@@ -721,6 +725,8 @@ export interface TargetInfo {
   about?: AboutTarget;
   /** Native programs and Android apps: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3` or `Flutter`. Only in maps made without REA. */
   madeWith?: string;
+  /** Electron apps that came as a folder: the Electron they run on, from the program itself. Only in maps made without REA. */
+  runsOn?: { electron: string; chromium: string };
   /** Linux programs: the libraries it says it can't start without, e.g. `libcurl.so.4`. Only in maps made without REA. */
   needs?: string[];
   version: string | null;
@@ -814,4 +820,6 @@ export interface StudioProject {
    * files is one entry that ends in a slash and says how many. Only in maps made without REA.
    */
   contents?: { path: string; bytes: number; files?: number }[];
+  /** The same for the rest of the folder that a desktop app came in, by the place in that folder. */
+  around?: { path: string; bytes: number; files?: number }[];
 }

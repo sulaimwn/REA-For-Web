@@ -1,6 +1,7 @@
 // Index and names over a StudioProject. No REA types, no DOM.
 import type { Evidence, FindingCoverage, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
 import type { SourceRange } from './code.js';
+import { tableIf } from './tables.js';
 import { readableName, readableProject } from './text.js';
 import type { Certainty, KindFamily } from './types.js';
 
@@ -189,8 +190,11 @@ export function displayName(n: StudioNode): string {
       return shortType(n.fullName);
     case 'managed-method':
       return memberName(n.name, shortType(n.declaringType)).replace(/\(\)$/u, '');
-    case 'native-import':
-      return n.entryPoint;
+    case 'native-import': {
+      // Borrowed by its number, which for a few of Windows' own libraries everybody knows.
+      const number = /^#(\d+)$/u.exec(n.entryPoint)?.[1];
+      return (number && tableIf('native')?.ORDINAL_NAMES[n.library.toLowerCase()]?.[Number(number)]) || n.entryPoint;
+    }
     case 'external-member':
       if (isAction(n)) return n.name.replace(/^android\.(?:\w+\.)*/u, '');
       // Android keeps some of the phone's lists behind a fixed value rather than a method.

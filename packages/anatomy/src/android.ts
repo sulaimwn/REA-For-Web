@@ -5,6 +5,7 @@ import type { StudioNode } from '@rea-studio/schema';
 import { isClose, waysOut, type Way, type Ways } from './android-ways.js';
 import { actionMeaning, afterWords, entriesOf, eventMeaning, openParts, permissionMeaning, runsWords, shortAction, upTo, type Entry } from './android-words.js';
 import type { Built } from './built.js';
+import { abilitiesBrief } from './machine.js';
 import { MapBuilder } from './map.js';
 import type { FeatureWords } from './names/android-parts.js';
 import { table } from './tables.js';
@@ -305,7 +306,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   const machine = files.filter((f) => f.path.startsWith('lib/') && f.ownCode === undefined);
   if (machine.length) {
     const card = b.card(reach, { id: 'machine-code', title: 'Machine code inside', note: 'made for the phone’s processor; not read here', family: 'code', quiet: machine.length > 6 });
-    for (const f of machine) b.row(card, { id: f.id, label: basename(f.path), detail: nativeFileWords(basename(f.path)), ids: [f.id] });
+    for (const f of machine) b.row(card, { id: f.id, label: basename(f.path), detail: nativeFileWords(basename(f.path)) ?? abilitiesBrief(f), ids: [f.id] });
   }
 
   // AndroidX puts one in every app that only keeps other apps out. It asks for nothing.

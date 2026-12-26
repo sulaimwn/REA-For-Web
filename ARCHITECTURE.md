@@ -119,6 +119,8 @@ adapter's number in `storage.ts` whenever the same file would come out different
   each has `within` set and is drawn when it's picked.
 - **Names are read, and the map says so.** What a borrowed function is for (`purposes.ts`, `names/`) comes from tables of
   documented names. The tables are large, so they load per kind of app: await `prepareAnatomy(kind)` first.
+- **Machine code inside another app** (`machine.ts`) is told by the names it borrows, which take milliseconds to read. That
+  says what it could do, and never that it does. Its own code is only read when somebody opens it as a map of its own.
 - **Packed code is laid out** (`unfold.ts`). A kept piece of a packed script begins and ends anywhere, so the layout looks
   for a point from which its words fall where the place begins, shows the statement around the place, and changes white
   space only.

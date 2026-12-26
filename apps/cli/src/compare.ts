@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { prepareAnatomy } from '@rea-studio/anatomy';
+import { prepareFor } from '@rea-studio/anatomy';
 import { changesText, COMPARED, compareMaps, type Comparison, type TextAt } from '@rea-studio/anatomy/compare';
 import { editsBetween, isPacked, patchText } from '@rea-studio/anatomy/lines';
 import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
@@ -135,7 +135,7 @@ export async function compare(argv: string[]): Promise<number> {
 
   const [before, after] = [await read(apps[0]!), await read(apps[1]!)];
   try {
-    await Promise.all([before, after].map((v) => prepareAnatomy(v.project.target.appKind)));
+    await Promise.all([before, after].map((v) => prepareFor(v.project)));
     const comparison = compareMaps(before.project, after.project);
     process.stdout.write(changesText(comparison));
     if (lines && before.files && after.files) for await (const patch of changedLines(comparison, before.files, after.files)) process.stdout.write(`\n${patch}`);

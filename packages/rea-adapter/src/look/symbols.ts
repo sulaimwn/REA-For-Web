@@ -49,12 +49,22 @@ function itanium(s: string): string | null {
   return text || null;
 }
 
+/** How Microsoft's compiler writes functions that have a sign or a job instead of a name. */
+const SIGNS: Readonly<Record<string, string>> = {
+  2: 'operator new', 3: 'operator delete', 4: 'operator=', 5: 'operator>>', 6: 'operator<<', 7: 'operator!', 8: 'operator==', 9: 'operator!=', A: 'operator[]', C: 'operator->', D: 'operator*', E: 'operator++', F: 'operator--', G: 'operator-', H: 'operator+', I: 'operator&',
+  K: 'operator/', L: 'operator%', M: 'operator<', N: 'operator<=', O: 'operator>', P: 'operator>=', Q: 'operator,', R: 'operator()', S: 'operator~', T: 'operator^', U: 'operator|', V: 'operator&&', W: 'operator||', X: 'operator*=', Y: 'operator+=', Z: 'operator-=',
+  _0: 'operator/=', _1: 'operator%=', _2: 'operator>>=', _3: 'operator<<=', _4: 'operator&=', _5: 'operator|=', _6: 'operator^=', _7: '(table of functions)', _8: '(table of bases)', _E: '(deletes several)', _F: '(starts empty)', _G: '(deletes)', _U: 'operator new[]', _V: 'operator delete[]',
+};
 function microsoft(name: string): string | null {
-  const special = /^\?\?([01])(.+?)@@/u.exec(name);
-  if (special) { const of = className(`${special[2]}@@`); return of && `${of}::${special[1] === '1' ? '~' : ''}${of.split('::').pop()}`; }
-  if (name.startsWith('??')) return null;
-  const end = name.indexOf('@@');
-  return end > 0 ? className(name.slice(1, end + 2)) : null;
+  const special = /^\?\?(_?[0-9A-Z])/u.exec(name)?.[1];
+  if (special) {
+    const rest = name.slice(2 + special.length);
+    const sign = Object.hasOwn(SIGNS, special) ? SIGNS[special]! : null;
+    if (rest.startsWith('@')) return sign;
+    const of = className(rest);
+    return !of ? null : special === '0' || special === '1' ? `${of}::${special === '1' ? '~' : ''}${of.split('::').pop()}` : sign && `${of}::${sign}`;
+  }
+  return name.startsWith('??') ? null : className(name.slice(1));
 }
 
 /** `$s5Notes5StoreC4saveyyF` → `Notes.Store.save`: the module, the class and the function, each with its length in front. */

@@ -200,6 +200,47 @@ test('another version is held against the open map, and sent nowhere', async ({ 
   clean();
 });
 
+test('a program inside an app opens as a map of its own, and Back leads out of it', async ({ page }) => {
+  const clean = noErrors(page);
+  const out = sent(page);
+  const native = readFileSync('../../fixtures/sample-apps/tiny-native/tiny-notes.exe');
+  await page.goto('/open');
+  await mapFile(page).setInputFiles({ name: 'app.asar', mimeType: '', buffer: asar({ 'package.json': '{"name":"notes","version":"1.0.0","main":"main.js"}', 'main.js': "require('electron').app.quit()", 'native.node': native, bin: { 'helper.exe': native, 'broken.dll': 'nothing that runs' } }) });
+  await ready(page);
+  // What it can do is said by the functions it borrows, without its own map.
+  await onMap(page, 'native.node').click();
+  await expect(details(page).getByText('By the functions it borrows from the system, it can', { exact: false })).toBeVisible();
+  await button(page, 'Map this file by itself').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'native.node' })).toBeVisible();
+  await ready(page);
+  await expect(page.getByRole('heading', { name: 'Its own code' })).toBeVisible();
+  await onMap(page, 'sync_notes').first().click();
+  await expect(details(page).getByRole('heading', { name: 'sync_notes', exact: true })).toBeVisible();
+
+  // Back goes through this map first, and then to the part it was opened from.
+  await page.goBack();
+  await expect(details(page).getByRole('heading', { name: 'native.node, in short' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'notes' })).toBeVisible();
+  await expect(details(page).getByRole('heading', { name: 'native.node' })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('heading', { level: 1, name: 'native.node' })).toBeVisible();
+  await page.getByRole('banner').getByRole('button', { name: 'notes', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'notes' })).toBeVisible();
+
+  // From the list of files as well. One that can't be read says why, and the app's map stays.
+  await page.getByRole('tab', { name: 'Files' }).click();
+  await button(page, 'Map it by itself: broken.dll').click();
+  await expect(page.getByRole('alert')).toContainText('broken.dll: ');
+  await expect(page.getByRole('heading', { level: 1, name: 'notes' })).toBeVisible();
+  await button(page, 'Map it by itself: helper.exe').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'helper.exe' })).toBeVisible();
+  await button(page, 'Another app').click();
+  await expect(page.getByRole('heading', { name: 'Open a map' })).toBeVisible();
+  expect(out).toEqual([]);
+  clean();
+});
+
 test('two versions picked at once open side by side, a saved map among them too', async ({ page }) => {
   await page.goto('/open');
   await mapFile(page).setInputFiles([NEWER, OLDER]);

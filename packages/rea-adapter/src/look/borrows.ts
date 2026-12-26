@@ -1,0 +1,67 @@
+// What machine code inside another app borrows from the system and from other files, by the lists it keeps of that. Its
+// code isn't read here: that's what a map of its own is for.
+import { elfImage } from './elf.js';
+import type { Borrowed } from './image.js';
+import { machoImage } from './macho.js';
+import { Pe } from './pe.js';
+import type { Source } from './zip.js';
+
+/** Names by the library they're from. Empty for a library that isn't said, as in most Linux programs. */
+export type Borrows = Record<string, string[]>;
+const MOST_NAMES = 800;
+
+/** Of a Mac program with one copy per processor, the first that can be read. */
+function oneCopy(bytes: Uint8Array): Uint8Array {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 28 || v.getUint32(0) !== 0xcafebabe) return bytes;
+  for (let i = 0; i < Math.min(8, v.getUint32(4)) && 28 + i * 20 <= bytes.length; i++) { const [cpu, at, size] = [v.getUint32(8 + i * 20), v.getUint32(16 + i * 20), v.getUint32(20 + i * 20)]; if ((cpu === 0x0100000c || cpu === 0x01000007) && at + size <= bytes.length) return bytes.subarray(at, at + size); }
+  return bytes;
+}
+
+/** Null when it's no machine code, or can't be read. */
+export function borrowedBy(given: Uint8Array): Borrows | null {
+  let all: Borrowed[] | null = null;
+  try {
+    const bytes = oneCopy(given);
+    if (bytes[0] === 0x4d && bytes[1] === 0x5a) { const pe = Pe.open(bytes); all = !pe || pe.directories[14]?.rva ? null : pe.imports().map(({ library, name, ordinal }) => ({ library, name: name ?? `#${ordinal}` })); }
+    else if (bytes[0] === 0x7f && bytes[1] === 0x45) all = elfImage(bytes)?.borrowed ?? null;
+    else if (bytes[1] === 0xfa && bytes[2] === 0xed && bytes[3] === 0xfe) all = machoImage(bytes)?.borrowed ?? null;
+  } catch { return null; }
+  if (!all) return null;
+  const by = new Map<string, Set<string>>();
+  for (const { library, name } of all.slice(0, MOST_NAMES)) { const names = by.get(library); if (names) names.add(name); else by.set(library, new Set([name])); }
+  return Object.fromEntries([...by].map(([library, names]) => [library, [...names]]));
+}
+
+const HEAD = 4096;
+/** What a Windows program says of itself in its details, without reading the rest of it. */
+export async function detailsOf(source: Source): Promise<Record<string, string>> {
+  const head = await source.read(0, HEAD);
+  const whole = Pe.open(head);
+  const at = whole?.directories[2]?.rva;
+  const part = whole?.sections.find((s) => at !== undefined && at >= s.rva && at < s.rva + s.rawSize);
+  if (!part || part.rawSize > 48 * 1024 * 1024) return {};
+  // The same program with only that one part in it.
+  const bytes = new Uint8Array(HEAD + part.rawSize);
+  bytes.set(head);
+  bytes.set(await source.read(part.raw, part.rawSize), HEAD);
+  const small = Pe.open(bytes)!;
+  for (const s of small.sections) if (s.rva === part.rva) s.raw = HEAD; else s.rawSize = 0;
+  return small.about();
+}
+
+/** What Electron says of itself to every server: `Chrome/148.0.7778.97 Electron/42.0.1`. */
+const SAYS = /Chrome\/(\d+(?:\.\d+)+) Electron\/(\d+\.\d+\.\d+[\w.-]{0,30})/u;
+const STEP = 8 * 1024 * 1024;
+/** Which Electron a program is, from the program itself. It can have 200 MB, and is read a piece at a time. */
+export async function electronIn(source: Source): Promise<{ electron: string; chromium: string } | null> {
+  const letters = new TextDecoder('latin1');
+  let tail = '';
+  for (let at = 0; at < source.size; at += STEP) {
+    const text = tail + letters.decode(await source.read(at, STEP));
+    const [, chromium, electron] = SAYS.exec(text) ?? [];
+    if (electron && chromium) return { electron, chromium };
+    tail = text.slice(-120);
+  }
+  return null;
+}

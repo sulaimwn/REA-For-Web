@@ -161,7 +161,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
     let on = true;
     const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
-    later(() => { if (on) void Promise.all([opening().then((m) => m.getReady()), explorer(), import('./explorer/ChangesView')]).then(() => { if (on) setIsReady(true); }, () => { /* said when it's needed */ }); });
+    later(() => { if (on) void Promise.all([opening().then((m) => m.getReady()), explorer().then((m) => m.loadRest())]).then(() => { if (on) setIsReady(true); }, () => { /* said when it's needed */ }); });
     return () => { on = false; };
   }, []);
   useEffect(() => {

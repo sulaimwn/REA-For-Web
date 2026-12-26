@@ -5,6 +5,8 @@
 // for ZIP files, the JSON header for .asar. The whole file is never read here and nothing is sent.
 // No dependencies; works in browsers and in Node (fs.openAsBlob) for tests.
 
+import { isProgram } from './programs.ts';
+
 export type Verdict =
   /** An app. `file` may be renamed so its extension matches what it really is. */
   | 'ok'
@@ -451,12 +453,19 @@ export interface Found {
   packed?: Packed;
   /** A file of the folder that stayed out, and what those are. Nothing about them leaves this computer. */
   beside?: { take: (path: string) => Promise<File | null>; list: () => Promise<{ path: string; bytes: number }[]> };
+  /** The rest of the folder that a desktop app is installed in, outside its own code. */
+  around?: Surroundings;
   /** The release before this one, when both lay in the folder. */
   older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
   prepared?: boolean;
 }
 export interface Packed { sent: string[]; kept: string[] }
+/** Files in a folder, by their place in it. They're only listed until somebody wants one. */
+export interface Surroundings {
+  files: () => Promise<ReadonlyMap<string, File>>;
+  take: (path: string) => Promise<File | null>;
+}
 
 /** A file out of the archive that an Electron app's code is in. Null when it's not there, or kept outside. */
 async function asarFileAt(archive: File, path: string): Promise<File | null> {
@@ -491,8 +500,9 @@ async function zipFileAt(file: File, path: string, signal: AbortSignal | undefin
   return null;
 }
 
-/** One file of an app, to be looked at by itself. Null when it isn't in what was picked. */
-export async function fileInside({ file, beside }: Found, path: string, signal?: AbortSignal): Promise<File | null> {
+/** One file of an app, to be looked at by itself. Null when it isn't in what was picked. `../` leads to what's around its code. */
+export async function fileInside({ file, beside, around }: Found, path: string, signal?: AbortSignal): Promise<File | null> {
+  if (path.startsWith('../')) return await around?.take(path.slice(3)) ?? null;
   const start = text(await read(file, 0, 4), 0, 4);
   if (start.startsWith('PK')) return zipFileAt(file, path, signal);
   return await asarFileAt(file, path) ?? await beside?.take(path) ?? null;
@@ -547,7 +557,35 @@ export function partsTogether(files: readonly File[]): File | null {
  * 4. Any other Windows or Linux program: the one that goes by the folder's name, or else the biggest.
  * A folder with Android apps in it, such as Downloads, gives them all when there are several.
  */
-export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDepth = 5): Promise<Found | File[] | null> {
+export const findInDroppedFolder = (root: FileSystemDirectoryEntry, maxDepth = 5): Promise<Found | File[] | null> => findApp(root, maxDepth);
+
+/** Names that a map somebody passes on had better not hold. */
+const HUSHED = /^\.|secret|credential|passw(?:or)?d|token|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_rsa/iu;
+/** Everything in a folder but the app's own code, which is read by itself. */
+const OWN_CODE = /(?:^|\/)resources\/app(?:-(?:x64|arm64))?(?:\.asar(?:\.unpacked)?)?$/iu;
+const MOST_AROUND = 10_000;
+/** `isInstalled`: the folder is the app's own. In any other, such as Downloads, only programs are anybody's business. */
+function around(home: FileSystemDirectoryEntry, isInstalled: boolean, isCode: (path: string) => boolean = () => false): Surroundings {
+  let found: Promise<Map<string, File>> | null = null;
+  const files = () => found ??= (async () => {
+    const all = new Map<string, File>();
+    let folders: [FileSystemDirectoryEntry, string][] = [[home, '']];
+    for (let depth = 0; depth < 16 && folders.length; depth++) {
+      const next: typeof folders = [];
+      for (const [dir, at] of folders) {
+        const entries = (await listFolder(dir).catch(() => [])).filter((e) => !HUSHED.test(e.name) && !isCode(`${at}${e.name}`));
+        for (const e of entries) if (e.isDirectory) next.push([e as FileSystemDirectoryEntry, `${at}${e.name}/`]);
+        const here = entries.filter((e) => e.isFile && (isInstalled || isProgram(e.name))).slice(0, MOST_AROUND - all.size);
+        for (const [i, f] of (await Promise.all(here.map((e) => openFile(e).catch(() => null)))).entries()) if (f) all.set(`${at}${here[i]!.name}`, f);
+      }
+      folders = next;
+    }
+    return all;
+  })();
+  return { files, take: async (path) => (await files()).get(path) ?? null };
+}
+
+async function findApp(root: FileSystemDirectoryEntry, maxDepth: number): Promise<Found | File[] | null> {
   const newestFirst = (a: FileSystemEntry, b: FileSystemEntry) => b.name.localeCompare(a.name, 'en', { numeric: true });
   const manifestOf = async (dir: FileSystemDirectoryEntry) => { const e = (await listFolder(dir)).find((x) => x.isFile && x.name === 'package.json'); return e ? (await openFile(e)).text() : null; };
   if ((await manifestOf(root)) !== null) return packFolder(root, `${root.name}.asar`);
@@ -555,12 +593,16 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
   if (phone.length) { const files = await Promise.all(phone.slice(0, 40).map(openFile)); const whole = files.length === 1 ? files[0]! : partsTogether(files); return whole ? { file: whole, missing: [], prepared: false } : files; }
   /** Many keep every release in a folder that's named after it. */
   const released = (path: string) => /\d+(?:\.\d+)+(?!.*\d\.\d)/u.exec(path)?.[0].split('.').map(Number) ?? [];
-  let level = [{ dir: root, path: '' }];
+  let level: { dir: FileSystemDirectoryEntry; path: string; up: FileSystemDirectoryEntry[] }[] = [{ dir: root, path: '', up: [] }];
+  /** The folder an app is installed in: the one that `resources` is in, or the whole of a Mac app. */
+  const homeOf = (dir: FileSystemDirectoryEntry, up: readonly FileSystemDirectoryEntry[]) => (!/^resources$/iu.test(dir.name) ? dir : /^contents$/iu.test(up.at(-1)?.name ?? '') ? up.at(-2) ?? dir : up.at(-1) ?? dir);
   for (let depth = 0; depth <= maxDepth && level.length; depth++) {
     const next: typeof level = [];
     /** Every app on this level, with the release it says it is and when it was last changed. */
     const apps: { version: number[]; changed: number; take: () => Promise<Found> }[] = [];
-    for (const { dir, path } of level) {
+    for (const { dir, path, up } of level) {
+      const home = homeOf(dir, up);
+      const rest = { around: around(home, home !== dir || dir !== root, (at) => OWN_CODE.test(at) || (home === dir && OWN_CODE.test(`resources/${at}`))) };
       const said = (manifest: string) => { const v = versionIn(manifest); return v.length ? v : released(path); };
       const entries = (await listFolder(dir)).sort(newestFirst);
       const named = (pattern: RegExp, folder: boolean) => entries.find((e) => e.isDirectory === folder && pattern.test(e.name));
@@ -571,13 +613,13 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
         const split = named(/^app-(?:x64|arm64)\.asar$/iu, false);
         const chosen = file.size < 64 * 1024 && split ? await openFile(split) : file;
         const outside = entries.find((e) => e.isDirectory && e.name.toLowerCase() === `${chosen.name.toLowerCase()}.unpacked`);
-        apps.push({ version: said(await asarText(chosen, 'package.json')), changed: chosen.lastModified, take: async () => (outside ? mergeUnpacked(chosen, outside as FileSystemDirectoryEntry) : { file: chosen, missing: [] }) });
+        apps.push({ version: said(await asarText(chosen, 'package.json')), changed: chosen.lastModified, take: async () => ({ ...(outside ? await mergeUnpacked(chosen, outside as FileSystemDirectoryEntry) : { file: chosen, missing: [] }), ...rest }) });
         continue;
       }
       const folder = /^resources$/iu.test(dir.name) ? (named(/^app$/iu, true) as FileSystemDirectoryEntry | undefined) : undefined;
       const manifest = folder ? await manifestOf(folder) : null;
-      if (folder && manifest !== null) { apps.push({ version: said(manifest), changed: 0, take: () => packFolder(folder, `${root.name}.asar`) }); continue; }
-      next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]).map((d) => ({ dir: d, path: `${path}/${d.name}` })));
+      if (folder && manifest !== null) { apps.push({ version: said(manifest), changed: 0, take: async () => ({ ...await packFolder(folder, `${root.name}.asar`), ...rest }) }); continue; }
+      next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]).map((d) => ({ dir: d, path: `${path}/${d.name}`, up: [...up, dir] })));
     }
     const [newest, before] = apps.map((app, i) => ({ app, i })).sort((a, b) => compareVersions(b.app.version, a.app.version) || b.app.changed - a.app.changed || a.i - b.i).map(({ app }) => app);
     if (newest) {
@@ -585,16 +627,16 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
       // Discord's own app.asar only shows its start-up screen. The rest comes along as a module.
       const isStarter = (await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity })).id === 'asar-discord-bootstrap';
       const core = isStarter ? await deepFile(root, /^core\.asar$/iu, maxDepth) : null;
-      if (core) return { file: core, missing: [] };
+      if (core) return { ...found, file: core, missing: [] };
       return before?.version.length && compareVersions(newest.version, before.version) > 0 ? { ...found, older: { version: before.version.join('.'), take: before.take } } : found;
     }
     level = next;
   }
-  if (!/\.app$/iu.test(root.name)) return findProgram(root);
+  if (!/\.app$/iu.test(root.name)) return findProgram(root).then((found) => found && { ...found, around: around(root, false) });
   const programs = await new Promise<FileSystemEntry[]>((resolve) =>
     root.getDirectory('Contents/MacOS', {}, (dir) => { listFolder(dir as FileSystemDirectoryEntry).then(resolve, () => resolve([])); }, () => resolve([])));
   const program = programs.find((e) => e.isFile && e.name === stem(root.name)) ?? programs.find((e) => e.isFile);
-  return program ? { file: await openFile(program), missing: [] } : null;
+  return program ? { file: await openFile(program), missing: [], around: around(root, true) } : null;
 }
 
 /** The first file with such a name, the newest folder of each level first. */
@@ -695,7 +737,7 @@ const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?acc
 export async function packFolder(root: FileSystemDirectoryEntry, name: string): Promise<Found> {
   const contents: File[] = [];
   const packed: Packed = { sent: [], kept: [] };
-  /** Those that stay, apart from the ones whose names nobody should read in a map they're given. */
+  /** Those that stay, for the list of what was shipped. */
   const others = new Map<string, FileSystemEntry>();
   let offset = 0;
   const manifest = (await listFolder(root)).find((e) => e.isFile && e.name === 'package.json');
@@ -715,7 +757,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string): 
         if (Object.keys(inside).length) files[entry.name] = { files: inside };
         continue;
       }
-      if (!READ.test(entry.name) || PRIVATE.test(entry.name)) { packed.kept.push(at); if (!PRIVATE.test(entry.name)) others.set(at, entry); continue; }
+      if (!READ.test(entry.name) || PRIVATE.test(entry.name)) { packed.kept.push(at); if (!HUSHED.test(entry.name)) others.set(at, entry); continue; }
       const file = await openFile(entry);
       files[entry.name] = { size: file.size, offset: String(offset) };
       offset += file.size;

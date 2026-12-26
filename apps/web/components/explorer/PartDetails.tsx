@@ -64,7 +64,13 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
   // A file's record covers the whole file, which says nothing that its name doesn't.
   const wholeFile = part.nodes.some((n) => n.kind === 'file' || n.kind === 'module' || n.kind === 'bundle-chunk');
   /** Machine code, which has a map of its own. */
-  const program = part.nodes.flatMap((n) => ((n.kind === 'native-addon' || n.kind === 'file') && isProgram(n.path) ? [n.path] : []))[0];
+  const program = part.nodes.flatMap((n) => {
+    if (n.kind === 'native-addon' || n.kind === 'file') return isProgram(n.path) ? [n.path] : [];
+    // A file it borrows from, when that lies in the same folder. Windows doesn't care how its name is written.
+    const library = n.kind === 'native-import' ? n.library.toLowerCase() : null;
+    const file = library && ix.project.around?.find((f) => f.path.slice(f.path.lastIndexOf('/') + 1).toLowerCase() === library);
+    return file ? [`../${file.path}`] : [];
+  })[0];
   const read = wholeFile || follows || !find ? [] : distinct(evidence.flatMap((e) => (e.location?.kind === 'source-range' && find(e.location) ? [e.location] : [])));
   return (
     <article className="part" aria-label={part.name}>
@@ -83,7 +89,7 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
         {(into.length > 0 || out.length > 0) && (
           <button type="button" className="btn btn--small" onClick={() => onAround(!around)}>{around ? 'Back to the whole app' : 'Show what’s around it'}</button>
         )}
-        {onFile && program && <button type="button" className="btn btn--small" onClick={() => onFile(program)}>Map this file by itself</button>}
+        {onFile && program && <button type="button" className="btn btn--small" onClick={() => onFile(program)}>Map {part.nodes[0]!.kind === 'native-import' ? program.slice(program.lastIndexOf('/') + 1) : 'this file'} by itself</button>}
         {note}
       </div>
 

@@ -19,12 +19,9 @@ import { useWorkspace } from '../useWorkspace';
 import { AboutApp, AppIntro, Steps } from './AboutApp';
 import type { AskProps, Marks } from './AskPanel';
 import { CodeContext } from './Code';
-import { EverythingView } from './EverythingView';
-import { FilesView } from './FilesView';
 import { useAgainst, type Version } from './useAgainst';
 import { Finder, type Action } from './Finder';
-import { LimitsView } from './LimitsView';
-import { NoteEditor, Notebook } from './Notebook';
+import { NoteEditor } from './NoteEditor';
 import { GroupDetails, PartDetails } from './PartDetails';
 import { RefContext, type Refs } from './RefLink';
 
@@ -59,7 +56,17 @@ export function ExplorerHead({ title, version, appKind, tools, within = null }: 
 }
 
 const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'Blind spots'], ['changes', 'What changed']];
-const ChangesView = lazy(() => import('./ChangesView').then((m) => ({ default: m.ChangesView }), () => ({ default: NotThere })));
+/** Whatever isn't in sight at first comes once the map is drawn. */
+const LATER = {
+  changes: () => import('./ChangesView').then((m) => ({ default: m.ChangesView }), () => ({ default: NotThere })),
+  parts: () => import('./EverythingView').then((m) => ({ default: m.EverythingView }), () => ({ default: NotThere })),
+  files: () => import('./FilesView').then((m) => ({ default: m.FilesView }), () => ({ default: NotThere })),
+  limits: () => import('./LimitsView').then((m) => ({ default: m.LimitsView }), () => ({ default: NotThere })),
+  notes: () => import('./Notebook').then((m) => ({ default: m.Notebook }), () => ({ default: NotThere })),
+};
+/** All of it at once, so that nobody waits for it later, and it's there without a connection. */
+export const loadRest = () => Promise.all(Object.values(LATER).map((load) => load()));
+const [ChangesView, EverythingView, FilesView, LimitsView, Notebook] = [lazy(LATER.changes), lazy(LATER.parts), lazy(LATER.files), lazy(LATER.limits), lazy(LATER.notes)];
 /** A part of the page that's only fetched when it's needed. After a new release of the site it's gone from the server. */
 function NotThere() { return <p className="notice" role="alert">This part of the page didn’t load. The site may have been updated since you opened it: save what you need, then reload the page.</p>; }
 /** An example with messages to follow, for apps that have none. */
@@ -325,6 +332,11 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     if (address === 'private') document.querySelector<HTMLElement>('.bar__app h1')?.focus({ preventScroll: true });
   }, [address]);
 
+  useEffect(() => {
+    const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_000));
+    const id = later(() => void loadRest());
+    return () => (window.cancelIdleCallback ?? window.clearTimeout)(id);
+  }, []);
   const copy = useCopy();
   const tools: Action[] = [
     { name: 'Show the whole map', run: () => { visit({ tab: 'map', around: null, part: null, at: null, ...NOTHING_MARKED }); focusOn(theMap); } },
@@ -405,15 +417,15 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
                 )}
               </>
             )}
-            {tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
-            {tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} onFile={onFile} />}
-            {tab === 'changes' && (
-              <Suspense fallback={<p className="muted">One moment…</p>}>
+            <Suspense fallback={<p className="muted">One moment…</p>}>
+              {tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
+              {tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} onFile={onFile} />}
+              {tab === 'changes' && (
                 <ChangesView against={versions.against} over={over} beside={beside?.version ?? null} onOther={address === 'private' ? compareWith : null} onBeside={compareBeside}
                   onSwap={versions.swap} onForget={versions.forget} onPart={openPart} isHere={(id) => ix.byId.has(id)} />
-              </Suspense>
-            )}
-            {tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} note={address === 'link' ? note : null} onPart={openPart} />}
+              )}
+              {tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} note={address === 'link' ? note : null} onPart={openPart} />}
+            </Suspense>
           </div>
           <p className="credits">
             {note && <>{note}. </>}
@@ -448,7 +460,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
                   marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
               </div>
             )}
-            {side === 'notes' && <Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={(cites) => mark({ cites: cites.slice(0, MAX_CITES), path: null })} />}
+            {side === 'notes' && <Suspense fallback={<p className="muted">One moment…</p>}><Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={(cites) => mark({ cites: cites.slice(0, MAX_CITES), path: null })} /></Suspense>}
           </div>
         </aside>
         <div className="dock" inert={covered}>

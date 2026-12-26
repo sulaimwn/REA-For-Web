@@ -27,15 +27,15 @@ const at = (size: number, parts: Record<number, number[]>) => { const out = new 
 
 describe('the texts of a program', () => {
   it('that say where a file is are kept, and the ones about building it aren’t', () => {
-    for (const s of ['/etc/shadow', '/etc/ssh/ssh_config', '/dev/net/tun', '~/.ssh/known_hosts', '/Library/LaunchDaemons', '%APPDATA%\\Notes\\notes.db', 'C:\\ProgramData\\Notes', '\\\\server\\share\\notes', 'settings.json', 'my notes.txt', 'Software\\Notes'])
+    for (const s of ['/etc/shadow', '/etc/ssh/ssh_config', '/dev/net/tun', '~/.ssh/known_hosts', '/Library/LaunchDaemons', '%APPDATA%\\Notes\\notes.db', 'C:\\ProgramData\\Notes', '\\\\server\\share\\notes', 'settings.json', 'my notes.txt', 'Software\\Notes', 'D:\\Games (old)\\save.dat'])
       assert.ok(isTellingString(s), s);
-    for (const s of ['/usr/x86_64-w64-mingw32/include', '/usr/src/mingw-w64/crt/crtexe.c', '/build/glibc/csu/init.c', '/lib64/ld-linux-x86-64.so.2', '/usr/lib/dyld', '/rustc/9fc6b431/library/core/src/fmt/mod.rs', 'C:\\agent\\_work\\1\\s\\notes.cpp', 'Trying to recover by making the file settings.json', '/help', '/a/b', 'Newtonsoft.Json', '\\\\?\\UNC\\', '\\\\.\\pipe\\notes', '\\\\?\\GLOBALROOT%S'])
+    for (const s of ['L:\\u[;q', 't:\\7F;z', 'C:\\a', '\\\\.\\NUL', '/usr/x86_64-w64-mingw32/include', '/usr/src/mingw-w64/crt/crtexe.c', '/build/glibc/csu/init.c', '/lib64/ld-linux-x86-64.so.2', '/usr/lib/dyld', '/rustc/9fc6b431/library/core/src/fmt/mod.rs', 'C:\\agent\\_work\\1\\s\\notes.cpp', 'Trying to recover by making the file settings.json', '/help', '/a/b', 'Newtonsoft.Json', '\\\\?\\UNC\\', '\\\\.\\pipe\\notes', '\\\\?\\GLOBALROOT%S'])
       assert.ok(!isTellingString(s), s);
   });
   it('that start like an address are one only with a server in them', () => {
     const verdict = (value: string) => assessEndpoint({ value, mechanism: 'string-literal' }).verdict;
     for (const s of ['https://api.example.com/v1', 'https://example.com', 'http://localhost:3000/', 'http://127.0.0.1', 'http://[::1]:8080/x', 'http://files:8080/x', 'https://api.example.com/schemas/v1']) assert.equal(verdict(s), 'plausible', s);
-    for (const s of ['http://%s', 'https://%s/api', 'https://images', 'http://', 'http://winscp.net/schema/session/1.0', 'http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd']) assert.equal(verdict(s), 'unlikely', s);
+    for (const s of ['http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time', 'http://www.ietf.org/id/draft-holmer-rmcat-01', 'http://%s', 'https://%s/api', 'https://images', 'http://', 'http://winscp.net/schema/session/1.0', 'http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd']) assert.equal(verdict(s), 'unlikely', s);
     // Something is fetched from it, whatever it looks like.
     assert.equal(assessEndpoint({ value: 'http://files/', mechanism: 'call:fetch' }).verdict, 'plausible');
   });

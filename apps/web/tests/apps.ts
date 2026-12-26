@@ -6,7 +6,7 @@ export const file = (bytes: Buffer, name: string): File => new File([new Uint8Ar
 
 /** A file the archive lists but keeps outside itself. */
 export const UNPACKED = Symbol('unpacked');
-interface AppTree { [name: string]: string | typeof UNPACKED | AppTree }
+interface AppTree { [name: string]: string | Buffer | typeof UNPACKED | AppTree }
 interface Entry { files?: Record<string, Entry>; size?: number; offset?: string; unpacked?: boolean }
 
 /** `{ 'main.js': 'x', dir: { 'a.node': UNPACKED } }` → an .asar archive. */
@@ -15,10 +15,11 @@ export function asar(tree: AppTree): Buffer {
   const bodies: Buffer[] = [];
   const walk = (t: AppTree): Entry => ({ files: Object.fromEntries(Object.entries(t).map(([name, v]): [string, Entry] => {
     if (v === UNPACKED) return [name, { size: 5, unpacked: true }];
-    if (typeof v !== 'string') return [name, walk(v as AppTree)];
-    const entry = { size: Buffer.byteLength(v), offset: String(at) };
+    if (typeof v !== 'string' && !Buffer.isBuffer(v)) return [name, walk(v as AppTree)];
+    const body = typeof v === 'string' ? Buffer.from(v) : v;
+    const entry = { size: body.length, offset: String(at) };
     at += entry.size;
-    bodies.push(Buffer.from(v));
+    bodies.push(body);
     return [name, entry];
   })) });
   const json = Buffer.from(JSON.stringify(walk(tree)));

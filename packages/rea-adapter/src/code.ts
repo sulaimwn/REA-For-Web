@@ -9,6 +9,8 @@ import { Originals } from './originals.js';
 
 export { asarFiles, type AppFiles, type ReadAt } from './excerpts.js';
 export { sourcesIn } from './originals.js';
+export { withMachineCode, type Around } from './around.js';
+export { contentsOf } from './contents.js';
 
 /**
  * `files` has to be the app REA read. A map is whole without this, so trouble with the code only leaves it out. Every

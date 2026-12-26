@@ -1,6 +1,7 @@
 // Settings and facts a reader may want to look at. Each one is something REA read in the app, with a plain
 // explanation of what it means. None of them says the app is unsafe.
 import { openParts, permissionMeaning } from './android-words.js';
+import { abilitiesOf } from './machine.js';
 import { packageUses } from './package-uses.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, nodesOf, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
@@ -84,13 +85,25 @@ function nativeChecks(ix: ProjectIndex): Check[] {
   for (const i of imports) if (!purposes.get(i.id)?.runtime) for (const id of notableFor(i.library, i.entryPoint)) pushTo(by, id, i);
   return Object.entries(ABILITIES).flatMap(([id, [title, text]]) => {
     const found = by.get(id);
-    return found ? [{ id, title, ids: found.map((n) => n.id), text: say`It borrows ${list(found.map((n) => ref(n.entryPoint, [n.id])), 4)}. ${text}` }] : [];
+    return found ? [{ id, title, ids: found.map((n) => n.id), text: say`It borrows ${list(found.map((n) => ref(displayName(n), [n.id])), 4)}. ${text}` }] : [];
+  });
+}
+
+/** The same for machine code inside an app. What a program may well do by itself is worth a word when a web page's app brings it along. */
+function insideChecks(ix: ProjectIndex): Check[] {
+  const files = new Map(nodesOf(ix, 'native-addon').map((n) => [`${basename(n.path)} ${n.bytes}`, { n, can: abilitiesOf(n)?.can ?? [] }]));
+  return Object.entries(ABILITIES).filter(([id]) => id !== 'starts-programs').flatMap(([id, [title, text]]) => {
+    const found = [...files.values()].flatMap(({ n, can }) => { const a = can.find((x) => x.id === id); return a ? [{ n, a }] : []; });
+    return found.length ? [{
+      id: `inside-${id}`, title: title.replace(/^It can/u, 'Its machine code can'), ids: found.map(({ n }) => n.id),
+      text: say`${list(found.map(({ n, a }) => say`${ref(basename(n.path), [n.id])} borrows ${ref(a.names[0]!, [n.id])}`), 3)}. ${text}`,
+    }] : [];
   });
 }
 
 export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const kind = ix.project.target.appKind;
-  const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
+  const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? [...electronChecks(ix, parts), ...insideChecks(ix)] : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
   if (kind === 'native') {
     const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
     if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'doesn’t' : 'don’t'} come with ${{ pe: 'Windows', macho: 'macOS' }[ix.project.target.format as string] ?? 'every system'}. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });

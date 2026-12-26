@@ -100,7 +100,9 @@ describe('a program made of machine code', () => {
   it('gives its functions readable names', () => {
     for (const [packed, written] of [
       ['_ZN5Notes4saveERKSs', 'Notes::save'], ['_ZNK4core3fmt9Formatter9write_str17h0123456789abcdefE', 'core::fmt::Formatter::write_str'], ['_Z9save_noteiPKc', 'save_note'], ['_ZNSt6vectorIiSaIiEE9push_backERKi', 'std::vector::push_back'],
-      ['_ZN12_GLOBAL__N_14FileC2Ev', 'File::File'], ['?save@Notes@@QEAAXXZ', 'Notes::save'], ['??1Store@@UEAA@XZ', 'Store::~Store'], ['$s5Notes5StoreC4saveyyF', 'Notes.Store.save'], ['save_note', 'save_note'], ['_ZN99999x', '_ZN99999x'], ['?', '?'],
+      ['_ZN12_GLOBAL__N_14FileC2Ev', 'File::File'], ['?save@Notes@@QEAAXXZ', 'Notes::save'], ['??1Store@@UEAA@XZ', 'Store::~Store'], ['$s5Notes5StoreC4saveyyF', 'Notes.Store.save'],
+      ['??8DeviceDescription@media@notes@@QEBA_NAEBU012@@Z', 'notes::media::DeviceDescription::operator=='], ['??4Store@@QEAAAEAV0@AEBV0@@Z', 'Store::operator='], ['??2@YAPEAX_K@Z', 'operator new'], ['??_7Store@@6B@', 'Store::(table of functions)'], ['??_ZStore@@', '??_ZStore@@'],
+      ['??0?$vector@UFrame@notes@@V?$allocator@UFrame@notes@@@std@@@std@@QEAA@XZ', 'std::vector::vector'], ['?push@?$list@UFrame@notes@@@std@@QEAAXXZ', 'std::list::push'], ['save_note', 'save_note'], ['_ZN99999x', '_ZN99999x'], ['?', '?'],
     ] as const) assert.equal(readableSymbol(packed), written);
     for (const [packed, written] of [['CNotepad@@', 'CNotepad'], ['Inner@Outer@app@@', 'app::Outer::Inner'], ['?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@H@2@@std@@', 'std::vector'], ['?$Array@H$0BA@@@', 'Array'], ['<lambda>@?1??go@@@@', null], ['?$?$?$', null]] as const) assert.equal(className(packed), written);
   });

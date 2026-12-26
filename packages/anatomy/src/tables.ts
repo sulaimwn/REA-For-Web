@@ -4,6 +4,7 @@ import type { Built } from './built.js';
 import type { PartIndex } from './parts.js';
 import type { ProjectIndex } from './project.js';
 import type { AppKind } from './types.js';
+import type { StudioProject } from '@rea-studio/schema';
 
 interface Tables {
   native: typeof import('./names/native.js');
@@ -32,10 +33,15 @@ const DRAW: Record<AppKind, () => Promise<Draw>> = {
 };
 const drawn: Partial<Record<AppKind, Draw>> = {};
 
+const load = async <K extends keyof Tables>(k: K) => { loaded[k] ??= await LOAD[k]() as Tables[K]; };
 /** Loads what this kind of app needs. Await it once before building parts or an anatomy. */
 export async function prepareAnatomy(kind: AppKind): Promise<void> {
-  const load = async <K extends keyof Tables>(k: K) => { loaded[k] ??= await LOAD[k]() as Tables[K]; };
   await Promise.all([...NEEDS[kind].map(load), (async () => { drawn[kind] ??= await DRAW[kind](); })()]);
+}
+
+/** The same for one app. Machine code in another kind of app takes the names that programs borrow. */
+export async function prepareFor({ target, nodes }: Pick<StudioProject, 'target' | 'nodes'>): Promise<void> {
+  await Promise.all([prepareAnatomy(target.appKind), ...(nodes.some((n) => 'borrows' in n) ? [load('native')] : [])]);
 }
 
 export function drawingOf(kind: AppKind): Draw {
@@ -44,6 +50,8 @@ export function drawingOf(kind: AppKind): Draw {
   return draw;
 }
 
+/** Null where nobody needed it so far. */
+export const tableIf = <K extends keyof Tables>(k: K): Tables[K] | null => (loaded[k] as Tables[K] | undefined) ?? null;
 export function table<K extends keyof Tables>(k: K): Tables[K] {
   const t = loaded[k];
   if (!t) throw new Error(`The ${k} names aren’t loaded. Await prepareAnatomy() first.`);
