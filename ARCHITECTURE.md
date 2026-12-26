@@ -1,101 +1,139 @@
 # Architecture
 
-## Pipeline
+One idea holds it together: **REA finds, the adapter keeps, the anatomy explains.** What was found and how sure it is
+travels with every fact from the analyzer to the sentence on the screen.
 
 ```
-Browser
-  │  1. hash file (SHA-256) → already analyzed? → return cached result
-  │  2. presigned upload
-  ▼
-Object storage (R2)  ── raw upload, auto-deleted after analysis / 24h
-  │
-  ▼
-Job queue
-  │
-  ▼
-Analysis worker (sandboxed container: no network, non-root, CPU/RAM/time limits)
-  │  rea analyze-javascript-application <path> --format json   (rea-agents@7.2.0)
-  ▼
-packages/rea-adapter  ── raw REA JSON → StudioProject
-  │
-  ▼
-Results store (compressed StudioProject, keyed by file hash)
-  │
-  ▼
-Graph API  →  Browser UI (tree · graph · evidence)
+app file ──► REA ──► packages/rea-adapter ──► StudioProject ──► packages/anatomy ──► the map, summary, paths,
+             (rea-agents 7.2.0)               facts + evidence   parts, lanes, words      details, Ask and MCP
 ```
 
-### Ask (`packages/ask`)
+- **`packages/rea-adapter`** is the only code that reads REA's output. REA changes fast; only this changes with it.
+- **`StudioProject`** (`packages/schema`) is the contract. Everything else reads it and nothing else.
+- **`packages/anatomy`** retells a project the way a person would explain the app. The explorer, Ask and MCP all tell
+  that one story, so an answer can't disagree with the map beside it.
+
+## Where it runs
+
+| | What | How a push reaches it |
+|---|---|---|
+| **reaforweb.com** | The site (`apps/web`) on Cloudflare Workers: pages, examples, `/api/mcp`, `/api/ask/free` | By itself, after the checks (`docs/deploy-cloudflare.md`) |
+| **uploads.reaforweb.com** | A Linux host: the same web app in a container for its upload API, private Redis, a trusted queue worker, and one sealed container per analysis | By hand (`docs/public-disk-uploads.md`) |
+| **Your own computer** | `apps/cli` runs REA and the adapter, and `/open` reads the file | `git pull` |
+
+## Uploads
 
 ```
-question ──► Claude (Messages API, manual tool loop, ≤ 8 tool rounds)
-               ▲   │ tool_use
-               │   ▼
-        tool_result  ASK_TOOLS over one StudioProject (read-only, size-capped):
-                     project_overview · search_nodes · get_node · get_neighbors · find_path
-               │
-               ▼
-answer (markdown; nodes linked as [name](node:<id>)) ──► explorer shows the cited nodes
+browser, on reaforweb.com                          uploads.reaforweb.com
+  look at the file, pick the right one
+  GET  /api/uploads                 ─────────────► how many are left? may this page upload here?
+  SHA-256 in 4 MB pieces
+  POST /api/uploads                 ─────────────► a ticket: job id, secret token, signed link
+  PUT  the bytes                    ─────────────► private storage, size and hash checked
+  POST /api/uploads/:id/complete    ─────────────► queue (one job at a time)
+                                                     └─► sealed container: no network, not root, limited time,
+                                                         memory and output. REA, then the adapter
+  GET  /api/jobs/:id                ◄───────────── place in line, step, count, or why it failed
+  GET  /api/jobs/:id/project        ◄───────────── the StudioProject, for this tab only
 ```
 
-- One toolkit, three hosts: the browser Ask panel (bring your own key, `dangerouslyAllowBrowser`;
-  the key never touches our servers), Node scripts for pre-generated demo tours, and the
-  MCP connector. No StudioProject data leaves the browser except what the model asks for through tools.
-- Requests: default `claude-opus-5-5` (Sonnet 5.5 / Haiku 5.5 selectable), `output_config.effort: medium`,
-  top-level `cache_control` (tools + system + history are cached across rounds), `fallbacks: "default"`
-  on Opus/Sonnet (server-side refusal fallback). Forced `tool_choice` isn't allowed on these models,
-  so the last round sends a mid-conversation system note plus `tool_choice: none`.
-- The graph and the answer renderer share an inline parser. Only linked nodes in the project enter the graph. Unknown IDs are labeled in the answer and inline code stays literal.
-- Free Ask uses Cloudflare Workers AI at `/api/ask/free`. The official upload host
-  and HTTP loopback previews send their bounded conversation directly to
-  `https://reaforweb.com/api/ask/free`; graph tools still run in the browser.
-  CORS permits only that upload origin and exact loopback hostnames, without
-  credentials or referrers. Other deployments use their own same-origin endpoint.
-  The fixed system prompt/tools, visitor IP limits and daily free allowance remain
-  the same; neither upload-session tokens nor complete project files are forwarded.
+- **The file is looked at first** (`apps/web/lib/identify-upload.ts`). A visitor gets three uploads a day and most first
+  picks are an installer or a launcher, so the page says what a file is, takes the right one out of folders and
+  bundles, and puts files from `app.asar.unpacked` back, all before anything is sent.
+- **Nothing is sent twice by accident** (`lib/send-app.ts`). When an answer is lost, the page asks whether the file
+  arrived before it sends it again.
+- **Two servers, one site.** The upload host lets `SITE_URL` use its API from a browser (`lib/upload-sharing.ts`). When
+  it doesn't answer, because it's down or runs a release from before T082, the page hands the visitor over instead.
+- **The token is the key.** It lives in the uploading tab's session, travels only in a header, and never in an address.
+  Finished maps are cached by the file's hash and kind, and reused only once the server holds the same bytes itself.
+- **The target is never run**, and storage and queue credentials never enter the analysis container.
 
-### Local mode (no upload, no server)
+`packages/pipeline` holds the contracts (`contracts.ts`, safe for browsers), limits, storage and queue. Raise the
+adapter's number in `storage.ts` whenever the same file would come out differently.
+
+## The anatomy
+
+`buildAnatomy(project)` gives:
+
+| | |
+|---|---|
+| `lanes` | Four or five columns that read left to right the way that kind of app works. For Electron: page, bridge, messages, main process, system |
+| `cards`, `rows` | A thing and what's in it. `quiet` cards hold what nearly every app has, and start folded |
+| `wires` | What's joined to what, each with how sure that is |
+| `paths` | What happens, step by step: a click to the file it writes, an icon to the screen it opens |
+| `summary`, `checks` | Sentences whose names link to evidence. Checks are facts worth a look, never verdicts |
+| `questions`, `places` | Questions this app has answers to, and where each node is drawn |
+
+- **Parts, not nodes** (`parts.ts`). A file, its module and its process are three nodes and one thing. Parts also know
+  whose code they are: the app's, a package's, the compiler's.
+- **Three degrees of sure.** `observed` is drawn solid, `inferred` (REA worked it out) dashed, `heuristic` (this site did)
+  dotted. A path is only as sure as its weakest step.
+- **Names are read, and the map says so.** What a borrowed function is for (`purposes.ts`, `names/`) comes from tables of
+  documented names. The tables are large, so they load per kind of app: await `prepareAnatomy(kind)` first.
+- **Every sentence is checked.** `tests/maps.test.ts` draws a map of every committed analysis and checks that nothing is
+  drawn twice, points nowhere or reads badly. `tests/known-apps.test.ts` holds our own samples against their source.
+
+The page draws lanes as ordinary HTML at its natural size, so text stays readable, the page scrolls and a screen
+reader gets lists in reading order. Only the wires are SVG (`components/Mat.tsx`). An example's page arrives with its map
+already drawn from a small `.preview.json`; the full project follows.
+
+## Ask
 
 ```
-user's machine:  rea-studio analyze <app>  ──►  REA (rea-agents@7.2.0)  ──►  rea-adapter  ──►  <app>.studio.json
-browser:         /open  ──  file read with FileReader, shape-checked, rendered by the same explorer
+question ──► can the map answer it exactly? ──► yes: written from the anatomy, at once, no model
+                          │ no
+                          ▼
+             the overview (the anatomy as text) + parts whose names match + the question
+                          │
+        ┌─────────────────┴──────────────────┐
+   free: Llama 3.3 70B                  Claude, with the visitor's own key
+   via /api/ask/free on Workers AI      straight from the browser to Anthropic
+        └─────────────────┬──────────────────┘
+                          ▼
+   lookups run in the browser: project_overview · search_nodes · get_node · get_neighbors · find_path
+                          ▼
+   Markdown whose links are parts: [notes:save](node:n4) ──► evidence, and marks on the map
 ```
 
-The CLI (`apps/cli`) uses the same adapter as the worker, so a local project and an
-uploaded one are identical `StudioProject`s. The `/open` page never sends the file
-anywhere, which also makes it work on a static deploy.
+- **Lookups never leave the browser.** Only the conversation does. The free route owns the system prompt and the tool
+  list, so it can't be used as a general chatbot, and never sees a whole project or a job token.
+- **Short ids** (`n4`) stand in for 64-digit ones, both ways. Models miscopy long ones (T079). A made-up id is mended only
+  from an exact, unique name, and otherwise shown as not found.
+- **The free model** gets one complete request per question, inside a 24k-token context: the facts first, the question
+  last. It rarely looks things up by itself, so the obvious lookups are done for it (`seed.ts`).
+- **Claude** gets an append-only conversation, streamed, with the overview cached. Refusals fall back to another model on
+  the server; the cost shown counts every attempt.
+- **MCP** (`packages/mcp`, `/api/mcp`) offers the same lookups to other assistants. **Keep their names and inputs**: the
+  upload host may run an older copy of this page that asks its questions through this site.
+- App text in lookups is data. The prompts say so, and answers can only ever become text, lists, code and links to
+  parts (`answer.ts`).
+
+## On your own computer
+
+`apps/cli` runs REA and the same adapter, so a local map and an uploaded one are the same kind of file. `/open` reads it
+in the browser, leaves out what it can't use and says so (`lib/open-project.ts`), and keeps part names out of the
+address bar and history.
+
+## Rules
+
+- The UI never sees REA's output. Never invent its format either: build against real output in `fixtures/`.
+- **"Not found" is not "absent".** Static analysis never proves a thing isn't there, and no text may say it does.
+- This site's own inferences only ever **add** to REA's facts, and are labeled wherever they show.
+- Don't keep uploaded programs. Keep only maps.
+- Never run an uploaded target, and treat every string in it as hostile text.
+- When the site starts talking to another server, add it to the policy in `apps/web/next.config.ts`.
 
 ## Repo layout
 
 ```
-apps/
-  web/            Next.js frontend + API routes
-  worker/         analysis worker (runs REA)
-packages/
-  schema/         StudioProject types — the contract between everything
-  rea-adapter/    the ONLY code that reads raw REA output
-fixtures/         real REA output used for development and tests
-notes/handoffs/   agent handoff notes
+apps/web          the site and its API
+apps/worker       runs REA on one upload in a container; the queue consumer
+apps/cli          runs REA on your own computer
+packages/schema   StudioProject
+packages/rea-adapter, anatomy, ask, mcp, pipeline   as above
+fixtures          real REA output, and our own sample apps with answer keys
+notes/handoffs    what each piece of work did and left open
 ```
-
-## Key rules
-
-- The UI never sees raw REA output. REA changes fast; only the adapter changes
-  with it.
-- Don't store uploaded binaries long-term. Store only normalized results.
-- Dedupe by file hash — the same app version is only ever analyzed once.
-
-## Scope
-
-- **Local mode:** Electron/JS (`.asar` or extracted app dir), managed .NET/native
-  Windows programs (`.exe`/`.dll`), Android APKs, and website URLs. Program files are analyzed statically;
-  website capture loads the requested page in a fresh Chrome profile, then
-  analyzes captured scripts statically.
-- **Analysis worker:** Electron/JS with bounded per-file recovery, .NET, native
-  Ghidra and Android JADX pass local integration checks. The provider-independent
-  host deployment is prepared in T026, but public hosting/R2/TLS are not connected.
-  Isolated website capture still needs its separate worker design.
-- **Never on the server:** runtime/process capture of uploaded targets.
 
 ## StudioProject schema (v0.1.0)
 
@@ -152,9 +190,10 @@ labels any path-based relative-import resolution as a Studio heuristic.
    `file` / `module` / `bundle-chunk` nodes are what actually ships.
    REA 6.4.0 gives source files no import edges; don't fake them.
 6. **v0.1 omits** REA's semantic (dataflow) graph (~75% of output bytes) and
-   export-shape nodes. `analysis.omitted` records this.
+   export-shape nodes. `analysis.omitted` records this. Two things are read out of it
+   first and kept as edges: bridge reads and handler reach (see Studio heuristics).
 
-### REA → Studio mapping (for T004)
+### REA → Studio mapping
 
 | REA node kind | Studio kind | Notes |
 |---|---|---|
@@ -168,13 +207,8 @@ labels any path-based relative-import resolution as a Studio heuristic.
 | `javascript-module`, `semantic_role: module-reference` (`external` / `not-found`) | `external-module` | **dedupe bare specifiers** (`electron`, `node:path`) into id `external-module:<specifier>`; relative ones (`./types.js`) stay separate |
 | `javascript-module`, no role, has `reference_kind` + `resolution: unresolved` | `external-module` (`unresolved`) | e.g. `require('electron')`; same dedupe |
 | `javascript-module`, `semantic_role: export-binding` / `export-return-shapes` | dropped | names kept on `module.exportNames` |
-
-A REA node can carry several observations with different roles; classify by
-the first observation that matches a row above, in table order. Counts seen:
-tiny-electron 20 observations, GitHub Desktop 1,145 (641 unresolved references,
-256 module-references, 198 export nodes, 50 modules).
 | `javascript-chunk` | `bundle-chunk` | |
-| `electron-main` / `electron-renderer` / `electron-preload` | `process` | `role` = main / renderer / preload |
+| `electron-main` / `electron-renderer` / `electron-preload` / `electron-utility` | `process` | `role` = main / renderer / preload / utility |
 | `browser-window` | `window` | |
 | `context-bridge-api` | `bridge-api` | |
 | `ipc-channel` | `ipc-channel` | `channel: null` + `channelExpression` when dynamic |
@@ -182,8 +216,15 @@ tiny-electron 20 observations, GitHub Desktop 1,145 (641 unresolved references,
 | `native-addon` | `native-addon` | |
 | `endpoint` | `endpoint` | passed through unfiltered; filtering is a heuristic |
 | `storage` | `storage` | |
-| `worker` | `worker` | |
+| `worker`, `service-worker` | `worker` | the `loads` edge's `linkKind` tells them apart |
+| `url-scheme` | `link-scheme` | a kind of link the app registers, with `roles` for why |
+| `native-export` | `native-addon.requestedMembers` | what JavaScript asks an add-on for |
 | `unknown` | `analysis-gap` | |
+
+A REA node can carry several observations with different roles; classify by
+the first observation that matches a row above, in table order. Counts seen:
+tiny-electron 20 observations, GitHub Desktop 1,145 (641 unresolved references,
+256 module-references, 198 export nodes, 50 modules).
 
 Relations (`contains`, `imports`, `exposes`, `loads`, `maps_to`, `invokes`,
 `sends`, `handles`, `calls`, `persists_to`) are kept verbatim. Edges whose
@@ -216,10 +257,11 @@ counts them by name.
 
 | Heuristic | Adds | Rule | Confidence |
 |---|---|---|---|
+| `handler-reach` | `<ipc-handler> --calls--> <what it ends up using>` | From a main-process handler, through the app's own functions (at most six), to the first thing outside them: `notes:save` → `saveNote` → `fs.writeFileSync`. `details.member` is what is used, `details.via` the functions on the way. Every step is REA's; walking them is ours | `medium` |
 | `bridge-member-read` | `<file> --calls--> <bridge-api>` | REA's semantic graph records a property read `[apiKey, member]` (from `window.notesApi.save`) in that file, and a `bridge-api` exposes that `apiKey` with that member. Location = the read site. | `medium` (name match only) |
 
-This is the only use of REA's semantic graph; the graph itself is still not
-copied into `StudioProject`.
+These are the only uses of REA's semantic graph; the graph itself is not copied into
+`StudioProject`.
 
 ### Example (from the tiny-electron fixture, abbreviated)
 
@@ -257,65 +299,3 @@ copied into `StudioProject`.
 
 (Real ids are REA `node_id`s such as `jag_node_…`; the id above is shortened.
 All other values are copied from the fixture.)
-
-## API (DRAFT)
-
-- `POST /api/uploads` → `{ uploadUrl, jobId }` or `{ projectId }` if hash is cached
-- `GET  /api/jobs/:id` → `{ status, projectId? , error? }`
-- `GET  /api/projects/:id/graph` → `{ nodes, edges }` (paginated/collapsed)
-- `GET  /api/projects/:id/nodes/:nodeId` → node detail + evidence
-
-## Implemented upload API (T007)
-
-The draft hash-first cache lookup is intentionally deferred: knowing a hash must
-not grant access to someone else's private result. Each upload receives a random
-job token, kept out of URLs. Cache reuse occurs only after actual file bytes are
-verified. Uploaded file hashes and REA project ids are stored separately.
-
-- `POST /api/uploads` accepts `{name, bytes, sha256}` and returns
-  `{uploadUrl, headers, jobId, jobToken, expiresAt}`.
-- `POST /api/uploads/:id/complete` queues the finalized upload idempotently.
-- `GET /api/jobs/:id` returns status, bounded REA progress text, and projectId on
-  success. Job reads and completion require a bearer job token.
-- `GET /api/jobs/:id/project` streams compressed StudioProject JSON to the
-  existing explorer. Paginated graph/node endpoints remain future work.
-
-`packages/pipeline` contains browser-safe API contracts, local/R2 object storage,
-Redis/BullMQ job control, and the trusted orchestration processor. The web and
-queue host use its separate entry points. Only the existing adapter handles REA
-JSON inside the sandbox; the upload pipeline moves bytes and StudioProject.
-The analysis image has no storage credentials or network access. See
-`docs/uploads.md` for setup, private-beta access and retention guarantees.
-Upload job status may include `uploadName`, returned only after authorizing that
-job. Shared cached projects use `target.<kind>` when artifact metadata is missing;
-the viewer applies the current job's filename as the adapter's fallback. Package
-names recovered from the artifact stay unchanged. An uploader's filename is
-never reused as another uploader's cache label.
-
-T025 extends filename admission to `.asar`, `.exe`, `.dll` and `.apk` without new
-request/response fields. Staging preserves the kind; revision 7 cache keys include
-the kind, preventing cross-parser cache reuse when the same bytes are renamed.
-Raw object names and expiry support all four kinds. Old authorized ASAR results
-from revisions 2–6 remain readable. Native image selection stays operator-owned.
-
-T032 adds explicit `.elf` and `.so` filename admission, as delegated in T028 and
-agreed in R004. Both use the canonical `elf` analysis kind: raw objects and staging
-end in `.elf`, and revision 7 gains an isolated `elf` cache namespace. Request and
-response fields, existing parser/cache semantics, possession checks and sandbox
-restrictions are unchanged. The native worker verifies ELF bytes; a renamed PE
-cannot reuse a PE cache entry. Bare filenames and versioned `.so.1` libraries are
-not accepted by the upload form; rename them to an admitted extension first.
-
-T048 connects the reviewed T035/R009 Mach-O worker to explicit `.macho` and
-`.dylib` upload admission. Both use canonical `macho` staging/raw objects and a
-new isolated revision-7 `macho` cache namespace. The worker checks thin Mach-O
-bytes; universal binaries and `.app`/`.ipa` bundles remain unsupported. Each
-alias proves its uploaded bytes before cache access. No request/response fields,
-schema, existing cache identities, admission quotas or sandbox limits change.
-
-T026 packages the existing API/explorer as a non-root Linux web container, with
-private Redis and a trusted host queue service. Only the host queue controls
-Docker; analysis containers remain offline and credential-free. The Cloudflare
-frontend may use the public `REA_UPLOAD_ORIGIN` runtime setting to link to that
-service's `/upload`; each service keeps its own browser session/job tokens.
-This does not add API fields or a cross-origin proxy. See `docs/hosted-uploads.md`.
