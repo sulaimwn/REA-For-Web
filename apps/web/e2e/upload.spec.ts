@@ -111,8 +111,9 @@ test('once the file is there, nobody is asked whether to leave, even when the ne
 
 test('a map that’s ready after the site was updated is shown, after loading the page again by itself', async ({ page }) => {
   await page.addInitScript((id) => sessionStorage.setItem(`rea-job:${id}`, 't'), ID);
-  const jobs = [{ status: 'running' }, { status: 'running' }, { status: 'succeeded', projectId: 'x' }];
-  await server(page, { jobs });
+  // A name that doesn't say what kind of app it is, or what its map needs would be fetched while it waits.
+  const uploadName = 'notes';
+  await server(page, { jobs: [{ status: 'running', uploadName }, { status: 'running', uploadName }, { status: 'succeeded', projectId: 'x', uploadName }] });
   let gone = true;
   let loads = 0;
   page.on('request', (r) => { if (r.isNavigationRequest() && ++loads === 2) gone = false; });

@@ -68,12 +68,18 @@ test('upload API Redis stalls fail promptly and recover without losing upload ow
     const bytes = Buffer.from('inert upload API recovery fixture');
     const request = { name: 'tiny.asar', bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex') };
+    const siteDay = async () => {
+      const keys = await admin.keys(`${config.prefix}:admission:*`);
+      for (const key of keys) assert.ok(await admin.ttl(key) > 0, 'an ambiguous write must not leave an immortal quota key');
+      return Promise.all(keys.map(key => admin.get(key)));
+    };
     await t.test('timed-out admission never returns a ticket and its quota still expires', async () => {
-      await stalled(() => c.create(request), 'WRITE');
+      await stalled(() => c.create(request, 'b'.repeat(64)), 'WRITE');
       assert.deepEqual(await admin.keys(`${config.prefix}:upload:*`), []);
-      const quotaKeys = await admin.keys(`${config.prefix}:admission:*`);
-      assert.equal(quotaKeys.length, 1);
-      assert.ok(await admin.ttl(quotaKeys[0]!) > 0, 'an ambiguous admission write must not leave an immortal quota key');
+      const quotaKeys = await admin.keys(`${config.prefix}:visitor:*`);
+      assert.equal(quotaKeys.length, 2, 'the hour and the day of this network');
+      for (const key of quotaKeys) assert.ok(await admin.ttl(key) > 0, 'an ambiguous admission write must not leave an immortal quota key');
+      assert.deepEqual(await siteDay(), [], 'the whole site counts files, not tickets');
     });
     const ticket = await c.create(request);
     const record = await c.authorize(ticket.jobId, ticket.jobToken);
@@ -89,6 +95,7 @@ test('upload API Redis stalls fail promptly and recover without losing upload ow
       assert.equal((await c.status(record.id, ticket.jobToken)).status, 'queued');
       assert.equal(await c.queue.getJobCountByTypes('wait'), 1);
       assert.equal(await c.queue.getGlobalConcurrency(), 1);
+      assert.deepEqual(await siteDay(), ['1'], 'one file, however often its arrival was reported');
       await assert.rejects(c.project(record.id, ticket.jobToken), /not ready/u);
     });
   });

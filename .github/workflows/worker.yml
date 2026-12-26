@@ -48,6 +48,10 @@ jobs:
         env:
           PIPELINE_TEST_REDIS_URL: redis://127.0.0.1:6379
         run: npm run test:integration --workspace=@rea-studio/pipeline
+      - name: Real Redis upload limits under pressure
+        env:
+          PIPELINE_TEST_REDIS_URL: redis://127.0.0.1:6379
+        run: npm run test:admission --workspace=@rea-studio/pipeline
       - name: Real Redis upload API deadline and retry checks
         env:
           PIPELINE_TEST_REDIS_URL: redis://127.0.0.1:6379
