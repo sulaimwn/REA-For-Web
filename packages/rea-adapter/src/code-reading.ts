@@ -20,7 +20,7 @@ import { Originals } from './originals.js';
 
 export const CODE_READING = 'code-reading';
 /** An app can have thousands, most of them made by a generator. A map of that many tells nobody anything. */
-const MOST = { messages: 1_500, settings: 400, addresses: 400, bridge: 400 };
+const MOST = { messages: 4_000, settings: 400, addresses: 400, bridge: 4_000 };
 
 /** Names kept for examples, and what people write in their place. */
 const PLACEHOLDER = /^\w+:\/\/(?:[\w-]+\.)*(?:example\.(?:com|org|net|edu)|(?:my-?(?:app|site|domain|server|company|api)|your-?\w+|foo|bar|foobar|domain|website|some-?\w+)\.\w+)(?=[:/?#]|$)/iu;
@@ -78,6 +78,8 @@ class Merge {
   private readonly byId: Map<string, StudioNode>;
   private readonly fileId = new Map<string, string>();
   private readonly scripts: Set<string>;
+  /** There are more messages than a map holds. */
+  private isCut = false;
   /** Which sides of the app each starting file is. */
   private readonly roles = new Map<string, Set<string>>();
   /** What REA has already: `sends main.js save`, `imports main.js electron shell`. */
@@ -129,7 +131,7 @@ class Merge {
     return nodes.map((n) => (n.kind !== 'file' ? n : skipped.has(n.path) ? { ...n, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: 'This site had no room left to read this file.', retryable: false } } : odd.has(n.path) ? { ...n, analysisIssue: { code: 'odd', category: 'syntax', message: 'This site couldn’t make sense of this file’s code.', retryable: false } } : read.has(n.path) ? { ...n, parseStatus: 'complete' as const } : n));
   }
   private analysis(): StudioProject['analysis'] {
-    const { analysis } = this.project;
+    const analysis: StudioProject['analysis'] = { ...this.project.analysis, ...(this.isCut ? { shortened: ['messages'] } : {}) };
     const [read, lost] = [this.read.files.length, this.read.skipped.length + this.read.odd.length];
     return isOwn(this.project) ? { ...analysis, coverage: { ...analysis.coverage, status: lost ? 'partial' : 'complete' }, filesWithAnalysisIssues: lost, statistics: { ...analysis.statistics, parsedJavascriptFiles: read, parseFailures: lost } } : analysis;
   }
@@ -154,7 +156,7 @@ class Merge {
       const file = this.fileId.get(b.at.file);
       if (!file || !this.belongs(b.at.file, 'renderer') || this.bridgeId(b.key)) continue;
       const basis = `The code calls contextBridge.exposeInMainWorld with ${quoted(b.key)}.`;
-      const node = this.add({ id: `read:bridge:${b.key}`, kind: 'bridge-api', label: b.key, apiKey: b.key, world: 'main', members: b.members.slice(0, MOST.bridge), unknownMemberCount: b.value === null ? 1 : Math.max(0, b.members.length - MOST.bridge), evidence: [seenAt(b.at)], origin: readOrigin(basis) });
+      const node = this.add({ id: `read:bridge:${b.key}`, kind: 'bridge-api', label: b.key, apiKey: b.key, world: 'main', members: b.members.slice(0, MOST.bridge), unknownMemberCount: Math.max(b.open ? 1 : 0, b.members.length - MOST.bridge), evidence: [seenAt(b.at)], origin: readOrigin(basis) });
       this.link(file, 'exposes', node.id, b.at, basis);
     }
     for (const c of this.read.bridgeCalls) {
@@ -168,7 +170,7 @@ class Merge {
   private messages(): { id: string; name: string; handler: Code }[] {
     const messages = this.read.found.filter((f): f is Found & { sink: MessageCall } => f.sink.what === 'message' && this.fileId.has(f.at.file) && this.belongs(f.at.file, f.sink.side));
     const names = new Set<string>();
-    for (const m of messages) if (names.size < MOST.messages) names.add(m.text);
+    for (const m of messages) if (names.size < MOST.messages) names.add(m.text); else if (!names.has(m.text)) this.isCut = true;
     const channels = new Map<string, string>();
     for (const n of this.ofKind('ipc-channel')) if (n.channel !== null && !channels.has(n.channel)) channels.set(n.channel, n.id);
     const answers = new Map<string, IpcHandlerNode>();

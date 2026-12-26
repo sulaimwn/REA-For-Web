@@ -59,6 +59,14 @@ describe('.NET programs', () => {
     assert.match(words(a), /^Runner starts or controls other programs/mu);
   });
 
+  it('says that names were scrambled before it names any of them', async () => {
+    const odd = ['qo', 'Yq6', 'm6R', 'EOK', 'KcJ', 'aB', 'bC9', 'xx1', 'Zt', 'R7d', 'pQ', 'Lm2'];
+    const a = await app('dotnet', [...odd.map(type), method('qo', 'GI', true)]);
+    assert.match(words(a), /^The names in it were scrambled when it was built, so its parts are only known by what they do\.\nIt starts in qo\.GI\(\)/mu);
+    const plain = await app('dotnet', [...['Program', 'App', 'Log', 'NoteStore', 'Editor', 'Theme', 'Sync', 'Row', 'Reader', 'Writer', 'Settings', 'About'].map(type), method('Program', 'Main', true)]);
+    assert.doesNotMatch(words(plain), /scrambled/u);
+  });
+
   it('knows Windows’s own libraries', async () => {
     const native = (library: string): Made => ({ id: library, kind: 'native-import', library, entryPoint: 'F', managedName: 'F', callingConvention: null, charSet: null });
     const a = await app('dotnet', [type('Program'), method('Program', 'Main', true), ...['shcore.dll', 'wlanapi.dll', 'msimg32', 'cabinet.dll', 'mine.dll'].map(native)]);
@@ -85,6 +93,35 @@ describe('Electron apps', () => {
     assert.match(words(a), /^It starts in main\.js and opens a window, showing index\.html\.\nIt also has two pages: runner\.html and template\.html\.$/mu);
     const many = await app('electron', [...main, window('w', 'main.js'), window('v', 'main.js'), window('u', 'main.js')]);
     assert.match(words(many), /^It starts in main\.js and opens windows from three places in its code\.$/mu);
+    // Which of the two shows the page isn't known, so it isn't given to both.
+    const two = await app('electron', [...main, window('w', 'main.js'), window('v', 'main.js'), page('crash.html', 'call:win.loadFile'), page('index.html', 'html-script-entrypoint')]);
+    assert.match(words(two), /^It starts in main\.js and opens windows from two places in its code\. One of them shows crash\.html\.\nIt also has one page, index\.html\.$/mu);
+  });
+
+  it('tells two files that can each send a message as one step, and not as if they took turns', async () => {
+    const script = (path: string): Made => ({ id: path, kind: 'file', path, fileKind: 'javascript', bytes: 1, parseStatus: 'complete', analysisIssue: null });
+    const channel: Made = { id: 'open', kind: 'ipc-channel', channel: 'open-external', channelExpression: null, resolution: 'literal', usages: [{ side: 'renderer', operation: 'send' }] };
+    const handler: Made = { id: 'h', kind: 'ipc-handler', side: 'main', operation: 'on', channel: 'open-external', channelExpression: null, handlerKind: 'inline-function' };
+    const sends = (file: string, n: number) => ({ ...link(file, 'sends', 'open', { operation: 'send', side: 'renderer' }), id: `${file} ${n}` });
+    const a = await app('electron', [...main, script('crash.js'), script('renderer.js'), channel, handler], [sends('crash.js', 1), sends('renderer.js', 1), sends('renderer.js', 2), link('h', 'handles', 'open')]);
+    assert.deepEqual(a.paths.map((p) => p.steps.map((s) => plainText(s.text))), [['renderer.js and crash.js send open-external', 'The main process answers open-external']]);
+    assert.ok(['crash.js', 'renderer.js', 'open'].every((id) => a.paths[0]!.steps[0]!.ids.includes(id)), 'it’s a path of both');
+  });
+
+  it('says what a message leads to only as that, when it’s several functions on', async () => {
+    const file: Made = { id: 'fs', kind: 'external-module', specifier: 'node:fs', category: 'node-builtin', resolution: 'builtin' };
+    const channel = (name: string): Made => ({ id: name, kind: 'ipc-channel', channel: name, channelExpression: null, resolution: 'literal', usages: [{ side: 'renderer', operation: 'send' }] });
+    const handler = (name: string): Made => ({ id: `h:${name}`, kind: 'ipc-handler', side: 'main', operation: 'on', channel: name, channelExpression: null, handlerKind: 'inline-function' });
+    const step = (name: string) => ({ name, evidence: evidence() });
+    const a = await app('electron', [...main, file, channel('loaded'), channel('save'), handler('loaded'), handler('save')], [link('h:loaded', 'handles', 'loaded'), link('h:save', 'handles', 'save'),
+      link('h:loaded', 'calls', 'fs', { member: 'rmSync', via: [step('init'), step('tidy')] } as StudioEdge['details']), link('h:save', 'calls', 'fs', { member: 'writeFileSync' })]);
+    assert.match(words(a), /^save writes a file and loaded leads to code that deletes files\.$/mu);
+  });
+
+  it('says which addresses have no encryption', async () => {
+    const at = (value: string, mechanism: string): Made => ({ id: value, kind: 'endpoint', endpointKind: 'network', value, mechanism });
+    const a = await app('electron', [...main, at('https://safe.example/api', 'call:fetch'), at('http://asked.example/api', 'string-literal')]);
+    assert.match(checks(a), /^Addresses without encryption: http:\/\/asked\.example\/api starts with http/mu);
   });
 
   it('doesn’t say a function that listens can send anything, or that every message is answered when one isn’t', async () => {

@@ -4,9 +4,9 @@ import { openParts, permissionMeaning } from './android-words.js';
 import { abilitiesOf } from './machine.js';
 import { packageUses } from './package-uses.js';
 import type { PartIndex } from './parts.js';
-import { basename, displayName, isUnlikelyEndpoint, nodesOf, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, displayName, isUnlikelyEndpoint, nodesOf, onWindow, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes } from './purposes.js';
-import { isSystemLibrary } from './system-libraries.js';
+import { isLoader, isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Check, Part, Sentence } from './types.js';
 import { capital, count, list, ref, say } from './words.js';
@@ -57,7 +57,7 @@ function electronChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   if (carriers.length) out.push({ id: 'ipc-library', title: 'Some messages aren’t on this map', ids: carriers.flatMap((c) => c.by.map((p) => p.id)), text: say`Its own messages go through ${list(carriers.map((c) => ref(c.name, c.ids)), 2)}. ${capital(ix.reader)} can’t follow that package, so their names are missing here.` });
   for (const api of nodesOf(ix, 'bridge-api')) {
     const open = (ix.outgoing.get(api.id) ?? []).filter((e) => e.relation === 'sends' || e.relation === 'invokes').map((e) => ix.byId.get(e.target)).find((n) => n?.kind === 'ipc-channel' && n.channel === null);
-    if (open && parts.partOf.get(api.id)!.owner === null) out.push({ id: `open-bridge:${api.id}`, title: 'A bridge function may send any message', ids: [api.id, open.id], text: say`${ref(`window.${api.apiKey ?? '?'}`, [api.id])} has a function that sends a ${ref('message whose name isn’t fixed', [open.id], false)}. It’s worth checking that it only accepts names it knows.` });
+    if (open && parts.partOf.get(api.id)!.owner === null) out.push({ id: `open-bridge:${api.id}`, title: 'A bridge function may send any message', ids: [api.id, open.id], text: say`${ref(onWindow(api.apiKey), [api.id])} has a function that sends a ${ref('message whose name isn’t fixed', [open.id], false)}. It’s worth checking that it only accepts names it knows.` });
   }
   const links = nodesOf(ix, 'link-scheme').filter((l) => l.scheme !== '' && l.roles?.includes('os-default-client') && parts.partOf.get(l.id)!.owner === null);
   if (links.length) out.push({ id: 'links', title: 'A link can open it', ids: links.map((l) => l.id), text: say`It registers itself for links that start with ${list(links.map((l) => ref(displayName(l), [l.id])), 3)}. Any website can offer such a link, so whatever comes after that part is input from outside.` });
@@ -75,6 +75,7 @@ const ABILITIES: Record<string, [title: string, text: string]> = {
   'keyboard-hooks': ['It can watch keys or the mouse outside its own window', 'Games and shortcut tools use this, and so do key loggers.'],
   'sends-input': ['It can press keys or move the mouse itself', 'Automation and accessibility tools do this.'],
   'saved-passwords': ['It can use passwords saved in the system', 'Apps that keep you signed in often do.'],
+  'unlocks-data': ['It can unlock data that Windows locked for this user', 'Many apps lock data of their own that way. Browsers also keep saved passwords like that.'],
   'shuts-down': ['It can shut down or restart the computer', 'Installers and updaters do this.'],
 };
 function nativeChecks(ix: ProjectIndex): Check[] {
@@ -101,11 +102,14 @@ function insideChecks(ix: ProjectIndex): Check[] {
   });
 }
 
+/** This computer, a home network, or a cloud's own: nothing sent there passes strangers on its way. */
+const NEARBY = /^\w+:\/\/(?:(?:[\w-]+\.)*localhost|127\.|\[::1\]|0\.0\.0\.0|10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|[\w.-]+\.(?:internal|local|test)(?=[:/?#]|$))/iu;
+
 export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const kind = ix.project.target.appKind;
   const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? [...electronChecks(ix, parts), ...insideChecks(ix)] : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
   if (kind === 'native') {
-    const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
+    const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false && !isLoader(i.library)).map((i) => [basename(i.library).toLowerCase(), i])).values()];
     if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'doesn’t' : 'don’t'} come with ${{ pe: 'Windows', macho: 'macOS' }[ix.project.target.format as string] ?? 'every system'}. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
   }
   if (kind === 'dotnet') {
@@ -114,7 +118,7 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   }
   // Addresses the app opens itself for are links it recognizes, not places it sends things to.
   const opened = new Set(nodesOf(ix, 'android-component').flatMap((c) => c.opens ?? []));
-  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
+  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(www\.w3\.org|schemas\.)/iu.test(e.value) && !NEARBY.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
     // Names that stand for any address. `api.example.com` is what our own samples ask, so only the bare ones count.
     && !/^\w+:\/\/(?:www\.)?(?:example\.(?:com|org|net)|com|foo\.com|test\.com|yourdomain\.com)(?=[:/?#]|$)/iu.test(e.value));
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. If the app sends anything there, it could be read on the way.` });

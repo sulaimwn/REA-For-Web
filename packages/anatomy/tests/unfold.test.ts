@@ -46,6 +46,43 @@ describe('packed code', () => {
     assert.equal(laid('({a:1,"b-c":[1,2],...d,e(){return 1},get f(){return 2}})', '"b-c"', all), '«"b-c"»: [1, 2]');
   });
 
+  it('leaves numbers in one piece', () => {
+    for (const n of ['1.5', '0.25', '.5', '5.', '1e-3', '1e+3', '.5e-3', '0x1F', '10n', '1_000.5', '0b1']) assert.equal(laid(`f(${n},t*${n})`, 'f', all), `«f»(${n}, t * ${n})`);
+    assert.equal(laid('a=5..toFixed(1),b=1..x', 'a', all), '«a» = 5..toFixed(1)');
+  });
+
+  it('begins a statement where it begins, not at any bracket that closes', () => {
+    assert.equal(laid('a();const{open:e}=await import("yauzl");b()', 'import("yauzl")', all), 'const { open: e } = await «import("yauzl")»;');
+    assert.equal(laid('a();let t={a:"b"}[e]||f("x");b()', '"x"', all), 'let t = { a: "b" }[e] || f(«"x"»);');
+    // The bracket that this one closes was cut off.
+    assert.equal(laid('b:c}=require("electron");d()', 'require("electron")'), '…= «require("electron")»;');
+    assert.equal(laid('function a(){b()}c("x");d()', '"x"', all), 'c(«"x"»);');
+  });
+
+  it('ends where the place ends, when that’s with a semicolon', () => {
+    assert.equal(laid('import d from"minimist";const e=d(process.argv),f=1;', 'import d from"minimist";', all), '«import d from "minimist";»');
+    assert.equal(laid('a();b("x");c()', 'a();b("x");', all), '«a();»\n«b("x");»');
+  });
+
+  it('shows what only runs under a condition as that', () => {
+    assert.equal(laid('if(null===o)return r.set(n),void(null!==q&&q.send());', 'if(null===o)return r.set(n),void(null!==q&&q.send());', all), '«if (null === o) return r.set(n),»\n  «void (null !== q && q.send());»');
+    assert.equal(laid('a();if(!o&&this.busy)return e.stop(),send("installing"),void this.show();b()', '"installing"', all), '…send(«"installing"»)');
+    assert.equal(laid('var a=1,b=get("key");', '"key"', all), 'b = get(«"key"»);', 'what comes before it in a list of names says nothing about it');
+  });
+
+  it('puts every block in a block on lines of its own, and knows one after a case', () => {
+    assert.equal(laid('if(u){if(u===w){one("a long enough text to need its own lines");two()}else{three()}}', 'if(u)', all), '«if (u)» {\n  if (u === w) {\n    one("a long enough text to need its own lines");\n    two()\n  } else { three() }\n}');
+    assert.equal(laid('switch(p){case"/callback":{let a=q.get("code"),b=q.get("state");if(!a)throw new Error("No code was given");done(a,b);break}default:{end()}}', 'switch(p)', all), '«switch (p)» {\n  case "/callback":\n    {\n      let a = q.get("code"),\n        b = q.get("state");\n      if (!a) throw new Error("No code was given");\n      done(a, b);\n      break\n    }\n  default:\n    { end() }\n}');
+  });
+
+  it('doesn’t take a sentence or a page in the middle of a text for code', () => {
+    assert.equal(laid('as the server (e.g. \'https://notes.app\'). Required for kind=login;",…', '\'https://notes.app\''), null);
+    assert.equal(laid(' the server (such as https://notes.app). Required.",', 'https'), null);
+    assert.equal(laid('x,t=\'<script>\\n  new Chart(a, "https://notes.app/a.js")<\\/script>\''.slice(14), 'https://notes.app/a.js'), null);
+    assert.ok(laid('for(const a of b)if(a in c)throw new Error(`x`+typeof d)', 'throw', all));
+    assert.ok(laid('a=1\nb=2\nc', 'b', all), 'a new line can end a statement');
+  });
+
   it('says where it’s cut, and reads on from inside a text', () => {
     const code = 'ing, with (brackets) and {braces}");e.on("save",()=>{one();two()});next()';
     assert.equal(laid(code, 'e.on("save",()=>{one();two()})'), '«e.on("save", () => { one(); two() })»;');
@@ -74,7 +111,8 @@ describe('packed code', () => {
       assert.ok(bare(code).includes(bare(text)), `round ${round}: ${text}`);
       assert.ok(found.lines[found.first]!.hit, 'the first line of the place is where it says');
     }
-    assert.ok(read > 1_000, `${read} of them could be read`);
+    // A piece that begins in the middle of a comment is a sentence, and isn't laid out.
+    assert.ok(read > 500, `${read} of them could be read`);
   });
 
   it('isn’t held up by code made to do that', () => {

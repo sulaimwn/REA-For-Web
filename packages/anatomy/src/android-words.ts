@@ -59,9 +59,11 @@ export const entriesOf = (c: Component): Entry[] => [
   { part: c, actions: c.intentActions, exported: c.exported, permission: c.permission, opens: c.opens ?? [], launcher: c.launcher && !c.aliases?.some((a) => a.launcher), title: null },
   ...(c.aliases ?? []).map((a): Entry => ({ part: c, actions: a.intentActions, exported: a.exported, permission: a.permission, opens: a.opens, launcher: a.launcher, title: a.title ?? null })),
 ];
+/** Before Android 12, a part that says what it answers to was open without saying so. */
+export const isOpenDoor = (e: Pick<Entry, 'exported' | 'actions'>): boolean => e.exported === true || (e.exported === null && e.actions.some((a) => a !== 'android.intent.action.MAIN' && eventMeaning(a) === null));
 /** Parts that other apps can start, besides the screen behind the icon: anyone's, and the ones that ask the caller for a permission first. */
 export function openParts(ix: ProjectIndex): { free: Component[]; guarded: Component[] } {
-  const open = nodesOf(ix, 'android-component').flatMap(entriesOf).filter((e) => e.exported === true && !e.launcher && !(e.part.launcher && e.actions.every((a) => a === 'android.intent.action.MAIN')));
+  const open = nodesOf(ix, 'android-component').flatMap(entriesOf).filter((e) => isOpenDoor(e) && !e.launcher && !(e.part.launcher && e.actions.every((a) => a === 'android.intent.action.MAIN')));
   const free = [...new Set(open.filter((e) => typeof e.permission !== 'string').map((e) => e.part))];
   return { free, guarded: [...new Set(open.map((e) => e.part))].filter((c) => !free.includes(c)) };
 }

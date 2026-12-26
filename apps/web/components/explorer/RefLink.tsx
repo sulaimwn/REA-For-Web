@@ -1,10 +1,10 @@
 'use client';
 
-import { createContext, useContext, type MouseEvent, type ReactNode } from 'react';
+import { createContext, useContext, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 export interface Refs {
-  /** An address that opens these parts, for a new tab or a bookmark. */
-  href: (ids: string[]) => string;
+  /** An address that opens these parts, for a new tab or a bookmark. Null for someone's own app, which has none. */
+  href: (ids: string[]) => string | null;
   open: (ids: string[]) => void;
 }
 /** Set by the explorer. Without it, names are plain text. */
@@ -20,5 +20,8 @@ export function RefLink({ ids, code = false, children }: { ids: string[]; code?:
     e.preventDefault();
     refs.open(ids);
   };
-  return <a className={cls} href={refs.href(ids)} onClick={press}>{children}</a>;
+  const href = refs.href(ids);
+  // Still an <a>: a button is a box, and a long name in it couldn't go on in the next line of a sentence.
+  if (href === null) return <a className={cls} role="link" tabIndex={0} onClick={() => refs.open(ids)} onKeyDown={(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); refs.open(ids); } }}>{children}</a>;
+  return <a className={cls} href={href} onClick={press}>{children}</a>;
 }

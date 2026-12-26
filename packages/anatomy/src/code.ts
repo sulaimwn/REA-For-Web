@@ -59,7 +59,8 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
     if (!piece) return null;
     const { from, lines } = piece;
     const first = start.line - from.line;
-    const last = Math.min(end.line - from.line, lines.length - 1, first + most - 1);
+    const end_ = end.line - from.line;
+    const last = Math.min(end_, lines.length - 1, first + most - 1);
     const long = lines[first]!;
     if (long.length > PACKED || (first === 0 && from.column > 0) || (from.cut && first === lines.length - 1)) {
       const shift = first === 0 ? from.column : 0;
@@ -67,12 +68,14 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
       if (laid) return laidOut(at, laid, around > 0 ? LAID.wide : [LAID.brief[0], Math.max(LAID.brief[1], most)]);
     }
     const shown: CodeLine[] = [];
-    for (let i = Math.max(0, first - around); i <= Math.min(lines.length - 1, last + around); i++) {
+    const lastShown = Math.min(lines.length - 1, last + around);
+    for (let i = Math.max(0, first - around); i <= lastShown; i++) {
       const text = lines[i]!;
       const shift = i === 0 ? from.column : 0;
       const a = i < first ? text.length : i === first ? start.column - shift : 0;
-      const b = i > last ? 0 : i === end.line - from.line ? Math.min(text.length, end.column - shift) : i < first ? text.length : text.length;
-      const inside = i >= first && i <= last;
+      const b = i === end_ ? Math.min(text.length, end.column - shift) : text.length;
+      // Up to where the place really ends, also when that's among the lines that are there to show what comes after it.
+      const inside = i >= first && i <= end_;
       shown.push({ number: shift > 0 ? null : from.line + i, before: inside ? text.slice(0, a) : text, hit: inside ? text.slice(a, Math.max(a, b)) : '', after: inside ? text.slice(Math.max(a, b)) : '' });
     }
     // Of a line too long to show, what's around the place.
@@ -87,7 +90,7 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
     if (from.cut && last === lines.length - 1 && !/…$/u.test(shown.at(-1)!.after || shown.at(-1)!.hit)) shown.at(-1)!.after += '…';
     // A comment can hold characters that make the rest of its line look like code. They're shown for what they are.
     for (const l of shown) Object.assign(l, { before: visible(l.before), hit: visible(l.hit), after: visible(l.after) });
-    return { file: at.file, line: start.line, ...(at.map === undefined ? {} : { written: true as const }), lines: shown, cut: end.line - from.line > last };
+    return { file: at.file, line: start.line, ...(at.map === undefined ? {} : { written: true as const }), lines: shown, cut: end_ > lastShown };
   };
   return (at, { lines = 6, around = 0, shipped = false } = {}) => (at ? (at.original && !shipped ? find(at.original, lines, around) : null) ?? find({ file: at.file, start: at.start, end: at.end }, lines, around) : null);
 }

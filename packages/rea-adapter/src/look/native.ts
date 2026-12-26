@@ -15,7 +15,7 @@ import { readableSymbol } from './symbols.js';
 import { textAt, textsIn } from './texts.js';
 
 /** A big browser has half a million functions. A map holds the ones that say the most about the program. */
-const MOST = { functions: 5_000, imports: 6_000, texts: 1_500 };
+const MOST = { offers: 20_000, functions: 5_000, imports: 6_000, texts: 1_500 };
 const hex = (n: number) => n.toString(16).padStart(8, '0');
 
 /** Null when it's for a processor this can't read, or holds no code. */
@@ -59,7 +59,14 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
   for (const area of areas) if (!area.runs) for (const { text, isWhole } of textsIn(area)) if ((isWhole || runs) && !users.has(text) && users.size < MOST.texts && isTelling(text)) users.set(text, new Set());
 
   // --- which functions to show
-  const offered = new Set([...image.offers ?? []].map((at) => graph.at(at)).filter((i) => i >= 0));
+  const offered = new Set<number>();
+  for (const [name, at] of image.offers ?? []) {
+    const i = graph.at(at);
+    if (i < 0) continue;
+    offered.add(i);
+    // What's offered may only jump to the function that does it.
+    if (!image.names.has(graph.starts[i]!)) image.names.set(graph.starts[i]!, name);
+  }
   const entry = image.entry === null ? -1 : graph.at(image.entry);
   const main = findMain(image, graph, entry, by);
   // A program built from copies of its libraries doesn't name its module, but the copies are kept inside that.
@@ -67,7 +74,9 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
   if (module) d.nodes.push({ ...seen, id: 'module', kind: 'package', label: module.name, name: module.name, version: module.version, path: '', main: 'main.main' });
   const shown = go ? goShown(graph, image, module?.name ?? null) : graph.starts.length <= MOST.functions ? graph.starts.map((_, i) => i) : telling(graph, image, main ? [main.fn, entry] : [...[...offered].slice(0, 1_000), entry], users);
   const isShown = new Set(shown);
-  const symbolOf = (i: number) => { const name = image.names.get(graph.starts[i]!); return name && readableSymbol(image.format === 'macho' ? name.replace(/^_/u, '') : name); };
+  const readable = (name: string) => readableSymbol(image.format === 'macho' ? name.replace(/^_/u, '') : name);
+  const symbolOf = (i: number) => { const name = image.names.get(graph.starts[i]!); return name && readable(name); };
+  const offers = image.offers?.size && image.offers.size <= MOST.offers ? [...new Set([...image.offers.keys()].map(readable))].sort() : null;
   const nameOf = (i: number) => symbolOf(i) ?? (i === entry ? 'entry' : `FUN_${hex(graph.starts[i]!)}`);
   const id = (i: number) => `fn:0x${hex(graph.starts[i]!)}`;
   for (const i of shown) {
@@ -113,7 +122,7 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
       found('storage', count('storage'), coverage, ['Registry paths and data-file names found as strings']),
     ],
   });
-  return { ...project, target: { ...project.target, ...(by ? { madeWith: by === 'Rust' && classes.length > 20 ? 'C++ and Rust' : by } : {}), ...(image.needs?.length ? { needs: image.needs } : {}) } };
+  return { ...project, target: { ...project.target, ...(by ? { madeWith: by === 'Rust' && classes.length > 20 ? 'C++ and Rust' : by } : {}), ...(image.needs?.length ? { needs: image.needs } : {}), ...(offers ? { offers } : {}) } };
 }
 
 function vendored(go: ReadonlyMap<number, string>): { name: string; version: null } | null {

@@ -65,7 +65,7 @@ export const KIND_FAMILY: Record<StudioNodeKind, KindFamily> = {
 export const KIND_ORDER: readonly StudioNodeKind[] = [
   'process', 'android-component', 'window', 'bridge-api', 'ipc-channel', 'ipc-handler', 'link-scheme', 'native-addon', 'worker', 'storage',
   'assembly', 'native-import', 'managed-type', 'managed-method', 'native-function', 'android-permission',
-  'package', 'file', 'module', 'bundle-chunk', 'external-module', 'external-member', 'source-map', 'source-file', 'endpoint', 'analysis-gap',
+  'package', 'file', 'module', 'bundle-chunk', 'external-module', 'external-member', 'source-file', 'endpoint', 'source-map', 'analysis-gap',
 ];
 
 export function basename(path: string): string {
@@ -79,6 +79,9 @@ function scriptName(address: string): string {
   const plain = address.replace(/^\w+:\/\//u, '').replace(/[?#].*$/u, '').replace(/\/+$/u, '');
   return /\.\w{1,5}$/u.test(basename(plain)) && plain.includes('/') ? basename(plain) : plain;
 }
+
+/** What a page finds a bridge under: `window.notesApi`, `window["notes.api"]`. */
+export const onWindow = (key: string | null): string => (key === null ? 'window.?' : /^[\w$]+$/u.test(key) ? `window.${key}` : `window["${key}"]`);
 
 /** What a page can call on a bridge. REA also lists the groups functions are kept in, such as `files` for `files.save`. */
 export function bridgeFunctions(api: Pick<NodeOf<'bridge-api'>, 'members' | 'readMembers'>): string[] {
@@ -159,7 +162,7 @@ export function displayName(n: StudioNode): string {
     case 'process':
       return basename(n.path) || n.path;
     case 'bridge-api':
-      return `window.${n.apiKey ?? '?'}`;
+      return onWindow(n.apiKey);
     case 'storage':
       return n.name ?? 'key not resolved';
     case 'worker':
@@ -210,7 +213,7 @@ export function displayName(n: StudioNode): string {
 
 const listOf = (evidence: readonly Evidence[] | Evidence) => (Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence]);
 /** The first exact place, if REA recorded one. */
-function exactly(evidence: readonly Evidence[] | Evidence): SourceRange | null {
+export function exactly(evidence: readonly Evidence[] | Evidence): SourceRange | null {
   for (const { location } of listOf(evidence)) if (location?.kind === 'source-range') return location;
   return null;
 }

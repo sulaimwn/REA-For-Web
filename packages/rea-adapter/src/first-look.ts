@@ -8,14 +8,15 @@ import { withCodeReading } from './code-reading.js';
 import { contentsOf } from './contents.js';
 import { withExcerpts, type ListedFiles } from './excerpts.js';
 import { buildFindings } from './findings.js';
-import { pathIn, resolveIn, type Reading } from './js/app.js';
-import { Originals, printOf } from './originals.js';
+import { pathIn, resolveIn, textsOf, type Reading } from './js/app.js';
+import { Originals } from './originals.js';
+import { printOf } from './print.js';
 import { FIRST_LOOK, READER } from './reader.js';
 
 export { asarFiles, type ListedFiles } from './excerpts.js';
 
 /** `files`: those of the app's own that get a place on the map. `pages`: those read for their scripts. The rest are bytes. */
-const MOST = { files: 4_000, pages: 100, packages: 400, sources: 6_000, page: 2_000_000, packageJson: 1_000_000, maps: 120_000_000 };
+const MOST = { files: 4_000, pages: 100, packages: 2_000, sources: 6_000, page: 2_000_000, packageJson: 1_000_000, maps: 120_000_000 };
 
 const inPackage = (path: string) => /(?:^|\/)node_modules\//u.test(path);
 const kindOf = (path: string): FileNode['fileKind'] => (/(?:^|\/)package\.json$/iu.test(path) ? 'package-json' : /\.[cm]?js$/iu.test(path) ? 'javascript' : /\.html?$/iu.test(path) ? 'html' : /\.json$/iu.test(path) ? 'json' : 'other');
@@ -32,7 +33,7 @@ const INSIDE = 'It’s in the app.';
 export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Reading = {}): Promise<StudioProject | null> {
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
   const prints = new Map<string, string>();
-  const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
+  const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && !prints.has(path) && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
   const all = files.list();
   const own = all.filter((f) => !inPackage(f.path));
   if (!own.some((f) => kindOf(f.path) === 'javascript')) return null;
@@ -58,10 +59,11 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
   }
 
   const root = parse(await files.read('package.json'));
-  const packages = all.filter((f) => kindOf(f.path) === 'package-json' && f.bytes <= MOST.packageJson && (!inPackage(f.path) || /^node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/u.test(f.path))).sort((a, b) => a.path.length - b.path.length).slice(0, MOST.packages);
-  for (const f of packages) {
-    const isApp = f.path === 'package.json';
-    const p = isApp ? root : parse(await files.read(f.path));
+  const shipped = all.filter((f) => kindOf(f.path) === 'package-json' && f.bytes <= MOST.packageJson && (!inPackage(f.path) || /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/u.test(f.path))).sort((a, b) => depth(a.path) - depth(b.path) || (a.path < b.path ? -1 : 1)).map((f) => f.path);
+  for await (const [path, code] of textsOf(files, shipped.slice(0, MOST.packages))) {
+    const f = { path };
+    const isApp = path === 'package.json';
+    const p = isApp ? root : parse(code);
     const name = text(p['name']) ?? (isApp ? app.name : null);
     // One without a name only says how the files next to it are written: `{ "type": "module" }`.
     if (name) nodes.push({ id: `package:${f.path}`, kind: 'package', label: name, name, version: text(p['version']), path: f.path, main: text(p['main']), evidence: [seenIn(f.path)], origin: origin('Its package.json says so.') });
@@ -95,30 +97,32 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
   // Trouble with one script may not cost the rest: without what the code says, the files, packages and pages are still a map.
   const about = await withAbout(bare, files);
   const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about, analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
-  const more = await sources(originals, maps);
-  const made = { ...read, nodes: [...read.nodes.map((n) => { const print = n.kind === 'file' ? prints.get(n.path) : undefined; return print === undefined ? n : { ...n, print }; }), ...more.nodes], edges: [...read.edges, ...more.edges] };
+  const { cut, ...more } = await sources(originals, maps);
+  const shortened = [...read.analysis.shortened ?? [], ...(shipped.length > MOST.packages ? ['packages' as const] : []), ...(shown.length > listed.length ? ['files' as const] : []), ...(cut ? ['sources' as const] : [])];
+  const made = { ...read, analysis: { ...read.analysis, ...(shortened.length ? { shortened } : {}) }, nodes: [...read.nodes.map((n) => { const print = n.kind === 'file' ? prints.get(n.path) : undefined; return print === undefined ? n : { ...n, print }; }), ...more.nodes], edges: [...read.edges, ...more.edges] };
   const ipcSummary = summaryOf(made.nodes);
   return withExcerpts({ ...made, ipcSummary, findings: buildFindings(made.nodes, made.edges, ipcSummary, made.analysis.coverage.status) }, files, {}, originals);
 }
 
 /** What the app was made from, as far as its source maps say. */
-async function sources(originals: Originals, maps: { path: string; bytes: number }[]): Promise<Pick<StudioProject, 'nodes' | 'edges'>> {
+async function sources(originals: Originals, maps: { path: string; bytes: number }[]): Promise<Pick<StudioProject, 'nodes' | 'edges'> & { cut: boolean }> {
   const nodes: StudioNode[] = [];
   const edges: StudioEdge[] = [];
-  let left = MOST.maps;
+  let [left, cut] = [MOST.maps, false];
   for (const map of maps) {
-    if (map.bytes > left || nodes.length >= MOST.sources) continue;
+    if (map.bytes > left || nodes.length >= MOST.sources) { cut = true; continue; }
     left -= map.bytes;
     const seen = new Set<string>();
     for (const { file, name, text } of await originals.sourcesOf(map.path)) {
-      if (seen.has(file) || nodes.length >= MOST.sources) continue;
+      if (seen.has(file)) continue;
       seen.add(file);
+      if (nodes.length >= MOST.sources) { cut = true; break; }
       const id = `source:${map.path}:${file}`;
       nodes.push({ id, kind: 'source-file', label: file, path: file, originalName: name, sourceMapPath: map.path, contentAvailable: text !== null, ...(text === null ? {} : printOf(text)), evidence: [seenIn(map.path)], origin: origin('The source map names it.') });
       edges.push({ id: `${FIRST_LOOK}:${id}`, source: `map:${map.path}`, target: id, relation: 'contains', evidence: seenIn(map.path), origin: origin('The source map names it.'), details: {} });
     }
   }
-  return { nodes, edges };
+  return { nodes, edges, cut };
 }
 
 /** The messages in numbers, the way REA counts them. */

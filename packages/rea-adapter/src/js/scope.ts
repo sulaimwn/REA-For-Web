@@ -4,6 +4,9 @@ import { parse, type Node } from 'acorn';
 /** acorn's tree, loosely: this code looks at a handful of node types and checks their `type` first. */
 export type Js = Node & { [field: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** What's put on something with a name. `ifNone`: `a.b = a.b || {}` only makes sure that there's something. */
+export interface Put { value: Js; scope: Scope; ifNone?: true }
+
 export interface Binding {
   name: string;
   kind: 'param' | 'var' | 'let' | 'const' | 'function' | 'class' | 'import' | 'catch' | 'loop';
@@ -23,7 +26,11 @@ export interface Binding {
   /** Times it's read. */
   reads: number;
   /** `NAME.key = value`, wherever that is written. */
-  members: Map<string, { value: Js; scope: Scope }[]>;
+  members: Map<string, Put[]>;
+  /** `NAME.key.more = value`, one step further in. */
+  inner?: Map<string, Map<string, Put[]>>;
+  /** `NAME[key] = value` with a key that only running it would tell: there's more on it than can be listed. */
+  open?: true;
 }
 
 /** What `this` is: something made from a class, the class itself in its static parts, or the object a method is written in. */
@@ -86,6 +93,7 @@ export interface JsFile {
   place(at: number): { line: number; column: number };
 }
 
+const WRAPPER = ['exports', 'require', 'module', '__filename', '__dirname'];
 const BLOCKS = new Set(['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement', 'CatchClause', 'StaticBlock']);
 
 /** Null when it isn't JavaScript this can read. */
@@ -125,7 +133,9 @@ export function readFile(path: string, code: string): JsFile | null {
       if (n.type === 'FunctionDeclaration' && n['id']) declare(scope, n['id'].name, { kind: 'function', init: n });
       s = h = new Scope(scope, n, n.type === 'ArrowFunctionExpression' ? scope.self : methods.get(n) ?? null);
       if (n.type === 'FunctionExpression' && n['id']) declare(s, n['id'].name, { kind: 'function', init: n });
-      for (const [index, p] of n['params'].entries()) for (const [name, way] of named(p)) declare(s, name, { kind: 'param', of: n, index, path: way });
+      // A file kept for V8's cache comes in the wrapper that Node.js puts around it. Inside, `require` is still the real one.
+      const isWrapper = WRAPPER.every((name, i) => n['params'][i]?.name === name);
+      if (!isWrapper) for (const [index, p] of n['params'].entries()) for (const [name, way] of named(p)) declare(s, name, { kind: 'param', of: n, index, path: way });
       file.inside.set(n, s);
     } else if (n.type === 'ClassDeclaration' || n.type === 'ClassExpression') {
       if (n.type === 'ClassDeclaration' && n['id']) declare(scope, n['id'].name, { kind: 'class', init: n });
@@ -179,19 +189,27 @@ export function readFile(path: string, code: string): JsFile | null {
       const b = scope.find(left['name']);
       if (!b) continue;
       b.reads--;
+      // `let fs = require('fs'); fs = __toESM(fs)` is how Rolldown writes every import. It's still that module.
+      if (n['operator'] === '=' && isLoaded(b.init) && isAround(n['right'], left['name'])) continue;
       if (n['operator'] === '=' && n['right'].type === 'LogicalExpression' && n['right'].left.type === 'Identifier') { const twin = scope.find(n['right'].left.name); if (twin && twin !== b) twins.push([twin, b]); }
       // `let save; save = () => …` is given something once, like a declaration.
       if (n['operator'] === '=' && !b.init && b.writes === 0 && (b.kind === 'var' || b.kind === 'let')) Object.assign(b, { init: n['right'], scope });
       else b.writes++;
     } else if (left.type === 'MemberExpression') {
-      const key = left['computed'] ? (left['property'].type === 'Literal' ? String(left['property'].value) : null) : left['property'].name;
+      const key = nameIn(left);
       // Packed enums start with `(A = B || (B = {})).Save = 'save'`.
       const on: Js = left['object'].type === 'AssignmentExpression' ? left['object'].left : left['object'];
+      if (on.type === 'Identifier' && key === null && left['property'].type !== 'AssignmentExpression') { const b = scope.find(on['name']); if (b) b.open = true; }
       if (on.type === 'Identifier' && key !== null && n['operator'] === '=') {
         const b = scope.find(on['name']);
-        if (b) b.members.set(key, [...(b.members.get(key) ?? []), { value: n['right'], scope }]);
+        const made = n['right'].type === 'LogicalExpression' && sameWay(n['right'].left, left) ? n['right'].right as Js : null;
+        if (b) putOn(b.members, key, made ? { value: made, scope, ifNone: true } : { value: n['right'], scope });
         else if (on['name'] === 'exports' || (on['name'] === 'module' && key === 'exports')) file.exports.push({ node: n, scope });
       } else if (isModuleExports(left['object'], scope) && n['operator'] === '=') file.exports.push({ node: n, scope });
+      else if (on.type === 'MemberExpression' && on['object'].type === 'Identifier' && key !== null && n['operator'] === '=') {
+        const [b, first] = [scope.find(on['object'].name), nameIn(on)];
+        if (b && first !== null) { b.inner ??= new Map(); if (!b.inner.has(first)) b.inner.set(first, new Map()); putOn(b.inner.get(first)!, key, { value: n['right'], scope }); }
+      }
     } else for (const [name] of named(left)) { const b = scope.find(name); if (b) b.writes++; }
   }
   // TypeScript's enums: `(function (E) { E.Save = 'save' })(E || (E = {}))`. What's put on the parameter is put on E.
@@ -208,6 +226,14 @@ export function readFile(path: string, code: string): JsFile | null {
   return file;
 }
 
+const isLoaded = (n: Js | null): boolean => n?.type === 'CallExpression' && n['callee'].type === 'Identifier' && /^(?:__)?require\w*$/u.test(n['callee'].name);
+/** `helper(name)`, with at most a setting next to it. */
+const isAround = (n: Js, name: string): boolean => n.type === 'CallExpression' && n['arguments'].length <= 2 && n['arguments'][0]?.type === 'Identifier' && n['arguments'][0].name === name && (n['arguments'][1]?.type ?? 'Literal') === 'Literal';
+const putOn = (all: Map<string, Put[]>, key: string, put: Put) => { const known = all.get(key); if (known) known.push(put); else all.set(key, [put]); };
+/** The name after the dot, or between the brackets: `a.b`, `a['b']`. */
+const nameIn = (n: Js): string | null => (n['computed'] ? (n['property'].type === 'Literal' ? String(n['property'].value) : null) : n['property'].name);
+/** `a.b` and `a.b`, or `a` and `a`. */
+const sameWay = (a: Js, b: Js): boolean => a.type === b.type && (a.type === 'Identifier' ? a['name'] === b['name'] : a.type === 'MemberExpression' && nameIn(a) !== null && nameIn(a) === nameIn(b) && sameWay(a['object'], b['object']));
 const isModuleExports = (n: Js, scope: Scope) => n.type === 'MemberExpression' && !n['computed'] && n['object'].type === 'Identifier' && n['object'].name === 'module' && n['property'].name === 'exports' && !scope.find('module');
 
 export function placesIn(code: string): JsFile['place'] {

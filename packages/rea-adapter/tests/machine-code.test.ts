@@ -6,8 +6,9 @@ import type { NativeAddonNode } from '@rea-studio/schema';
 import { withMachineCode } from '../src/around.js';
 import type { ListedFiles } from '../src/excerpts.js';
 import { firstLook } from '../src/first-look.js';
-import { borrowedBy, detailsOf, electronIn } from '../src/look/borrows.js';
+import { borrowedBy, borrowsOf, detailsOf, electronIn } from '../src/look/borrows.js';
 import type { Source } from '../src/look/zip.js';
+import { printOfBytes } from '../src/print.js';
 import { smallElf, smallExe } from './helpers/small-program.js';
 
 const sample = (path: string) => new Uint8Array(readFileSync(new URL(`../../../../fixtures/sample-apps/${path}`, import.meta.url)));
@@ -42,17 +43,44 @@ describe('machine code inside an app', () => {
   it('adds what lies around an app to its map, and never what the app says itself', async () => {
     const files = (all: Record<string, string | Uint8Array>): ListedFiles => ({ list: () => Object.entries(all).map(([path, b]) => ({ path, bytes: b.length, beside: false })), read: async (f) => { const b = all[f]; return typeof b === 'string' ? b : null; }, source: (f) => { const b = all[f]; return b instanceof Uint8Array ? source(b) : null; } });
     const native = sample('tiny-native/tiny-notes.exe');
-    const look = async (manifest: string) => {
+    /** The program's own details say 1.2.3. That Electron is in it stands at its end here. */
+    const engine = Buffer.concat([sample('tiny-dotnet/TinyNotes.exe'), Buffer.from('Chrome/148.0.7778.97 Electron/42.0.1')]);
+    const look = async (manifest: string, engines = [{ path: 'Notes.exe', source: source(engine) }], info: Source | null = null) => {
       const app = files({ 'package.json': manifest, 'main.js': 'require("electron").app.quit()', 'a.node': native });
       const made = (await firstLook(app, { name: 'app.asar', sha256: 'a', format: 'asar' }))!;
-      return withMachineCode(made, app, { list: [{ path: 'Notes.exe', bytes: 9 }, { path: 'modules/b.node', bytes: native.length }], addons: [{ path: 'modules/b.node', source: source(native) }], engine: source(sample('tiny-dotnet/TinyNotes.exe')) });
+      return withMachineCode(made, app, { list: [{ path: 'Notes.exe', bytes: 9 }, { path: 'modules/b.node', bytes: native.length }], addons: [{ path: 'modules/b.node', source: source(native) }], engines, info, hushed: 2 }, 1);
     };
     const p = await look('{"name":"notes-core","main":"main.js"}');
     const addons = p.nodes.filter((n): n is NativeAddonNode => n.kind === 'native-addon');
     assert.deepEqual(addons.map((n) => [n.path, n.borrows!['KERNEL32.dll']!.includes('CreateFileW')]), [['a.node', true], ['../modules/b.node', true]]);
-    assert.deepEqual([p.around!.map((f) => f.path), p.target.version, p.target.name], [['modules/b.node', 'Notes.exe'], '1.2.3', 'notes-core']);
+    assert.deepEqual([p.around!.map((f) => f.path), p.target.version, p.target.name], [['Notes.exe', 'modules/b.node'], '1.2.3', 'notes-core']);
     const told = await look('{"name":"notes","productName":"Notes","version":"9.0.0","main":"main.js"}');
     assert.deepEqual([told.target.version, told.target.about?.productName], ['9.0.0', 'Notes']);
+    assert.deepEqual([p.target.runsOn, p.unlisted], [{ electron: '42.0.1', chromium: '148.0.7778.97', path: 'Notes.exe' }, { hushed: 3 }]);
+    // Blind spots said that none were found, right beside a summary that named them.
+    const found = p.findings.find((f) => f.category === 'native-addons')!;
+    assert.deepEqual([found.status, found.count, found.notes], ['found', 2, []]);
+    // A bigger program next to it that isn't Electron says nothing about this app, whatever it's called.
+    const beside = await look('{"name":"notes-core","main":"main.js"}', [{ path: 'ffmpeg.exe', source: source(sample('tiny-dotnet/TinyNotes.exe')) }, { path: 'Notes.exe', source: source(engine) }]);
+    assert.equal(beside.target.runsOn?.path, 'Notes.exe');
+    const alone = await look('{"name":"notes-core","main":"main.js"}', [{ path: 'ffmpeg.exe', source: source(sample('tiny-dotnet/TinyNotes.exe')) }]);
+    assert.deepEqual([alone.target.version, alone.target.about?.productName, alone.target.runsOn], [null, undefined, undefined]);
+    const mac = await look('{"name":"notes-core","main":"main.js"}', [], source(new TextEncoder().encode('<plist><key>CFBundleName</key><string>Black &amp; White &#38; &amp;lt;</string><key>CFBundleShortVersionString</key> <string>7.1</string></plist>')));
+    assert.deepEqual([mac.target.about?.productName, mac.target.version], ['Black & White & &lt;', '7.1']);
+  });
+
+  it('reads a module of any size, and keeps something of every library', async () => {
+    const small = sample('tiny-native/tiny-notes.exe');
+    const whole = (await borrowsOf(source(small)))!;
+    assert.deepEqual([whole.borrows, whole.print], [borrowedBy(small), printOfBytes(small)]);
+    // Over the size up to which a program is read whole, only its tables are.
+    const big = new Uint8Array(50 * 1024 * 1024 + 3);
+    big.set(small);
+    const far = (await borrowsOf(source(big)))!;
+    assert.deepEqual([far.borrows, far.print], [borrowedBy(small), printOfBytes(big)]);
+    // Two files that nobody can read can still be told apart.
+    const [one, other] = await Promise.all(['no program', 'no progrem'].map((t) => borrowsOf(source(new TextEncoder().encode(t)))));
+    assert.ok(one!.borrows === undefined && one!.print !== other!.print);
   });
 
   it('gets nowhere with files made to trip it', () => {

@@ -80,6 +80,28 @@ describe('an app with many messages', () => {
     assert.deepEqual(rows(a, '…CLIP_').map((r) => [r.label, r.alone]), [['1', 'APP_CLIP_1'], ['2', 'APP_CLIP_2'], ['3', 'APP_CLIP_3']]);
   });
 
+  it('is told by its biggest topics when a few names out of many would say nothing', async () => {
+    const names = [['CLIP', 9], ['WINDOW', 12], ['TRAY', 3], ['MENU', 11], ['DISK', 8], ['SOUND', 5]].flatMap(([t, n]) => Array.from({ length: n as number }, (_, i) => `APP_${t}_${i}`));
+    const { nodes, edges } = asked(names);
+    const { anatomy: a } = await app([...BASE, ...nodes], [uses, ...edges]);
+    assert.ok(a.summary.map(plainText).includes('48 named messages cross between the page and the main process. Going by how their names start, the biggest groups are WINDOW (12), MENU (11), CLIP (9), DISK (8) and SOUND (5). REA found the code that answers each one.'), a.summary.map(plainText).join('\n'));
+  });
+
+  it('leaves a long start that a tool wrote in front of every name out of sentences, and lists what’s inside a big topic', async () => {
+    const start = '$ipc$_7dd813ba-e0f6-6ace-4e6e-1550193ff085_$_notes.';
+    const names = [['web_$_Sessions_$_', 20], ['web_$_Files_$_', 16], ['web_$_Menu_$_', 8], ['settings_$_Look_$_', 9]].flatMap(([t, n]) => Array.from({ length: n as number }, (_, i) => `${start}${t}do${i}`));
+    const { nodes, edges } = asked(names);
+    const { anatomy: a } = await app([...BASE, ...nodes], [uses, ...edges]);
+    const [web, settings] = a.lanes.find((l) => l.id === 'messages')!.cards;
+    assert.deepEqual([web!.title, web!.note, web!.rows.map((r) => [r.label, r.alone, r.detail, r.ids.length])], ['…web', '44 messages', [['Sessions', '…web › Sessions', '20 messages', 20], ['Files', '…web › Files', '16 messages', 16], ['Menu', '…web › Menu', 'eight messages', 8]]]);
+    assert.deepEqual([settings!.title, settings!.rows[0]!.label, settings!.rows[0]!.alone], ['…settings › Look', 'do8', '…settings › Look › do8']);
+    // Following one of them still says its name, and lands on the row that stands for it.
+    const path = a.paths.find((p) => p.id === `m:${start}web_$_Files_$_do3`)!;
+    assert.equal(path.title, '…web › Files › do3');
+    assert.equal(path.steps[0]!.at, web!.rows[1]!.id);
+    assert.equal(a.places.get(path.id), web!.rows[1]!.id);
+  });
+
   it('doesn’t list the call inside a helper function when its callers name every message', async () => {
     const { nodes, edges } = asked(['save']);
     const unnamed: Made = { id: 'u', kind: 'ipc-channel', channel: null, channelExpression: 'e', resolution: 'dynamic', usages: [{ side: 'main', operation: 'handle' }], evidence: [at('main.js', 900)] };
@@ -99,6 +121,15 @@ it('shows what a big bridge is about, and still follows each of its functions', 
   const cut = a.paths.find((p) => p.title === 'app.clip.cut()')!;
   assert.deepEqual(cut.steps.slice(0, 2).map((s) => [s.from, s.at]), [['page.js', 'b#clip.'], ['b#clip.', 'm:CUT']]);
   assert.match(a.summary.map(plainText).join('\n'), /window\.app, which offers clip\.cut\(\)|window\.app, which offers/u);
+});
+
+it('names the biggest of many bridges, and calls each what a page has to', async () => {
+  const bridge = (key: string, n: number, unknown = 0): Made => ({ id: key, kind: 'bridge-api', apiKey: key, world: 'main', members: Array.from({ length: n }, (_, i) => `f${i}`), unknownMemberCount: unknown, evidence: [at('preload.js', 1)] });
+  const all = [bridge('notes.web', 30), bridge('files', 7), bridge('menu', 2), bridge('tray', 9), bridge('flags', 0), bridge('odd', 0, 1)];
+  const { anatomy: a } = await app([...BASE, file('preload.js'), starts('preload', 'preload.js'), ...all], [uses, ...all.map((b) => link('preload.js', 'exposes', b.id, at('preload.js', 1)))]);
+  // `flags` is known to hold nothing to call. Of `odd`, that isn't known.
+  assert.ok(a.summary.map(plainText).includes('The page asks the app for things through four objects on its window. The biggest are notes.web with 30 functions, tray with nine functions and files with seven functions. REA couldn’t read what’s in window.odd.'), a.summary.map(plainText).join('\n'));
+  assert.deepEqual(rows(a, 'preload.js').filter((r) => r.label.startsWith('window')).map((r) => r.label), ['window["notes.web"]', 'window.files', 'window.menu', 'window.tray', 'window.flags', 'window.odd']);
 });
 
 describe('packed code that says where it was written', () => {

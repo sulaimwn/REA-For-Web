@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { prepareAnatomy } from '@rea-studio/anatomy';
 import { changesText, compareMaps } from '@rea-studio/anatomy/compare';
-import { editsBetween, isPacked } from '@rea-studio/anatomy/lines';
+import { changesIn } from '@rea-studio/anatomy/laid';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { sourcesIn } from '@rea-studio/rea-adapter/code';
 
@@ -41,9 +41,12 @@ if (lines) {
       // What was shipped as it is may be somebody else's.
       if (from === undefined || to === undefined || (to ?? from).map === undefined) continue;
       const [a, b] = [await old(from), await now(to)];
-      if (a !== null && b !== null && !isPacked(a) && !isPacked(b)) edits[(to ?? from).file] = editsBetween(a, b);
+      const edited = a !== null && b !== null && changesIn((to ?? from).file, a, b);
+      if (edited) edits[(to ?? from).file] = edited;
     }
   }
+  // A button for lines that weren't kept would lead nowhere.
+  for (const { added, gone, changed } of comparison.sections) for (const x of [...added, ...gone, ...changed]) if (x.text && !edits[x.text.file]) { delete x.text; delete x.wasText; }
   writeFileSync(lines[2], `${JSON.stringify(edits)}\n`);
 }
 // The older map isn't on the page, so nothing can lead to its parts.

@@ -105,6 +105,7 @@ button:disabled { cursor: default; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 14px; background: var(--button); color: var(--button-ink); border-radius: var(--radius); }
 .skip:focus { top: 10px; }
+[data-jump]:focus { outline: none; }
 .muted { color: var(--ink-3); }
 .small { font-size: 15px; }
 .num { font-variant-numeric: tabular-nums; }

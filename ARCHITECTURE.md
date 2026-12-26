@@ -123,11 +123,12 @@ adapter's number in `storage.ts` whenever the same file would come out different
   says what it could do, and never that it does. Its own code is only read when somebody opens it as a map of its own.
 - **Packed code is laid out** (`unfold.ts`). A kept piece of a packed script begins and ends anywhere, so the layout looks
   for a point from which its words fall where the place begins, shows the statement around the place, and changes white
-  space only.
+  space only. `unfoldAll` lays out a whole file, so that two builds of a packed script can be held side by side too.
 - **Two versions side by side** (`compare.ts`, loaded by itself as `@rea-studio/anatomy/compare`). It goes by names that
   last from one version to the next, and leaves out what build tools make up anew. What only one of two maps could have
   told is never called a change: kinds that a map holds just a part of are counted, and maps by different readers say so.
-  `lines.ts` finds the changed lines of a file. In the browser a thread looks them up in the two apps on the visitor's disk
+  `lines.ts` finds the changed lines of a file, and `laid.ts` those of a packed one: by what the code says, and not by the
+  short names that a packer deals out anew, nor by the order it puts modules in. In the browser a thread looks them up in the two apps on the visitor's disk
   (`lib/read-lines.ts`), and an example brings its own.
 - **Every sentence is checked.** `tests/maps.test.ts` draws a map of every committed analysis and checks that nothing is
   drawn twice, points nowhere or reads badly. `tests/known-apps.test.ts` holds our own samples against their source.
@@ -269,7 +270,7 @@ labels any path-based relative-import resolution as a Studio heuristic.
 6. **Code is quoted, never rebuilt.** `excerpts[]` holds exact text from files the app ships, cut around the places
    evidence points at: whole lines, or a stretch of a line in minified code. REA's output has no text in it, so
    `@rea-studio/rea-adapter/excerpts` reads it from the very file REA read, and leaves it out when that isn't at hand.
-   At most 600,000 characters, the most telling places first. It's an app's untrusted text: shown, never run.
+   At most 900,000 characters, the most telling places first. It's an app's untrusted text: shown, never run.
    When the app ships source maps, a place in packed code also has `location.original`: the file, line and column it was
    written at, and excerpts with `map` set hold that text. A source map is the app's own word and can be wrong, so it
    only ever adds to the place in the code that runs, and the page can show both.

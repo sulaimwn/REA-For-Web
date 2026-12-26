@@ -34,6 +34,14 @@ describe('code behind a place', () => {
     assert.equal(find(at('store.js', 40, 0, 99, 0))!.cut, true, 'and when the rest wasn’t kept');
   });
 
+  it('marks a place to its end, also where that’s among the lines that come after what was asked for', () => {
+    // Four lines of the place at the most, and two after them: that's all six of its lines.
+    const wide = find(at('store.js', 15, 0, 20, 1), { lines: 4, around: 2 })!;
+    assert.deepEqual([wide.lines.map((l) => l.hit), wide.cut], [SAVE.split('\n'), false]);
+    const short = find(at('store.js', 15, 0, 18, 3), { lines: 2, around: 3 })!;
+    assert.deepEqual(short.lines.slice(-3).map((l) => [l.before, l.hit, l.after]), [['', '  notes.push(note);', ''], ['', '  f', 's.writeFileSync(file(), JSON.stringify(notes));'], ['  return notes.length;', '', '']].map((l) => l));
+  });
+
   it('shows a stretch of a line that’s too long, with dots where it’s cut', () => {
     const min = codeIn({ excerpts: [excerpt('main.js', 2, 'x=1;ipcMain.handle("save",s);y=2', { column: 5_000, cut: true })] });
     assert.deepEqual(min(at('main.js', 2, 5_004, 2, 5_028)), {

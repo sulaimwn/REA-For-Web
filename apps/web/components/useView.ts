@@ -6,6 +6,10 @@ import { besideAddress, fromBesideAddress, sameView, searchFromView, START, view
 /** Private views of each map, by the browser's place in history. Another map can be opened from this one, and Back leads to it. */
 const kept = new WeakMap<object, Map<number, View>>();
 const viewsOf = (project: object) => { let views = kept.get(project); if (!views) kept.set(project, views = new Map()); return views; };
+/** What a map showed at a place in the history. */
+export const viewAt = (project: object, at: number): View => viewsOf(project).get(at) ?? START;
+/** What it's going to show there. */
+export const keepView = (project: object, at: number, view: View): void => { viewsOf(project).set(at, view); };
 
 /** The browser's place in a private map's history. It outlives a reload; the views themselves don't. */
 export function historyIndex(): number {

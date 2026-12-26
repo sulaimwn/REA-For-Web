@@ -37,7 +37,7 @@ export interface Used { module: string; feature: string; at: Range }
 /** `win.loadFile('index.html')`: a page of the app's own that a window is told to show. */
 export interface ShownPage { at: Range; path: string; by: 'loadFile' | 'loadURL' }
 /** What a preload script puts under `window`. */
-export interface Bridge { key: string; at: Range; members: string[]; /** Null when the code puts it together in a way this can't follow. */ value: Value | null }
+export interface Bridge { key: string; at: Range; members: string[]; /** Null when the code puts it together in a way this can't follow. */ value: Value | null; /** There may be more in it than `members`. */ open: boolean }
 /** A web address that's written in the code. Nothing says that it's asked. */
 export interface NamedAddress { value: string; at: Range }
 /** The page calls a function of a bridge. */
@@ -309,6 +309,10 @@ export class Finder {
    * back with every name in the table and a way to the function on its row.
    */
   private rows(e: Js | undefined, scope: Scope, file: JsFile, each: (text: string, at: (x: Js | undefined) => Code | null) => void): boolean {
+    return this.table(e, scope, file, (text, on) => each(text, (x) => { const value = on(x); return value?.t === 'function' ? { node: value.node, file: value.file } : this.functionAt(x, scope, file); }));
+  }
+  /** The same, with a way to whatever is on the row. */
+  private table(e: Js | undefined, scope: Scope, file: JsFile, each: (text: string, on: (x: Js | undefined) => Value | null) => void): boolean {
     if (e?.type !== 'Identifier' && e?.type !== 'MemberExpression') return false;
     const way: string[] = [];
     let base: Js = e;
@@ -324,8 +328,7 @@ export class Finder {
       any = true;
       each(text, (x) => {
         const to = x?.type === 'Identifier' ? scope.find(x['name']) : null;
-        const value = to && sameLoop(to, b) ? pick(row, to.path) : x?.type === 'MemberExpression' && x['computed'] ? this.values.member(this.values.of(x['object'], scope, file), text) : null;
-        return value?.t === 'function' ? { node: value.node, file: value.file } : this.functionAt(x, scope, file);
+        return to && sameLoop(to, b) ? pick(row, to.path) : x?.type === 'MemberExpression' && x['computed'] ? this.values.member(this.values.of(x['object'], scope, file), text) : null;
       });
     }
     return any;
@@ -339,24 +342,43 @@ export class Finder {
     return all?.t === 'list' ? all.items : null;
   }
 
-  /** `contextBridge.exposeInMainWorld('api', { … })`. */
+  /** `contextBridge.exposeInMainWorld('api', { … })`, and the same for every entry of a table. */
   private exposed(c: Js, scope: Scope, file: JsFile): void {
     if (c.type !== 'CallExpression' || c['callee'].type !== 'MemberExpression' || c['callee'].computed) return;
     const method: string = c['callee'].property.name;
     if (method !== 'exposeInMainWorld' && method !== 'exposeInIsolatedWorld') return;
     const args: Js[] = method === 'exposeInMainWorld' ? c['arguments'] : c['arguments'].slice(1);
     const key = textOf(this.values.of(args[0], scope, file));
-    const value = this.values.of(args[1], scope, file);
-    if (key === null || this.bridges.some((b) => b.key === key)) return;
+    const plain = (x: Js | undefined) => this.values.of(x, scope, file);
+    if (key !== null) this.expose(key, this.insideOf(args[1], plain), c, file);
+    else this.table(args[0], scope, file, (name, on) => this.expose(name, this.insideOf(args[1], (x) => on(x) ?? plain(x)), c, file));
+  }
+  /** `expose('api', guarded(api))`: whatever that does to them, the functions are those of `api`. */
+  private insideOf(x: Js | undefined, of: (x: Js | undefined) => Value | null): Value | null {
+    const value = of(x);
+    if (x?.type !== 'CallExpression' || value?.t === 'function' || this.values.entriesOf(value)?.all.length) return value;
+    return (x['arguments'] as Js[]).map((a) => this.insideOf(a, of)).find((v) => v?.t === 'function' || this.values.entriesOf(v)?.all.length) ?? value;
+  }
+  private expose(key: string, value: Value | null, c: Js, file: JsFile): void {
     const members: string[] = [];
+    let open = value === null;
     const walk = (v: Value | null, name: string, depth: number) => {
       if (v?.t === 'function') { const code = v.by ?? v.node; if (!this.members.has(code)) this.members.set(code, name ? `${key}.${name}` : key); if (name) members.push(name); return; }
       // `process.env.HOME` is a value. Nearly everything else that's handed over whole is a function.
       if (v?.t === 'outside' && name && v.module !== 'process') members.push(name);
-      if (depth < 4 && members.length < 1_000) for (const [k, inner] of this.values.entriesOf(v) ?? []) walk(inner, name ? `${name}.${k}` : k, depth + 1);
+      const inside = depth < 4 && members.length < 4_000 ? this.values.entriesOf(v) : null;
+      open ||= inside?.more ?? false;
+      for (const [k, inner] of inside?.all ?? []) walk(inner, name ? `${name}.${k}` : k, depth + 1);
     };
     walk(value, '', 0);
-    this.bridges.push({ key, at: this.range(c, file), members, value });
+    const known = this.bridges.find((b) => b.key === key);
+    if (!known) { this.bridges.push({ key, at: this.range(c, file), members, value, open }); return; }
+    // Another window's preload script may put more under the same name.
+    const before = known.value;
+    known.open ||= open;
+    if (value === null) return;
+    known.members.push(...members.filter((m) => !known.members.includes(m)));
+    known.value = before === null ? value : { t: 'object', get: (name) => this.values.member(before, name) ?? this.values.member(value, name), entries: () => { const [one, other] = [this.values.entriesOf(before), this.values.entriesOf(value)]; return { all: [...new Map([...other?.all ?? [], ...one?.all ?? []])], more: one === null || other === null || one.more || other.more }; } };
   }
 
   /** The file a window is told to show, the many ways that's written: a path, a `file:` address, `url.format({ pathname })`. */
