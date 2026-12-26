@@ -90,6 +90,38 @@ test('size, memory and result limits read as plain messages, not internal codes 
   }
 });
 
+/** The API's view of one job, without real Redis connections. */
+function jobSeenAs(job: object, redis: object = {}) {
+  const control = Object.create(UploadControl.prototype) as UploadControl;
+  const r = record();
+  control.authorize = async () => r;
+  Object.defineProperty(control, 'queue', { value: { getJob: async () => job, toKey: (key: string) => `bull:analysis:${key}`, getActiveCount: async () => 1 } });
+  Object.defineProperty(control, 'redis', { value: redis });
+  return control.status(r.id, 'authorized by test');
+}
+
+test('every failure has a code the page can put into words, and nothing internal in its text', async () => {
+  for (const code of ['timeout', 'invalid_input', 'input_limit_exceeded', 'output_limit_exceeded', 'out_of_memory', 'analysis_failed', 'upload_expired', 'storage_unavailable', 'progress_unavailable']) {
+    const status = await jobSeenAs({ getState: async () => 'failed', failedReason: `Analysis failed (${code}).`, progress: 0 });
+    assert.equal(status.errorCode, code);
+    assert.ok(status.error && !status.error.includes(code));
+  }
+  for (const failedReason of ['Analysis failed (docker_failed).', 'Analysis failed. Check that this is a valid application file.', 'job stalled more than allowable limit', 'Raw upload cleanup failed.', 'Analysis failed (constructor).', undefined]) {
+    const status = await jobSeenAs({ getState: async () => 'failed', failedReason, progress: 0 });
+    assert.deepEqual([status.errorCode, status.error], ['server', 'The analysis stopped because of a problem on the server.']);
+  }
+});
+
+test('a queued job says how many apps are read before it, and nothing else about them', async () => {
+  const queued = { getState: async () => 'waiting', progress: 0 };
+  // Jobs join at the head and are taken from the tail: the one at index 2 of 5 has two behind it in the list, plus the one running.
+  assert.equal((await jobSeenAs(queued, { lpos: async () => 2, llen: async () => 5 })).ahead, 3);
+  assert.equal((await jobSeenAs(queued, { lpos: async () => 0, llen: async () => 1 })).ahead, 1);
+  assert.ok(!('ahead' in await jobSeenAs(queued, { lpos: async () => null, llen: async () => 0 })), 'it was just picked up');
+  const unsure = await jobSeenAs(queued, { lpos: async () => { throw new Error('redis is away'); }, llen: async () => 0 });
+  assert.equal(unsure.status, 'queued', 'a missing count never hides the status');
+});
+
 const testRoot = resolve(import.meta.dirname, '../../../..');
 async function setup(t: import('node:test').TestContext) {
   const root = await mkdtemp(join(testRoot, '.pipeline-test-'));
@@ -375,7 +407,10 @@ test('old authorized ASAR result paths remain readable after the cache revision 
     const v68 = `results/schema-0.1.0-rea-6.8.0-adapter-10/${kind}/${request.sha256}.json.gz`;
     await store.put(v68, file, {});
     assert.equal((await (await store.read(v68)).toArray()).join(''), 'saved bytes');
-    assert.match(resultKey(request.sha256, kind), new RegExp(`^results/schema-0\\.1\\.0-rea-7\\.2\\.0-adapter-11/${kind}/`, 'u'));
+    const first72 = `results/schema-0.1.0-rea-7.2.0-adapter-11/${kind}/${request.sha256}.json.gz`;
+    await store.put(first72, file, {});
+    assert.equal((await (await store.read(first72)).toArray()).join(''), 'saved bytes');
+    assert.match(resultKey(request.sha256, kind), new RegExp(`^results/schema-0\\.1\\.0-rea-7\\.2\\.0-adapter-12/${kind}/`, 'u'));
   }
   await assert.rejects(store.read(`results/schema-0.1.0-rea-6.5.0-adapter-7/asar/${request.sha256}.json.gz`), /Invalid storage key/u);
   await assert.rejects(store.read(`results/schema-0.1.0-rea-6.7.0-adapter-8/asar/${request.sha256}.json.gz`), /Invalid storage key/u);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { networkIdentity } from '../src/admission.js';
+import { networkIdentity, uploadsLeft } from '../src/admission.js';
 import { configFromEnv } from '../src/server.js';
 
 const secret = 'private-network-hmac-test-secret-32-characters';
@@ -53,4 +53,20 @@ test('public disk mode retains local-loopback protection and requires private ho
   assert.throws(() => configFromEnv({ ...hosted, PIPELINE_ACCESS_KEY: '' }));
   assert.throws(() => configFromEnv({ ...hosted, PIPELINE_TURNSTILE: '1' }));
   assert.throws(() => configFromEnv({ ...hosted, PIPELINE_TURNSTILE: '1', TURNSTILE_SITE_KEY: '1x00000000000000000000AA', TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA' }), /production/u);
+});
+
+test('what a network may still upload is the tightest of the four counters, and asking changes none of them', async () => {
+  const left = (used: (string | null)[], hosted: boolean) => {
+    const asked: string[][] = [];
+    // Only reading is possible with this stand-in: any other command would throw.
+    const redis = { mget: async (keys: string[]) => { asked.push(keys); return used; } };
+    return uploadsLeft(redis as never, 'test', 'a'.repeat(64), hosted).then((n) => { assert.equal(asked[0]!.length, 4); return n; });
+  };
+  assert.equal(await left([null, null, null, null], true), 3);
+  assert.equal(await left(['1', '1', '1', '1'], true), 2);
+  assert.equal(await left(['3', '3', '3', '3'], true), 0);
+  assert.equal(await left(['0', '0', '24', '100'], true), 1, 'the whole site has one left today');
+  assert.equal(await left(['0', '0', '0', '500'], true), 0, 'the month is used up');
+  assert.equal(await left(['9', '9', '9', '9'], true), 0, 'never negative');
+  assert.equal(await left([null, null, null, null], false), 5);
 });
