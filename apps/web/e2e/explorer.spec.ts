@@ -9,7 +9,7 @@ for (const demo of demos) {
     await expect(page.getByRole('heading', { level: 1, name: demo.title })).toBeVisible();
     await ready(page);
     await expect(details(page).getByRole('heading', { name: `${demo.title}, in short` })).toBeVisible();
-    for (const tab of ['Everything', 'Files', /What REA couldn’t see/]) {
+    for (const tab of ['Everything', 'Files', /^Blind spots/]) {
       await page.getByRole('tab', { name: tab }).click();
       await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible();
     }
@@ -165,7 +165,7 @@ test('tabs work with the arrow keys', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Everything' })).toBeFocused();
   await expect(page.getByRole('tab', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('End');
-  await expect(page.getByRole('tab', { name: /What REA/ })).toBeFocused();
+  await expect(page.getByRole('tab', { name: /^Blind spots/ })).toBeFocused();
   await page.keyboard.press('Home');
   await expect(page.getByRole('tab', { name: 'Map' })).toBeFocused();
 });
@@ -265,9 +265,12 @@ test('the file REA’s own command writes opens as a map, without leaving the br
   await ready(page);
   await button(page, 'notesApi.save()').click();
   await expect(details(page).locator('.source').last()).toContainText('fs.writeFileSync(file(), JSON.stringify(notes));');
+  // But only beside its own map.
   await button(page, 'Open another').click();
-  await mapFile(page).setInputFiles([app]);
-  await expect(page.getByRole('alert').filter({ hasText: 'app.asar is the app itself. Make its map first' })).toBeVisible();
+  const other = Buffer.from(app.buffer);
+  other[other.length - 2]! ^= 1;
+  await mapFile(page).setInputFiles([{ ...app, buffer: other }, map]);
+  await expect(page.getByRole('alert').filter({ hasText: 'This map wasn’t made from this app.' })).toBeVisible();
   expect(sent).toEqual([]);
 });
 

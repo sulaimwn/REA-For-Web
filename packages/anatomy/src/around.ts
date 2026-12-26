@@ -16,9 +16,9 @@ export interface Around {
 
 export function buildAround(ix: ProjectIndex, parts: PartIndex, part: Part): Around {
   const b = new MapBuilder();
-  const into = b.lane('in', 'Leads here', 'What uses it', 'REA found nothing that leads here');
+  const into = b.lane('in', 'Leads here', 'What uses it', `${capital(ix.reader)} found nothing that leads here`);
   const self = b.lane('self', part.type, part.where ?? '', '');
-  const out = b.lane('out', 'Leads to', 'What it uses', 'REA found nothing it leads to');
+  const out = b.lane('out', 'Leads to', 'What it uses', `${capital(ix.reader)} found nothing it leads to`);
   const me = b.card(self, { id: part.id, title: part.name, note: ownerWords(ix, part), ids: part.nodes.map((n) => n.id), code: true, family: part.family });
 
   const fill = (lane: Lane, links: PartLink[], side: 'from' | 'to') => {

@@ -6,6 +6,7 @@ travels with every fact from the analyzer to the sentence on the screen.
 ```
 app file ──► REA ──► packages/rea-adapter ──► StudioProject ──► packages/anatomy ──► the map, summary, paths,
              (rea-agents 7.2.0)               facts + evidence   parts, lanes, words      details, Ask and MCP
+Electron app ──► this site's own reader ──────────────┘ (in the visitor's browser, without REA)
 ```
 
 - **`packages/rea-adapter`** is the only code that reads REA's output. REA changes fast; only this changes with it.
@@ -21,13 +22,32 @@ app file ──► REA ──► packages/rea-adapter ──► StudioProject �
 | **uploads.reaforweb.com** | A Linux host: the same web app in a container for its upload API, private Redis, a trusted queue worker, and one sealed container per analysis | By hand (`docs/public-disk-uploads.md`) |
 | **Your own computer** | `apps/cli` runs REA and the adapter, and `/open` reads the file | `git pull` |
 
+## Electron apps, in the browser
+
+An Electron app needs no server. `/upload` looks at what was dropped, and hands an Electron app on to `/open` in the
+tab's memory (`lib/dropped.ts`). There a worker reads it (`lib/read-here.ts`, `read-here.worker.ts`) and the map appears,
+usually in seconds. Nothing is sent. From the map, a visitor can hand the same app to REA, which goes through the
+upload below.
+
+- **The map is this site's own.** `firstLook` (`@rea-studio/rea-adapter/first-look`) lists the archive's files, finds the
+  main process, the pages and the source maps, and leaves the rest to the same reader that fills in REA's maps. Its
+  `analysis.engine.package` is `rea-for-web`, and every node and link has a `studio-heuristic` origin: `first-look` for what's
+  plain to see in the files, `code-reading` for what the code says.
+- **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and
+  wasn't found uses it.
+- **It's the same map.** `tests/first-look.test.ts` holds it against REA's for our sample app: the same messages, handlers,
+  bridge, windows, pages and links. What REA adds are the packages inside and the imports between files.
+- **A worker with a time limit** keeps the page quick, and is all that a file made to be hard to read can take down. Its
+  own security policy lets it load its scripts and nothing else, so the browser itself makes sure that nothing it reads
+  is sent anywhere (`READER_POLICY` in `next.config.ts`, and `public/_headers` for Cloudflare).
+
 ## Uploads
 
 ```
 browser, on reaforweb.com                          uploads.reaforweb.com
   look at the file, pick the right one
   GET  /api/uploads                 ─────────────► how many are left? may this page upload here?
-  SHA-256 in 4 MB pieces
+  SHA-256
   POST /api/uploads                 ─────────────► a ticket: job id, secret token, signed link
   PUT  the bytes                    ─────────────► private storage, size and hash checked
   POST /api/uploads/:id/complete    ─────────────► queue (one job at a time)
@@ -133,7 +153,7 @@ question ──► can the map answer it exactly? ──► yes: written from th
 ## On your own computer
 
 `apps/cli` runs REA and the same adapter, so a local map and an uploaded one are the same kind of file. `/open` reads it
-in the browser, leaves out what it can't use and says so (`lib/open-project.ts`), and keeps part names out of the
+in the browser, as it does an Electron app by itself, leaves out what it can't use and says so (`lib/open-project.ts`), and keeps part names out of the
 address bar and history.
 
 ## Rules
@@ -289,6 +309,7 @@ counts those made from REA's output by name.
 |---|---|---|---|
 | `handler-reach` | `<ipc-handler> --calls--> <what it ends up using>` | From a main-process handler, through the app's own functions (at most six), to the first thing outside them: `notes:save` → `saveNote` → `fs.writeFileSync`. `details.member` is what is used, `details.via` the functions on the way. Every step is REA's; walking them is ours | `medium` |
 | `code-reading` | Messages with their handlers, bridges, windows, saved settings, web addresses, and imports of Electron and Node.js, with the links between them | This site's own static reader (`packages/rea-adapter/src/js/`) parses the app's scripts with acorn and follows names through the app's own helper functions, tables, classes, enums, modules and packers. It runs after REA, needs the app's files, and adds only what REA doesn't have | `high` |
+| `first-look` | Everything in a map made without REA that the app's files show by themselves: the files, packages, pages with their scripts, source maps, and where it starts | Read from the archive's own list, `package.json`, the pages' script tags and the source maps. Evidence is `observed`, and nothing is inferred. Only in maps whose engine is `rea-for-web` | `exact` |
 | `bridge-member-read` | `<file> --calls--> <bridge-api>` | REA's semantic graph records a property read `[apiKey, member]` (from `window.notesApi.save`) in that file, and a `bridge-api` exposes that `apiKey` with that member. Location = the read site. | `medium` (name match only) |
 
 Handler reach and bridge reads are the only uses of REA's semantic graph; the graph itself is not copied into

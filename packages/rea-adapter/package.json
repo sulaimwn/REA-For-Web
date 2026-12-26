@@ -21,6 +21,10 @@
       "types": "./dist/code.d.ts",
       "import": "./dist/code.js"
     },
+    "./first-look": {
+      "types": "./dist/first-look.d.ts",
+      "import": "./dist/first-look.js"
+    },
     "./excerpts": {
       "types": "./dist/excerpts.d.ts",
       "import": "./dist/excerpts.js"

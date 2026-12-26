@@ -7,15 +7,25 @@ export interface AppFiles {
   /** A file's text, by its path inside the app. Null when it isn't there, isn't a plain file or is too big. */
   read(file: string): Promise<string | null>;
 }
+/** An app with the names of all its files. */
+export interface ListedFiles extends AppFiles { list(): Listed[] }
+export interface Listed {
+  path: string;
+  bytes: number;
+  /** Kept next to the archive rather than in it, so it can't be read here. */
+  beside: boolean;
+}
 /** Reads that many bytes from there. Null when the source is shorter. */
 export type ReadAt = (at: number, bytes: number) => Promise<Uint8Array | null>;
 
 /** Bigger files are passed over. The largest bundles in real apps are around 20 MB. */
 export const MAX_FILE_BYTES = 48 * 1024 * 1024;
 const MAX_HEADER_BYTES = 8 * 1024 * 1024;
+/** The most files of one archive that are listed. */
+const MAX_LISTED = 200_000;
 
 /** The files in an `.asar` archive: two size records, a JSON list of the files, then their bytes. */
-export async function asarFiles(readAt: ReadAt): Promise<AppFiles> {
+export async function asarFiles(readAt: ReadAt): Promise<ListedFiles> {
   const head = await readAt(0, 16);
   const number = (at: number) => new DataView(head!.buffer, head!.byteOffset, 16).getUint32(at, true);
   if (!head || number(0) !== 4 || number(4) > MAX_HEADER_BYTES || number(12) > number(4)) throw new Error('Not an .asar archive.');
@@ -24,6 +34,20 @@ export async function asarFiles(readAt: ReadAt): Promise<AppFiles> {
   const listing: unknown = JSON.parse(new TextDecoder().decode(list));
   const start = 8 + number(4);
   return {
+    list() {
+      const found: Listed[] = [];
+      const open: [entry: unknown, path: string][] = [[listing, '']];
+      for (let next = open.pop(); next && found.length < MAX_LISTED; next = open.pop()) {
+        const files = (next[0] as { files?: unknown } | null)?.files;
+        if (!files || typeof files !== 'object') continue;
+        for (const [name, entry] of Object.entries(files as Record<string, unknown>)) {
+          const { size, unpacked, link, files: inner } = (entry ?? {}) as { size?: unknown; unpacked?: unknown; link?: unknown; files?: unknown };
+          if (inner) open.push([entry, `${next[1]}${name}/`]);
+          else if (link === undefined) found.push({ path: `${next[1]}${name}`, bytes: Number.isSafeInteger(size) ? (size as number) : 0, beside: unpacked === true });
+        }
+      }
+      return found;
+    },
     async read(file) {
       let entry: unknown = listing;
       for (const part of file.split('/')) {
@@ -114,7 +138,8 @@ function join(spans: Span[], gap: number): Span[] {
 function cut(file: string, text: string, places: Omit<Place, 'file'>[]): Kept[] {
   const starts = lineStarts(text);
   const endOf = (n: number) => starts[n] ?? text.length;
-  const line = (n: number) => text.slice(starts[n - 1], endOf(n)).replace(/[\r\n\u2028\u2029]+$/u, '');
+  // A packed file's line can be megabytes long, so its end is found from behind.
+  const line = (n: number) => { let end = endOf(n); while (end > starts[n - 1]! && /[\r\n\u2028\u2029]/u.test(text[end - 1]!)) end--; return text.slice(starts[n - 1], end); };
   const isLong = (n: number) => endOf(n) - starts[n - 1]! > LONG_LINE + 2;
   const lines: Span[] = [];
   /** Stretches of long lines, by line. */

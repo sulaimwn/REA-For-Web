@@ -10,7 +10,7 @@ import type { AppFiles } from './excerpts.js';
 import { endpointNotes } from './findings.js';
 import { HANDLER_REACH } from './handler-reach.js';
 import { assessEndpoint } from './heuristics.js';
-import { readApp, resolveIn } from './js/app.js';
+import { pathIn, readApp, resolveIn, type Reading } from './js/app.js';
 import { Doing, type Outside } from './js/doing.js';
 import type { Code, Finder, Found, Range } from './js/finder.js';
 import type { Js } from './js/scope.js';
@@ -36,8 +36,11 @@ const seenAt = (at: Range, extractor = CODE_READING, confidence: Evidence['confi
 const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
 const covers = (at: Range, r: Range) => r.file === at.file && r.start.line === at.start.line && r.start.column >= at.start.column && (r.end.line < at.end.line || (r.end.line === at.end.line && r.end.column <= at.end.column));
 
-/** The app's own scripts. Packages keep what they do to themselves. */
-const scriptsOf = (project: StudioProject): string[] => project.nodes.flatMap((n) => (n.kind === 'file' && n.fileKind === 'javascript' && !/(?:^|\/)node_modules\//u.test(n.path) ? [n.path] : []));
+/** The app's own scripts. Packages keep what they do to themselves, also those in a folder of the app's own. */
+function scriptsOf(project: StudioProject, starts: ReadonlySet<string>): string[] {
+  const folders = project.nodes.flatMap((n) => { const folder = n.kind === 'package' && n.path.endsWith('/package.json') ? n.path.slice(0, -'package.json'.length) : ''; return folder && ![...starts].some((s) => s.startsWith(folder)) ? [folder] : []; });
+  return project.nodes.flatMap((n) => (n.kind === 'file' && n.fileKind === 'javascript' && !/(?:^|\/)node_modules\//u.test(n.path) && !folders.some((f) => n.path.startsWith(f)) ? [n.path] : []));
+}
 /** Those it starts from: its main process, its preload scripts, and what its pages load. */
 function startsOf(project: StudioProject): Set<string> {
   const byId = new Map(project.nodes.map((n) => [n.id, n]));
@@ -46,13 +49,17 @@ function startsOf(project: StudioProject): Set<string> {
   return new Set([...pages, ...loaded]);
 }
 
-/** The project with what the app's own code says. `files` has to be the app REA read. `room`: see readApp. */
-export async function withCodeReading(project: StudioProject, files: AppFiles, originals = new Originals(project, files), room?: number): Promise<StudioProject> {
+/** A map that REA had no part in: see first-look.ts. */
+const isOwn = (project: StudioProject) => project.analysis.engine.package === 'rea-for-web';
+
+/** The project with what the app's own code says. `files` has to be the app REA read. */
+export async function withCodeReading(project: StudioProject, files: AppFiles, originals = new Originals(project, files), how: Reading = {}): Promise<StudioProject> {
   const { appKind } = project.target;
   if (appKind !== 'electron' && appKind !== 'javascript') return project;
   const bridges = project.nodes.flatMap((n) => (n.kind === 'bridge-api' && n.apiKey ? [n.apiKey] : []));
-  const found = await readApp(files, scriptsOf(project), { bridges, starts: startsOf(project), room });
-  if (!found || (appKind === 'javascript' && !isElectron(found))) return project;
+  const starts = startsOf(project);
+  const found = await readApp(files, scriptsOf(project, starts), { bridges, starts, ...how });
+  if (!isOwn(project) && (!found.files.length || (appKind === 'javascript' && !isElectron(found)))) return project;
   // Packing leaves one letter of a function's name. The source map often has the rest.
   const names = await originals.names(found.found.flatMap((f) => (f.helper ? [f.at] : [])));
   for (const f of found.found) if (f.helper) f.helper.name = names.get(f.at) ?? f.helper.name;
@@ -85,7 +92,7 @@ class Merge {
       const [from, to] = [this.byId.get(e.source), this.byId.get(e.target)];
       const path = from && 'path' in from ? from.path : from?.kind === 'bridge-api' ? `window.${from.apiKey}` : null;
       if (path === null || !to) continue;
-      const what = to.kind === 'ipc-channel' ? to.channel : to.kind === 'storage' ? to.name : to.kind === 'endpoint' ? to.value : to.kind === 'bridge-api' ? e.details.mechanism : to.kind === 'external-module' ? moduleName(to.specifier) : null;
+      const what = to.kind === 'process' ? to.path : to.kind === 'ipc-channel' ? to.channel : to.kind === 'storage' ? to.name : to.kind === 'endpoint' ? to.value : to.kind === 'bridge-api' ? e.details.mechanism : to.kind === 'external-module' ? moduleName(to.specifier) : null;
       if (what === null || what === undefined) continue;
       this.known.add(`${e.relation} ${path} ${what}`);
       if (e.details.importedName) this.known.add(`${e.relation} ${path} ${what} ${e.details.importedName}`);
@@ -96,18 +103,32 @@ class Merge {
     this.bridges();
     const handled = this.messages();
     this.windows();
+    this.pages();
     this.settings();
     this.addresses();
     this.imports();
     await this.reaches(handled);
-    const kept = this.named();
+    const kept = this.marked(this.named());
     if (!this.nodes.size && !this.edges.size && kept === this.project.nodes) return this.project;
     const nodes = [...kept, ...this.nodes.values()];
-    const { target, analysis } = this.project;
+    const { target } = this.project;
+    const analysis = this.analysis();
     return {
-      ...this.project, nodes, edges: [...this.project.edges, ...this.edges.values()], findings: this.findings(nodes, analysis.coverage.status),
+      ...this.project, analysis, nodes, edges: [...this.project.edges, ...this.edges.values()], findings: this.findings(nodes, analysis.coverage.status),
       target: target.appKind === 'javascript' ? { ...target, appKind: javascriptAppKind(target.format, nodes) } : target,
     };
+  }
+
+  /** REA says which files it couldn't read. In a map without REA, this does. */
+  private marked(nodes: StudioNode[]): StudioNode[] {
+    if (!isOwn(this.project)) return nodes;
+    const [skipped, read] = [new Set(this.read.skipped), new Set(this.read.files.map((f) => f.path))];
+    return nodes.map((n) => (n.kind !== 'file' ? n : skipped.has(n.path) ? { ...n, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: 'This site had no room left to read this file.', retryable: false } } : read.has(n.path) ? { ...n, parseStatus: 'complete' as const } : n));
+  }
+  private analysis(): StudioProject['analysis'] {
+    const { analysis } = this.project;
+    const [read, lost] = [this.read.files.length, this.read.skipped.length];
+    return isOwn(this.project) ? { ...analysis, coverage: { ...analysis.coverage, status: lost ? 'partial' : 'complete' }, filesWithAnalysisIssues: lost, statistics: { ...analysis.statistics, parsedJavascriptFiles: read, parseFailures: lost } } : analysis;
   }
 
   private add<N extends StudioNode>(node: N): N { this.nodes.set(node.id, node); this.byId.set(node.id, node); return node; }
@@ -219,7 +240,25 @@ class Merge {
         const why = `The window opened in ${w.at.file} names it as its preload script.`;
         script = this.add({ id: `read:preload:${path}`, kind: 'process', label: path, role: 'preload', path, declaredPath: w.preload, mechanism: 'BrowserWindow:webPreferences.preload', evidence: [seenAt(w.at)], origin: readOrigin(why) }).id;
       }
-      this.link(node.id, 'loads', script, w.at, `The window’s settings name ${w.preload} as its preload script.`);
+      const why = `The window’s settings name ${w.preload} as its preload script.`;
+      this.link(node.id, 'loads', script, w.at, why);
+      if (!this.known.has(`loads ${w.at.file} ${path}`)) this.link(file, 'loads', script, w.at, why, { mechanism: 'BrowserWindow:webPreferences.preload' });
+    }
+  }
+
+  /** The pages its windows are told to show. */
+  private pages(): void {
+    const pages = new Set(this.ofKind('file').filter((n) => n.fileKind === 'html').map((n) => n.path));
+    for (const p of this.read.pages) {
+      const file = this.fileId.get(p.at.file);
+      // What `loadFile` is given counts from the app's own folder, and a path made with `__dirname` from the file's.
+      const written = p.path.replace(/^file:\/*/iu, '');
+      const path = [pathIn(p.at.file, written), pathIn('', written)].find((x) => x !== null && pages.has(x));
+      if (!file || !path || this.known.has(`loads ${p.at.file} ${path}`)) continue;
+      const basis = `The code calls ${p.by}() with ${quoted(p.path)}.`;
+      const id = `read:page:${path}`;
+      if (!this.byId.has(id)) this.add({ id, kind: 'process', label: path, role: 'renderer', path, declaredPath: p.path, mechanism: `call:${p.by}`, evidence: [seenAt(p.at)], origin: readOrigin(basis) });
+      this.link(file, 'loads', id, p.at, basis, { mechanism: `call:${p.by}` });
     }
   }
 
@@ -267,8 +306,17 @@ class Merge {
     this.modules.set(module, id);
     return this.add({ id, kind: 'external-module', label: module, specifier: module, resolution: 'external', evidence: [seenAt(at)], origin: readOrigin(`The code loads ${module}.`) }).id;
   }
-  /** Which files use Electron and Node.js. Packages that REA didn't see imported are left alone: most of them are in the app. */
+  /** Which files use Electron and Node.js. Where REA has nothing at all about what a file loads, that's added too. */
   private imports(): void {
+    const told = new Set(this.project.edges.flatMap((e) => { const from = this.byId.get(e.source); return e.relation === 'imports' && from && 'path' in from ? [from.path] : []; }));
+    for (const { specifier, at } of this.read.loads) {
+      const file = this.fileId.get(at.file);
+      const module = moduleName(specifier);
+      if (!file || told.has(at.file) || module === 'electron' || NODE_MODULES.has(module.split('/')[0]!)) continue;
+      const path = /^\.{0,2}\//u.test(specifier) ? resolveIn(this.scripts, at.file, specifier) : null;
+      const target = path !== null ? this.fileId.get(path) : /^[./]/u.test(specifier) ? undefined : this.outside(module, at);
+      if (target && target !== file) this.link(file, 'imports', target, at, `The code loads ${specifier}.`, { specifier });
+    }
     for (const u of this.read.used) {
       const file = this.fileId.get(u.at.file);
       if (!file || (u.module !== 'electron' && !NODE_MODULES.has(u.module.split('/')[0]!))) continue;

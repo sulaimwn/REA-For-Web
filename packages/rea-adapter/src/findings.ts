@@ -34,7 +34,8 @@ export function buildFindings(nodes: StudioNode[], edges: StudioEdge[], ipc: Ipc
   const externals = of('external-module');
   const notFoundImports = externals.filter((m) => m.resolution === 'not-found').length;
   const issueFiles = of('file').filter((f) => f.analysisIssue !== null).length;
-  const processes = of('process');
+  // One page can be known two ways: as a file with a script, and as what a window shows.
+  const processes = [...new Map(of('process').map((p) => [`${p.role} ${p.path}`, p])).values()];
   const bridges = of('bridge-api');
   const workers = of('worker');
 

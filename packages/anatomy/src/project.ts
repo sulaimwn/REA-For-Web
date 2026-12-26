@@ -12,7 +12,13 @@ export interface ProjectIndex {
   byKind: Map<StudioNodeKind, StudioNode[]>;
   /** The artifact root `file` node (path ''), which `contains` almost everything. */
   rootId: string | null;
+  /** Who read the app, for sentences about what was and wasn't found. */
+  reader: Reader;
 }
+
+export type Reader = 'REA' | 'this site';
+/** A map made in the browser alone (first-look.ts in the adapter) says nothing in REA's name. */
+export const readerOf = ({ analysis }: Pick<StudioProject, 'analysis'>): Reader => (analysis.engine.package === 'rea-for-web' ? 'this site' : 'REA');
 
 export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
   const list = map.get(key);
@@ -32,7 +38,7 @@ export function indexProject(given: StudioProject): ProjectIndex {
   }
   for (const n of project.nodes) pushTo(byKind, n.kind, n);
   const root = project.nodes.find((n) => n.kind === 'file' && n.path === '');
-  return { project, byId, outgoing, incoming, byKind, rootId: root?.id ?? null };
+  return { project, byId, outgoing, incoming, byKind, rootId: root?.id ?? null, reader: readerOf(project) };
 }
 
 /** What people call the app. Its package can have another name: GitHub Desktop's is `desktop`. */
@@ -211,9 +217,14 @@ export const shownAddress = (value: string) => value.replace(/^https:\/\//u, '')
 
 /** What this site read in the app's code itself, step by step, rather than guessed from how something looks. */
 const READ_IN_CODE = new Set(['code-reading', 'handler-reach']);
+/** What's plain to see in the app's files, such as a page's script tag. */
+const SEEN_IN_FILES = 'first-look';
+/** Something this site guessed, rather than read. */
+export const isGuess = ({ origin }: Pick<StudioNode, 'origin'>): boolean => origin.source !== 'rea' && !READ_IN_CODE.has(origin.heuristic) && origin.heuristic !== SEEN_IN_FILES;
 
 export function certaintyOf(e: StudioEdge): Certainty {
-  if (e.origin.source !== 'rea') return READ_IN_CODE.has(e.origin.heuristic) ? 'inferred' : 'heuristic';
+  if (isGuess(e)) return 'heuristic';
+  if (e.origin.source !== 'rea' && e.origin.heuristic !== SEEN_IN_FILES) return 'inferred';
   return e.evidence.state === 'observed' ? 'observed' : 'inferred';
 }
 

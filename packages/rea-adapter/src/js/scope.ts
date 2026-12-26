@@ -45,12 +45,16 @@ export type JsFunction = Js & { params: Js[]; body: Js };
 export const isFunction = (n: Js | null | undefined): n is JsFunction => n?.type === 'FunctionDeclaration' || n?.type === 'FunctionExpression' || n?.type === 'ArrowFunctionExpression';
 export const keyOf = (p: Js): string | null => (p['computed'] ? (p['key'].type === 'Literal' ? String(p['key'].value) : null) : p['key'].type === 'Identifier' ? p['key'].name : p['key'].type === 'Literal' ? String(p['key'].value) : null);
 
-export function* children(n: Js): Generator<Js> {
+/** The nodes right inside this one, in the order they're written. Called for every node there is, so it makes little garbage. */
+export function children(n: Js): Js[] {
+  const found: Js[] = [];
   for (const key in n) {
-    if (key === 'type' || key === 'start' || key === 'end') continue;
     const v = n[key];
-    if (Array.isArray(v)) { for (const x of v) if (x && typeof x.type === 'string') yield x; } else if (v && typeof v.type === 'string') yield v;
+    // Numbers, names and flags are what most fields hold.
+    if (v === null || typeof v !== 'object') continue;
+    if (Array.isArray(v)) { for (const x of v) if (x !== null && typeof x === 'object' && typeof x.type === 'string') found.push(x); } else if (typeof v.type === 'string') found.push(v);
   }
+  return found;
 }
 
 /** Every name a pattern declares, with the way to it. */
@@ -74,6 +78,8 @@ export interface JsFile {
   inside: Map<Js, Scope>;
   /** Functions written in an object or a class, with whose they are. Any other function is called with a `this` of the caller's. */
   methods: Map<Js, Self>;
+  /** What it loads by name: `require('fs')`, `import x from './x.js'`, `import('./later.js')`. */
+  loads: { specifier: string; node: Js }[];
   /** Where exports are written: `exports.x = …`, `module.exports = …`, and the module declarations themselves. */
   exports: { node: Js; scope: Scope }[];
   /** Line and column of a place in the text, the way JavaScript counts lines. */
@@ -96,7 +102,7 @@ export function readFile(path: string, code: string): JsFile | null {
 
   const root = new Scope(null, null, null);
   const methods = new Map<Js, Self>();
-  const file: JsFile = { path, code, root, calls: [], inside: new Map([[ast, root]]), methods, exports: [], place: placesIn(code) };
+  const file: JsFile = { path, code, root, calls: [], inside: new Map([[ast, root]]), methods, loads: [], exports: [], place: placesIn(code) };
   const declare = (scope: Scope, name: string, b: Partial<Binding> & Pick<Binding, 'kind'>) => {
     const known = scope.names.get(name);
     // The declaration itself is met as a name too, and isn't a read. Imports are passed over whole.
@@ -142,6 +148,9 @@ export function readFile(path: string, code: string): JsFile | null {
     else if (n.type === 'Identifier') uses.push({ node: n, scope });
     else if (n.type === 'ExportNamedDeclaration' || n.type === 'ExportDefaultDeclaration' || n.type === 'ExportAllDeclaration') file.exports.push({ node: n, scope });
     if (n.type === 'CallExpression' || n.type === 'NewExpression') file.calls.push({ node: n, scope, parent, used });
+    const loaded: Js | undefined = n.type === 'CallExpression' ? (n['callee'].type === 'Identifier' && /^(?:__)?require$/u.test(n['callee'].name) ? n['arguments'][0] : undefined)
+      : n.type === 'ImportExpression' || n.type === 'ImportDeclaration' || n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration' ? n['source'] ?? undefined : undefined;
+    if (loaded?.type === 'Literal' && typeof loaded['value'] === 'string') file.loads.push({ specifier: loaded['value'], node: n });
     const inner: Js[] = [];
     for (const c of children(n)) {
       // Names that only label something aren't uses of a variable.

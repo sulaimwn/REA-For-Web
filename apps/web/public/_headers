@@ -10,6 +10,11 @@
 /_next/static/*
   Cache-Control: public,max-age=31536000,immutable
 
+# The thread that reads an app in the visitor's browser (lib/read-here.ts). It may load its own scripts and nothing
+# else, so nothing it reads can be sent anywhere. The same as READER_POLICY in next.config.ts.
+/_next/static/chunks/turbopack-worker-*
+  Content-Security-Policy: default-src 'none'; script-src 'self'
+
 # These keep their names. Right after a deploy a page can meet data this old, so it stays short.
 /projects/*.json
   Cache-Control: public,max-age=300

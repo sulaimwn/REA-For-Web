@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { buildAnatomy, prepareAnatomy } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
-import { addCode, parseStudioProject, ProjectFileError, readProjectFile } from '../lib/open-project.ts';
+import { parseStudioProject, ProjectFileError, readProjectFile } from '../lib/open-project.ts';
+import { readApp } from '../lib/read-app.ts';
+import { asar } from './apps.ts';
 
 const raw = (file) => JSON.parse(readFileSync(new URL(`../../../fixtures/samples/${file}`, import.meta.url), 'utf8'));
 const project = (file) => toStudioProject(raw(file), { reaVersion: /rea-([\d.]+)\.json/u.exec(file)[1] });
@@ -99,7 +101,7 @@ describe('the app’s own code', () => {
   const bytes = readFileSync(new URL('../../../fixtures/sample-apps/tiny-electron.asar', import.meta.url));
 
   it('can be added from the app the map was made from', async () => {
-    const withCode = await addCode(tiny, new File([bytes], 'app.asar'));
+    const { project: withCode } = await readApp({ app: new File([bytes], 'app.asar'), project: tiny }, () => {});
     const saves = withCode.excerpts.find((e) => e.file === 'src/main/notes-store.js' && e.text.includes('writeFileSync'));
     assert.match(saves.text, /function saveNote\(note\) \{/u);
     assert.equal(open(withCode).excerpts.length, withCode.excerpts.length, 'and is kept when the map is saved and opened again');
@@ -107,7 +109,7 @@ describe('the app’s own code', () => {
   it('isn’t taken from any other file', async () => {
     const other = Buffer.from(bytes);
     other[other.length - 2] ^= 1;
-    await assert.rejects(addCode(tiny, new File([other], 'app.asar')), (e) => e instanceof ProjectFileError && /wasn’t made from this app\.asar/u.test(e.message));
+    assert.deepEqual(await readApp({ app: new File([other], 'app.asar'), project: tiny }, () => {}), { problem: 'other-app' });
   });
   it('is left out when it’s damaged, and the map still opens', () => {
     for (const excerpts of ['x', [1], [{ file: 'a.js', line: '1', column: 0, text: 'a' }], [{ file: 'a.js', line: 1, column: 0 }]]) {
@@ -115,5 +117,26 @@ describe('the app’s own code', () => {
       assert.equal(opened.excerpts, undefined);
       assert.equal(opened.nodes.length, tiny.nodes.length);
     }
+  });
+});
+
+describe('a map made in the browser alone', () => {
+  const app = (files) => new File([asar(files)], 'app.asar');
+  it('tells how far it is, says nothing in REA’s name, and opens again once saved', async () => {
+    const shares = [];
+    const { project: made } = await readApp({ app: new File([readFileSync(new URL('../../../fixtures/sample-apps/tiny-electron.asar', import.meta.url))], 'app.asar') }, (share) => shares.push(share));
+    assert.equal(shares.at(-1), 1);
+    assert.ok(shares.every((s, i) => s >= (shares[i - 1] ?? 0) && s <= 1));
+    await prepareAnatomy('electron');
+    const anatomy = buildAnatomy(made);
+    const said = JSON.stringify([anatomy.summary, anatomy.checks, anatomy.lanes]);
+    assert.match(said, /This site found the code that answers each one/u);
+    assert.doesNotMatch(said, /\bREA (?:found|couldn|didn|ran)/u);
+    const again = open(made);
+    assert.deepEqual([again.nodes.length, again.edges.length, again.excerpts.length], [made.nodes.length, made.edges.length, made.excerpts.length]);
+  });
+  it('says what’s wrong with an app that can’t be read', async () => {
+    assert.deepEqual(await readApp({ app: new File(['nonsense'], 'app.asar') }, () => {}), { problem: 'unreadable' });
+    assert.deepEqual(await readApp({ app: app({ 'package.json': '{}', 'a.txt': 'x' }) }, () => {}), { problem: 'no-code' });
   });
 });

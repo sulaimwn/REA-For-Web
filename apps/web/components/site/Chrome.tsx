@@ -28,7 +28,7 @@ export function SiteHeader({ here }: { here?: 'upload' | 'open' }) {
       <Mark />
       <nav aria-label="Site">
         <a href="/#examples">Examples</a>
-        <a href="/upload" aria-current={here === 'upload' ? 'page' : undefined}>Upload an app</a>
+        <a href="/upload" aria-current={here === 'upload' ? 'page' : undefined}>Map an app</a>
         <a href="/open" aria-current={here === 'open' ? 'page' : undefined}>Without uploading</a>
         <a href={REPO_URL}>GitHub</a>
         <a href={REA_REPO_URL}>REA</a>
@@ -41,7 +41,7 @@ export function SiteHeader({ here }: { here?: 'upload' | 'open' }) {
 export function SiteFooter() {
   return (
     <footer className="site-foot">
-      <p>The analysis is done by <a href={REA_REPO_URL}>REA</a>, an open-source reverse-engineering tool by morluto. REA for Web is a separate project that draws and explains what REA finds.</p>
+      <p>The full analysis is done by <a href={REA_REPO_URL}>REA</a>, an open-source reverse-engineering tool by morluto. REA for Web is a separate project that draws and explains what it finds, and reads Electron apps by itself in your browser.</p>
       <p>Free and open source under the MIT license. <a href={REPO_URL}>Source on GitHub</a>, <a href={`${REPO_URL}/issues`}>report a problem</a>.</p>
     </footer>
   );

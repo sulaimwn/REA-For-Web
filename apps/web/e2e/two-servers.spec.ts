@@ -1,13 +1,13 @@
 // The site as it runs for real: these pages on one server, uploads on another. This server is started with only
 // REA_UPLOAD_ORIGIN, as on Cloudflare. The upload server is played by the test; nothing here may reach the real one.
 import { expect, test, type Page } from '@playwright/test';
-import { asar, UNPACKED } from '../tests/apps';
+import { asar, elf, UNPACKED } from '../tests/apps';
 import { appFile, button, noErrors, ready, tiny } from './site';
 
 const UPLOADS = 'https://uploads.reaforweb.com';
 const ID = '22222222-2222-4222-8222-222222222222';
 const PACKAGE = '{"name":"notes","main":"main.js"}';
-const APP = { name: 'app.asar', mimeType: '', buffer: asar({ 'package.json': PACKAGE, 'main.js': 'require("electron")' }) };
+const APP = { name: 'notes.elf', mimeType: '', buffer: elf() };
 const pick = (page: Page) => appFile(page).setInputFiles(APP);
 test.use({ baseURL: 'http://127.0.0.1:3218' });
 test.beforeEach(async ({ context }) => { await context.route(`${UPLOADS}/**`, (r) => r.abort()); });
@@ -44,7 +44,7 @@ test('an upload server that doesn’t take files from here yet is handed the vis
   await page.goto('/upload');
   await expect(page.getByText('files are sent from another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
   await pick(page);
-  await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   const go = page.getByRole('link', { name: 'Continue on uploads.reaforweb.com' });
   await expect(go).toHaveAttribute('href', `${UPLOADS}/upload?here`);
   await expect(page.getByText('Pick the same one again on the next page.', { exact: false })).toBeVisible();
@@ -67,9 +67,12 @@ test('a file put together from a dropped folder can be saved for the hand-over',
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const app = dir('Notes', [dir('resources', [file('app.asar', bytes), dir('app.asar.unpacked', [file('a.node', 'native')]) as { name: string }]) as { name: string }]);
     const drop = new Event('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, 'dataTransfer', { value: { items: [{ webkitGetAsEntry: () => app }], files: [] } });
+    Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], items: [{ webkitGetAsEntry: () => app }], files: [] } });
     document.querySelector('.drop')!.dispatchEvent(drop);
   }, archive);
+  // Its map is made right here. Only REA's reading needs the other server.
+  await ready(page);
+  await button(page, 'Upload it for REA to read').click();
   await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
   const saved = page.waitForEvent('download');
   await button(page, 'Save app.asar').click();

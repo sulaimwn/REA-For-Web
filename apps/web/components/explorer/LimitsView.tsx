@@ -1,9 +1,9 @@
-import { displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
+import { capital, count, displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
 import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings';
 import { groupNotes, plainNote, reasonWords } from '../../lib/notes';
 
-/** What REA couldn't see, so nobody mistakes a blank for a "no". */
+/** What couldn't be seen, so nobody mistakes a blank for a "no". */
 export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: string | null; onPart: (id: string) => void }) {
   const { analysis: a, findings } = ix.project;
   const complete = a.coverage.status === 'complete' && !a.coverage.truncated;
@@ -14,11 +14,14 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
     return [...groups].sort((x, y) => y[1].length - x[1].length);
   }, [gaps]);
   const blanks = notFound(ix);
+  const who = capital(ix.reader);
   return (
-    <section className="limits" aria-label="What REA couldn’t see">
-      <h2>{complete ? 'REA read all of this app that it knows how to read' : 'REA couldn’t read all of this app'}</h2>
-      <p>REA reads an app’s files without running them. It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
-      {a.filesWithAnalysisIssues > 0 && <p>{a.filesWithAnalysisIssues.toLocaleString('en-US')} files were read, but REA ran out of room before it could record how they’re joined to the rest.</p>}
+    <section className="limits" aria-label="Blind spots">
+      <h2>{complete ? `${who} read all of this app that it knows how to read` : `${who} couldn’t read all of this app`}</h2>
+      {ix.reader === 'this site' && <p>This map was made in a browser, without REA. The packages that the app ships with were left out, and so was compiled code.</p>}
+      <p>{who} reads an app’s files without running them. It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
+      {a.filesWithAnalysisIssues > 0 && <p>{ix.reader === 'REA' ? `${capital(count(a.filesWithAnalysisIssues, 'file'))} ${a.filesWithAnalysisIssues === 1 ? 'was' : 'were'} read, but REA ran out of room before it could record how ${a.filesWithAnalysisIssues === 1 ? 'it’s' : 'they’re'} joined to the rest.`
+        : `There was no room left to read ${count(a.filesWithAnalysisIssues, 'file')} of its own.`}</p>}
       {note && <p className="notice">{note}.</p>}
 
       <h3>By kind</h3>
@@ -42,7 +45,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
 
       {gaps.length > 0 && (
         <>
-          <h3>Parts REA couldn’t read <span className="muted num">{gaps.length.toLocaleString('en-US')}</span></h3>
+          <h3>Parts {ix.reader} couldn’t read <span className="muted num">{gaps.length.toLocaleString('en-US')}</span></h3>
           {byReason.map(([reason, list]) => (
             <details key={reason} className="limits__gap">
               <summary>{reason} <span className="muted num">{list.length.toLocaleString('en-US')}</span></summary>
@@ -56,7 +59,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
       )}
 
       <details className="limits__gap">
-        <summary>The analyzer’s own notes, word for word</summary>
+        <summary>{ix.reader === 'REA' ? 'The analyzer’s own notes, word for word' : 'For the record'}</summary>
         <ul className="bullets small">
           <li>Analyzed with {engineWords(a)}, operation <span className="code">{a.engine.operation}</span>.</li>
           {a.coverage.truncated && <li>Collection stopped early because it reached a limit.</li>}

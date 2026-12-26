@@ -682,7 +682,8 @@ export interface TargetInfo {
 
 export interface AnalysisInfo {
   engine: {
-    package: 'rea-agents';
+    /** `rea-for-web`: a first look, made by this site's own reader from an Electron app's files. REA hasn't seen the app. */
+    package: 'rea-agents' | 'rea-for-web';
     version: string;
     /** e.g. `analyze_javascript_application`. */
     operation: string;

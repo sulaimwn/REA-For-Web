@@ -40,6 +40,9 @@ const POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+/** For the thread that reads an app in the visitor's browser (lib/read-here.ts). It can load its own scripts and nothing else, so nothing it reads can be sent anywhere. */
+const READER_POLICY = "default-src 'none'; script-src 'self'";
+
 /** How Cloudflare says that a visitor came over plain http. Either header is enough. */
 const PLAIN_HTTP = [
   { type: 'header' as const, key: 'x-forwarded-proto', value: 'http' },
@@ -64,6 +67,7 @@ const nextConfig: NextConfig = {
         { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
       ],
     },
+    { source: '/_next/static/chunks/turbopack-worker-:name', headers: [{ key: 'Content-Security-Policy', value: READER_POLICY }] },
     // Results belong to one browser tab, not to a search engine.
     { source: '/jobs/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] },
   ],

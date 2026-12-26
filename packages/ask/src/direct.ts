@@ -1,6 +1,6 @@
 // Questions the map can answer by itself: instantly, always with evidence, and without spending anyone's
 // allowance. Anything it can't answer exactly goes to the model.
-import { importPurposes, isUnlikelyEndpoint, knownPurpose, memberPurpose, nodesOf, permissionMeaning, plainText, PURPOSES, upTo, whereOf, type Anatomy, type MemberPurpose, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
+import { capital, importPurposes, isUnlikelyEndpoint, knownPurpose, memberPurpose, nodesOf, permissionMeaning, plainText, PURPOSES, upTo, whereOf, type Anatomy, type MemberPurpose, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
 import type { Evidence, StudioNode } from '@rea-studio/schema';
 import { cleanLabel } from './brief.js';
 import type { AppIndex } from './tools.js';
@@ -17,7 +17,7 @@ const exact = (e: readonly Evidence[] | Evidence) => {
   return at && /:\d+$/u.test(at) ? at : null;
 };
 const FROM_CODE = 'This comes from reading the code. The app wasn’t run.';
-const partly = (app: AppIndex) => (app.ix.project.analysis.coverage.status === 'complete' ? '' : ' REA could only read part of this app, so there may be more.');
+const partly = (app: AppIndex) => (app.ix.project.analysis.coverage.status === 'complete' ? '' : ` ${capital(app.ix.reader)} could only read part of this app, so there may be more.`);
 
 function overview(app: AppIndex): string | null {
   const [first, second, ...rest] = app.anatomy.summary;
@@ -81,8 +81,8 @@ function stored(app: AppIndex): string | null {
   // Only JavaScript's calls tell reading from writing. For the rest, the map knows where a name is used and no more.
   const verbs = (n: StudioNode) => (app.parts.incoming.get(app.parts.partOf.get(n.id)!.id) ?? []).map((l) => l.verb);
   const onlyRead = named.filter((n) => verbs(n).includes('reads') && !verbs(n).includes('writes'));
-  const writer = onlyRead.length ? `REA found no code that writes ${onlyRead.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : all(onlyRead.slice(0, 5).map((n) => link(n.name!, n.id)).concat(onlyRead.length > 5 ? [`${onlyRead.length - 5} more`] : []))}. ` : '';
-  return `${capped(usedBy(app, named, (n) => (n.kind === 'storage' ? n.name! : '')), 12)}\n\n${writer}${unread ? 'It also stores values whose names REA couldn’t read. ' : ''}${FROM_CODE}${partly(app)}`;
+  const writer = onlyRead.length ? `${capital(app.ix.reader)} found no code that writes ${onlyRead.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : all(onlyRead.slice(0, 5).map((n) => link(n.name!, n.id)).concat(onlyRead.length > 5 ? [`${onlyRead.length - 5} more`] : []))}. ` : '';
+  return `${capped(usedBy(app, named, (n) => (n.kind === 'storage' ? n.name! : '')), 12)}\n\n${writer}${unread ? `It also stores values whose names ${app.ix.reader} couldn’t read. ` : ''}${FROM_CODE}${partly(app)}`;
 }
 
 function windows(app: AppIndex): string | null {
@@ -93,7 +93,7 @@ function windows(app: AppIndex): string | null {
     const open = w.webPreferences.filter((p) => p.name !== 'preload' && p.value === null).map((p) => `${code(p.name)}${p.expression ? ` depends on ${code(p.expression)}` : ' couldn’t be read'}`);
     const at = exact(w.evidence);
     // What a missing setting means depends on Electron's version, and on code REA may not have been able to follow.
-    const said = [settings.length ? `It sets ${all(settings)}` : '', open.length ? all(open) : ''].filter(Boolean).join('. ') || 'REA couldn’t read any settings for it';
+    const said = [settings.length ? `It sets ${all(settings)}` : '', open.length ? all(open) : ''].filter(Boolean).join('. ') || `${capital(app.ix.reader)} couldn’t read any settings for it`;
     return `- ${link('A window', w.id)}${at ? ` opened at ${code(at)}` : ''}${w.preloadPath ? `, with the preload script ${code(w.preloadPath)}` : ''}. ${said}.`;
   });
   const checks = app.anatomy.checks.filter((c) => c.ids.some((id) => found.some((w) => w.id === id))).map((c) => written(c.text));
@@ -182,7 +182,7 @@ function fromTheMap(app: AppIndex, q: string): string | null {
   if (addon) {
     const name = app.parts.partOf.get(addon.id)!.name;
     const purpose = knownPurpose(name);
-    if (purpose) return `${link(name, addon.id)} is probably for ${purpose}, judging by its name. It’s a native add-on: compiled code that the app’s JavaScript loads. REA doesn’t look inside those.`;
+    if (purpose) return `${link(name, addon.id)} is probably for ${purpose}, judging by its name. It’s a native add-on: compiled code that the app’s JavaScript loads. ${capital(app.ix.reader)} doesn’t look inside those.`;
   }
   return null;
 }

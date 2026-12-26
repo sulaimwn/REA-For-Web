@@ -64,6 +64,17 @@ check('every example has its data', async () => {
   }
 });
 
+check('the thread that reads apps in the browser can’t reach the network', async () => {
+  const page = await (await get('/open')).text();
+  for (const script of new Set([...page.matchAll(/\/_next\/static\/chunks\/[^"'\\]+\.js/gu)].map((m) => m[0]))) {
+    const name = /turbopack-worker-[\w.-]+\.js/u.exec(await (await get(script)).text())?.[0];
+    if (!name) continue;
+    const { status, headers } = await get(`/_next/static/chunks/${name}`, { method: 'HEAD' });
+    const policy = headers.get('content-security-policy');
+    return must(status === 200 && policy === "default-src 'none'; script-src 'self'", `${name} answers ${status}, with the policy ${policy}`);
+  }
+  must(false, 'no page script starts it');
+});
 check('pages send the headers in next.config.ts', async () => {
   const { headers } = await get('/');
   for (const { key, value } of nextConfig.headers()[0].headers) {

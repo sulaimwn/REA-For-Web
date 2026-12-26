@@ -1,14 +1,14 @@
 # REA for Web
 
-**See how an app is put together.** Hand it a desktop program or an Android app and get a map of its parts: what talks to what, what it reaches on the computer, and where in the app each thing was found. For Electron apps, that's the line of code itself. The app is only read, never run.
+**See how an app is put together.** Hand it a desktop program or an Android app and get a map of its parts: what talks to what, what it reaches on the computer, and where in the app each thing was found. Electron apps are read right in your browser, in seconds, down to the line of code. The app is only read, never run.
 
-**[reaforweb.com](https://reaforweb.com)** · [Upload an app](https://reaforweb.com/upload) · [GitHub Desktop, taken apart](https://reaforweb.com/explore/github-desktop) · [REA, the analyzer](https://github.com/morluto/rea)
+**[reaforweb.com](https://reaforweb.com)** · [Map an app](https://reaforweb.com/upload) · [GitHub Desktop, taken apart](https://reaforweb.com/explore/github-desktop) · [REA, the analyzer](https://github.com/morluto/rea)
 
 ![A map of a small notes app: its page, the bridge, three messages, the main process and what it reaches, with one message followed from end to end](docs/screenshots/follow.png)
 
 *A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step shows the line of code it was read from, and the style of the lines on the map says how sure each step is.*
 
-The analysis is done by [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. It runs **REA 7.2.0**.
+The full analysis is done by [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. It runs **REA 7.2.0**. For Electron apps it also has a small reader of its own, which fills in what REA leaves out of big packed apps and can make a map by itself in your browser.
 
 ## What you can do
 
@@ -16,7 +16,7 @@ The analysis is done by [REA](https://github.com/morluto/rea) by morluto, an ope
 - **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written. For Electron and JavaScript apps, each step shows the app's own line of code.
 - **Look around any part.** What leads to it, what it leads to, what REA recorded about it and where.
 - **Ask.** Common questions are answered straight from the map, at once. Others go to a free open model, or to Claude with your own key; for an app of your own, only after you've said so. Answers link the parts they're about, so you can check them.
-- **See what's missing.** "What REA couldn't see" lists the parts it couldn't read and why. Not finding something never counts as proof that it isn't there.
+- **See what's missing.** "Blind spots" lists the parts that couldn't be read and why. Not finding something never counts as proof that it isn't there.
 - **Keep it.** Add notes, keep answers, save the map as a file, or take a report with you. All of it stays in your browser.
 
 Press **Ctrl K** (**⌘ K** on a Mac) to jump to any part by name. The address bar always holds what you're looking at, so any view of an example can be shared as a link.
@@ -49,20 +49,23 @@ We also wrote the same small notes app five times over, so you can check every l
 | **Mac programs** | `.macho`, `.dylib` | As for Windows programs, for one kind of processor |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-It has to be the program itself, not its installer. The [upload page](https://reaforweb.com/upload) looks at your file in the browser before anything is sent, says what it is, and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you. From a project folder only the files the analyzer reads are sent, and the page lists them first. Hidden files, keys and data stay with you.
+It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which looks at the file in your browser, says what it is, and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you.
+
+An Electron app needs no server. Your browser reads it and shows the map, usually within a few seconds: 1.4 for Discord's desktop code and 4 for GitHub Desktop, on the PC this was written on. REA takes minutes, and also reads the packages inside and how every file loads the others. From the finished map you can hand it the app for that. From a project folder only the files the analyzer reads are sent, and the page lists them first. Hidden files, keys and data stay with you.
 
 ## Your file and your privacy
 
-- It's read inside a sealed container: no network, no privileges, limited time and memory. Nothing in it is ever started.
-- The file is deleted once it's been read. The map stays on the server, and can hold lines of the app's code. Only the browser tab that uploaded the file can open it, for a day; a link to it doesn't work for anyone else. Someone who uploads the very same file gets the same map.
+- An Electron app stays on your computer. The map is gone when you close the tab, unless you save it.
+- Anything you upload is read inside a sealed container: no network, no privileges, limited time and memory. Nothing in it is ever started.
+- The uploaded file is deleted once it's been read. The map stays on the server, and can hold lines of the app's code. Only the browser tab that uploaded the file can open it, for a day; a link to it doesn't work for anyone else. Someone who uploads the very same file gets the same map.
 - Up to **512 MB** a file, **3 uploads a day** from one network and 25 a day for the whole site. One app is read at a time, so big ones can take many minutes.
 - A question the map can't answer needs a model. The free one gets the question, with the names and lines of code it needs from the app, through this site and Cloudflare. With your own Claude key, they go straight from your browser to Anthropic, and the key stays in your browser. For an app of your own, the page asks before the first one is sent.
 
-To keep an app entirely to yourself, analyze it on your own computer.
+To upload nothing at all, analyze the app on your own computer.
 
 ## On your own computer
 
-You need [Node.js](https://nodejs.org) 24 (24.22.1 or newer) or 26 (26.12.1 or newer). In the 22 line, 22.23.4 or newer also works. For an Electron app, REA's own command is enough:
+An Electron app only has to be dropped on [reaforweb.com/open](https://reaforweb.com/open). For REA's full reading, or any other kind of app, you need [Node.js](https://nodejs.org) 24 (24.22.1 or newer) or 26 (26.12.1 or newer). In the 22 line, 22.23.4 or newer also works. For an Electron app, REA's own command is enough:
 
 ```sh
 npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain
@@ -116,6 +119,7 @@ The browser tests use the production build and play the upload server and the mo
 app file ─► upload server ─► queue ─► sealed container with REA ─► adapter ─► StudioProject
                                                                                    │
      your own computer: npm run analyze ───────────────────────────► adapter ─► StudioProject
+     your own browser: an Electron app ────────────────► this site's own reader ─► StudioProject
                                                                                    ▼
                                                             anatomy ─► map, summary, paths, Ask, MCP
 ```
@@ -123,7 +127,7 @@ app file ─► upload server ─► queue ─► sealed container with REA ─�
 | Folder | What it does |
 | --- | --- |
 | [`packages/schema`](packages/schema/src/index.ts) | `StudioProject`: what was found, with evidence for each thing |
-| [`packages/rea-adapter`](packages/rea-adapter) | Turns REA's output into a `StudioProject`. Nothing else reads REA's output |
+| [`packages/rea-adapter`](packages/rea-adapter) | Turns REA's output into a `StudioProject`. Nothing else reads REA's output. Also holds this site's own reader of JavaScript |
 | [`packages/anatomy`](packages/anatomy) | Retells a `StudioProject` the way a person would explain the app: parts, lanes, paths, sentences |
 | [`packages/ask`](packages/ask) | Answers questions about it: from the map, with a free model, or with Claude |
 | [`packages/mcp`](packages/mcp) | The same lookups for other assistants |

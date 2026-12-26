@@ -410,7 +410,7 @@ test('old authorized ASAR result paths remain readable after the cache revision 
     const first72 = `results/schema-0.1.0-rea-7.2.0-adapter-11/${kind}/${request.sha256}.json.gz`;
     await store.put(first72, file, {});
     assert.equal((await (await store.read(first72)).toArray()).join(''), 'saved bytes');
-    assert.match(resultKey(request.sha256, kind), new RegExp(`^results/schema-0\\.1\\.0-rea-7\\.2\\.0-adapter-13/${kind}/`, 'u'));
+    assert.match(resultKey(request.sha256, kind), new RegExp(`^results/schema-0\\.1\\.0-rea-7\\.2\\.0-adapter-14/${kind}/`, 'u'));
   }
   await assert.rejects(store.read(`results/schema-0.1.0-rea-6.5.0-adapter-7/asar/${request.sha256}.json.gz`), /Invalid storage key/u);
   await assert.rejects(store.read(`results/schema-0.1.0-rea-6.7.0-adapter-8/asar/${request.sha256}.json.gz`), /Invalid storage key/u);

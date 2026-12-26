@@ -50,7 +50,7 @@ export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
   );
 }
 
-const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'What REA couldn’t see']];
+const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'Blind spots']];
 /** An example with messages to follow, for apps that have none. */
 const WITH_PATHS = { title: 'Tiny Notes for Electron', href: '/explore/tiny-electron' };
 
@@ -65,6 +65,8 @@ export interface ExplorerProps {
   note?: string | null;
   /** Extra controls for the top bar. */
   actions?: ReactNode;
+  /** What else can be done with this app, right below its summary. */
+  more?: ReactNode;
   /**
    * `link`: the address carries the view and can be shared. `private`: someone's own app, whose part names shouldn't
    * end up in the address bar, the browser's history or a server's log.
@@ -80,7 +82,7 @@ export function Explorer(props: ExplorerProps) {
 const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
 const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
 
-function Exploring({ project, title, what = null, source = null, note = null, actions, address }: ExplorerProps) {
+function Exploring({ project, title, what = null, source = null, note = null, actions, more, address }: ExplorerProps) {
   const ix = useMemo(() => indexProject(project), [project]);
   const parts = useMemo(() => buildParts(ix), [ix]);
   const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
@@ -281,7 +283,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     { name: 'Show the whole map', run: () => { visit({ tab: 'map', around: null, part: null, at: null, ...NOTHING_MARKED }); focusOn(theMap); } },
     { name: 'List everything found', run: () => { visit({ tab: 'parts' }); focusOn(theMap); } },
     { name: 'Browse files', run: () => { visit({ tab: 'files' }); focusOn(theMap); } },
-    { name: 'What REA couldn’t see', run: () => { visit({ tab: 'limits' }); focusOn(theMap); } },
+    { name: 'Blind spots: what couldn’t be read', run: () => { visit({ tab: 'limits' }); focusOn(theMap); } },
     { name: 'Ask a question', run: () => openSide('ask', true) },
     { name: 'Notes and report', run: () => openSide('notes') },
     ...(part ? [{ name: `Show what’s around ${part.name}`, run: () => { visit({ tab: 'map', around: part.id, at: null, ...NOTHING_MARKED }); focusOn(theMap); } }] : []),
@@ -316,7 +318,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
         <main id="explorer-main" className="explorer__main" inert={covered}>
           <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onMore={() => openSide('about')} /></div>
           <Tabs name="Views" panel="view" at={view.tab} onGo={(tab) => visit({ tab })}
-            tabs={TABS.map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="REA could only read part of this app">partly read</span></> : label] as const)} />
+            tabs={TABS.map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="Only part of this app could be read">partly read</span></> : label] as const)} />
           <div id="view" role="tabpanel" aria-labelledby={tabId('view', view.tab)} tabIndex={-1}>
             {view.tab === 'map' && (
               <>
@@ -341,12 +343,13 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
             )}
             {view.tab === 'parts' && <EverythingView ix={ix} parts={parts} picked={view.part} onPart={openPart} />}
             {view.tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} />}
-            {view.tab === 'limits' && <LimitsView ix={ix} note={note} onPart={openPart} />}
+            {view.tab === 'limits' && <LimitsView ix={ix} note={address === 'link' ? note : null} onPart={openPart} />}
           </div>
           <p className="credits">
             {note && <>{note}. </>}
             {source && <>To check this map, <a href={source}>read the app’s source code</a>. </>}
-            Read by <a href={REA_REPO_URL}>REA</a>{/^\d+(?:\.\d+)*$/u.test(project.analysis.engine.version) && ` ${project.analysis.engine.version}`}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>. You can <a href="/upload">upload an app of your own</a>.
+            {ix.reader === 'REA' ? <>Read by <a href={REA_REPO_URL}>REA</a>{/^\d+(?:\.\d+)*$/u.test(project.analysis.engine.version) && ` ${project.analysis.engine.version}`}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>.</>
+              : <>Read and drawn by <a href={REPO_URL}>REA for Web</a> in a browser, without running the app. <a href={REA_REPO_URL}>REA</a>, the analyzer behind this site’s other maps, hasn’t seen it.</>} You can <a href="/upload">map an app of your own</a>.
           </p>
         </main>
 
@@ -361,7 +364,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
               <PartDetails key={`${part.id} ${picked}`} part={part} ix={ix} parts={parts} anatomy={anatomy} appKind={project.target.appKind} anchor={picked} around={aroundPart === part} onPart={openPart}
                 onAround={(on) => { visit({ tab: 'map', around: on ? part.id : null, at: null, ...NOTHING_MARKED, open: false }); showMap(); }} onClose={close}
                 note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
-            ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} />)}
+            ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} reader={ix.reader} more={more} />)}
             {everAsked && (
               <div hidden={side !== 'ask'}>
                 {!askPanel ? <p className="muted">One moment…</p> : askPanel === 'failed' ? (
