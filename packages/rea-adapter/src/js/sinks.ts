@@ -10,14 +10,17 @@ export interface Asks { what: 'address'; by: string }
 export type Sink = MessageCall | Keeps | Asks;
 
 const message = (side: IpcSide, operation: IpcOperation, variant?: IpcVariant): MessageCall => ({ what: 'message', side, operation, ...(variant ? { variant } : {}) });
+const ANSWERS = {
+  handle: message('main', 'handle'), handleOnce: message('main', 'handle', 'handle-once'), on: message('main', 'on'), addListener: message('main', 'on'), once: message('main', 'on', 'once'),
+};
 const MESSAGES: Record<string, Record<string, MessageCall>> = {
   ipcRenderer: {
     invoke: message('renderer', 'invoke'), send: message('renderer', 'send'), sendSync: message('renderer', 'send-sync'), postMessage: message('renderer', 'send', 'post-message'),
     sendToHost: message('renderer', 'send', 'send-to-host'), on: message('renderer', 'on'), addListener: message('renderer', 'on'), once: message('renderer', 'on', 'once'),
   },
-  ipcMain: {
-    handle: message('main', 'handle'), handleOnce: message('main', 'handle', 'handle-once'), on: message('main', 'on'), addListener: message('main', 'on'), once: message('main', 'on', 'once'),
-  },
+  ipcMain: ANSWERS,
+  /** `contents.ipc.handle(…)` answers one window only. */
+  ipc: ANSWERS,
   webContents: { send: message('main', 'send'), postMessage: message('main', 'send', 'post-message') },
 };
 /** Names from an app are looked up with care: `constructor` is on every object. */

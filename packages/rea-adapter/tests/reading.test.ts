@@ -139,6 +139,28 @@ describe('ways of writing that real apps use', () => {
       const bus = { say: (n) => ipcRenderer.send(n), go() { this.say('of the object'); }, later() { setTimeout(function () { this.say('of somebody else'); }); } };` }), ['of the class', 'of the class too', 'of the object', 'of the static side']);
   });
 
+  it('follows names into the files a packer split the app into', async () => {
+    const main = js`(()=>{var e={7:(e,t,n)=>{var r=n(34);r.ipcMain.handle(n(5).f,()=>{});r.ipcMain.on(n(6).name,()=>{})},34:e=>{e.exports=require("electron")}},t={};function n(r){var o=t[r]={exports:{}};return e[r](o,o.exports,n),o.exports}n(7)})();`;
+    const chunk = js`exports.ids=[53],exports.modules={5(e,t,n){"use strict";n.d(t,{go:()=>1},{f:"message-from-view",d:"desktop"})},6(e,t,n){n.d(t,{name:()=>r});const r="ready"}};`;
+    assert.deepEqual(await messagesIn({ 'build/main.js': main, 'build/main-53.js': chunk }), ['message-from-view', 'ready']);
+    // The same number in two of them, or in another folder, could be anything.
+    assert.deepEqual(await messagesIn({ 'build/main.js': main, 'build/a.js': chunk, 'build/b.js': chunk }), []);
+    assert.deepEqual(await messagesIn({ 'build/main.js': main, 'page/main-53.js': chunk }), []);
+  });
+
+  it('reads as much as there’s room for, and what matters most first', async () => {
+    const small = `require('electron').ipcMain.on('small', () => {});`;
+    const big = `${'x();'.repeat(30_000)}require('electron').ipcMain.on('big', () => {});`;
+    const other = `localStorage.setItem('other', 1);${'y();'.repeat(20_000)}`;
+    const texts = async (room: number) => (await readApp({ read: async (f) => ({ 'big.js': big, 'small.js': small, 'other.js': other })[f] ?? null }, ['other.js', 'big.js', 'small.js'], { room }))!.found.map((f) => f.text).sort();
+    assert.deepEqual(await texts(1_000_000), ['big', 'other', 'small']);
+    assert.deepEqual(await texts(180_000), ['big', 'small']);
+    assert.deepEqual(await texts(100_000), ['small']);
+    // What the app starts from goes before everything, however big.
+    const start = await readApp({ read: async (f) => (f === 'main.js' ? big : `${small}${'z();'.repeat(9_000)}`) }, ['a.js', 'b.js', 'c.js', 'main.js'], { room: 180_000, starts: new Set(['main.js']) });
+    assert.ok(start!.found.some((f) => f.text === 'big'));
+  });
+
   it('leaves out what it can’t settle', async () => {
     assert.deepEqual(await messagesIn({ 'preload.js': js`
       const { ipcRenderer } = require('electron');
@@ -149,6 +171,10 @@ describe('ways of writing that real apps use', () => {
       const socket = { send(n) {} }; socket.send('not-a-message');
       function tell(to, n) { to.send(n); } tell(socket, 'nor-this');
       ipcRenderer.send('real');` }), ['real']);
+  });
+
+  it('knows the answers that belong to one window, and not a page’s own object of that name', async () => {
+    assert.deepEqual(await messagesIn({ 'main.js': js`function open(contents) { contents.ipc.handle('for-this-window', () => 1); contents.mainFrame.ipc.on('for-its-frame', () => {}); }`, 'page.js': js`localStorage.setItem('a', 'b'); window.ipc.on('of-the-page', () => {}); window.ipc.handle('of-the-page-too', () => {});` }), ['for-its-frame', 'for-this-window']);
   });
 
   it('isn’t led astray by names every object has', async () => {

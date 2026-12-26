@@ -56,6 +56,8 @@ export async function openApp(path: string): Promise<OpenApp> {
 
 /** For the thread that reads an app's code. The biggest apps on hand take a third of either. */
 const THREAD = { memoryMb: 1_536, ms: 180_000 };
+/** Characters of code for each MB of that. The tree of a file takes about 60 bytes a character, and other things need room too. */
+const PER_MB = 11_000;
 
 /**
  * The project with the code of the app at `path`. A map is whole without it, so trouble reading the app only leaves it
@@ -64,7 +66,7 @@ const THREAD = { memoryMb: 1_536, ms: 180_000 };
 export async function withAppCode(project: StudioProject, path: string, limits: Partial<typeof THREAD> = {}): Promise<StudioProject> {
   const { memoryMb, ms } = { ...THREAD, ...limits };
   const read = await new Promise<StudioProject | null>((done) => {
-    const thread = new Worker(new URL('./code-thread.js', import.meta.url), { workerData: { project, path }, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
+    const thread = new Worker(new URL('./code-thread.js', import.meta.url), { workerData: { project, path, room: memoryMb * PER_MB }, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
     const timer = setTimeout(() => { void thread.terminate(); }, ms);
     thread.once('message', done);
     thread.once('error', () => done(null));

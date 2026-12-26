@@ -47,7 +47,8 @@
     "test": "npm run build --workspace=@rea-studio/schema && tsc -p tsconfig.tests.json && node --test dist-tests/tests/*.test.js"
   },
   "dependencies": {
-    "@rea-studio/schema": "0.0.0"
+    "@rea-studio/schema": "0.0.0",
+    "acorn": "8.19.2"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

@@ -123,8 +123,9 @@ export class Finder {
 
   /** What a call does, by what's called. */
   private sinkAt(callee: Js, isNew: boolean, scope: Scope, file: JsFile): Sink | null {
-    const known = sinkOf(this.values.of(callee, scope, file), isNew);
-    if (known || isNew || callee.type !== 'MemberExpression' || callee['computed']) return known;
+    const value = this.values.of(callee, scope, file);
+    const known = sinkOf(value, isNew);
+    if (known || isNew || callee.type !== 'MemberExpression' || callee['computed'] || value?.t === 'page') return known;
     // A bundle can hide where `ipcRenderer` came from, but not its name. And `webContents` is never imported.
     const object: Js = bare(callee['object']);
     return object.type === 'MemberExpression' && !object['computed'] ? messageCall(object['property'].name, callee['property'].name) : null;
@@ -231,7 +232,7 @@ export class Finder {
       return b && b.init && b.writes === 0 && !b.path.length && b.kind !== 'param' && b.kind !== 'loop' ? this.address(b.init, b.scope, file, by, depth + 1) : null;
     }
     const pieces = piecesOf(e);
-    return pieces.length ? pieces.map((p) => (typeof p === 'string' ? p : next(p) ?? '…')).join('').replace(/…+/gu, '…') : null;
+    return pieces.length ? pieces.map((p) => (typeof p === 'string' ? p : next(p) || '…')).join('').replace(/…+/gu, '…') : null;
   }
 
   private add(sink: Sink, text: string, c: Js, scope: Scope, file: JsFile, more: Partial<Found> = {}): void {
