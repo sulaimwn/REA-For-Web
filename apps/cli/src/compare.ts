@@ -4,9 +4,10 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { open, readFile, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { prepareFor } from '@rea-studio/anatomy';
+import { prepareFor, visible } from '@rea-studio/anatomy';
 import { changesText, COMPARED, compareMaps, type Comparison, type TextAt } from '@rea-studio/anatomy/compare';
-import { editsBetween, isPacked, patchText } from '@rea-studio/anatomy/lines';
+import { changesIn } from '@rea-studio/anatomy/laid';
+import { patchText } from '@rea-studio/anatomy/lines';
 import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
 import { sourcesIn } from '@rea-studio/rea-adapter/code';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
@@ -105,9 +106,14 @@ async function* changedLines(comparison: Comparison, before: ListedApp, after: L
     for (const [from, to] of pairs) {
       if (!from && !to) continue;
       const [a, b] = [await old(from), await now(to)];
-      if (a === null || b === null || isPacked(a) || isPacked(b)) continue;
-      const edits = editsBetween(a, b);
-      if (edits.hunks.length) yield patchText(from?.file ?? null, to?.file ?? null, edits);
+      const file = (to ?? from)!.file;
+      if (a === null || b === null) { yield `${file}: its text couldn’t be found any more.\n`; continue; }
+      const edits = changesIn(file, a, b, { wide: Infinity });
+      if (!edits) { yield `${file}: packed into a few endless lines, so there’s nothing to hold side by side.\n`; continue; }
+      if (!edits.hunks.length) { if (edits.laid) yield `${file}: only names and marks that its build tools made up are different.\n`; continue; }
+      // An app can hold characters that move the cursor or colour what comes after them. They're printed for what they are.
+      const hunks = edits.hunks.map((h) => ({ ...h, lines: h.lines.map((l) => ({ ...l, text: visible(l.text) })) }));
+      yield `${edits.laid ? `${file} is packed into a few endless lines. This is its code laid out, so the line numbers aren’t the file’s.\n` : ''}${patchText(from?.file ?? null, to?.file ?? null, { ...edits, hunks })}`;
     }
   }
 }
@@ -138,6 +144,7 @@ export async function compare(argv: string[]): Promise<number> {
     await Promise.all([before, after].map((v) => prepareFor(v.project)));
     const comparison = compareMaps(before.project, after.project);
     process.stdout.write(changesText(comparison));
+    if (lines && !(before.files && after.files)) process.stderr.write('--lines needs the app itself on both sides: a saved map, or a program without text files, has no lines to show.\n');
     if (lines && before.files && after.files) for await (const patch of changedLines(comparison, before.files, after.files)) process.stdout.write(`\n${patch}`);
     if (json) await writeFile(json, `${JSON.stringify(comparison)}\n`, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => { throw e.code === 'EEXIST' ? new CompareError(`Output already exists: ${json}. Choose another name.`) : e; });
 

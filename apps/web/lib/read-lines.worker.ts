@@ -1,6 +1,6 @@
 // Looks up what changed in a file of two versions of an app, in a thread of its own: reading the source map of a big app
 // takes a second, and the page has to stay quick.
-import { editsBetween, isPacked } from '@rea-studio/anatomy/lines';
+import { changesIn } from '@rea-studio/anatomy/laid';
 import type { TextAt } from '@rea-studio/anatomy/compare';
 import { asarFiles, sourcesIn, type AppFiles } from '@rea-studio/rea-adapter/code';
 import type { Asked, Told } from './read-lines';
@@ -32,11 +32,12 @@ class Texts {
   }
 }
 
+tell({ ready: true });
 let apps: { before: Texts; after: Texts } | null = null;
 globalThis.addEventListener('message', ({ data }: MessageEvent<Asked>) => {
   if ('apps' in data) { apps = { before: new Texts(data.apps[0]), after: new Texts(data.apps[1]) }; return; }
   const { id, before, after } = data;
   void Promise.all([apps!.before.of(before), apps!.after.of(after)])
-    .then(([a, b]) => tell({ id, found: isPacked(a) || isPacked(b) ? 'packed' : editsBetween(a, b) }))
+    .then(([a, b]) => tell({ id, found: changesIn((after ?? before)!.file, a, b) ?? 'packed' }))
     .catch(() => tell({ id, found: null }));
 });

@@ -3,8 +3,10 @@ import type { Edited, Hunk } from '@rea-studio/anatomy/lines';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { pickedFolder, type InHand } from '../../lib/dropped';
 import type { FindEdits } from '../../lib/read-lines';
+import { visible } from '@rea-studio/anatomy';
 import { Name } from '../Name';
 import { useMore, useSay } from '../Say';
+import { breakable, indentOf } from './Code';
 import type { Against } from './useAgainst';
 
 interface Props {
@@ -176,7 +178,7 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
     return () => { on = false; };
   }, [before, after, find]);
   if (!found) return <p className="edits muted small" role="status">One moment…</p>;
-  if (found === 'packed') return <p className="edits muted small">This file is packed into a few endless lines, so there’s nothing to hold side by side.</p>;
+  if (found === 'packed') return <p className="edits muted small">This file is packed into a few endless lines, and too big to be laid out here. There’s nothing to hold side by side.</p>;
   if (found instanceof Error) return <p className="edits small" role="alert">{found.message}</p>;
   const total = found.hunks.reduce((n, h) => n + h.lines.length, 0);
   const n = (count: number, what: string) => `${count.toLocaleString('en-US')} ${what}`;
@@ -185,9 +187,9 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
   const shown = found.hunks.flatMap((h): Hunk[] => { const lines = h.lines.slice(0, left); left -= lines.length; return lines.length ? [{ ...h, lines }] : []; });
   return (
     <div className="edits">
-      <p className="muted small">{found.added + found.gone === 0 ? 'Only the way its lines end is different.' : [found.added && n(found.added, found.added === 1 ? 'line added' : 'lines added'), found.gone && n(found.gone, 'removed')].filter(Boolean).join(', ')}</p>
+      <p className="muted small">{found.added + found.gone === 0 ? (found.laid ? 'Only names and marks that its build tools made up are different.' : 'Its lines are the same. Only how they end, or a mark at the start of the file, is different.') : [found.added && n(found.added, found.added === 1 ? 'line added' : 'lines added'), found.gone && n(found.gone, 'removed')].filter(Boolean).join(', ')}{found.laid && found.added + found.gone > 0 && '. The file is packed into a few endless lines, so this is its code laid out. Short names that its build tools made up may differ without being marked.'}</p>
       {shown.length > 0 && (
-        <pre className="source"><code>
+        <pre className={`source${found.laid ? ' source--laid' : ''}`}><code>
           {shown.map((h, k) => {
             let [a, b] = [h.before, h.after];
             return (
@@ -200,8 +202,8 @@ function Edits({ before, after, find }: { before: TextAt | null; after: TextAt |
                   const Text = sign === '+' ? 'ins' : sign === '-' ? 'del' : 'span';
                   return (
                     <span key={i} className={`source__line${sign === '+' ? ' is-new' : sign === '-' ? ' is-gone' : ''}`}>
-                      <span className="source__number" aria-hidden="true">{number}</span><span className="edits__sign" aria-hidden="true">{sign === '-' ? '−' : sign}</span>
-                      <Text style={{ '--in': Math.min(12, /^\s*/u.exec(text)![0].length) } as CSSProperties}>{text}{'\n'}</Text>
+                      {!found.laid && <span className="source__number" aria-hidden="true">{number}</span>}<span className="edits__sign" aria-hidden="true">{sign === '-' ? '−' : sign}</span>
+                      <Text style={{ '--in': indentOf(text) } as CSSProperties}>{breakable(visible(text))}{'\n'}</Text>
                     </span>
                   );
                 })}

@@ -133,7 +133,7 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */
 export async function getReady(): Promise<void> {
-  await Promise.all([warmUp(), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
+  await Promise.all([warmUp(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
 }
 
 export { nameOf };

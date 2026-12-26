@@ -23,10 +23,11 @@ export function Code({ code }: { code: Snippet }) {
   );
 }
 
-/** Spaces a line starts with, for a wrapped line to hang under it. */
-const indent = (l: Snippet['lines'][number]) => Math.min(12, /^ */u.exec(l.before + l.hit + l.after)![0].length);
+/** How far in a line starts, for the rest of it to hang under that when it's wrapped. A tab is as wide as two letters here. */
+export const indentOf = (text: string): number => Math.min(12, /^[ \t]*/u.exec(text)![0].replaceAll('\t', '  ').length);
+const indent = (l: Snippet['lines'][number]) => indentOf(l.before + l.hit + l.after);
 /** Lets a long line break after an opening bracket or a comma, and before a dot, instead of inside a name. */
-const breakable = (code: string): ReactNode => code.split(/(?<=[([{,;])(?=\S)|(?=\.[A-Za-z_$])/u).map((bit, i) => <Fragment key={i}>{i > 0 && <span aria-hidden="true"><wbr /></span>}{bit}</Fragment>);
+export const breakable = (code: string): ReactNode => code.split(/(?<=[([{,;])(?=\S)|(?=\.[A-Za-z_$])/u).map((bit, i) => <Fragment key={i}>{i > 0 && <span aria-hidden="true"><wbr /></span>}{bit}</Fragment>);
 
 const WIDE = { lines: 12, around: 3 };
 

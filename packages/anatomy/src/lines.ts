@@ -82,8 +82,16 @@ function longest(a: Int32Array, b: Int32Array, a0: number, a1: number, b0: numbe
   }
 }
 
+export interface How {
+  /** What the lines are known by, where that isn't how they're written. Lines with one key are the same line. */
+  keys?: readonly [readonly string[], readonly string[]];
+  /** Lines that are only somewhere else now are no change. */
+  moved?: boolean;
+  /** How much of a line is kept. */
+  wide?: number;
+}
 /** `before` or `after` is empty for a file that only one of the two versions has. */
-export const editsBetween = (before: string, after: string): Edited => editsIn(linesOf(before), linesOf(after));
+export const editsBetween = (before: string, after: string, how?: How): Edited => editsIn(linesOf(before), linesOf(after), how);
 
 /** What a run of lines has to say to be known again elsewhere: `} return e` is in every script. */
 const TELLING = 24;
@@ -108,17 +116,21 @@ function movedIn(a: Int32Array, b: Int32Array, pairs: readonly [number, number][
   return [old, now];
 }
 
-/**
- * `keys`: what the lines are known by, where that isn't how they're written. Lines with one key are the same line.
- * `moved`: lines that are only somewhere else now are no change.
- */
-export function editsIn(old: readonly string[], now: readonly string[], keys: readonly [readonly string[], readonly string[]] = [old, now], moved = false): Edited {
+/** Of a line that's too long to show, the part from a little before it differs from its counterpart. */
+function cut(text: string, wide: number, other?: string): string {
+  if (text.length <= wide) return text;
+  let same = 0;
+  if (other !== undefined) while (same < text.length && text[same] === other[same]) same++;
+  const from = same === text.length || same < wide * 0.75 ? 0 : same - Math.round(wide / 4);
+  return `${from ? '…' : ''}${text.slice(from, from + wide)}${from + wide < text.length ? '…' : ''}`;
+}
+
+export function editsIn(old: readonly string[], now: readonly string[], { keys = [old, now], moved = false, wide = MOST.wide }: How = {}): Edited {
   const numbers = new Map<string, number>();
   const numbered = (lines: readonly string[]) => Int32Array.from(lines, (l) => { const known = numbers.get(l); if (known !== undefined) return known; numbers.set(l, numbers.size); return numbers.size - 1; });
   const [a, b] = [numbered(keys[0]), numbered(keys[1])];
   const pairs = matches(a, b);
   const [goneFrom, cameTo] = moved ? movedIn(a, b, pairs, keys[1]) : [null, null];
-  const cut = (text: string) => (text.length > MOST.wide ? `${text.slice(0, MOST.wide)}…` : text);
   const edited: Edited = { added: 0, gone: 0, hunks: [], more: 0 };
   /** The stretch that's being written down, how many lines since its last change, and the lines before the next one. */
   let [hunk, since, shown]: [Hunk | null, number, number] = [null, 0, 0];
@@ -126,7 +138,7 @@ export function editsIn(old: readonly string[], now: readonly string[], keys: re
   const put = (sign: Line['sign'], text: string, before: number, after: number) => {
     if (sign === ' ') {
       // A stretch ends once more unchanged lines follow than two of them would have between them.
-      if (hunk && since < MOST.around) hunk.lines.push({ sign, text: cut(text) });
+      if (hunk && since < MOST.around) hunk.lines.push({ sign, text: cut(text, wide) });
       since++;
       lead.push({ text, before, after });
       if (lead.length > MOST.around) lead.shift();
@@ -134,17 +146,19 @@ export function editsIn(old: readonly string[], now: readonly string[], keys: re
     }
     if (!hunk || since > 2 * MOST.around) {
       const first = lead[0] ?? { before, after };
-      hunk = { before: first.before, after: first.after, lines: lead.map((l) => ({ sign: ' ', text: cut(l.text) })) };
+      hunk = { before: first.before, after: first.after, lines: lead.map((l) => ({ sign: ' ', text: cut(l.text, wide) })) };
       if (shown < MOST.lines) edited.hunks.push(hunk); else edited.more++;
-    } else for (const l of lead.slice(Math.max(0, lead.length - Math.max(0, since - MOST.around)))) hunk.lines.push({ sign: ' ', text: cut(l.text) });
-    hunk.lines.push({ sign, text: cut(text) });
+    } else for (const l of lead.slice(Math.max(0, lead.length - Math.max(0, since - MOST.around)))) hunk.lines.push({ sign: ' ', text: cut(l.text, wide) });
+    hunk.lines.push({ sign, text });
     if (sign === '+') edited.added++; else edited.gone++;
     shown++; since = 0; lead.length = 0;
   };
   let [i, j] = [0, 0];
   for (const [p, q] of [...pairs, [old.length, now.length] as const]) {
-    for (; i < p; i++) if (goneFrom?.[i] !== 1) put('-', old[i]!, i + 1, j + 1);
-    for (; j < q; j++) put(cameTo?.[j] === 1 ? ' ' : '+', now[j]!, i + 1, j + 1);
+    // The first line that's gone and the first new one are most likely one line, and so on.
+    const [i0, j0] = [i, j];
+    for (; i < p; i++) if (goneFrom?.[i] !== 1) put('-', cut(old[i]!, wide, j0 + i - i0 < q ? now[j0 + i - i0] : undefined), i + 1, j + 1);
+    for (; j < q; j++) put(cameTo?.[j] === 1 ? ' ' : '+', cut(now[j]!, wide, i0 + j - j0 < p ? old[i0 + j - j0] : undefined), i + 1, j + 1);
     if (q < now.length) put(' ', now[q]!, p + 1, q + 1);
     [i, j] = [p + 1, q + 1];
   }

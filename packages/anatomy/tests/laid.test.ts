@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { transform } from 'esbuild';
-import { editsInPacked } from '../src/laid.js';
+import { changesIn, editsInPacked } from '../src/laid.js';
 import { unfoldAll } from '../src/unfold.js';
 
 const piece = (name: string, body: string) => `export function ${name}(first, second) {\n  const list = first.filter((entry) => entry.${name} !== second);\n  ${body}\n  return list.length ? list : null;\n}\n`;
@@ -28,6 +28,16 @@ describe('two builds of a packed script', () => {
     const [a, b] = [await packed(whole + source()), await packed(whole.replace('8f3a74ef', 'f593fb89') + source({}, [...NAMES.slice(5), ...NAMES.slice(0, 5)]))];
     // Where a moved part begins and ends, a line or two may still show. What the parts do may not.
     assert.deepEqual(changes(editsInPacked(a, b)).filter((l) => /send|"|filter/u.test(l)), []);
+  });
+
+  it('are laid out only when they’re packed, and only when they’re scripts', () => {
+    assert.equal(changesIn('a.js', 'one();\ntwo();', 'one();\n2;')!.laid, undefined);
+    const [a, b] = ['x();'.repeat(900), `${'x();'.repeat(450)}save("notes");${'x();'.repeat(450)}`];
+    const e = changesIn('lib/a.mjs', a, b)!;
+    assert.deepEqual([e.laid, e.added, e.gone, changes(e)], [true, 1, 0, ['+save("notes");']]);
+    assert.equal(changesIn('a.json', a, b), null);
+    // A new file is new from its first line to its last.
+    assert.deepEqual([changesIn('a.js', '', b)!.added, changesIn('a.js', '', b)!.gone], [901, 0]);
   });
 
   it('are too big to hold side by side from some size on', () => {

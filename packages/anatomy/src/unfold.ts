@@ -296,6 +296,7 @@ const MOST = { back: 400, on: 6_000 };
 /** A line of a whole file, and what it's known by in another build of the same code. */
 export interface Laid { text: string; key: string }
 export function unfoldAll(code: string): Laid[] {
+  if (!code.trim()) return [];
   return layout([...tokens(code, 0)], [0, 0]).flatMap(({ indent, pieces }) => {
     // A comment, or a text between backticks, may have lines of its own.
     const keys = pieces.map((p) => p.key).join('').split('\n');

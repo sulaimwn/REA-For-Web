@@ -87,7 +87,7 @@ a.ref:hover { color: var(--link); text-decoration-color: currentColor; text-deco
 .follow__item.is-open .steps__item::before, .steps__item.is-here::before { background: var(--message); border-color: #d9b400; color: #14231d; }
 
 /* The app's own code. Lines wrap under themselves, so a wrapped line never looks like two. */
-.source { margin: 7px 0 3px; padding: 7px 0; background: var(--wash); border-radius: var(--radius); font: 14px/1.5 var(--code); font-feature-settings: 'calt' 0; overflow-wrap: anywhere; }
+.source { margin: 7px 0 3px; padding: 7px 0; background: var(--wash); border-radius: var(--radius); font: 14px/1.5 var(--code); font-feature-settings: 'calt' 0; overflow-wrap: anywhere; tab-size: 2; }
 .source code { display: block; font: inherit; font-feature-settings: 'calt' 0; background: none; padding: 0; }
 .source__line { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding-right: 10px; }
 .source__line > :last-child { white-space: pre-wrap; padding-left: calc((var(--in) + 2) * 1ch); text-indent: calc((var(--in) + 2) * -1ch); }
@@ -186,8 +186,8 @@ summary { cursor: pointer; }
 .changes__rest { margin-top: 26px; }
 /* The lines of one file that an update changed */
 .edits { flex-basis: 100%; margin: 4px 0 12px; }
-.edits .source { tab-size: 2; }
 .edits .source__line { grid-template-columns: 42px 9px minmax(0, 1fr); gap: 7px; }
+.edits .source--laid .source__line { grid-template-columns: 9px minmax(0, 1fr); padding: 0 10px; }
 .edits ins, .edits del { text-decoration: none; }
 .edits .is-new { background: var(--new-wash); }
 .edits .is-gone { background: var(--warn-wash); }

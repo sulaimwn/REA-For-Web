@@ -4,6 +4,7 @@ import type { Comparison } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InHand } from '../../lib/dropped';
+import { notHere } from '../../lib/not-here';
 import type { FindEdits } from '../../lib/read-lines';
 
 /** `share`: how much of the other version is read. Null before that's known, and for one that's only being fetched. */
@@ -16,7 +17,6 @@ const turnedEdits = (find: FindEdits): FindEdits => async (before, after) => {
   const found = await find(after, before);
   return found === 'packed' ? found : { ...found, added: found.gone, gone: found.added, hunks: found.hunks.map((h) => ({ before: h.after, after: h.before, lines: h.lines.map((l) => ({ ...l, sign: l.sign === '+' ? '-' : l.sign === '-' ? '+' : ' ' })) })) };
 };
-const NOT_HERE = 'The part of this page that compares versions didn’t load. The site may have been updated since you opened it: save this map, then reload the page.';
 
 /**
  * `app`: the one that's open. `first`: a version that came along. `ready`: the files with an example's comparison and its
@@ -29,7 +29,7 @@ export function useAgainst(project: StudioProject, { app, first, ready, wanted }
   const done = useCallback(() => { reader.current?.close(); reader.current = null; }, []);
 
   const hold = useCallback(async ({ project: other, app: theirs }: Version) => {
-    const [{ compareMaps, compareVersions }, { BothApps }] = await Promise.all([comparing(), import('../../lib/read-lines')]).catch(() => { throw new Error(NOT_HERE); });
+    const [{ compareMaps, compareVersions }, { BothApps }] = await Promise.all([comparing(), import('../../lib/read-lines')]).catch(() => { throw new Error(notHere('compares versions')); });
     await Promise.all([prepareFor(project), prepareFor(other)]);
     // Without numbers to go by, the one that's open is taken for the newer one.
     const isNewer = compareVersions(project.target.version, other.target.version) >= 0;
@@ -54,7 +54,7 @@ export function useAgainst(project: StudioProject, { app, first, ready, wanted }
 
   const read = useCallback((name: string, find: () => Promise<InHand>) => {
     void run(name, async ({ signal }, isMine) => {
-      const { openOne } = await import('../../lib/open-app').catch(() => { throw new Error(NOT_HERE); });
+      const { openOne } = await import('../../lib/open-app').catch(() => { throw new Error(notHere('reads apps')); });
       const other = await openOne(await find(), { signal, onShare: (share) => { if (isMine()) setAgainst({ is: 'coming', name, share }); } });
       if (isMine()) await hold({ project: other.project, app: other.app?.file ?? null });
     });
@@ -67,7 +67,7 @@ export function useAgainst(project: StudioProject, { app, first, ready, wanted }
     void run(null, async ({ signal }, isMine) => {
       const answer = await fetch(file, { signal });
       if (!answer.ok) throw new Error('What changed couldn’t be fetched. Reload the page to try again.');
-      const [comparison, { keptEdits }] = [await answer.json() as Comparison, await import('../../lib/read-lines').catch(() => { throw new Error(NOT_HERE); })];
+      const [comparison, { keptEdits }] = [await answer.json() as Comparison, await import('../../lib/read-lines').catch(() => { throw new Error(notHere('compares versions')); })];
       if (isMine()) setAgainst({ is: 'known', comparison, open: 'after', edits: keptEdits(lines) });
     });
   }, [file, lines, wanted, run]);
