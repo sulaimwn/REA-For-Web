@@ -39,7 +39,7 @@ export function WhereToFind({ userAgent }: { userAgent: string }) {
         <ol className="numbered">
           <li>On the phone, open Settings and About phone, and tap <strong>Build number</strong> seven times. Then turn on <strong>USB debugging</strong> in Developer options.</li>
           <li>Install Google’s platform tools on the computer, connect the phone and accept the question on its screen. Then list your apps:<CopyLine label="the list command" text="adb shell pm list packages -3" /></li>
-          <li>Ask where the app is. The first line is the one you need. Copy that file over:<CopyLine label="the copy commands" text={'adb shell pm path com.example.app\nadb pull /data/app/…/base.apk app.apk'} /></li>
+          <li>Ask where the app is. There’s one line for each of its parts. Copy every one over, then drop them here all at once: they’re read as one app.<CopyLine label="the copy commands" text={'adb shell pm path com.example.app\nadb pull /data/app/…/base.apk\nadb pull /data/app/…/split_config.arm64_v8a.apk'} /></li>
         </ol>
       </Guide>
   );
@@ -53,7 +53,7 @@ export function WhereToFind({ userAgent }: { userAgent: string }) {
       <Guide id="windows" title="An app on Windows">
         <ol className="numbered">
           <li>Open the app. Press <Keys>Ctrl Shift Esc</Keys> for Task Manager, right-click the app and choose <strong>Open file location</strong>.</li>
-          <li>Drag that folder onto the green box, or pick it above. That’s usually all it takes.</li>
+          <li>Drag that folder onto the green box, or pick it above. That’s usually all it takes, and it shows the most: also which Electron the app runs on, and the programs it brings along.</li>
           <li>Is there a folder called <P>resources</P> in it? It’s an Electron app, like Slack or Notion, and its code is in a file called <P>app.asar</P> in there.</li>
           <li>No such folder? Then the highlighted program is the one. If a <P>.dll</P> with the same name sits next to it, that has the code.</li>
         </ol>

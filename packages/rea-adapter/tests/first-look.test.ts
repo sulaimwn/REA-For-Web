@@ -54,6 +54,17 @@ describe('a first look at an app', () => {
     }
   });
 
+  it('opens a bridge that a function puts together, and stays silent where that can go more than one way', async () => {
+    const members = async (make: string) => {
+      const p = await look({ 'package.json': '{"main":"main.js"}', 'main.js': 'const { BrowserWindow } = require("electron"); new BrowserWindow({ webPreferences: { preload: __dirname + "/preload.js" } })', 'preload.js': `const { contextBridge, ipcRenderer } = require("electron"); ${make} contextBridge.exposeInMainWorld("api", create(ipcRenderer, 1))` });
+      return ofKind(p, 'bridge-api').map((n) => [...n.members].sort());
+    };
+    const api = '{ save(text) { return ipc.invoke("save", text) }, host: { open(url) {} } }';
+    for (const make of [`function create(ipc) { return ${api} }`, `function create(ipc) { const log = 1; const all = ${api}; return all }`, `const create = (ipc, x) => { let all = ${api}; for (const k of [1]) { log(k) } return x && (all.more = 1), all };`, `function create(ipc, x) { if (!x) return; const all = ${api}; return all }`])
+      assert.deepEqual(await members(make), [['host.open', 'save']], make);
+    for (const make of [`function create(ipc, x) { if (x) { return {} } const all = ${api}; return all }`, `async function create(ipc) { const all = ${api}; return all }`]) assert.deepEqual(await members(make), [[]], make);
+  });
+
   it('lists everything that was shipped, and marks every original file so that versions can be told apart', async () => {
     const map = (contents: (string | null)[]) => JSON.stringify({ version: 3, sources: contents.map((_, i) => `webpack:///./src/${'abc'[i]}.ts`), sourcesContent: contents, names: [], mappings: 'AAAA' });
     const app = (contents: (string | null)[]) => look({ 'package.json': '{"main":"main.js"}', 'main.js': 'x()\n//# sourceMappingURL=main.js.map', 'main.js.map': map(contents), 'logo.png': 'png!', ...Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`node_modules/dep/lib/${i}.js`, 'ab'])) });

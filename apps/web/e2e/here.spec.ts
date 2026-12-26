@@ -231,7 +231,7 @@ test('a program inside an app opens as a map of its own, and Back leads out of i
   // From the list of files as well. One that can't be read says why, and the app's map stays.
   await page.getByRole('tab', { name: 'Files' }).click();
   await button(page, 'Map it by itself: broken.dll').click();
-  await expect(page.getByRole('alert')).toContainText('broken.dll: ');
+  await expect(page.getByRole('alert').filter({ hasText: 'broken.dll: ' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'notes' })).toBeVisible();
   await button(page, 'Map it by itself: helper.exe').click();
   await expect(page.getByRole('heading', { level: 1, name: 'helper.exe' })).toBeVisible();

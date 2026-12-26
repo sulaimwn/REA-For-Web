@@ -74,7 +74,7 @@ export interface JsFile {
   root: Scope;
   /** Every call and `new`, with the scope it's written in, in reading order. `used`: something is done with what it gives back. */
   calls: { node: Js; scope: Scope; parent: Js | null; used: boolean }[];
-  /** The scope inside a function or class body, by its node. */
+  /** The scope inside a function or class, by its node, and inside a function's body, by that. */
   inside: Map<Js, Scope>;
   /** Functions written in an object or a class, with whose they are. Any other function is called with a `this` of the caller's. */
   methods: Map<Js, Self>;
@@ -137,6 +137,8 @@ export function readFile(path: string, code: string): JsFile | null {
       for (const p of n['properties'] as Js[]) if (isFunction(p['value'])) methods.set(p['value'], { of: 'object', node: n, scope });
     } else if (BLOCKS.has(n.type) && n !== ast) {
       s = new Scope(scope, scope.fn, scope.self);
+      // What a function declares in its body isn't known among its parameters.
+      if (isFunction(parent)) file.inside.set(n, s);
       if (n.type === 'CatchClause') for (const [name] of named(n['param'])) declare(s, name, { kind: 'catch' });
       if (n.type === 'ForOfStatement' && n['left'].type === 'VariableDeclaration') for (const [name, way] of named(n['left'].declarations[0].id)) declare(s, name, { kind: 'loop', init: n['right'], path: way });
     } else if (n.type === 'VariableDeclaration' && parent?.type !== 'ForOfStatement') {
