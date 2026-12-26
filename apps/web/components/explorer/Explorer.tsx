@@ -2,15 +2,17 @@
 
 import { buildAnatomy, buildAround, buildParts, codeIn, count, idCodec, indexProject, type Anatomy, type AppKind, type Card, type Lane, type Part, type Row } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { joinedTo } from '../../lib/leads';
 import { spots } from '../../lib/trace';
 import { MAX_CITES, searchFromView, START, type Side, type Tab, type View } from '../../lib/view';
 import { anchorSelector, Mat } from '../Mat';
+import type { InHand } from '../../lib/dropped';
 import { Announcer, useSay } from '../Say';
 import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
 import { tabId, Tabs } from '../Tabs';
 import { ThemeSwitch } from '../ThemeSwitch';
+import { useDrop } from '../useDrop';
 import { useNarrow, useView } from '../useView';
 import { useWorkspace } from '../useWorkspace';
 import { AboutApp, AppIntro, Steps } from './AboutApp';
@@ -18,6 +20,7 @@ import type { AskProps, Marks } from './AskPanel';
 import { CodeContext } from './Code';
 import { EverythingView } from './EverythingView';
 import { FilesView } from './FilesView';
+import { useAgainst } from './useAgainst';
 import { Finder, type Action } from './Finder';
 import { LimitsView } from './LimitsView';
 import { NoteEditor, Notebook } from './Notebook';
@@ -51,7 +54,8 @@ export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
   );
 }
 
-const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'Blind spots']];
+const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'Blind spots'], ['changes', 'What changed']];
+const ChangesView = lazy(() => import('./ChangesView').then((m) => ({ default: m.ChangesView })));
 /** An example with messages to follow, for apps that have none. */
 const WITH_PATHS = { title: 'Tiny Notes for Electron', href: '/explore/tiny-electron' };
 
@@ -75,6 +79,12 @@ export interface ExplorerProps {
   address: 'link' | 'private';
   /** The map came as a file, without the app. What it says of itself, nobody here can check. */
   hearsay?: boolean;
+  /** Another version of the app, that came along with it. */
+  other?: StudioProject | null;
+  /** An older version that lay in the same folder. */
+  beside?: { version: string; take: () => Promise<InHand> } | null;
+  /** Where an example's comparison with the version before is kept. */
+  changes?: string | null;
 }
 
 /** The explorer for a loaded project. */
@@ -85,7 +95,7 @@ export function Explorer(props: ExplorerProps) {
 const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
 const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
 
-function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false }: ExplorerProps) {
+function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, other = null, beside = null, changes = null }: ExplorerProps) {
   const ix = useMemo(() => indexProject(project), [project]);
   const parts = useMemo(() => buildParts(ix), [ix]);
   const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
@@ -126,6 +136,12 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     return row && found.length > 1 ? { row, found } : null;
   }, [isAt, drawn, view.at, parts]);
 
+  const versions = useAgainst(project, other, changes);
+  /** Another app dropped on an open map is held against it. */
+  const compareWith = (given: InHand) => { visit({ tab: 'changes', open: false }); void versions.read(given); };
+  const over = useDrop((what) => { if (!covered) compareWith(what); });
+  useEffect(() => { if (other) visit({ tab: 'changes' }, true); }, [other, visit]);
+  useEffect(() => { if (view.tab === 'changes') versions.ask(); });
   const joined = useMemo(() => (picked && !around ? joinedTo(picked, lanes, anatomy.wires) : null), [picked, around, lanes, anatomy.wires]);
 
   // Focus. Pressing something can remove it or cover it, and then the keyboard has to be put somewhere that makes
@@ -297,6 +313,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     { name: 'List everything found', run: () => { visit({ tab: 'parts' }); focusOn(theMap); } },
     { name: 'Browse files', run: () => { visit({ tab: 'files' }); focusOn(theMap); } },
     { name: 'Blind spots: what couldn’t be read', run: () => { visit({ tab: 'limits' }); focusOn(theMap); } },
+    { name: 'What changed since another version', run: () => { visit({ tab: 'changes' }); focusOn(theMap); } },
     { name: 'About this app and its paths', run: () => { visit({ part: null, at: null, around: null, cites: [] }); openSide('about'); } },
     { name: 'Ask a question', run: () => openSide('ask', true) },
     { name: 'Notes and report', run: () => openSide('notes') },
@@ -332,6 +349,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
         {address === 'link' && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href, () => say('Link copied'))}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
         {actions}
       </>} />
+      {over && view.tab !== 'changes' && <div className="drop-here" aria-hidden="true"><p>Drop it to see what changed</p></div>}
       <div className="explorer__body">
         <main id="explorer-main" className="explorer__main" inert={covered}>
           <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onMore={() => openSide('about')} /></div>
@@ -360,6 +378,12 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
             )}
             {view.tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
             {view.tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} />}
+            {view.tab === 'changes' && (
+              <Suspense fallback={<p className="muted">One moment…</p>}>
+                <ChangesView ix={ix} against={versions.against} over={over} beside={beside?.version ?? null} onOther={compareWith} onBeside={() => void beside!.take().then(compareWith)}
+                  onStop={versions.forget} onSwap={versions.swap} onForget={versions.forget} onPart={openPart} />
+              </Suspense>
+            )}
             {view.tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} note={address === 'link' ? note : null} onPart={openPart} />}
           </div>
           <p className="credits">

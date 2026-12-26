@@ -24,7 +24,7 @@ const failure = (v: unknown) => v === undefined || v === null || (object(v) && t
 const SHAPES: Record<StudioNode['kind'], Record<string, (v: unknown) => boolean>> = {
   package: { name: text, version: words, path: text, main: words },
   file: { path: text, bytes: orNull(number), analysisIssue: failure },
-  'source-file': { path: text, originalName: text, sourceMapPath: text },
+  'source-file': { path: text, originalName: text, sourceMapPath: text, lines: orNull(number), print: words },
   'source-map': { path: words },
   module: { path: text, exportNames: texts },
   'external-module': { specifier: text },

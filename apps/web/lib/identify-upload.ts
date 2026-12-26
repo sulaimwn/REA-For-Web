@@ -449,6 +449,8 @@ export interface Found {
   missing: string[];
   /** For an app folder that was packed here: the files that went in, and the ones that stay on the visitor's disk. */
   packed?: Packed;
+  /** The release before this one, when both lay in the folder. */
+  older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
   prepared?: boolean;
 }
@@ -513,13 +515,14 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
       if (folder && manifest !== null) { apps.push({ version: said(manifest), changed: 0, take: () => packFolder(folder, `${root.name}.asar`) }); continue; }
       next.push(...(entries.filter((e) => e.isDirectory && !/^(?:locales|node_modules|app\.asar\.unpacked)$/iu.test(e.name)) as FileSystemDirectoryEntry[]).map((d) => ({ dir: d, path: `${path}/${d.name}` })));
     }
-    const newest = apps.map((app, i) => ({ app, i })).sort((a, b) => compareVersions(b.app.version, a.app.version) || b.app.changed - a.app.changed || a.i - b.i)[0]?.app;
+    const [newest, before] = apps.map((app, i) => ({ app, i })).sort((a, b) => compareVersions(b.app.version, a.app.version) || b.app.changed - a.app.changed || a.i - b.i).map(({ app }) => app);
     if (newest) {
       const found = await newest.take();
       // Discord's own app.asar only shows its start-up screen. The rest comes along as a module.
       const isStarter = (await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity })).id === 'asar-discord-bootstrap';
       const core = isStarter ? await deepFile(root, /^core\.asar$/iu, maxDepth) : null;
-      return core ? { file: core, missing: [] } : found;
+      if (core) return { file: core, missing: [] };
+      return before?.version.length && compareVersions(newest.version, before.version) > 0 ? { ...found, older: { version: before.version.join('.'), take: before.take } } : found;
     }
     level = next;
   }

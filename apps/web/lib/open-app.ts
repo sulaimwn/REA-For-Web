@@ -1,10 +1,10 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
-import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
+import { compareVersions, prepareAnatomy, titleOf } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
 import { nameOf, type InHand } from './dropped';
 import { findInDroppedFolder, isReadableHere, openUp, type Found, type Identified } from './identify-upload';
 import { ProjectFileError, readProjectFile } from './open-project';
-import { readHere, warmUp, type Stuck } from './read-here';
+import { readHere, ReadHereError, warmUp, whyNot, type Stuck } from './read-here';
 
 export { ProjectFileError } from './open-project';
 export { ReadHereError, whyNot } from './read-here';
@@ -17,6 +17,8 @@ export interface Opened {
   app: Found | null;
   /** A finished map without its app: what it says of itself can't be checked. */
   hearsay: boolean;
+  /** Another version of it that came along. */
+  other?: StudioProject;
 }
 /** An app that was looked at. `stuck`: it was read too, and why there's no map of it. */
 export interface Picked { app: Found; /** What it's called on the visitor's disk. */ name: string; what: Identified; deeper: boolean; stuck?: Stuck }
@@ -68,6 +70,25 @@ export async function mapOf({ app, name }: Picked, how: How): Promise<Opened> {
   await prepareAnatomy(project.target.appKind);
   const lost = app.missing.length;
   return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
+}
+
+/** Another app or map, for holding against the one that's open. Errors are written for whoever picked it. */
+export async function projectFrom(given: InHand, how: How): Promise<StudioProject> {
+  const made = await openMap(given, how);
+  if (made) return made.project;
+  const picked = await look(given, how.signal);
+  if (!canMap(picked)) throw new Error(`${picked.what.title}. ${picked.what.message}`);
+  try { return (await mapOf(picked, how)).project; } catch (e) {
+    const stuck = e instanceof ReadHereError ? whyNot(e.problem) : null;
+    throw stuck ? new Error(`${stuck.title}. ${stuck.message}`) : e;
+  }
+}
+
+/** Two versions at once: the newer one's map, and the other to hold against it. */
+export async function openPair([first, second]: readonly [File, File], how: How): Promise<Opened & { other: StudioProject }> {
+  const [a, b] = [await projectFrom({ folder: null, files: [first] }, how), await projectFrom({ folder: null, files: [second] }, how)];
+  const [project, other] = compareVersions(a.target.version, b.target.version) >= 0 ? [a, b] : [b, a];
+  return { project, other, title: titleOf(project), app: null, hearsay: false, note: 'Your browser read both versions by itself, without uploading them' };
 }
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */

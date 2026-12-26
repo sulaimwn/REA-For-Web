@@ -1,8 +1,8 @@
 // What the explorer is showing, and how that maps to a link someone can share.
 import type { IdCodec } from '@rea-studio/anatomy';
 
-export type Tab = 'map' | 'parts' | 'files' | 'limits';
-const TABS: readonly Tab[] = ['map', 'parts', 'files', 'limits'];
+export type Tab = 'map' | 'parts' | 'files' | 'limits' | 'changes';
+const TABS: readonly Tab[] = ['map', 'parts', 'files', 'limits', 'changes'];
 export type Side = 'about' | 'ask' | 'notes';
 const SIDES: readonly Side[] = ['about', 'ask', 'notes'];
 
