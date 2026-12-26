@@ -10,6 +10,8 @@ export class MapBuilder {
   readonly places = new Map<string, string>();
   private readonly cardOfRow = new Map<string, string>();
   private readonly anchors = new Set<string>();
+  /** Things without a row of their own, by the row that stands for them. */
+  private readonly inside = new Map<string, string>();
   private readonly raw = new Map<string, Wire>();
 
   lane(id: string, title: string, hint: string, empty: string): Lane {
@@ -40,9 +42,12 @@ export class MapBuilder {
     return nodeId === undefined ? null : this.places.get(nodeId) ?? null;
   }
 
-  /** An anchor's own id when it's on the map, else null. */
+  /** Says which row stands for something that has none, such as one of a bridge's 40 clipboard functions. */
+  standsFor(row: Row, anchor: string): void { this.inside.set(anchor, row.id); }
+
+  /** An anchor's own id when it's on the map, or that of the row that stands for it. */
   has(anchor: string): string | null {
-    return this.anchors.has(anchor) ? anchor : null;
+    return this.anchors.has(anchor) ? anchor : this.inside.get(anchor) ?? null;
   }
 
   /** Links two placed cards or rows. Ignores ends that aren't on the map, and repeats. */

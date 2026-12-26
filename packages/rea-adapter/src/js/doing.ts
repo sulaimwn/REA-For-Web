@@ -10,9 +10,10 @@ export interface Outside {
   /** `shell.openExternal`, `writeFile`. Empty for the module itself. */
   member: string;
   at: Range;
-  /** The app's own functions on the way, each with the place it's written. */
-  via: { name: string | null; file: string; line: number }[];
+  via: Through[];
 }
+/** One of the app's own functions on the way: where it's written, and where it's called. */
+export interface Through { name: string | null; file: string; line: number; calledAt: Range }
 
 const MAX_LEVELS = 5;
 const MAX_FUNCTIONS = 400;
@@ -61,7 +62,7 @@ export class Doing {
             // One written right here is part of this code already.
             if (!node || (target.file === file && node.start >= fn.start && node.end <= fn.end)) continue;
             const name = target.node['id']?.name ?? (callee.type === 'Identifier' ? callee['name'] : callee.type === 'MemberExpression' && !callee['computed'] ? callee['property'].name : null);
-            next.push({ node, file: target.file, via: [...via, { name, file: target.file.path, line: target.file.place(node.start).line }] });
+            next.push({ node, file: target.file, via: [...via, { name, file: target.file.path, line: target.file.place(node.start).line, calledAt: { file: file.path, start: file.place(callee.start), end: file.place(callee.end) } }] });
           }
         }
       }

@@ -26,6 +26,19 @@ export type EvidenceState = (typeof EVIDENCE_STATES)[number];
 export const CONFIDENCE_LEVELS = ['exact', 'high', 'medium', 'low', 'unknown'] as const;
 export type Confidence = (typeof CONFIDENCE_LEVELS)[number];
 
+/**
+ * Where packed code was written, from the source map the app ships. This is the app's own word for it, and nothing checks
+ * it: the code that runs is the packed one.
+ */
+export interface OriginalPlace {
+  /** As its authors kept it, e.g. `app/src/main-process/menu.ts`. Not a file in the app. */
+  file: string;
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+  /** The source map in the app that says so. The packed file itself, when the map is written into it. */
+  map: string;
+}
+
 /** Where a fact points in the analyzed artifact. Paths are relative to the artifact root. */
 export type EvidenceLocation =
   | {
@@ -33,6 +46,7 @@ export type EvidenceLocation =
       file: string;
       start: { line: number; column: number };
       end: { line: number; column: number };
+      original?: OriginalPlace;
     }
   | { kind: 'artifact-path'; file: string };
 
@@ -699,6 +713,8 @@ export interface IpcSummary {
  */
 export interface CodeExcerpt {
   file: string;
+  /** The source map it comes from, for code as its authors wrote it. `file` is then an `OriginalPlace`'s, not one in the app. */
+  map?: string;
   /** Where `text` starts, counted the way evidence is: lines from 1, columns from 0. */
   line: number;
   /** Above 0 only in lines too long to keep whole, as in minified code. */

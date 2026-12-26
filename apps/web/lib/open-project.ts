@@ -31,7 +31,7 @@ const SHAPES: Record<StudioNode['kind'], Record<string, (v: unknown) => boolean>
   'bundle-chunk': { path: text, bundler: text, moduleCount: number },
   process: { role: text, path: text, declaredPath: words, mechanism: text },
   window: { sourcePath: text, preloadPath: words, webPreferences: listOf((w) => text(w['name'])) },
-  'bridge-api': { apiKey: words, members: texts, unknownMemberCount: number },
+  'bridge-api': { apiKey: words, members: texts, unknownMemberCount: number, readMembers: orNull(texts) },
   'ipc-channel': { channel: words, channelExpression: words, usages: listOf((u) => text(u['side']) && text(u['operation'])) },
   'ipc-handler': { side: text, operation: text, channel: words, channelExpression: words, handlerKind: text },
   'native-addon': { path: text, bytes: orNull(number), requestedMembers: orNull(texts) },
@@ -51,7 +51,8 @@ const SHAPES: Record<StudioNode['kind'], Record<string, (v: unknown) => boolean>
 };
 
 const point = (v: unknown) => object(v) && number(v['line']) && number(v['column']);
-const location = (v: unknown) => v === null || (object(v) && text(v['file']) && (v['kind'] !== 'source-range' || (point(v['start']) && point(v['end']))));
+const original = (v: unknown) => v === undefined || (object(v) && text(v['file']) && text(v['map']) && point(v['start']) && point(v['end']));
+const location = (v: unknown) => v === null || (object(v) && text(v['file']) && (v['kind'] !== 'source-range' || (point(v['start']) && point(v['end']) && original(v['original']))));
 /** The page has a word and a look for each of these, and none for anything else. */
 const one = (known: readonly unknown[]) => (v: unknown) => known.includes(v);
 const evidence = (v: unknown) => object(v) && one(EVIDENCE_STATES)(v['state']) && one(CONFIDENCE_LEVELS)(v['confidence']) && text(v['extractor']) && location(v['location'] ?? null) && texts(v['limitations']);
@@ -66,7 +67,7 @@ const details = (v: unknown) => object(v) && Object.entries(v).every(([k, x]) =>
 
 const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && text(e['source']) && text(e['target']) && (RELATIONS as readonly unknown[]).includes(e['relation']) && evidence(e['evidence']) && origin(e['origin']) && details(e['details']);
 
-const goodExcerpts = listOf((e) => text(e['file']) && number(e['line']) && number(e['column']) && text(e['text']));
+const goodExcerpts = listOf((e) => text(e['file']) && number(e['line']) && number(e['column']) && text(e['text']) && (e['map'] === undefined || text(e['map'])));
 
 const REMAKE = 'This map file is damaged or incomplete. Make it again with the analyze command.';
 
@@ -120,9 +121,9 @@ function checkProject(given: unknown): StudioProject {
  * the very same file: in any other version, line 17 is a different line.
  */
 export async function addCode(project: StudioProject, app: File): Promise<StudioProject> {
-  const [{ fingerprint }, { asarFiles, withExcerpts }] = await Promise.all([import('./fingerprint.ts'), import('@rea-studio/rea-adapter/excerpts')]);
+  const [{ fingerprint }, { asarFiles, withCode }] = await Promise.all([import('./fingerprint.ts'), import('@rea-studio/rea-adapter/code')]);
   if (await fingerprint(app) !== project.target.sha256) throw new ProjectFileError(`This map wasn’t made from this ${app.name}. An app that updates itself can change between the two: make the map again, then open both.`);
-  return withExcerpts(project, await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : new Uint8Array(await app.slice(at, at + bytes).arrayBuffer()))));
+  return withCode(project, await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : new Uint8Array(await app.slice(at, at + bytes).arrayBuffer()))));
 }
 
 /** A finished map, or the file REA's own command wrote, which becomes one here. */

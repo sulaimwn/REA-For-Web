@@ -64,6 +64,7 @@ a.ref { text-decoration-color: var(--ink-3); }
 a.ref:hover { color: var(--link); text-decoration-color: currentColor; text-decoration-thickness: 1px; }
 
 .follow__item + .follow__item { border-top: 1px solid var(--line); }
+.follow__item--alone { padding: 8px 0 8px 14px; font-size: 16px; }
 .follow__name { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 5px 0; border: 0; background: none; text-align: left; font-weight: 600; font-size: 16px; }
 .follow__name::before { content: ''; flex: none; width: 0; height: 0; border: 5px solid transparent; border-left-color: var(--ink-3); border-right: 0; transition: transform 120ms; }
 .follow__item.is-open .follow__name::before { transform: rotate(90deg); }

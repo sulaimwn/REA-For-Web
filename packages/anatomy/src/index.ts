@@ -15,6 +15,7 @@ export * from './types.js';
 export * from './project.js';
 export { buildParts, partRank, type PartIndex } from './parts.js';
 export { buildAround, type Around } from './around.js';
+export { topicsOf, type Topic } from './topics.js';
 export { codeIn, codeText, type CodeLine, type FindCode, type Snippet, type SourceRange } from './code.js';
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName } from './words.js';
 export { permissionMeaning, upTo } from './android-words.js';
@@ -57,7 +58,7 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   const own = (id: string) => parts.partOf.get(id)?.owner === null;
   const out = ['How is this app put together?'];
   const path = paths.find((p) => p.code);
-  if (path && kind === 'electron') out.push(`What happens when the page calls ${path.title}?`);
+  if (path && kind === 'electron') out.push(`What happens when the page ${path.title.endsWith('()') ? 'calls' : 'sends'} ${path.title}?`);
   else if (path) out.push(`What does ${path.title} do?`);
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
   if (addresses.length) out.push('Which servers does it mention, and from which code?');

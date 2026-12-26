@@ -11,10 +11,11 @@ import { endpointNotes } from './findings.js';
 import { HANDLER_REACH } from './handler-reach.js';
 import { assessEndpoint } from './heuristics.js';
 import { readApp, resolveIn } from './js/app.js';
-import { Doing } from './js/doing.js';
+import { Doing, type Outside } from './js/doing.js';
 import type { Code, Finder, Found, Range } from './js/finder.js';
 import type { Js } from './js/scope.js';
 import type { Asks, Keeps, MessageCall } from './js/sinks.js';
+import { Originals } from './originals.js';
 
 export const CODE_READING = 'code-reading';
 /** An app can have thousands, most of them made by a generator. A map of that many tells nobody anything. */
@@ -43,13 +44,16 @@ function scriptsOf(project: StudioProject): string[] {
 }
 
 /** The project with what the app's own code says. `files` has to be the app REA read. */
-export async function withCodeReading(project: StudioProject, files: AppFiles): Promise<StudioProject> {
+export async function withCodeReading(project: StudioProject, files: AppFiles, originals = new Originals(project, files)): Promise<StudioProject> {
   const { appKind } = project.target;
   if (appKind !== 'electron' && appKind !== 'javascript') return project;
   const bridges = project.nodes.flatMap((n) => (n.kind === 'bridge-api' && n.apiKey ? [n.apiKey] : []));
   const found = await readApp(files, scriptsOf(project), bridges);
   if (!found || (appKind === 'javascript' && !isElectron(found))) return project;
-  return new Merge(project, found).result();
+  // Packing leaves one letter of a function's name. The source map often has the rest.
+  const names = await originals.names(found.found.flatMap((f) => (f.helper ? [f.at] : [])));
+  for (const f of found.found) if (f.helper) f.helper.name = names.get(f.at) ?? f.helper.name;
+  return new Merge(project, found, originals).result();
 }
 const isElectron = (f: Finder) => f.windows.length > 0 || f.bridges.length > 0 || f.found.some((x) => x.sink.what === 'message');
 
@@ -66,7 +70,7 @@ class Merge {
   /** What REA has already: `sends main.js save`, `imports main.js electron shell`. */
   private readonly known = new Set<string>();
 
-  constructor(private readonly project: StudioProject, private readonly read: Finder) {
+  constructor(private readonly project: StudioProject, private readonly read: Finder, private readonly originals: Originals) {
     this.byId = new Map(project.nodes.map((n) => [n.id, n]));
     this.scripts = new Set(project.nodes.flatMap((n) => (n.kind === 'file' && n.fileKind === 'javascript' ? [n.path] : [])));
     for (const n of project.nodes) {
@@ -85,14 +89,14 @@ class Merge {
     }
   }
 
-  result(): StudioProject {
+  async result(): Promise<StudioProject> {
     this.bridges();
     const handled = this.messages();
     this.windows();
     this.settings();
     this.addresses();
     this.imports();
-    this.reaches(handled);
+    await this.reaches(handled);
     const kept = this.named();
     if (!this.nodes.size && !this.edges.size && kept === this.project.nodes) return this.project;
     const nodes = [...kept, ...this.nodes.values()];
@@ -273,20 +277,25 @@ class Merge {
   }
 
   /** What the code behind each answer does with the computer, for the main process: that's what a message is for. */
-  private reaches(running: { id: string; name: string; handler: Code }[]): void {
+  private async reaches(running: { id: string; name: string; handler: Code }[]): Promise<void> {
     const done = new Set(this.project.edges.flatMap((e) => (e.origin.source !== 'rea' && e.origin.heuristic === HANDLER_REACH ? [e.source] : [])));
     const doing = new Doing(this.read.values);
     const others = new Set<Js>(running.map((r) => r.handler.node));
+    const found: { id: string; name: string; does: Outside[] }[] = [];
     for (const { id, name, handler } of running) {
       const node = this.byId.get(id);
-      if (node?.kind !== 'ipc-handler' || node.side !== 'main' || done.has(id)) continue;
-      for (const d of doing.of(handler, others)) {
+      if (node?.kind === 'ipc-handler' && node.side === 'main' && !done.has(id)) found.push({ id, name, does: doing.of(handler, others) });
+    }
+    const names = await this.originals.names(found.flatMap((f) => f.does.flatMap((d) => d.via.map((v) => v.calledAt))));
+    for (const { id, name, does } of found) {
+      for (const d of does) {
         if (d.module !== 'electron' && !NODE_MODULES.has(d.module.split('/')[0]!) && !this.modules.has(d.module)) continue;
         const target = this.outside(d.module, d.at);
-        const through = d.via.map((v) => v.name ?? 'an unnamed function').join(', then ');
+        const via = d.via.map(({ calledAt, ...v }) => ({ ...v, name: names.get(calledAt) ?? v.name }));
+        const through = via.map((v) => v.name ?? 'an unnamed function').join(', then ');
         const edge = `heuristic:${HANDLER_REACH}:${id}->${target}${d.member && `:${d.member}`}`;
         this.edges.set(edge, {
-          id: edge, source: id, target, relation: 'calls', details: { ...(d.member ? { member: d.member } : {}), via: d.via },
+          id: edge, source: id, target, relation: 'calls', details: { ...(d.member ? { member: d.member } : {}), via },
           origin: readOrigin(`Following the code that answers ${quoted(name)}${through && ` through ${through}`} leads to ${d.member ? `${d.member} from ` : ''}${d.module}.`, HANDLER_REACH),
           evidence: seenAt(d.at, HANDLER_REACH, 'medium', 'The code can get here. Whether it does each time isn’t known, and calls that couldn’t be followed are missing.'),
         });

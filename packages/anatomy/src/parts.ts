@@ -63,6 +63,9 @@ const RUNTIME_FUNCTION = new RegExp([
 ].join('|'), 'u');
 export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name);
 
+/** The package a file is kept in: `node_modules/react/index.js` is React's. */
+const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(path)?.[1] ?? null;
+
 /** Answers "whose code is this?" for every node of a project. */
 function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
   const kind = ix.project.target.appKind;
@@ -98,16 +101,18 @@ function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
     const dir = path.slice(0, path.lastIndexOf('/') + 1);
     const known = cache.get(dir);
     if (known !== undefined) return known;
-    const named = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(`${dir}x`)?.[1] ?? null;
-    const owner = packages.find((p) => dir.startsWith(p.dir))?.name ?? named;
+    const owner = packages.find((p) => dir.startsWith(p.dir))?.name ?? inPackage(path);
     cache.set(dir, owner);
     return owner;
   };
   return (n) => {
     if ('path' in n && typeof n.path === 'string') return ofPath(n.path);
-    if (n.kind === 'window') return ofPath(n.sourcePath);
-    const file = n.evidence.find((e) => e.location)?.location?.file;
-    return file && (n.kind === 'ipc-channel' || n.kind === 'ipc-handler' || n.kind === 'bridge-api' || n.kind === 'storage' || n.kind === 'worker' || n.kind === 'endpoint' || n.kind === 'link-scheme') ? ofPath(file) : null;
+    const at = n.evidence.find((e) => e.location)?.location;
+    // Packed into one of the app's own files, a package is still a package.
+    const written = at?.kind === 'source-range' && at.original ? inPackage(at.original.file) : null;
+    if (n.kind === 'window') return written ?? ofPath(n.sourcePath);
+    const file = at?.file;
+    return file && (n.kind === 'ipc-channel' || n.kind === 'ipc-handler' || n.kind === 'bridge-api' || n.kind === 'storage' || n.kind === 'worker' || n.kind === 'endpoint' || n.kind === 'link-scheme') ? written ?? ofPath(file) : null;
   };
 }
 

@@ -3,12 +3,14 @@
 import type { StudioProject } from '@rea-studio/schema';
 import { withCodeReading } from './code-reading.js';
 import { withExcerpts, type AppFiles } from './excerpts.js';
+import { Originals } from './originals.js';
 
 export { asarFiles, type AppFiles, type ReadAt } from './excerpts.js';
 
 /** `files` has to be the app REA read. A map is whole without this, so trouble with the code only leaves it out. */
 export async function withCode(project: StudioProject, files: AppFiles): Promise<StudioProject> {
+  const originals = new Originals(project, files);
   let read = project;
-  try { read = await withCodeReading(project, files); } catch { /* the map stays as REA made it */ }
-  return withExcerpts(read, files);
+  try { read = await withCodeReading(project, files, originals); } catch { /* the map stays as REA made it */ }
+  return withExcerpts(read, files, {}, originals);
 }

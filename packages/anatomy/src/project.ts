@@ -71,7 +71,11 @@ function scriptName(address: string): string {
 }
 
 /** What a page can call on a bridge. REA also lists the groups functions are kept in, such as `files` for `files.save`. */
-export const bridgeFunctions = (api: Pick<NodeOf<'bridge-api'>, 'members'>): string[] => api.members.filter((m) => !api.members.some((other) => other.startsWith(`${m}.`)));
+export function bridgeFunctions(api: Pick<NodeOf<'bridge-api'>, 'members' | 'readMembers'>): string[] {
+  const all = api.readMembers ?? api.members;
+  const groups = new Set(all.flatMap((m) => m.split('.').map((_, i, parts) => parts.slice(0, i).join('.'))));
+  return all.filter((m) => !groups.has(m));
+}
 
 /** The folder part of a path without its trailing slash, or null at the top level. */
 export function dirname(path: string): string | null {
@@ -132,7 +136,7 @@ export function displayName(n: StudioNode): string {
     case 'storage':
       return n.name ?? 'key not resolved';
     case 'worker':
-      return n.resolvedPath ? basename(n.resolvedPath) : workerFile(n) ?? n.expression ?? 'worker';
+      return n.resolvedPath ? basename(n.resolvedPath) : workerFile(n) ?? (n.expression && n.expression.length > 48 ? `${/^new (?:Shared)?Worker/u.exec(n.expression)?.[0] ?? 'worker'}(…)` : n.expression ?? 'worker');
     case 'link-scheme':
       return n.scheme ? `${n.scheme}://` : `${n.schemeExpression ?? '?'} (name not read)`;
     case 'file':
@@ -172,31 +176,38 @@ export function displayName(n: StudioNode): string {
   }
 }
 
-/** `src/main.js:17`, or the file alone, or null when REA recorded no place. */
+const listOf = (evidence: readonly Evidence[] | Evidence) => (Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence]);
+/** The first exact place, if REA recorded one. */
+function exactly(evidence: readonly Evidence[] | Evidence): SourceRange | null {
+  for (const { location } of listOf(evidence)) if (location?.kind === 'source-range') return location;
+  return null;
+}
+/** `src/main.js:17`, or the file alone, or null when REA recorded no place. For packed code, where it was written. */
 export function whereOf(evidence: readonly Evidence[] | Evidence): string | null {
-  const list = Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence];
-  const exact = list.find((e) => e.location?.kind === 'source-range')?.location;
-  if (exact?.kind === 'source-range') return `${exact.file}:${exact.start.line}`;
-  return list.find((e) => e.location)?.location?.file ?? null;
+  const at = exactly(evidence);
+  if (at) return `${(at.original ?? at).file}:${(at.original ?? at).start.line}`;
+  return listOf(evidence).find((e) => e.location)?.location?.file ?? null;
 }
 
 /** A step's place and how sure it is, from the record behind it. */
 export function seenAt(evidence: readonly Evidence[] | Evidence): { where: string | null; range?: SourceRange } {
-  const at = (Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence]).find((e) => e.location?.kind === 'source-range')?.location;
-  return { where: whereOf(evidence), ...(at?.kind === 'source-range' ? { range: at } : {}) };
+  const at = exactly(evidence);
+  return { where: whereOf(evidence), ...(at ? { range: at } : {}) };
 }
 
-/** The line number alone, for places where the file is already named. */
-export function lineOf(evidence: readonly Evidence[]): string | null {
-  const loc = evidence.find((e) => e.location?.kind === 'source-range')?.location;
-  return loc?.kind === 'source-range' ? `:${loc.start.line}` : null;
+/** The line alone, for where the file is named already: `:17`. Packed code came from many files, so there it's `menu.ts:84`. */
+export function lineOf(evidence: readonly Evidence[] | Evidence): string | null {
+  const at = exactly(evidence);
+  return at && (at.original ? `${basename(at.original.file)}:${at.original.start.line}` : `:${at.start.line}`);
 }
+/** A place in a file that isn't named yet: `main.js:17`, or `menu.ts:84` in packed code. */
+export const spotIn = (file: string, evidence: readonly Evidence[] | Evidence): string => { const line = lineOf(evidence); return line === null ? file : line.startsWith(':') ? file + line : line; };
 
 /** An address as it's shown: https is the norm and left out, anything else is worth seeing. */
 export const shownAddress = (value: string) => value.replace(/^https:\/\//u, '');
 
 /** What this site read in the app's code itself, step by step, rather than guessed from how something looks. */
-const READ_IN_CODE = new Set(['message-names']);
+const READ_IN_CODE = new Set(['code-reading']);
 
 export function certaintyOf(e: StudioEdge): Certainty {
   if (e.origin.source !== 'rea') return READ_IN_CODE.has(e.origin.heuristic) ? 'inferred' : 'heuristic';

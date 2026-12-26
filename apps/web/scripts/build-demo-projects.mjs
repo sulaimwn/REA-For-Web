@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
 import { recoverDroppedRelationships, toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
-import { withExcerpts } from '@rea-studio/rea-adapter/excerpts';
+import { withCode } from '@rea-studio/rea-adapter/code';
 import { thumbOf } from '../lib/preview.ts';
 
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
@@ -84,10 +84,10 @@ const load = (file, extra = {}) => {
 };
 
 const PREVIEW_ROWS = 8;
-/** The project with the code behind it, read from the same file REA read. */
-async function withCode(project, app) {
+/** The project with what its code says and the lines behind it, read from the same file REA read. */
+async function codeOf(project, app) {
   const files = await openApp(fileURLToPath(new URL(`../../../fixtures/sample-apps/${app}`, import.meta.url)));
-  try { return await withExcerpts(project, files); } finally { await files.close(); }
+  try { return await withCode(project, files); } finally { await files.close(); }
 }
 
 /** The map without its long tails: folded cards keep their heading, the rest their first rows. */
@@ -104,7 +104,7 @@ const index = [];
 for (const { slug, title, file, what, source = null, blurb, note, targetName, app, isolated = [] } of DEMOS) {
   const { raw, project: whole } = load(file, targetName ? { targetName } : {});
   const joined = isolated.length ? recoverDroppedRelationships(whole, isolated.map((run) => ({ path: run.path, project: load(run.file).project }))).project : whole;
-  const project = app ? await withCode(joined, app) : joined;
+  const project = app ? await codeOf(joined, app) : joined;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
   await prepareAnatomy(project.target.appKind);

@@ -209,9 +209,11 @@ describe('apps other people wrote', () => {
     assert.ok(anatomy.checks.some((c) => c.title === 'Some of its main code wasn’t read in full'));
   });
 
-  it('counts VS Code’s messages once each and groups them by name', async () => {
+  it('counts VS Code’s messages once each, and tells who sends them', async () => {
     const { anatomy } = await draw('vscode-core-1.141.0.trimmed.rea-6.4.0.json');
     assert.match(summary(anatomy), /^18 named messages cross/mu);
-    assert.ok(rows(anatomy, 'vscode:browserView:').length >= 3);
+    assert.deepEqual(['The page asks', 'The page tells the app', 'The app tells the page'].map((title) => rows(anatomy, title).length), [1, 7, 10]);
+    // What they all start with is said once.
+    assert.ok(rows(anatomy, 'The app tells the page').includes('setTheme'));
   });
 });
