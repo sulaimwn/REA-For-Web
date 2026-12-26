@@ -27,6 +27,10 @@ class Numbers {
 /** What an instruction needs its arguments known for. `take` gets what's known of each: see `Known`. */
 export type Known = { is: 'text'; text: string } | { is: 'class' | 'made' | /** Something of that class, or of one that builds on it. */ 'one'; type: number; /** What the function was given as its so-manieth argument, itself left out. */ given?: number } | { is: 'number'; number: number } | { is: 'field'; type: number; name: string } | null;
 export interface Watch { name: string; /** What it takes and gives, e.g. `(java.lang.String,int)`. */ takes?: RegExp; take: (args: Known[], at: Spot, outside: string) => void }
+/** What Kotlin puts in a class of its own for functions that belong to a class rather than to one of its objects. People write `Notes.save()`. */
+export const isCompanion = (name: string): boolean => name.endsWith('$Companion');
+/** Whether the compiler made this class out of a piece of code, such as what a button does. */
+const isPiece = (name: string): boolean => writtenIn(name) !== name && !isCompanion(name);
 /** A place in the code: a function, and which of its instructions. */
 export interface Spot { fn: number; at: number }
 
@@ -320,7 +324,7 @@ export class DexApp {
         const g = this.find(queue[i]!, name, proto);
         // A small class that the compiler made of a piece of code is only known to the function that hands it over, and
         // that's where it's followed from. Any other caller would seem to call into every such function.
-        if (g !== -1 && this.codeOf[g] && !this.piecesOf.has(g) && writtenIn(this.types[queue[i]!]!) === this.types[queue[i]!]) out.add(g);
+        if (g !== -1 && this.codeOf[g] && !this.piecesOf.has(g) && !isPiece(this.types[queue[i]!]!)) out.add(g);
         queue.push(...(this.heirs.get(queue[i]!) ?? []).slice(0, MOST.heirs));
       }
       // Something that dozens of classes can do says nothing about which of them does it here.
@@ -504,6 +508,21 @@ export class DexApp {
     const watched = new Map([[to, [{ watch, outside: '' }]]]);
     for (let f = 0; f < this.functions; f++) if (!this.piecesOf.has(f)) for (const call of this.callsOf(f)) if (call >> 1 === to) { this.follow(f, watched); break; }
     return out;
+  }
+  /** Which functions call this one, from anywhere in the app. */
+  callersOf(f: number): readonly number[] {
+    if (!this.calledFrom) {
+      this.calledFrom = new Map();
+      for (let g = 0; g < this.functions; g++) for (const call of this.callsOf(g)) if (this.isRead[this.typeOf[call >> 1]!]) { const list = this.calledFrom.get(call >> 1); if (list) list.push(g); else this.calledFrom.set(call >> 1, [g]); }
+    }
+    return this.calledFrom.get(this.pieceOf.get(f)?.of ?? f) ?? [];
+  }
+  private calledFrom: Map<number, number[]> | null = null;
+  /** Where a function first calls another. */
+  placeOf(f: number, callee: number): Spot {
+    const { dex, map, start, end } = this.body(f);
+    for (let i = start; i < end; i += stepOf(dex.u16, i)) { const op = dex.u16[i]! & 0xff; if (op >= 0x6e && op <= 0x78 && op !== 0x73 && map.functions[dex.u16[i + 1]!] === callee) return { fn: f, at: i - start }; }
+    return { fn: f, at: 0 };
   }
   private isSeveral(type: number): boolean { return this.markers.has(type) && (this.functionsOf.get(type) ?? []).some((f) => this.piecesOf.has(f)); }
 

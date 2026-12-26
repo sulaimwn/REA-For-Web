@@ -101,6 +101,19 @@ export function shortType(fullName: string): string {
   return (i === -1 ? fullName : fullName.slice(i + 1)).replaceAll('/', '.').replace(/`([1-9])(?!\d)/gu, (_, n: string) => `<${['T', 'U', 'V', 'W'].slice(0, Number(n)).join(', ')}${Number(n) > 4 ? ', …' : ''}>`);
 }
 
+/** Short names for classes, with as much of the namespace as it takes to tell apart those that share one: `Settings.ShellPage`. */
+export function typeLabels(fullNames: readonly string[]): Map<string, string> {
+  const labels = new Map(fullNames.map((name) => [name, shortType(name)]));
+  for (let more = 1; more < 5; more++) {
+    const by = new Map<string, string[]>();
+    for (const [name, label] of labels) pushTo(by, label, name);
+    const same = [...by.values()].filter((names) => names.length > 1).flat();
+    if (!same.length) break;
+    for (const name of same) { const before = name.split('.').slice(0, -1).slice(-more); if (before.length === more) labels.set(name, `${before.join('.')}.${shortType(name)}`); }
+  }
+  return labels;
+}
+
 /** A method the way C# code would write it: `Save()`, the property `Count` for `get_Count`, `new NoteStore()` for a constructor. */
 export function memberName(name: string, type: string | null = null): string {
   const of = type ? `${type}.` : '';

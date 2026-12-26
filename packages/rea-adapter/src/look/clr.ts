@@ -108,6 +108,13 @@ export class Clr {
     }
   }
 
+  /** The assembly that a class outside this file is in. */
+  assemblyOf(t: Token, depth = 0): string | null {
+    if (t.table !== T.TypeRef || depth > 6) return null;
+    const scope = this.ref(T.TypeRef, t.row, 0);
+    // One class inside another is in the same file as that.
+    return scope.table === T.TypeRef ? this.assemblyOf(scope, depth + 1) : scope.table === T.AssemblyRef ? this.text(T.AssemblyRef, scope.row, 6) || null : null;
+  }
   rows(table: number): number { return this.tables.get(table)?.rows ?? 0; }
   /** A cell. Rows count from 1, as everywhere in these tables. */
   cell(table: number, rowNumber: number, column: number): number {

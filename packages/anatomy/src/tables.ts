@@ -13,14 +13,15 @@ interface Tables {
   androidParts: typeof import('./names/android-parts.js');
   androidEvents: typeof import('./names/android-events.js');
   go: typeof import('./names/go.js');
+  windows: typeof import('./names/windows-files.js');
 }
 const LOAD: { [K in keyof Tables]: () => Promise<Tables[K]> } = {
   native: () => import('./names/native.js'), dotnet: () => import('./names/dotnet.js'), node: () => import('./names/node.js'), android: () => import('./names/android.js'),
   androidParts: () => import('./names/android-parts.js'), androidEvents: () => import('./names/android-events.js'),
-  go: () => import('./names/go.js'),
+  go: () => import('./names/go.js'), windows: () => import('./names/windows-files.js'),
 };
 const NEEDS: Record<AppKind, readonly (keyof Tables)[]> = {
-  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet'], native: ['native', 'go'], android: ['android', 'androidParts', 'androidEvents'],
+  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet', 'windows'], native: ['native', 'go', 'windows'], android: ['android', 'androidParts', 'androidEvents'],
 };
 const loaded: Partial<Tables> = {};
 

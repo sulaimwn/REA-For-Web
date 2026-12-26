@@ -7,7 +7,7 @@ import { asksAList, featureOf, featureOfField, featureOfText, isPhonesOwn, LOGGE
 import { isEverywhere, libraryOf } from './android-libraries.js';
 import { codeInside } from './android-inside.js';
 import { BundleResources, readBundleXml } from './bundle.js';
-import { DexApp, type Known, type Spot, type Watch, writtenIn } from './dex-app.js';
+import { DexApp, isCompanion, type Known, type Spot, type Watch, writtenIn } from './dex-app.js';
 import { Dex, FLAG } from './dex.js';
 import { Draft, found, seenBy, type LookedAt } from './program.js';
 import { everyElement, readXml, Resources, VALUE, written, type Table, type Xml } from './resources.js';
@@ -285,7 +285,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     const real = typeHome(type);
     let out = f;
     const inClass = (t: number, name: string | null | undefined) => (name ? code.own(t).find((g) => g !== f && code.codeOf[g] && code.name(g) === name) : undefined);
-    if (real === type) {
+    if (real === type || isCompanion(code.types[type]!)) {
       const name = code.name(f);
       const short = /^access\$\d+$|^-\$\$Nest\$|^\$r8\$lambda\$/u.test(name) ? [...code.callsOf(f)].map((call) => call >> 1).find((g) => code.typeOf[g] === type && code.codeOf[g]) : undefined;
       const from = inClass(type, madeFrom(name)) ?? short;
@@ -350,16 +350,18 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   };
   // Build tools give dozens of unrelated functions of one class the same name. Those are told apart by what they take.
   const shared = new Map<number, Set<string>>();
+  /** The class a function is shown in: a companion's functions are the class's own. */
+  const shownIn = (f: number): number => { const t = code.typeOf[f]!; return isCompanion(code.types[t]!) ? typeHome(t) : t; };
   const functionKey = (f: number): string => {
     const [type, name] = [code.typeOf[f]!, code.name(f)];
     let twice = shared.get(type);
     if (!twice) { const all = new Map<string, Set<number>>(); for (const g of code.own(type)) all.set(code.name(g), (all.get(code.name(g)) ?? new Set()).add(code.protoOf[g]!)); shared.set(type, twice = new Set([...all].filter(([, protos]) => protos.size > 1).map(([n]) => n))); }
-    return `code:${dotted(code.types[type]!)}#${name}${twice.has(name) ? `(${code.takes(f).map((t) => t.split('.').pop()).join()})${code.gives(f).split('.').pop()}` : ''}${code.piece(f)}`;
+    return `code:${dotted(code.types[shownIn(f)]!)}#${name}${twice.has(name) ? `(${code.takes(f).map((t) => t.split('.').pop()).join()})${code.gives(f).split('.').pop()}` : ''}${code.piece(f)}`;
   };
   const functionIds = new Map<string, string>();
   const launcher = components.find((c) => c.launcher)?.className;
   const functionNode = (f: number): string => {
-    const type = code.typeOf[f]!;
+    const type = shownIn(f);
     const [owner, name] = [typeNode(type), code.name(f)];
     const key = functionKey(f);
     if (!functionIds.has(key)) {
@@ -449,7 +451,23 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     if (isName && !callsAny(at.fn, /^setComponent$/u) && !callsAny(at.fn, STARTS)) continue;
     const from = home(at.fn);
     if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue;
-    if (code.typeOf[from] === type) continue;
+    if (shownIn(from) === type) {
+      // `startActivity(SettingsActivity.newIntent(this))`: the class makes the Intent for itself, and whoever calls that opens it.
+      const seenHere = new Set([at.fn]);
+      let now = [at.fn];
+      for (let k = 0; k < 3 && now.length; k++) {
+        const next: number[] = [];
+        for (const made of now) for (const g of code.callersOf(made)) {
+          if (seenHere.has(g)) continue;
+          seenHere.add(g);
+          if (shownIn(home(g)) === type) { next.push(g); continue; }
+          if (!isShown(g) && !near.from(g).length && !start?.from(g).length) continue;
+          d.link(functionNode(home(g)), 'invokes', typeIds.get(type)!, 'The function asks the class for an Intent for itself.', { mechanism: code.name(made), ...lead(g) }, evidenceAt(code.placeOf(g, made)));
+        }
+        now = next;
+      }
+      continue;
+    }
     const how = [...new Set([...code.callsOf(at.fn)].map((call) => code.name(call >> 1)).filter((n) => STARTS.test(n)))];
     // Made for a notification, an alarm or a widget: it opens when somebody taps that, or when the time comes.
     const isForLater = how.length > 0 && how.every((n) => /^get[A-Z]/u.test(n));

@@ -18,13 +18,14 @@ export function peImage(pe: Pe): Image {
   }
   const names = new Map<number, string>();
   const starts = new Set<number>();
-  for (const e of pe.exports()) { const at = base + e.rva; if (!names.has(at)) names.set(at, e.name); starts.add(at); }
+  const offers = new Set<number>();
+  for (const e of pe.exports()) { const at = base + e.rva; if (pe.isLibrary) offers.add(at); if (!names.has(at)) names.set(at, e.name); starts.add(at); }
   try { for (const s of symbolsOf(pe)) { names.set(s.at, s.name); starts.add(s.at); } } catch { /* as far as it went */ }
   try { for (const at of guarded(pe)) starts.add(at); } catch { /* most programs have no such list */ }
   const pieces = cpu === 'x86' ? [] : piecesOf(pe, cpu);
   return {
-    format: 'pe', cpu, isLibrary: pe.isLibrary, areas, entry: pe.entry ? base + pe.entry : null, pieces, starts, names, slots, stubs: new Map(), borrowed,
-    isFixed: !pe.is64, about: pe.about(), ...(cpu === 'x86' ? { starts: new Set([...starts, ...pointed(pe)]) } : {}),
+    format: 'pe', cpu, isLibrary: pe.isLibrary, areas, entry: pe.entry ? base + pe.entry : null, pieces, starts, names, slots, stubs: new Map(), borrowed, offers,
+    isFixed: !pe.is64, ...(pe.lift ? { lift: pe.lift } : {}), about: pe.about(), ...(cpu === 'x86' ? { starts: new Set([...starts, ...pointed(pe)]) } : {}),
   };
 
   /** For each function that can fail or be interrupted, 64-bit Windows needs to know where it starts and ends. */
@@ -69,7 +70,7 @@ export function peImage(pe: Pe): Image {
     if (at === null) return;
     const length = v.getUint32(at, true);
     if (length < (pe.is64 ? 0x94 : 0x5c)) return;
-    const [table, count, flags] = pe.is64 ? [Number(v.getBigUint64(at + 0x80, true)), Number(v.getBigUint64(at + 0x88, true)), v.getUint32(at + 0x90, true)] : [v.getUint32(at + 0x50, true), v.getUint32(at + 0x54, true), v.getUint32(at + 0x58, true)];
+    const [table, count, flags] = pe.is64 ? [Number(v.getBigUint64(at + 0x80, true) - pe.lift), Number(v.getBigUint64(at + 0x88, true)), v.getUint32(at + 0x90, true)] : [v.getUint32(at + 0x50, true), v.getUint32(at + 0x54, true), v.getUint32(at + 0x58, true)];
     const list = table ? pe.at(table - base) : null;
     const step = 4 + (flags >>> 28);
     if (list !== null) for (let i = 0; i < Math.min(count, MOST.pieces) && list + i * step + 4 <= v.byteLength; i++) yield base + v.getUint32(list + i * step, true);
@@ -78,22 +79,40 @@ export function peImage(pe: Pe): Image {
   function pointed(pe: Pe): number[] {
     const d = pe.directories[5];
     const code = pe.sections.filter((s) => s.runs);
+    const inCode = (rva: number) => code.some((s) => rva >= s.rva && rva < s.rva + s.rawSize);
     const found: number[] = [];
     let at = d?.rva ? pe.at(d.rva) : null;
     if (at === null || !d) return found;
     const end = Math.min(at + d.size, v.byteLength);
-    while (at + 8 <= end && found.length < MOST.pieces) {
+    /** By where they are in memory, the addresses that data holds. */
+    const held = new Map<number, number>();
+    const tables: number[] = [];
+    while (at + 8 <= end && held.size < MOST.pieces) {
       const [page, size] = [v.getUint32(at, true), v.getUint32(at + 4, true)];
       if (size < 8) break;
-      // Places in the code itself are jump tables and texts as often as functions.
-      if (!code.some((s) => page >= s.rva && page < s.rva + s.size)) for (let i = at + 8; i + 2 <= Math.min(at + size, end); i += 2) {
+      const isCode = code.some((s) => page >= s.rva && page < s.rva + s.size);
+      for (let i = at + 8; i + 2 <= Math.min(at + size, end); i += 2) {
         const entry = v.getUint16(i, true);
-        const place = entry >> 12 === 3 ? pe.at(page + (entry & 0xfff)) : null;
+        const rva = page + (entry & 0xfff);
+        const place = entry >> 12 === 3 ? pe.at(rva) : null;
         const to = place === null || place + 4 > v.byteLength ? 0 : v.getUint32(place, true) - base;
-        if (to > 0 && code.some((s) => to >= s.rva && to < s.rva + s.rawSize)) found.push(base + to);
+        if (place === null || to <= 0) continue;
+        // `jmp [eax*4 + table]`: what's in that table are the cases of a `switch`, not functions.
+        if (isCode && place >= 3 && pe.bytes[place - 3] === 0xff && pe.bytes[place - 2] === 0x24 && (pe.bytes[place - 1]! & 0xc7) === 0x85) { tables.push(to); continue; }
+        if (!inCode(to)) continue;
+        if (!isCode) { held.set(rva, to); continue; }
+        // In the code itself, a place is part of a jump or a text as often as a function. One that's handed over is pushed
+        // or put somewhere, and a function starts after the end of another one.
+        const target = pe.at(to)!;
+        const before = pe.bytes[target - 1];
+        const isHanded = pe.bytes[place - 1] === 0x68 || (pe.bytes[place - 1]! & 0xf8) === 0xb8 || (pe.bytes[place - 4] === 0xc7 && pe.bytes[place - 3] === 0x44 && pe.bytes[place - 2] === 0x24) || (pe.bytes[place - 3] === 0xc7 && pe.bytes[place - 2] === 0x45) || (pe.bytes[place - 6] === 0xc7 && pe.bytes[place - 5] === 0x05) || (pe.bytes[place - 3] === 0xc7 && pe.bytes[place - 2] === 0x04 && pe.bytes[place - 1] === 0x24);
+        if (isHanded && (before === 0xcc || before === 0x90 || before === 0xc3 || (pe.bytes[target - 3] === 0xc2 && before === 0))) found.push(base + to);
       }
       at += size;
     }
+    const starts = new Set(tables);
+    for (const table of starts) for (let p = table; held.has(p) && (p === table || !starts.has(p)); p += 4) held.delete(p);
+    for (const to of held.values()) found.push(base + to);
     return found;
   }
 }

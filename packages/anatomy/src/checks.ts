@@ -89,7 +89,7 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
   if (kind === 'native') {
     const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
-    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'isn’t' : 'aren’t'} part of the system. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
+    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'doesn’t' : 'don’t'} come with ${{ pe: 'Windows', macho: 'macOS' }[ix.project.target.format as string] ?? 'every system'}. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
   }
   if (kind === 'dotnet') {
     const odd = nodesOf(ix, 'native-import').filter((i) => i.library && !isSystemLibrary(i.library));

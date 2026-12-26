@@ -41,8 +41,8 @@ describe('native programs', () => {
 
   it('says which libraries aren’t the system’s', async () => {
     const a = await app('native', [fn('main', true), imported('curl_easy_init', 'libcurl.dll'), imported('CreateFileW'), imported('SetProcessDpiAwareness', 'SHCORE.dll')], calls('main', 'libcurl.dll!curl_easy_init', 'KERNEL32.DLL!CreateFileW', 'SHCORE.dll!SetProcessDpiAwareness'));
-    assert.match(words(a), /^It borrows three functions, including .* One comes from files that aren’t part of the system: libcurl\.dll\.$/mu);
-    assert.match(checks(a), /^Part of it is in other files: It borrows functions from libcurl\.dll, which isn’t part of the system\. REA hasn’t read that file here\.$/mu);
+    assert.match(words(a), /^It borrows three functions, including .* One comes from files that don’t come with Windows: libcurl\.dll\.$/mu);
+    assert.match(checks(a), /^Part of it is in other files: It borrows functions from libcurl\.dll, which doesn’t come with Windows\. REA hasn’t read that file here\.$/mu);
   });
 });
 

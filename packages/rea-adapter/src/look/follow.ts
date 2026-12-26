@@ -264,7 +264,7 @@ export function follow(image: Image): Graph {
   function startsWell(a: Area, at: number): boolean {
     const p = at - a.from;
     const [x, y, z] = [a.bytes[p]!, a.bytes[p + 1]!, a.bytes[p + 2]!];
-    return (x === 0x55 && ((y === 0x8b && z === 0xec) || (y === 0x89 && z === 0xe5))) || (x === 0x8b && y === 0xff && z === 0x55) || ((x === 0x53 || x === 0x56 || x === 0x57 || x === 0x51) && at % 16 === 0) || (x === 0x83 && y === 0xec) || (x === 0x81 && y === 0xec) || (x === 0x6a && at % 16 === 0);
+    return (x === 0x55 && ((y === 0x8b && z === 0xec) || (y === 0x89 && z === 0xe5) || (at % 16 === 0 && (y === 0x53 || y === 0x56 || y === 0x57)))) || (x === 0x8b && y === 0xff && z === 0x55) || ((x === 0x53 || x === 0x56 || x === 0x57 || x === 0x51) && at % 16 === 0) || (x === 0x83 && y === 0xec) || (x === 0x81 && y === 0xec) || (x === 0x6a && at % 16 === 0);
   }
   /** Read to its end, it's all code, and it has an end. */
   function endsWell(a: Area, from: number, to: number): boolean {

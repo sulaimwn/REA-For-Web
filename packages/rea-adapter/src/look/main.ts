@@ -3,7 +3,7 @@
 import type { Graph } from './follow.js';
 import type { Image } from './image.js';
 
-const NAMED = /^_*(?:w?main|w?WinMain)$|^main\.main$/u;
+const NAMED = /^_*(?:w?main|w?WinMain)(?:@\d+)?$|^main\.main$/u;
 /** What the start-up code asks for right before it calls main, and what it does right after. */
 const BEFORE = /^(?:_get_(?:initial_)?(?:wide|narrow)_(?:environment|winmain_command_line)|__p___w?argv|__p___argc|__w?getmainargs)$/u;
 const AFTER = /^(?:exit|_cexit|_c_exit|_exit|_amsg_exit|ExitProcess)$/u;
@@ -15,7 +15,9 @@ export function findMain(image: Image, graph: Graph, entry: number, madeWith: st
   const deeds = (fn: number) => graph.inOrder(fn);
   if (image.format === 'elf') {
     // On Linux, main is handed to the C library, which calls it.
-    const handed = deeds(entry).filter((d) => d.does === 'hands').at(-1);
+    const hands = (fn: number) => deeds(fn).filter((d) => d.does === 'hands').at(-1);
+    // Android puts a function of its own in between.
+    const handed = hands(entry) ?? deeds(entry).flatMap((d) => (d.does === 'calls' ? hands(d.to) ?? [] : []))[0];
     return handed?.does === 'hands' ? { fn: handed.to, why: 'The start-up code hands it to the system’s C library as the program’s main function.' } : null;
   }
   // Cygwin's start-up code is in a library, which is handed main.
@@ -29,8 +31,14 @@ export function findMain(image: Image, graph: Graph, entry: number, madeWith: st
     const next: number[] = [];
     for (const fn of now) {
       const all = deeds(fn);
-      const main = calledAsMain(graph, all);
-      if (main !== null) return throughRust(graph, main, madeWith);
+      const picked = calledAsMain(graph, all);
+      if (picked !== null) {
+        // What's called there first may only be a helper that gets things ready. The program itself leads to far more.
+        const reach = (fn: number) => { const seen = new Set([fn]); for (const at of seen) { if (seen.size > 20_000) break; for (const to of graph.calls.get(at)?.keys() ?? []) seen.add(to); } return seen.size; };
+        const [first, ...others] = [picked, ...new Set(all.flatMap((d) => (d.does === 'calls' && d.to !== picked && d.to !== fn ? [d.to] : [])))].map((f) => ({ f, size: reach(f) }));
+        const biggest = others.sort((x, y) => y.size - x.size)[0];
+        return throughRust(graph, biggest && biggest.size >= 3 * first!.size && biggest.size >= 12 ? biggest.f : picked, madeWith);
+      }
       for (const d of all) if (d.does === 'calls' && !seen.has(d.to)) { seen.add(d.to); next.push(d.to); }
     }
     now = next.slice(0, 40);

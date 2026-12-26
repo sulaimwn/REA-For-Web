@@ -1,7 +1,7 @@
 // .NET programs, from REA's managed static analysis.
 import { MapBuilder } from './map.js';
 import { ownTypeName, type PartIndex } from './parts.js';
-import { certaintyOf, isUnlikelyEndpoint, memberName, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
+import { certaintyOf, isUnlikelyEndpoint, memberName, nodesOf, pushTo, shortType, shownAddress, typeLabels, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, memberPurpose, PURPOSES, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
@@ -24,6 +24,9 @@ const methodLabel = (m: Method) => {
 
 /** Where a call into native code stands among the purposes: after files, the network, the registry and other programs. */
 const MOST_TELLING = 5;
+const UI = PURPOSES.findIndex((x) => x.id === 'ui');
+/** So many of the other files it uses get a card of their own. */
+const OTHER_FILES = 6;
 
 export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const b = new MapBuilder();
@@ -38,6 +41,8 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const methods = nodesOf(ix, 'managed-method');
   const entry = methods.find((m) => m.entryPoint);
   const typeByName = new Map(nodesOf(ix, 'managed-type').map((t) => [t.fullName, t]));
+  const labels = typeLabels([...typeByName.keys()]);
+  const typeLabel = (fullName: string) => labels.get(fullName) ?? shortType(fullName);
   const roleOf = roles(typeByName);
   const ownerOf = (m: Method) => parts.partOf.get(m.id)!.owner;
   const generated = (m: Method) => ownerOf(m) === 'the compiler';
@@ -62,7 +67,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   }
   const shown = (id: string) => standsFor.get(id)?.id ?? id;
 
-  if (entry) b.card(start, { id: entry.id, title: `${shortType(entry.declaringType)}.${entry.name}`, note: assembly ? `in ${assembly.moduleName ?? assembly.name}` : null, ids: [entry.id], code: true, family: 'runtime' });
+  if (entry) b.card(start, { id: entry.id, title: `${typeLabel(entry.declaringType)}.${entry.name}`, note: assembly ? `in ${assembly.moduleName ?? assembly.name}` : null, ids: [entry.id], code: true, family: 'runtime' });
   else if (assembly) b.card(start, { id: assembly.id, title: assembly.name, note: 'a library: other programs call into it', ids: [assembly.id], code: true, family: 'runtime' });
 
   const byType = new Map<string, Method[]>();
@@ -78,14 +83,14 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   for (const [name, list] of ranked.slice(0, ranked.length > MAX_CARDS + 1 ? MAX_CARDS : ranked.length)) {
     const type = typeByName.get(name);
     const handsOver = list.every((m) => m.pinvoke);
-    const card = b.card(types, { id: type?.id ?? `type:${name}`, title: shortType(name), note: roleOf(name)?.is ?? (handsOver ? 'hands work to native code' : null), ids: type ? [type.id] : [], code: true, family: 'code' });
+    const card = b.card(types, { id: type?.id ?? `type:${name}`, title: typeLabel(name), note: roleOf(name)?.is ?? (handsOver ? 'hands work to native code' : null), ids: type ? [type.id] : [], code: true, family: 'code' });
     for (const m of [...list].sort((x, y) => callsOut(y.id) - callsOut(x.id))) b.row(card, { id: m.id, label: methodLabel(m), ids: bodies.get(m)! });
   }
   if (ranked.length > MAX_CARDS + 1) {
     const listed = (card: ReturnType<MapBuilder['card']>, found: typeof ranked) => {
       for (const [name, list] of found) {
         const type = typeByName.get(name);
-        const row = b.row(card, { id: type?.id ?? `type:${name}`, label: shortType(name), detail: count(list.length, 'method'), ids: type ? [type.id] : [] });
+        const row = b.row(card, { id: type?.id ?? `type:${name}`, label: typeLabel(name), detail: count(list.length, 'method'), ids: type ? [type.id] : [] });
         for (const m of list) if (!b.places.has(m.id)) b.places.set(m.id, row.id);
       }
     };
@@ -111,7 +116,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const empty = nodesOf(ix, 'managed-type').filter((t) => parts.partOf.get(t.id)!.owner === null && !byType.has(t.fullName) && t.fullName !== entry?.declaringType);
   if (empty.length) {
     const card = b.card(types, { id: 'data-types', title: `${count(empty.length, 'type')} without methods`, note: 'enums, interfaces and plain data', family: 'code', quiet: true });
-    for (const t of empty) b.row(card, { id: t.id, label: shortType(t.fullName), ids: [t.id] });
+    for (const t of empty) b.row(card, { id: t.id, label: typeLabel(t.fullName), ids: [t.id] });
   }
 
   const members = nodesOf(ix, 'external-member');
@@ -129,7 +134,24 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
     const card = b.card(library, { id: `purpose:${words.id}`, title: words.title, note: items.every((m) => purposes.get(m.id)!.sure) ? count(names.size, 'method') : 'judging by the method names', family: 'system' });
     for (const [label, ids] of names) b.row(card, { id: ids[0]!, label, ids });
   }
-  const everyday = groups.filter((g) => !g.telling);
+  // What it takes from files of its own, or of libraries nobody here knows, says more about it than lists and texts do.
+  const isElsewhere = (m: Borrowed) => m.library !== undefined && purposes.get(m.id)!.purpose === 'other';
+  const elsewhere = new Map<string, Borrowed[]>();
+  for (const m of members) if (isElsewhere(m)) pushTo(elsewhere, m.library!, m);
+  const files = [...elsewhere].sort((x, y) => y[1].length - x[1].length);
+  const cardOf = new Map<string, string>();
+  const shownFiles = files.length > OTHER_FILES + 1 ? files.slice(0, OTHER_FILES) : files;
+  for (const [file, found] of shownFiles) {
+    const names = namesOf(found);
+    const card = b.card(library, { id: `library:${file}`, title: `From ${file}.dll`, note: count(names.size, 'method'), family: 'system', code: true });
+    cardOf.set(file, card.id);
+    for (const [label, ids] of names) b.row(card, { id: ids[0]!, label, ids });
+  }
+  if (shownFiles.length < files.length) {
+    const card = b.card(library, { id: 'library:others', title: `From ${count(files.length - shownFiles.length, 'other file')}`, family: 'system', quiet: true });
+    for (const [file, found] of files.slice(shownFiles.length)) { cardOf.set(file, card.id); for (const [label, ids] of namesOf(found)) b.row(card, { id: ids[0]!, label, detail: file, ids }); }
+  }
+  const everyday = groups.filter((g) => !g.telling).map((g) => ({ ...g, items: g.items.filter((m) => !isElsewhere(m)) })).filter((g) => g.items.length);
   const support = members.filter((m) => purposes.get(m.id)!.runtime);
   if (everyday.length || support.length) {
     const card = b.card(library, { id: 'purpose:everyday', title: 'Everyday methods', note: everydayNote(groups), family: 'system', quiet: true });
@@ -154,17 +176,21 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const usesOf = (m: Method) => {
     const ids = bodies.get(m) ?? [m.id];
     const targets = ids.flatMap((id) => ix.outgoing.get(id) ?? []).map((e) => ({ e, n: ix.byId.get(e.target)! }));
-    const uses = byPurpose([...new Set(targets.map(({ n }) => n).filter((n): n is Borrowed => n.kind === 'external-member'))]).filter((g) => g.telling);
-    return { uses, natives: targets.filter((t): t is { e: typeof t.e; n: NodeOf<'native-import'> } => t.n.kind === 'native-import') };
+    const outside = [...new Set(targets.map(({ n }) => n).filter((n): n is Borrowed => n.kind === 'external-member'))];
+    const uses = byPurpose(outside).filter((g) => g.telling);
+    const others = new Map<string, Borrowed[]>();
+    for (const n of outside) if (isElsewhere(n)) pushTo(others, n.library!, n);
+    return { uses, others: [...others], natives: targets.filter((t): t is { e: typeof t.e; n: NodeOf<'native-import'> } => t.n.kind === 'native-import') };
   };
   const linksOf = (m: Method) => (bodies.get(m) ?? [m.id]).flatMap((id) => ix.outgoing.get(id) ?? []).filter((e) => e.relation === 'calls');
   const ownAt = (id: string): Method | null => { const n = ix.byId.get(shown(id)); return n?.kind === 'managed-method' && ownerOf(n) === null ? n : null; };
-  const label = (m: Method) => memberName(m.name, shortType(m.declaringType));
-  const doesSomething = (m: Method) => { const { uses, natives } = usesOf(m); return uses.length > 0 || natives.length > 0; };
+  const label = (m: Method) => memberName(m.name, typeLabel(m.declaringType));
+  const doesSomething = (m: Method) => { const { uses, natives, others } = usesOf(m); return uses.length > 0 || natives.length > 0 || others.length > 0; };
+  /** How much what a method does itself says, as a place in the list of purposes. Another file of the program comes right before what's drawn. */
+  const worth = (m: Method) => { const { uses, natives, others } = usesOf(m); return Math.min(natives.length ? MOST_TELLING : Infinity, others.length ? UI - 0.5 : Infinity, ...uses.map((u) => PURPOSES.indexOf(u.words))); };
   /** Of several ways, the one whose end says the most. The first of them when they're equal. */
   const telling = (ways: Method[][]): Method[] | undefined => {
-    const value = (m: Method) => { const { uses, natives } = usesOf(m); return Math.min(natives.length ? MOST_TELLING : Infinity, ...uses.map((u) => PURPOSES.indexOf(u.words))); };
-    return ways.map((way) => ({ way, value: value(way.at(-1)!) + (way.length - 1) / 10 })).sort((x, y) => x.value - y.value)[0]?.way;
+    return ways.map((way) => ({ way, value: worth(way.at(-1)!) + (way.length - 1) / 10 })).sort((x, y) => x.value - y.value)[0]?.way;
   };
   /** From a method through the program's own ones, to those that reach something outside: each with the shortest way there. */
   const waysFrom = (from: Method, depth: number, most: number): Method[][] => {
@@ -176,8 +202,8 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
       for (const way of now) {
         const at = way.at(-1)!;
         if (doesSomething(at)) found.push(way);
-        // Handing a method over isn't calling it.
-        for (const e of linksOf(at)) { const to = e.details.mechanism === 'ldftn' ? null : ownAt(e.target); if (to && !seen.has(to)) { seen.add(to); next.push([...way, to]); } }
+        // What's handed to an event waits for that, and has a path of its own.
+        for (const e of linksOf(at)) { const to = e.details.event ? null : ownAt(e.target); if (to && !seen.has(to)) { seen.add(to); next.push([...way, to]); } }
       }
       now = next;
     }
@@ -186,13 +212,21 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   /** A path: how it starts, the way through the program's own methods, and what the last of them does. */
   const pathOf = (id: Method, way: readonly Method[], first: PathStep[]): Path => {
     const m = way.at(-1)!;
-    const { uses, natives } = usesOf(m);
+    const { uses, natives, others } = usesOf(m);
     const steps: PathStep[] = [
       ...first,
-      ...way.slice(1).map((to, i): PathStep => ({ from: b.at(way[i]!.id), at: b.at(to.id), ids: [way[i]!.id, to.id], where: null, certainty: 'observed', text: say`${ref(label(way[i]!), [way[i]!.id])} ${to.name === '.ctor' ? 'creates' : 'calls'} ${ref(label(to), [to.id])}` })),
+      ...way.slice(1).map((to, i): PathStep => {
+        // `new Thread(Work)` and `Task.Run(Work)` don't call Work themselves.
+        const isLater = linksOf(way[i]!).filter((e) => ownAt(e.target) === to).every((e) => e.details.mechanism === 'ldftn');
+        return { from: b.at(way[i]!.id), at: b.at(to.id), ids: [way[i]!.id, to.id], where: null, certainty: 'observed', text: say`${ref(label(way[i]!), [way[i]!.id])} ${isLater ? 'hands over' : to.name === '.ctor' ? 'creates' : 'calls'} ${ref(label(to), [to.id])}${isLater ? ', for something to call later' : ''}` };
+      }),
       ...uses.map(({ words, items }): PathStep => ({
         from: b.at(m.id), at: `purpose:${words.id}`, ids: items.map((x) => x.id), where: null, certainty: items.every((x) => purposes.get(x.id)!.sure) ? 'observed' : 'heuristic',
         text: say`${words.title}: it calls ${list(items.map((x) => (x.name === '.ctor' && borrowedName(x) === 'constructors' ? ref('a constructor', [x.id], false) : ref(borrowedName(x), [x.id]))), 3)}`,
+      })),
+      ...others.map(([file, items]): PathStep => ({
+        from: b.at(m.id), at: cardOf.get(file) ?? null, ids: items.map((x) => x.id), where: null, certainty: 'observed',
+        text: say`From ${ref(`${file}.dll`, items.map((x) => x.id))}: it calls ${list(items.map((x) => ref(borrowedName(x), [x.id])), 3)}`,
       })),
       ...natives.map(({ n }): PathStep => ({ from: b.at(m.id), at: b.at(n.id), ids: [n.id], where: null, certainty: 'observed', text: say`It hands over to ${ref(n.entryPoint, [n.id])} in ${ref(n.library, [n.id])}` })),
     ];
@@ -203,14 +237,13 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const rank = new Map<string, number>();
   const add = (id: Method, way: readonly Method[] | undefined, first: PathStep[]) => {
     if (!way || paths.has(id.id)) return;
-    const { uses, natives } = usesOf(way.at(-1)!);
     paths.set(id.id, pathOf(id, way, first));
-    rank.set(id.id, Math.min(natives.length ? MOST_TELLING : Infinity, ...uses.map((u) => PURPOSES.indexOf(u.words))));
+    rank.set(id.id, worth(way.at(-1)!));
   };
   // What happens when someone clicks: the program's code hands a method to an event.
   for (const from of written) for (const e of ownerOf(from) === null ? linksOf(from) : []) {
     const to = e.details.event ? ownAt(e.target) : null;
-    if (to && ix.byId.get(e.target) === to) add(to, telling(waysFrom(to, 4, 12)), [{ from: b.at(from.id), at: b.at(to.id), ids: [from.id, to.id], where: null, certainty: certaintyOf(e), text: say`On the event ${ref(e.details.event!, [to.id])}, ${ref(shortType(from.declaringType), typeByName.has(from.declaringType) ? [typeByName.get(from.declaringType)!.id] : [from.id])} runs ${ref(to.declaringType === from.declaringType ? methodLabel(to) : label(to), [to.id])}` }]);
+    if (to && ix.byId.get(e.target) === to) add(to, telling(waysFrom(to, 4, 12)), [{ from: b.at(from.id), at: b.at(to.id), ids: [from.id, to.id], where: null, certainty: certaintyOf(e), text: say`On the event ${ref(e.details.event!, [to.id])}, ${ref(typeLabel(from.declaringType), typeByName.has(from.declaringType) ? [typeByName.get(from.declaringType)!.id] : [from.id])} runs ${ref(to.declaringType === from.declaringType ? methodLabel(to) : label(to), [to.id])}` }]);
   }
   // What answers a web request, or keeps running in the background.
   for (const m of written) {
@@ -218,15 +251,19 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
     const starts = role === 'answers web requests' || role === 'a web page' || role === 'keeps a live line to web pages' ? !/^(?:[gs]et_|\.c?ctor$|Dispose|BuildRenderTree$)/u.test(m.name) : role === 'runs in the background' && /^(?:ExecuteAsync|StartAsync|OnStart|OnStop)$/u.test(m.name);
     if (starts) add(m, telling(waysFrom(m, 4, 12)), [{ from: null, at: b.at(m.id), ids: [m.id], where: null, certainty: 'inferred', text: say`${ref(label(m), [m.id])} ${role === 'runs in the background' ? 'runs in the background' : 'answers when a page or another program asks'}` }]);
   }
+  // A library waits for other programs to call it.
+  const order = new Map(ranked.map(([name], i) => [name, i]));
+  const offered = written.filter((m) => m.exported && ownerOf(m) === null && !/^(?:\.c?ctor$|[gs]et_|add_|remove_|Dispose$|ToString$|Equals$|GetHashCode$|InitializeComponent$)/u.test(m.name)).sort((x, y) => (order.get(x.declaringType) ?? Infinity) - (order.get(y.declaringType) ?? Infinity));
+  for (const m of offered.slice(0, 1_500)) { if (paths.size >= 120) break; add(m, telling(waysFrom(m, 4, 12)), [{ from: null, at: b.at(m.id), ids: [m.id], where: null, certainty: 'observed', text: say`Another program calls ${ref(label(m), [m.id])}` }]); }
   const events = new Set(paths.values());
   for (const way of entry ? waysFrom(entry, 4, 40) : []) add(way.at(-1)!, way, way.length > 1 ? [] : [{ from: null, at: b.at(entry!.id), ids: [entry!.id], where: null, certainty: 'observed', text: say`The program starts in ${ref(label(entry!), [entry!.id])}` }]);
   // Clicks and requests first, then what the program does by itself. Ways that only draw something come last, and so do
   // methods that only prepare an object.
-  const onlyDraws = (p: Path) => rank.get(p.id)! >= PURPOSES.findIndex((x) => x.id === 'ui');
+  const onlyDraws = (p: Path) => rank.get(p.id)! >= UI;
   const place = (p: Path) => (p.title.startsWith('new ') ? 4 : 0) + (onlyDraws(p) ? 2 : 0) + (events.has(p) ? 0 : 1);
   const told = [...paths.values()].sort((x, y) => place(x) - place(y) || (events.has(x) ? rank.get(x.id)! - rank.get(y.id)! : 0));
   const borrowing = written.filter((m) => ownerOf(m) === null).flatMap((m) => borrowingOf(m.id, linksOf(m).map((e) => e.target), (id) => purposes.get(id)));
-  return { b, paths: told.slice(0, 120), borrowing, summary: dotnetSummary(ix, parts, ranked.map(([name]) => name), [...packed].sort((x, y) => y[1].length - x[1].length), entry, byType, usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime)) };
+  return { b, paths: told.slice(0, 120), borrowing, summary: dotnetSummary(ix, parts, ranked.map(([name]) => name), [...packed].sort((x, y) => y[1].length - x[1].length), entry, byType, usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime), typeLabel) };
 }
 
 /** Addresses, files and registry keys written in the program. Being named doesn't show they're used. */
@@ -260,7 +297,7 @@ function roles(typeByName: ReadonlyMap<string, NodeOf<'managed-type'>>): (name: 
 
 function dotnetSummary(
   ix: ProjectIndex, parts: PartIndex, ranked: readonly string[], packed: readonly [string, Method[]][], entry: Method | undefined, methodsOf: Map<string, Method[]>,
-  usesOf: (m: Method) => { uses: PurposeGroup<Borrowed>[]; natives: { n: NodeOf<'native-import'> }[] }, groups: PurposeGroup<Borrowed>[], sure: boolean,
+  usesOf: (m: Method) => { uses: PurposeGroup<Borrowed>[]; natives: { n: NodeOf<'native-import'> }[] }, groups: PurposeGroup<Borrowed>[], sure: boolean, typeLabel: (fullName: string) => string,
 ): Sentence[] {
   const out: Sentence[] = [];
   const place = new Map(ranked.map((name, i) => [name, i]));
@@ -269,10 +306,11 @@ function dotnetSummary(
   const assembly = nodesOf(ix, 'assembly')[0];
   const { description } = ix.project.target.about ?? {};
   if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
-  const kit = table('dotnet').DOTNET_KITS.find((k) => assembly?.references.some((r) => k.test.test(r.name)));
+  const isUsed = (uses: RegExp) => nodesOf(ix, 'external-member').some((m) => !m.declaringType || uses.test(m.declaringType)) || nodesOf(ix, 'managed-type').some((t) => t.extends && uses.test(t.extends));
+  const kit = table('dotnet').DOTNET_KITS.find((k) => assembly?.references.some((r) => k.test.test(r.name)) && (!k.uses || isUsed(k.uses)));
   if (kit || assembly?.framework) out.push(say`It’s made ${assembly?.framework ? `for ${assembly.framework}` : ''}${kit && assembly?.framework ? ', ' : ''}${kit ? `with ${kit.name}, ${kit.what}` : ''}.`);
-  if (entry) out.push(say`It starts in ${ref(`${shortType(entry.declaringType)}.${entry.name}()`, [entry.id])}${own.length ? say` and has ${count(own.length, 'other class', 'other classes')} of its own: ${list(own.map((t) => ref(shortType(t.fullName), [t.id])), 4)}` : ''}.`);
-  else if (types.length) out.push(say`It has no starting method, so it’s probably a library. It defines ${count(types.length, 'class', 'classes')}, including ${list(types.map((t) => ref(shortType(t.fullName), [t.id])), 4)}.`);
+  if (entry) out.push(say`It starts in ${ref(`${typeLabel(entry.declaringType)}.${entry.name}()`, [entry.id])}${own.length ? say` and has ${count(own.length, 'other class', 'other classes')} of its own: ${list(own.map((t) => ref(typeLabel(t.fullName), [t.id])), 4)}` : ''}.`);
+  else if (types.length) out.push(say`It has no starting method, so it’s probably a library. It defines ${count(types.length, 'class', 'classes')}, including ${list(types.map((t) => ref(typeLabel(t.fullName), [t.id])), 4)}.`);
   // One sentence per class that reaches outside, naming the methods that do it.
   let told = 0;
   for (const t of own) {
@@ -283,10 +321,13 @@ function dotnetSummary(
     const does = [...new Set(doing.flatMap((x) => x.purposes))].map((p) => p.does);
     const named = doing.filter((x) => x.m.name !== '.ctor');
     const who = (named.length ? named : doing).map(({ m }) => ref(m.name === '.ctor' ? 'when it’s created' : memberName(m.name), [m.id], m.name !== '.ctor'));
-    out.push(say`${ref(shortType(t.fullName), [t.id])} ${list(does, 2)} (${list(who, 3)}).`);
+    out.push(say`${ref(typeLabel(t.fullName), [t.id])} ${list(does, 2)} (${list(who, 3)}).`);
   }
   if (told && !sure) out.push(['That’s judging by the names of the library methods they call.']);
   if (packed.length) out.push(say`${packed.length === 1 ? 'A library is' : `${capital(count(packed.length, 'library', 'libraries'))} are`} packed into the same file: ${list(packed.map(([name, found]) => ref(name, found.slice(0, 200).map((m) => m.id))), 5)}.`);
+  const files = new Map<string, string[]>();
+  for (const m of nodesOf(ix, 'external-member')) if (m.library) pushTo(files, m.library, m.id);
+  if (files.size) out.push(say`It also uses ${count(files.size, 'file')} that ${files.size === 1 ? 'isn’t' : 'aren’t'} part of .NET: ${list([...files].sort((x, y) => y[1].length - x[1].length).map(([name, ids]) => ref(`${name}.dll`, ids.slice(0, 200))), 4)}.`);
   const imports = nodesOf(ix, 'native-import');
   if (imports.length) out.push(say`It calls ${count(imports.length, 'native function')} outside .NET: ${list(imports.map((i) => ref(`${i.entryPoint} (${i.library})`, [i.id])), 3)}.`);
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));

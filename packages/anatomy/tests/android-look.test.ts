@@ -30,7 +30,7 @@ describe('an Android app read by this site', () => {
     assert.deepEqual(rows(anatomy, 'Your data and sensors'), ['Camera', 'Location', 'Clipboard']);
     assert.deepEqual(rows(anatomy, 'Ads and tracking'), ['Adjust: measures how the app is used']);
     assert.ok(rows(anatomy, 'Stored data')!.includes('field-notes.db: database with two tables'));
-    assert.equal(cards(anatomy).get('FieldNotes')!.note, 'runs first, before any part of the app does');
+    assert.equal(cards(anatomy).get('FieldNotes')!.note, 'runs before any screen, service or receiver');
     const lines = wires(anatomy);
     for (const [line, sure] of [['MainActivity → Camera', 'observed'], ['Camera → camera', 'inferred'], ['SettingsActivity → LookFragment', 'inferred'], ['MainActivity → NotesStore', 'observed'], ['FieldNotes → Adjust', 'observed'], ['SyncService → sync.example.com/v1/', 'observed']] as const) assert.equal(lines.get(line), sure, line);
     // The helper classes are in the path. On the map, a line leads straight from the screen.

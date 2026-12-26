@@ -14,13 +14,22 @@ export interface TypeRule { purpose: Purpose; test: RegExp; member?: RegExp; wea
 /** Tried in order against the owning type's full name, e.g. `System.IO.File`. */
 export const DOTNET_TYPE_RULES: readonly TypeRule[] = [
   { purpose: 'basics', runtime: true, test: /^System\.Runtime\.CompilerServices\./u }, // await and compiler plumbing
-  { purpose: 'errors', test: /(?:Exception|ExceptionDispatchInfo|ExceptionFilter)$/u },
+  { purpose: 'errors', test: /(?:Exception|ExceptionDispatchInfo|ExceptionFilter)$|^System\.IO\.ErrorEvent\w*$/u },
+  // Every class that tidies up after itself tells the runtime so, and the compiler asks for the thread in each `yield`.
+  { purpose: 'memory', runtime: true, test: /^System\.GC$/u },
+  { purpose: 'threads', runtime: true, test: /^System\.Environment$/u, member: /^get_CurrentManagedThreadId$/u },
+  { purpose: 'time', test: /^System\.Environment$/u, member: /^get_TickCount(?:64)?$/u },
+  { purpose: 'errors', test: /^System\.Environment$/u, member: /^get_StackTrace$/u },
+  { purpose: 'startup', test: /^System\.Environment$/u, member: /^get_HasShutdownStarted$/u },
+  // Holds a password in memory, or a piece of a settings file. Neither checks anything.
+  { purpose: 'text', test: /^System\.Security\.(?:SecureString|SecurityElement)$/u },
+  { purpose: 'basics', runtime: true, test: /^System\.Security\.(?:\w+Attribute|SecurityRuleSet|SecurityCriticalScope)$/u },
   // Says where a folder is. Nothing is read or written yet.
   { purpose: 'files', weak: true, test: /^System\.Environment$/u, member: /^(?:GetFolderPath|(?:get|set)_CurrentDirectory|get_SystemDirectory|GetLogicalDrives)$/u },
   { purpose: 'files', weak: true, test: /^System\.IO\.Path$/u },
   { purpose: 'startup', test: /^System\.Environment$/u, member: /^(?:Exit|FailFast|GetCommandLineArgs|get_CommandLine|(?:get|set)_ExitCode)$/u },
   { purpose: 'text', runtime: true, test: /^System\.Environment$/u, member: /^(?:get_NewLine|GetResourceString)$/u },
-  { purpose: 'system', test: /^System\.(?:Environment|OperatingSystem|AppContext|GC)$/u },
+  { purpose: 'system', test: /^System\.(?:Environment|OperatingSystem|AppContext)$/u },
   { purpose: 'console', test: /^(?:System\.Console\w*|Spectre\.Console\b.*|Terminal\.Gui\b.*|ConsoleTables\b.*)$/u },
   { purpose: 'time', test: /^(?:System\.(?:DateTime\w*|DateOnly|TimeOnly|TimeSpan|TimeZone\w*|TimeProvider|Timers\..*|Diagnostics\.Stopwatch|Threading\.(?:Timer\w*|PeriodicTimer))|NodaTime\b.*|Quartz\b.*|Cronos\b.*|NCrontab\b.*)$/u },
   { purpose: 'math', test: /^System\.(?:Math|MathF|Random|Decimal|Double|Single|Half|Numerics\..*|BitOperations)$/u },
@@ -28,11 +37,11 @@ export const DOTNET_TYPE_RULES: readonly TypeRule[] = [
   { purpose: 'ui', test: /^Microsoft\.Win32\.\w*Dialog$/u },
   { purpose: 'devices', test: /^(?:System\.(?:IO\.Ports|Drawing\.Printing|Printing|Media)\b.*|NAudio\b.*|CSCore\b.*|HidLibrary\b.*|LibUsbDotNet\b.*|InTheHand\b.*|Windows\.(?:Devices|Media)\b.*|AForge\b.*|OpenCvSharp\b.*)$/u },
   // Mostly asked about the program itself: how much memory it uses, where its own file is.
-  { purpose: 'system', test: /^System\.Diagnostics\.Process$/u, member: /^(?:GetCurrentProcess|Dispose|Refresh|get_(?:Id|SessionId|MachineName|ProcessName|MainModule|Modules|StartTime|Threads|Handle|HandleCount|SafeHandle|BasePriority|PriorityClass|Responding|\w+MemorySize64|\w*WorkingSet64|\w+ProcessorTime))$/u },
+  { purpose: 'system', test: /^System\.Diagnostics\.Process$/u, member: /^(?:GetCurrentProcess|GetProcess(?:es(?:ByName)?|ById)|Dispose|Refresh|get_(?:Id|SessionId|MachineName|ProcessName|MainModule|Modules|StartTime|Threads|Handle|HandleCount|SafeHandle|BasePriority|PriorityClass|Responding|\w+MemorySize64|\w*WorkingSet64|\w+ProcessorTime))$/u },
   { purpose: 'system', test: /^System\.Diagnostics\.ProcessModule\w*$/u },
   { purpose: 'processes', test: /^System\.(?:Diagnostics\.(?:Process(?:StartInfo|Thread\w*)?|DataReceivedEvent\w*)|ServiceProcess\b.*)$/u },
   { purpose: 'sharing', test: /^System\.IO\.(?:Pipes|MemoryMappedFiles)\b.*$/u },
-  { purpose: 'files', test: /^(?:System\.IO\.(?:File\w*|Directory\w*|Drive\w*|RandomAccess|IsolatedStorage\b.*|Compression\b.*|Packaging\b.*|Enumeration\b.*|IODescriptionAttribute|WaitForChangedResult|RenamedEvent\w*|ErrorEvent\w*|NotifyFilters)|System\.Diagnostics\.FileVersionInfo|Microsoft\.VisualBasic\.FileIO\b.*|Windows\.Storage\b.*|ICSharpCode\.SharpZipLib\b.*|SharpCompress\b.*|Ionic\.Zip\b.*|SevenZip\b.*)$/u },
+  { purpose: 'files', test: /^(?:System\.IO\.(?:File\w*|Directory\w*|Drive\w*|RandomAccess|IsolatedStorage\b.*|Compression\b.*|Packaging\b.*|Enumeration\b.*|IODescriptionAttribute|WaitForChangedResult|RenamedEvent\w*|NotifyFilters)|System\.Diagnostics\.FileVersionInfo|Microsoft\.VisualBasic\.FileIO\b.*|Windows\.Storage\b.*|ICSharpCode\.SharpZipLib\b.*|SharpCompress\b.*|Ionic\.Zip\b.*|SevenZip\b.*)$/u },
   { purpose: 'files', weak: true, test: /^System\.IO\.(?:Stream|StreamReader|StreamWriter|TextReader|TextWriter|BinaryReader|BinaryWriter|BufferedStream|SeekOrigin)$/u },
   { purpose: 'text', test: /^System\.IO\.(?:StringReader|StringWriter|MemoryStream|UnmanagedMemory\w*)$/u },
   { purpose: 'crypto', test: /^(?:System\.Security\.Cryptography\b.*|Org\.BouncyCastle\b.*|BCrypt\b.*|NSec\b.*|Sodium\b.*)$/u },
@@ -68,7 +77,7 @@ export const DOTNET_MEMBER_RULES: readonly MemberRule[] = [
   { purpose: 'registry', names: w('OpenSubKey CreateSubKey DeleteSubKey DeleteSubKeyTree GetSubKeyNames GetValueNames OpenBaseKey OpenRemoteBaseKey DeleteValue GetValueKind') },
   { purpose: 'network', names: w(`PostAsync PutAsync PatchAsync GetStringAsync GetByteArrayAsync GetStreamAsync PostAsJsonAsync PutAsJsonAsync GetFromJsonAsync ReadFromJsonAsync ReadAsStringAsync ReadAsByteArrayAsync ReadAsStreamAsync EnsureSuccessStatusCode get_IsSuccessStatusCode get_StatusCode get_ReasonPhrase get_DefaultRequestHeaders set_BaseAddress DownloadString DownloadStringAsync DownloadStringTaskAsync DownloadFile DownloadFileAsync DownloadFileTaskAsync DownloadData DownloadDataAsync DownloadDataTaskAsync UploadString UploadFile UploadData UploadValues UploadStringTaskAsync
     GetRequestStream GetResponse GetResponseStream GetResponseAsync GetRequestStreamAsync set_UserAgent set_ServerCertificateCustomValidationCallback set_ServerCertificateValidationCallback set_SecurityProtocol GetHostEntry GetHostAddresses GetHostAddressesAsync GetHostEntryAsync GetHostName AcceptTcpClient AcceptTcpClientAsync AcceptSocket AcceptSocketAsync GetContext GetContextAsync SendMailAsync SendPingAsync GetAllNetworkInterfaces GetIsNetworkAvailable GetActiveTcpConnections GetIPProperties ReceiveAsync ReceiveFrom SendTo ConnectAsync get_RemoteEndPoint get_LocalEndPoint JoinMulticastGroup UseUrls MapGet MapPost MapControllers`) },
-  { purpose: 'processes', names: w('WaitForExit WaitForExitAsync get_ExitCode get_HasExited GetProcessesByName GetProcessById GetProcesses set_UseShellExecute set_RedirectStandardOutput set_RedirectStandardError set_RedirectStandardInput set_CreateNoWindow set_WindowStyle set_Verb BeginOutputReadLine BeginErrorReadLine get_StandardOutput get_StandardError get_StandardInput get_MainModule CloseMainWindow add_OutputDataReceived add_ErrorDataReceived get_ProcessName get_MainWindowHandle ExecuteCommand WaitForConnection WaitForConnectionAsync') },
+  { purpose: 'processes', names: w('WaitForExit WaitForExitAsync get_ExitCode get_HasExited set_UseShellExecute set_RedirectStandardOutput set_RedirectStandardError set_RedirectStandardInput set_CreateNoWindow set_WindowStyle set_Verb BeginOutputReadLine BeginErrorReadLine get_StandardOutput get_StandardError get_StandardInput get_MainModule CloseMainWindow add_OutputDataReceived add_ErrorDataReceived get_ProcessName get_MainWindowHandle ExecuteCommand WaitForConnection WaitForConnectionAsync') },
   { purpose: 'processes', names: ['Kill'] },
   { purpose: 'crypto', names: w('ComputeHash ComputeHashAsync HashData CreateEncryptor CreateDecryptor TransformBlock TransformFinalBlock SignData SignHash VerifyData VerifyHash ImportParameters ExportParameters ImportFromPem ImportRSAPublicKey GenerateKey GenerateIV set_IV FlushFinalBlock Unprotect GetCertHashString get_Thumbprint FixedTimeEquals DeriveKeyFromHash') },
   { purpose: 'security', names: w('get_User IsInRole WindowsIdentity Impersonate SetAccessControl GetAccessControl AddAccessRule SetAccessRule AcquireTokenInteractive AcquireTokenSilent') },
@@ -78,7 +87,8 @@ export const DOTNET_MEMBER_RULES: readonly MemberRule[] = [
   { purpose: 'ui', names: w('ShowDialog InitializeComponent SuspendLayout ResumeLayout PerformLayout set_ClientSize set_AutoSize EnableVisualStyles SetCompatibleTextRenderingDefault DrawImage DrawString FillRectangle add_Click set_TabIndex set_DialogResult get_DialogResult set_AutoScaleMode set_AutoScaleDimensions DragMove SetTextColor LoadComponent get_Dispatcher BeginInvokeOnMainThread') },
   { purpose: 'loading', names: w('LoadFrom LoadFile LoadWithPartialName UnsafeLoadFrom LoadFromAssemblyPath GetExecutingAssembly GetEntryAssembly GetCallingAssembly GetManifestResourceStream GetManifestResourceNames GetReferencedAssemblies GetExportedTypes GetCustomAttributes GetCustomAttribute GetMethod GetMethods GetField GetFields GetProperty GetProperties GetConstructor GetConstructors get_DeclaringType MakeGenericType MakeGenericMethod DefineDynamicAssembly CompileAssemblyFromSource GetDelegateForFunctionPointer get_Location get_CodeBase GetTypeInfo') },
   { purpose: 'time', names: w('get_Now get_UtcNow get_Today get_ElapsedMilliseconds get_Elapsed StartNew FromSeconds FromMilliseconds FromMinutes FromHours FromDays get_TotalSeconds get_TotalMilliseconds get_TotalMinutes AddDays AddHours AddMinutes AddSeconds AddMonths AddYears ToUniversalTime ToLocalTime get_TickCount64 get_TickCount ToShortDateString ToUnixTimeSeconds ToUnixTimeMilliseconds FromUnixTimeSeconds set_Interval') },
-  { purpose: 'system', names: w('GetEnvironmentVariable GetEnvironmentVariables SetEnvironmentVariable ExpandEnvironmentVariables get_OSVersion get_MachineName get_UserName get_UserDomainName get_ProcessorCount get_Is64BitOperatingSystem get_Is64BitProcess IsOSPlatform get_OSDescription get_FrameworkDescription get_AppSettings get_ConnectionStrings GetSection GetConnectionString Collect SuppressFinalize') },
+  { purpose: 'system', names: w('GetEnvironmentVariable GetEnvironmentVariables SetEnvironmentVariable ExpandEnvironmentVariables get_OSVersion get_MachineName get_UserName get_UserDomainName get_ProcessorCount get_Is64BitOperatingSystem get_Is64BitProcess IsOSPlatform get_OSDescription get_FrameworkDescription get_AppSettings get_ConnectionStrings GetSection GetConnectionString GetProcessesByName GetProcessById GetProcesses') },
+  { purpose: 'memory', runtime: true, names: w('Collect SuppressFinalize ReRegisterForFinalize WaitForPendingFinalizers KeepAlive') },
   { purpose: 'data', names: w('ExecuteReader ExecuteReaderAsync ExecuteNonQuery ExecuteNonQueryAsync ExecuteScalar ExecuteScalarAsync CreateCommand set_CommandText set_CommandType AddWithValue BeginTransaction BeginTransactionAsync SaveChanges SaveChangesAsync UseSqlite UseSqlServer GetOrdinal set_ConnectionString') },
   { purpose: 'threads', names: w('QueueUserWorkItem SetApartmentState set_IsBackground CompareExchange Increment Decrement TryEnter Enter get_CurrentThread get_ManagedThreadId get_IsCancellationRequested ThrowIfCancellationRequested WaitAll WhenAll WhenAny WaitAny ConfigureAwait ContinueWith get_CompletedTask FromResult Yield EnterReadLock EnterWriteLock ExitReadLock ExitWriteLock') },
   { purpose: 'components', names: w('AllocHGlobal FreeHGlobal PtrToStructure StructureToPtr PtrToStringUni PtrToStringAnsi PtrToStringAuto PtrToStringBSTR StringToHGlobalUni StringToHGlobalAnsi StringToCoTaskMemUni FreeCoTaskMem AllocCoTaskMem ReleaseComObject FinalReleaseComObject GetTypeFromProgID GetTypeFromCLSID GetActiveObject GetLastWin32Error ReadIntPtr WriteIntPtr GetIUnknownForObject QueryInterface ThrowExceptionForHR GetHRForLastWin32Error AddrOfPinnedObject') },
@@ -167,7 +177,7 @@ export const DOTNET_ROLES: readonly { is: string; many: string; test: RegExp }[]
 ];
 
 /** What a program is built with, by the libraries it refers to. The first that fits says it. */
-export const DOTNET_KITS: readonly { name: string; what: string; test: RegExp }[] = [
+export const DOTNET_KITS: readonly { name: string; what: string; test: RegExp; /** Referring to it isn't enough: a class like this has to be used or built on. */ uses?: RegExp }[] = [
   { name: 'Unity', what: 'a game engine', test: /^UnityEngine(?:\.|$)/u },
   { name: 'MonoGame', what: 'a toolkit for games', test: /^(?:MonoGame\.Framework|Microsoft\.Xna\.Framework)/u },
   { name: 'MAUI', what: 'Microsoft’s toolkit for apps on phones and computers', test: /^Microsoft\.Maui(?:\.|$)/u },
@@ -175,14 +185,14 @@ export const DOTNET_KITS: readonly { name: string; what: string; test: RegExp }[
   { name: 'WinUI', what: 'Windows’ newest toolkit for windows and buttons', test: /^(?:Microsoft\.WinUI|Microsoft\.WindowsAppSDK)/u },
   { name: 'WPF', what: 'a Windows toolkit for windows and buttons', test: /^PresentationFramework$/u },
   { name: 'Windows Forms', what: 'a Windows toolkit for windows and buttons', test: /^System\.Windows\.Forms$/u },
-  { name: 'ASP.NET', what: 'Microsoft’s toolkit for websites and web services', test: /^(?:Microsoft\.AspNetCore|System\.Web(?:\.Mvc|\.Http)?$)/u },
+  { name: 'ASP.NET', what: 'Microsoft’s toolkit for websites and web services', test: /^(?:Microsoft\.AspNetCore|System\.Web(?:\.Mvc|\.Http)?$)/u, uses: /^(?:Microsoft\.AspNetCore\.|System\.Web\.(?!HttpUtility$|Script\.Serialization\.))/u },
   { name: 'Xamarin', what: 'a toolkit for phone apps', test: /^(?:Xamarin\.|Mono\.Android$)/u },
 ];
 
 /** Code that build tools add to a program: bindings to Windows, notes for the compiler, unpackers. By the start of a class's full name. */
 const ADDED = /^(?:ABI\.|WinRT\.|Windows\.Win32\.|FxResources\.|XamlGeneratedNamespace\.|CompiledAvaloniaXaml|Costura\.|JetBrains\.Annotations\.|(?:std|ATL|msclr|vc\.cppcli)\.|System\.Runtime\.CompilerServices\.|System\.Diagnostics\.CodeAnalysis\.|Microsoft\.CodeAnalysis\.\w+Attribute$|ProcessedByFody$)/u;
 /** Libraries that are often packed into a program's own file, by the start of their class names. */
-const PACKED = /^(Newtonsoft\.Json|Mono\.(?:Cecil|Options|Posix)|NDesk\.Options|NuGet|MarkdownSharp|SharpCompress|ICSharpCode\.(?:SharpZipLib|AvalonEdit)|DeltaCompressionDotNet|log4net|NLog|Serilog|RestSharp|Dapper|AutoMapper|Polly|CommandLine|Ionic|ProtoBuf|Google\.(?:Protobuf|Apis)|Splat|Octokit|LibGit2Sharp|Microsoft\.(?:Win32\.TaskScheduler|WindowsAPICodePack|Owin|Practices|Expression|Xaml\.Behaviors)|Hardcodet|MahApps|MaterialDesignThemes|GalaSoft|CommunityToolkit|Autofac|Ninject|SimpleInjector|Castle|FluentValidation|MediatR|Humanizer|YamlDotNet|CsvHelper|HtmlAgilityPack|AngleSharp|NAudio|SharpDX|OpenTK|Sentry|Owin|SQLite|System\.Data\.SQLite|LiteDB|MessagePack|(?:Org\.)?BouncyCastle|JWT|Vestris|WixToolset|Caliburn|ReactiveUI|SkiaSharp|Avalonia|SevenZip|Hangfire|MimeKit|MailKit|Renci\.SshNet|DiffPlex|Jint|IronPython|Lucene\.Net|EPPlus|OfficeOpenXml|ClosedXML|PdfSharp|iTextSharp|QRCoder|ZXing)(?=\.)/u;
+const PACKED = /^(Newtonsoft\.Json|Mono\.(?:Cecil|Collections|Security|Options|Posix)|Microsoft\.Web\.XmlTransform|WpfAnimatedGif|NDesk\.Options|NuGet|MarkdownSharp|SharpCompress|ICSharpCode\.(?:SharpZipLib|AvalonEdit)|DeltaCompressionDotNet|log4net|NLog|Serilog|RestSharp|Dapper|AutoMapper|Polly|CommandLine|Ionic|ProtoBuf|Google\.(?:Protobuf|Apis)|Splat|Octokit|LibGit2Sharp|Microsoft\.(?:Win32\.TaskScheduler|WindowsAPICodePack|Owin|Practices|Expression|Xaml\.Behaviors)|Hardcodet|MahApps|MaterialDesignThemes|GalaSoft|CommunityToolkit|Autofac|Ninject|SimpleInjector|Castle|FluentValidation|MediatR|Humanizer|YamlDotNet|CsvHelper|HtmlAgilityPack|AngleSharp|NAudio|SharpDX|OpenTK|Sentry|Owin|SQLite|System\.Data\.SQLite|LiteDB|MessagePack|(?:Org\.)?BouncyCastle|JWT|Vestris|WixToolset|Caliburn|ReactiveUI|SkiaSharp|Avalonia|SevenZip|Hangfire|MimeKit|MailKit|Renci\.SshNet|DiffPlex|Jint|IronPython|Lucene\.Net|EPPlus|OfficeOpenXml|ClosedXML|PdfSharp|iTextSharp|QRCoder|ZXing)(?=\.)/u;
 
 /**
  * Whose code a class is when it isn't the program's own: a library's, by name, or `the compiler` for what tools add.

@@ -11,6 +11,10 @@ export const ENDPOINT_SHAPE = 'endpoint-shape';
 const URL_SCHEME = /^(https?|wss?):\/\/[^\s/]+/iu;
 /** Names for kinds of XML document. They look like addresses, but nothing is fetched from them. */
 const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|schemas\.[\w.-]+(?:[/#]|$)|(?:www\.)?tempuri\.org(?:\/|$)|purl\.(?:oclc\.)?org\/|ns\.[\w-]+\.com\/|xml\.(?:org|apache\.org)\/|xmlns\.|docs\.oasis-open\.org\/|relaxng\.org\/|(?:www\.)?topografix\.com\/GPX\/|xmlpull\.org\/|schema\.org(?:\/|$)|javax\.xml\.|iptc\.org\/std\/|dashif\.org\/|(?:www\.)?(?:aiim|npes)\.org\/|[^/?#]+\/(?:[^?#]*\/)?(?:ns|xmlns)(?:[/#]|$))/iu;
+/** `http://winscp.net/schema/session/1.0`. The same with https is as likely an address of an API. */
+const SCHEMA = /^http:\/\/[^/?#]+\/(?:[^?#]*\/)?schemas?\/[^?]+$/iu;
+/** Something to go to: `example.com`, `localhost`, `127.0.0.1`, `[::1]`. `http://%s` is a pattern, and `https://images` the start of an address. */
+const HOST = /^\w+:\/\/(?:[^\s/@?#]*@)?(?:(?:(?:[\w-]+\.)+[\w-]*[a-z0-9]|localhost|\[[\da-f:.]+\])(?::\d+)?|[\w-]+:\d+)(?=[/?#]|$)/iu;
 /** Google names what an app may do with an account like this. Nobody fetches it. */
 const GOOGLE_SCOPE = /^https:\/\/www\.googleapis\.com\/auth\/[\w.]+$/u;
 const METHOD_AND_PATH = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S*$/u;
@@ -37,7 +41,8 @@ export function assessEndpoint(n: Pick<EndpointNode, 'value' | 'mechanism'>): En
   const fn = REQUEST_CALL.exec(n.mechanism)?.[1];
   const verdict = (v: EndpointAssessment['verdict'], basis: string): EndpointAssessment => ({ verdict: v, heuristic: ENDPOINT_SHAPE, basis });
   const scheme = URL_SCHEME.exec(value)?.[1];
-  if (scheme && !fn && XML_NAMESPACE.test(value)) return verdict('unlikely', 'The name of a kind of XML document, written like an address.');
+  if (scheme && !fn && (XML_NAMESPACE.test(value) || SCHEMA.test(value))) return verdict('unlikely', 'The name of a kind of XML document, written like an address.');
+  if (scheme && !fn && /^(?:string-literal|string-resource|string reference)$/u.test(n.mechanism) && !HOST.test(value)) return verdict('unlikely', 'It starts like an address, but names no server.');
   if (GOOGLE_SCOPE.test(value)) return verdict('unlikely', 'Google’s name for a kind of access to an account, written like an address.');
   if (scheme) return verdict('plausible', `A ${scheme.toLowerCase()}:// URL${fn ? ` passed to ${fn}` : ''}.`);
   if (METHOD_AND_PATH.test(value)) return verdict('plausible', `An HTTP method and path${fn ? ` passed to ${fn}` : ''}.`);

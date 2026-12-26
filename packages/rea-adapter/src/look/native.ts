@@ -55,15 +55,17 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
     const text = textOf(at);
     if (text && isTelling(text)) { const all = users.get(text); if (all) all.add(fn); else users.set(text, new Set([fn])); }
   }
-  for (const area of areas) if (!area.runs) for (const { text } of textsIn(area)) if (!users.has(text) && users.size < MOST.texts && isTelling(text)) users.set(text, new Set());
+  // One that no function was seen to name has to end in a zero, unless this language writes none: bytes of a certificate run on.
+  for (const area of areas) if (!area.runs) for (const { text, isWhole } of textsIn(area)) if ((isWhole || runs) && !users.has(text) && users.size < MOST.texts && isTelling(text)) users.set(text, new Set());
 
   // --- which functions to show
+  const offered = new Set([...image.offers ?? []].map((at) => graph.at(at)).filter((i) => i >= 0));
   const entry = image.entry === null ? -1 : graph.at(image.entry);
   const main = findMain(image, graph, entry, by);
   // A program built from copies of its libraries doesn't name its module, but the copies are kept inside that.
   const module = go ? goModule(image) ?? vendored(go) : null;
   if (module) d.nodes.push({ ...seen, id: 'module', kind: 'package', label: module.name, name: module.name, version: module.version, path: '', main: 'main.main' });
-  const shown = go ? goShown(graph, image, module?.name ?? null) : graph.starts.length <= MOST.functions ? graph.starts.map((_, i) => i) : telling(graph, image, main ? [main.fn, entry] : [entry], users);
+  const shown = go ? goShown(graph, image, module?.name ?? null) : graph.starts.length <= MOST.functions ? graph.starts.map((_, i) => i) : telling(graph, image, main ? [main.fn, entry] : [...[...offered].slice(0, 1_000), entry], users);
   const isShown = new Set(shown);
   const symbolOf = (i: number) => { const name = image.names.get(graph.starts[i]!); return name && readableSymbol(image.format === 'macho' ? name.replace(/^_/u, '') : name); };
   const nameOf = (i: number) => symbolOf(i) ?? (i === entry ? 'entry' : `FUN_${hex(graph.starts[i]!)}`);
@@ -71,7 +73,7 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
   for (const i of shown) {
     const inGo = go ? goName(image.names.get(graph.starts[i]!) ?? '') : null;
     const said = [...new Set([...graph.names.get(i) ?? []].map(textOf).filter(isWords).map((t) => t.replace(/\s+/gu, ' ').trim().slice(0, 160)))].sort((x, y) => says(y) - says(x)).slice(0, 6);
-    d.nodes.push({ ...seen, id: id(i), kind: 'native-function', label: inGo?.package ? inGo.name : nameOf(i), address: `0x${hex(graph.starts[i]!)}`, name: inGo?.package ? inGo.name : nameOf(i), entryPoint: i === entry, ...(inGo?.package ? { package: inGo.package } : {}), ...(said.length ? { texts: said } : {}), ...(i === main?.fn ? { startsHere: main.why } : {}) });
+    d.nodes.push({ ...seen, id: id(i), kind: 'native-function', label: inGo?.package ? inGo.name : nameOf(i), address: `0x${hex(graph.starts[i]!)}`, name: inGo?.package ? inGo.name : nameOf(i), entryPoint: i === entry, ...(inGo?.package ? { package: inGo.package } : {}), ...(said.length ? { texts: said } : {}), ...(i === main?.fn ? { startsHere: main.why } : {}), ...(offered.has(i) ? { exported: true } : {}) });
     d.link('program', 'contains', id(i), 'The function is in the program.');
   }
   for (const i of shown) {
@@ -111,7 +113,7 @@ export function mapOfImage(image: Image, bytes: Uint8Array, app: LookedAt): Stud
       found('storage', count('storage'), coverage, ['Registry paths and data-file names found as strings']),
     ],
   });
-  return by ? { ...project, target: { ...project.target, madeWith: by } } : project;
+  return { ...project, target: { ...project.target, ...(by ? { madeWith: by } : {}), ...(image.needs?.length ? { needs: image.needs } : {}) } };
 }
 
 function vendored(go: ReadonlyMap<number, string>): { name: string; version: null } | null {
@@ -154,17 +156,19 @@ function textFrom(areas: Areas, image: Image, at: number, until?: number): strin
   const size = image.cpu === 'x86' ? 4 : 8;
   if (p % size || p + size > area.bytes.length) return here;
   const v = new DataView(area.bytes.buffer, area.bytes.byteOffset, area.bytes.byteLength);
-  const to = image.points?.get(at) ?? (size === 4 ? v.getUint32(p, true) : Number(v.getBigUint64(p, true)));
+  // A program that's put anywhere keeps its addresses in a list. The number in the place itself counts from somewhere else.
+  const to = image.points?.get(at) ?? (image.format === 'elf' && !image.isFixed ? 0 : size === 4 ? v.getUint32(p, true) : Number(v.getBigUint64(p, true) - (image.lift ?? 0n)));
   const there = to ? areas.at(to) : null;
   return (there && !there.runs ? textAt(there, to) : null) ?? here;
 }
 
 /** The functions that say the most about a program that has too many: near its start, reaching outside, naming things, and used everywhere. */
-function telling(graph: Graph, image: Image, from: number[], users: ReadonlyMap<string, ReadonlySet<number>>): number[] {
+function telling(graph: Graph, image: Image, start: number[], users: ReadonlyMap<string, ReadonlySet<number>>): number[] {
+  const from = start.filter((i) => i >= 0);
   const kept = new Set<number>();
   const take = (all: Iterable<number>, most: number) => { let n = 0; for (const i of all) { if (n >= most || kept.size >= MOST.functions) return; if (!kept.has(i)) { kept.add(i); n++; } } };
   for (const all of users.values()) take(all, 20);
-  if (from[0]! >= 0) {
+  if (from.length) {
     const way = [...from];
     const seen = new Set(way);
     for (let i = 0; i < way.length && way.length < 1_500; i++) for (const to of [...graph.calls.get(way[i]!)?.keys() ?? [], ...graph.hands.get(way[i]!) ?? []]) if (!seen.has(to)) { seen.add(to); way.push(to); }

@@ -447,6 +447,8 @@ export interface ManagedMethodNode extends NodeBase<'managed-method'> {
   /** Declared as a P/Invoke into native code; see the `imports` edge to its `native-import`. */
   pinvoke: boolean;
   entryPoint: boolean;
+  /** Of a library: other programs can call it. Only in maps made without REA. */
+  exported?: true;
 }
 
 /** A P/Invoke declaration: managed code calling a native library (REA `managed-pinvoke-import`). */
@@ -479,6 +481,8 @@ export interface NativeFunctionNode extends NodeBase<'native-function'> {
   startsHere?: string;
   /** Go: the package it's in, e.g. `net/http`. Its name then starts with the last part: `http.Client.Do`. Only in maps made without REA. */
   package?: string;
+  /** Of a library: other programs can call it. Only in maps made without REA. */
+  exported?: true;
 }
 
 /**
@@ -498,6 +502,8 @@ export interface ExternalMemberNode extends NodeBase<'external-member'> {
   returnType: string | null;
   /** Android: what of the phone it uses, e.g. `camera` or `location`. Only in maps made without REA. */
   feature?: string;
+  /** .NET: the assembly it's in, e.g. `Newtonsoft.Json`. Absent for what's part of .NET itself. Only in maps made without REA. */
+  library?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -709,6 +715,8 @@ export interface TargetInfo {
   about?: AboutTarget;
   /** Native programs and Android apps: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3` or `Flutter`. Only in maps made without REA. */
   madeWith?: string;
+  /** Linux programs: the libraries it says it can't start without, e.g. `libcurl.so.4`. Only in maps made without REA. */
+  needs?: string[];
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */
   sha256: string;

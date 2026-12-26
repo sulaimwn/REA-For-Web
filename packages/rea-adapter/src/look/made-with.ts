@@ -17,7 +17,8 @@ export function madeWith(image: Image, bytes: Uint8Array): string | null {
   // Packed programs unpack themselves when they start. What can be read is only the unpacker.
   if (data.some((a) => /^UPX\d$/u.test(a.name))) return 'UPX';
   if (indexOfBytes(bytes.subarray(Math.max(0, bytes.length - 65_536)), Uint8Array.of(0x4d, 0x45, 0x49, 0x0c, 0x0b, 0x0a, 0x0b, 0x0e)) !== -1) return 'PyInstaller';
-  if (first('/rustc/')?.match(/^\/rustc\/[0-9a-f]{40}/u) || first('rust_eh_personality') || first('\\library\\core\\src\\')) return 'Rust';
+  // LLVM, which is written in C++, knows Rust's name for handling errors too. As a function of the program it does say Rust.
+  if (first('/rustc/')?.match(/^\/rustc\/[0-9a-f]{40}/u) || first('\\library\\core\\src\\') || [...image.names.values()].includes('rust_eh_personality')) return 'Rust';
   const compiler = image.about['Compiler'] ?? first('GCC: (') ?? first('clang version ');
   if (image.format === 'pe') {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

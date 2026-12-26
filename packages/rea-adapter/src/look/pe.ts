@@ -22,6 +22,8 @@ export class Pe {
   readonly is64: boolean;
   readonly isLibrary: boolean;
   readonly imageBase: number;
+  /** What was taken off every address, and comes off those that its data holds too. */
+  readonly lift: bigint;
   /** Where Windows starts it, as an address inside the image. */
   readonly entry: number;
   /** 2: a program with windows. 3: one for the command line. */
@@ -44,7 +46,10 @@ export class Pe {
     if (magic !== 0x10b && magic !== 0x20b) throw new Error('Not a Windows program.');
     this.is64 = magic === 0x20b;
     this.entry = v.getUint32(at + 16, true);
-    this.imageBase = this.is64 ? Number(v.getBigUint64(at + 24, true)) : v.getUint32(at + 28, true);
+    // Up where Windows' own core lives, addresses are too big for a plain number. Such a program is read as if it started at 0.
+    const base = this.is64 ? v.getBigUint64(at + 24, true) : BigInt(v.getUint32(at + 28, true));
+    this.lift = base > 1n << 52n ? base : 0n;
+    this.imageBase = Number(base - this.lift);
     this.subsystem = v.getUint16(at + 68, true);
     const directories = at + (this.is64 ? 112 : 96);
     const count = Math.min(16, v.getUint32(directories - 4, true));

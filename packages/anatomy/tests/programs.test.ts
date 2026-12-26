@@ -44,6 +44,39 @@ describe('a .NET program with windows', () => {
     assert.equal(anatomy.paths[0]!.title, 'MainWindow.Save_Click()');
     assert.ok(!anatomy.paths.some((p) => steps(p)!.some((s) => /InitializeComponent\(\) calls MainWindow\.Save_Click/u.test(s))), 'handing a method over isn’t calling it');
   });
+
+  it('says of a class only what the methods it calls are really for', async () => {
+    const outside: [string, string][] = [['System.GC', 'SuppressFinalize'], ['System.Environment', 'get_CurrentManagedThreadId'], ['System.IO.ErrorEventArgs', '.ctor'], ['System.Security.SecureString', 'AppendChar'], ['System.Web.HttpUtility', 'UrlEncode'], ['System.Diagnostics.Process', 'GetProcesses']];
+    const classes = outside.map(([type]) => type.split('.').at(-1)!);
+    const make = (more: Made[] = []) => app('tiny-dotnet.rea-7.2.0.json', {}, [
+      { ...program, references: [{ name: 'System.Web', version: '4.0.0.0' }], entryPoint: null }, ...classes.flatMap((c) => [type(`Notes.Uses${c}`), method(`Notes.Uses${c}`, 'Go')]), ...outside.map(([type, name]) => borrowed(type, name)), ...more,
+    ], outside.map(([type, name], i) => link(`Notes.Uses${classes[i]}.Go`, `${type}::${name}`)));
+    const { anatomy } = await make();
+    assert.deepEqual(said(anatomy).split('\n').filter((l) => l.includes('(Go())')), ['UsesProcess reads system details (Go()).'], 'none of the others reaches anything outside');
+    assert.doesNotMatch(said(anatomy), /ASP\.NET/u, 'a helper for web addresses makes no website');
+    assert.match(said((await make([borrowed('System.Web.UI.Page', 'get_Request')])).anatomy), /ASP\.NET/u);
+  });
+
+  it('names the other files it uses, and follows what it hands over to run later', async () => {
+    const from = (library: string, declaringType: string, name: string) => ({ ...borrowed(declaringType, name), library });
+    const { anatomy } = await app('tiny-dotnet.rea-7.2.0.json', {}, [
+      program, type('Notes.Program'), type('Notes.One.Page'), type('Notes.Two.Page'), method('Notes.Program', 'Main', { entryPoint: true }), method('Notes.Program', 'Work'), method('Notes.One.Page', 'Show'), method('Notes.Two.Page', 'Show'),
+      from('GitHub', 'GitHub.HostProvider', '.ctor'), from('Core', 'Core.Application', 'Run'), from('Newtonsoft.Json', 'Newtonsoft.Json.JsonConvert', 'SerializeObject'), borrowed('System.Threading.Thread', '.ctor'),
+    ], [link('Notes.Program.Main', 'Notes.Program.Work', { mechanism: 'ldftn' }), link('Notes.Program.Main', 'System.Threading.Thread::.ctor'), link('Notes.Program.Work', 'GitHub.HostProvider::.ctor'), link('Notes.Program.Work', 'Core.Application::Run'), link('Notes.Program.Work', 'Newtonsoft.Json.JsonConvert::SerializeObject')]);
+    assert.match(said(anatomy), /It also uses three files that aren’t part of \.NET: GitHub\.dll, Core\.dll and Newtonsoft\.Json\.dll\./u);
+    assert.deepEqual(card(anatomy, 'From GitHub.dll')!.rows.map((r) => r.label), ['new HostProvider()']);
+    assert.equal(card(anatomy, 'From Newtonsoft.Json.dll'), undefined, 'a library whose use is known is with the others of its kind');
+    assert.deepEqual(steps(anatomy.paths[0]), ['Program.Main() hands over Program.Work(), for something to call later', 'From GitHub.dll: it calls new HostProvider()', 'From Core.dll: it calls Application.Run()']);
+    assert.match(said(anatomy), /One\.Page and Two\.Page/u, 'classes that share a name are told apart');
+  });
+
+  it('that is a library is followed from what other programs can call', async () => {
+    const { anatomy } = await app('tiny-dotnet.rea-7.2.0.json', {}, [
+      { ...program, entryPoint: null }, type('Notes.Store'), method('Notes.Store', 'Save', { exported: true }), method('Notes.Store', 'Write'), method('Notes.Store', 'get_Path', { exported: true }), borrowed('System.IO.File', 'WriteAllText'),
+    ], [link('Notes.Store.Save', 'Notes.Store.Write'), link('Notes.Store.Write', 'System.IO.File::WriteAllText'), link('Notes.Store.get_Path', 'System.IO.File::WriteAllText')]);
+    assert.deepEqual(anatomy.paths.map((p) => p.title), ['Store.Save()']);
+    assert.deepEqual(steps(anatomy.paths[0]), ['Another program calls Store.Save()', 'Store.Save() calls Store.Write()', 'Files: it calls File.WriteAllText()']);
+  });
 });
 
 describe('a Go program', () => {
@@ -92,7 +125,7 @@ describe('a program without names', () => {
     ], [link('fn 4096', 'fn 8192'), link('fn 8192', 'fn 16384', { mechanism: 'address' }), link('fn 16384', 'fn 12288'), link('fn 12288', 'KERNEL32.dll CreateFileW'), link('fn 12288', 'KERNEL32.dll WriteFile')]);
     assert.match(said(anatomy), /It was made with Visual C\+\+ 2022\.\nIts own code probably starts in FUN_00002000\. The start-up code calls it\./u);
     assert.match(said(anatomy), /This site found 67 functions/u);
-    assert.match(said(anatomy), /Texts near its start give away what it does: “usage: notes \[file\]”\./u);
+    assert.match(said(anatomy), /Near its start it says “usage: notes \[file\]”\./u);
     assert.match(said(anatomy), /It kept the names of two classes, such as Document and app::View\./u);
     assert.match(said(anatomy), /The code of a library is part of it: zlib 1\.3\.1\./u);
     assert.deepEqual(card(anatomy, 'Its classes')!.rows.map((r) => [r.label, r.detail]), [['Document', 'two functions'], ['app::View', 'one function']]);
@@ -101,6 +134,35 @@ describe('a program without names', () => {
     const path = anatomy.paths.find((p) => p.id === 'fn 12288')!;
     assert.deepEqual([path.title, path.code], ['“could not save the note to disk”', false]);
     assert.deepEqual(steps(path)!.slice(0, 2), ['FUN_00002000 hands over FUN_00004000, for something to call later', 'FUN_00004000 calls FUN_00003000']);
+  });
+
+  it('is quoted with what it says when all goes well, from as far as it takes', async () => {
+    const say = async (...texts: string[][]) => said((await app('tiny-native.rea-7.2.0.json', {}, [
+      fn(0x1000, { name: 'entry', entryPoint: true }), fn(0x2000, { startsHere: 'The start-up code calls it.' }), ...texts.map((t, i) => fn(0x3000 + i * 16, { texts: t })),
+    ], [link('fn 4096', 'fn 8192'), ...texts.map((_, i) => link(i ? `fn ${0x3000 + (i - 1) * 16}` : 'fn 8192', `fn ${0x3000 + i * 16}`))])).anatomy).split('\n').find((l) => l.startsWith('Near its start'));
+    assert.equal(await say(['could not open the file', 'Always on top']), 'Near its start it says “Always on top”.');
+    assert.equal(await say(['Unknown version %d', 'invalid argument', 'Kernel event creation failed']), undefined, 'errors say nothing about a program');
+    assert.equal(await say(['out of memory'], ['Always on top'], ['usage: git [--version] [--help] <command>', 'Always on top']), 'Near its start it says “usage: git [--version] [--help] <command>” and “Always on top”.', 'help first, and nothing twice');
+  });
+
+  it('or a library says what it offers, what it needs, and which functions come from where', async () => {
+    const { anatomy } = await app('tiny-linux.rea-7.2.0.json', { format: 'elf', needs: ['libcurl.so.4', 'libc.so.6'] }, [
+      fn(0x1000, { name: '_notes_debug', exported: true }), fn(0x2000, { name: 'notes_open', exported: true }), fn(0x3000), fn(0x4000, { name: 'notes_version', exported: true }), fn(0x5000, { name: '__cxa_guard_acquire', exported: true }),
+      borrowed('libc.so.6', 'open'), borrowed('libc.so.6', 'printf'), borrowed('libcurl.so.4', 'curl_easy_perform'), borrowed('libnotes-core.so.2', 'core_start'), borrowed('libnotes-core.so.2', 'XXH3_64bits_digest'),
+    ], [link('fn 8192', 'fn 12288'), link('fn 12288', 'libc.so.6 open'), link('fn 16384', 'libc.so.6 printf')]);
+    assert.match(said(anatomy), /It’s a library\. It offers other programs three functions: notes_open, notes_version and _notes_debug\.\nIt needs libcurl\.so\.4 and libc\.so\.6 to start\.\nIt borrows five functions, including ones for files and the network\. Three come from other libraries: libcurl\.so\.4 and libnotes-core\.so\.2\./u);
+    assert.deepEqual(card(anatomy, 'What it offers')!.rows.map((r) => r.label), ['notes_open', 'notes_version', '_notes_debug']);
+    assert.deepEqual(card(anatomy, 'From libnotes-core.so.2')!.rows.map((r) => r.label).sort(), ['XXH3_64bits_digest', 'core_start'], 'a checksum isn’t a window');
+    assert.deepEqual(anatomy.paths.map((p) => [p.title, steps(p)]), [['notes_open', ['Another program calls notes_open', 'notes_open calls FUN_00003000', 'Files: it calls open']]]);
+  });
+
+  it('has classes of its own and of libraries', async () => {
+    const { anatomy } = await app('tiny-native.rea-7.2.0.json', {}, [
+      fn(0x1000, { name: 'entry', entryPoint: true }), fn(0x2000, { startsHere: 'The start-up code calls it.' }), ...Array.from({ length: 50 }, (_, i) => fn(0x5000 + i * 16)),
+      ...['QFileEngine', 'QHttpEngine', 'winrt::impl::root', 'notes::Store', 'notes::Sync'].flatMap((c, i) => [1, 2].map((n) => fn(0x9000 + i * 64 + n * 16, { name: `${c}::virtual_${n}` }))),
+    ], [link('fn 4096', 'fn 8192')]);
+    assert.match(said(anatomy), /It kept the names of two classes, such as notes::Store and notes::Sync\. 3 more look like ones of libraries\./u);
+    assert.deepEqual([card(anatomy, 'Its classes')!.rows.length, card(anatomy, 'Classes of libraries')!.rows.length, card(anatomy, 'Classes of libraries')!.quiet], [2, 3, true]);
   });
 
   it('says so when the real one is packed inside', async () => {
