@@ -1,11 +1,13 @@
 'use client';
 
-// Picking a file, looking at it here first, and sending it. A visitor gets a few uploads a day, so the browser
-// checks what the file is before anything leaves it: most first picks are an installer or a launcher.
+// Picking an app and looking at it here first. An Electron app goes no further than the visitor's own browser, which
+// reads it on the next page. Any other goes to the server, and a visitor gets a few uploads a day, so what the file is
+// gets checked before anything leaves the browser: most first picks are an installer or a launcher.
 import type { UploadLimits } from '@rea-studio/pipeline/contracts';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import { findInDroppedFolder, identifyUpload, pickedFolder, type Found, type Identified, type Packed } from '../lib/identify-upload';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { handOn, takeOver, type InHand } from '../lib/dropped';
+import { findInDroppedFolder, identifyUpload, isReadableHere, pickedFolder, type Found, type Identified, type Packed } from '../lib/identify-upload';
 import { saveFile } from '../lib/save-file';
 import { sendApp, type SendStage } from '../lib/send-app';
 import { megabytes, timeLeft } from '../lib/sizes';
@@ -14,9 +16,11 @@ import { UploadError } from '../lib/upload-error';
 import { askLimits, limitWords } from '../lib/upload-limits';
 import { showGuide } from './site/WhereToFind';
 import { Stages } from './Stages';
+import { useDrop } from './useDrop';
 
 /** `prepared`: the file was taken out of something or put together here, so it's not the one on the visitor's disk. */
 interface Picked { file: File; found: Identified; missing: string[]; packed?: Packed | undefined; prepared: boolean }
+const inHand = ({ file, missing, packed, prepared }: Picked): InHand => ({ folder: null, files: [], found: { file, missing, prepared, ...(packed ? { packed } : {}) } });
 /** `job`: the upload is over and this is where its map will be. */
 interface Work { stage: SendStage | 'security' | 'over'; loaded: number; since: number; file: File; job?: string }
 interface Problem { message: string; again: boolean; tryLocal: boolean }
@@ -40,18 +44,17 @@ function canKeepToken(): boolean {
 }
 
 interface Props {
-  /** The upload server's address; empty when it's this site. */
-  api: string;
+  /** The upload server's address; empty when it's this site, and null when uploads are closed. */
+  api: string | null;
   publicSiteKey?: string | undefined;
 }
 
 export function UploadForm({ api, publicSiteKey }: Props) {
-  /** `direct`: files go from this page. `apart`: the upload server only takes them on its own page. */
-  const [service, setService] = useState<'asking' | 'direct' | 'apart'>(api ? 'asking' : 'direct');
+  /** `direct`: files go from this page. `apart`: the upload server only takes them on its own page. `closed`: nowhere. */
+  const [service, setService] = useState<'asking' | 'direct' | 'apart' | 'closed'>(api === null ? 'closed' : api ? 'asking' : 'direct');
   const [limits, setLimits] = useState<UploadLimits | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [looking, setLooking] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
   const [work, setWork] = useState<Work | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -71,6 +74,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const router = useRouter();
 
   useEffect(() => {
+    if (api === null) return;
     const abort = new AbortController();
     const asked = askLimits(api, abort.signal);
     if (api) readsPartial.current = asked.then((answer) => answer !== null);
@@ -82,7 +86,8 @@ export function UploadForm({ api, publicSiteKey }: Props) {
     return () => abort.abort();
   }, [api]);
 
-  const look = useCallback(async (name: string, get: () => Promise<Found | File | null> | File, prepared = false) => {
+  /** `deeper`: the visitor has seen what their browser makes of it, and wants REA to read it. */
+  const look = useCallback(async (name: string, get: () => Promise<Found | File | null> | Found | File, { prepared = false, deeper = false } = {}) => {
     const mine = ++turn.current;
     setProblem(null);
     setPicked(null);
@@ -93,14 +98,22 @@ export function UploadForm({ api, publicSiteKey }: Props) {
       if (!got) { setProblem(said(`There’s no app.asar in ${name}, so it’s probably not an Electron app. Pick the program file itself.`)); return; }
       const { file, missing, packed } = got instanceof File ? { file: got, missing: [] } : got;
       const found = await identifyUpload(file, { unpackedAsarSupported: await readsPartial.current });
-      if (turn.current === mine) setPicked({ file: found.file ?? file, found, missing, packed, prepared: prepared || (found.file !== undefined && found.file !== file) });
+      if (turn.current !== mine) return;
+      const next: Picked = { file: found.file ?? file, found, missing, packed, prepared: prepared || (found.file !== undefined && found.file !== file) };
+      // A finished map needs no reading, and an Electron app no server: the next page does both, in this browser.
+      if (!deeper && (found.help === 'map' || (isReadableHere(found) && found.verdict !== 'warn'))) {
+        handOn(found.help === 'map' ? { folder: null, files: [file] } : inHand(next));
+        router.push('/open');
+        return;
+      }
+      setPicked(next);
     } catch (e) {
       if (turn.current === mine) setProblem(said(e instanceof DOMException ? 'Your browser couldn’t read that. If the app is running, close it, or copy the file somewhere else first.' : e instanceof Error ? e.message : 'That file couldn’t be read.'));
     } finally {
       if (turn.current === mine) setLooking(null);
     }
-  }, []);
-  const choose = useCallback((files: FileList | null) => {
+  }, [router]);
+  const choose = useCallback((files: FileList | File[] | null) => {
     if (controller.current || !files?.length) return;
     if (files.length > 1) { setPicked(null); setProblem(said('One app at a time, please. Pick a single file, or drop the app’s whole folder.')); return; }
     void look(files[0]!.name, () => files[0]!);
@@ -131,16 +144,17 @@ export function UploadForm({ api, publicSiteKey }: Props) {
     wasWorking.current = working;
   }, [working]);
 
-  function drop(e: DragEvent) {
-    e.preventDefault();
-    setOver(false);
+  /** In a dropped folder, or a Mac app, which is one, the right file is somewhere inside. */
+  const lookIn = useCallback((folder: FileSystemDirectoryEntry) => void look(folder.name, () => findInDroppedFolder(folder), { prepared: true }), [look]);
+  const take = useCallback(({ folder, files, found, deeper = false }: InHand) => {
     if (controller.current) return;
-    // A dropped folder, or a Mac app, which is one: find the right file inside. Ask now; the browser forgets after this event.
-    const entry = e.dataTransfer.items.length === 1 ? e.dataTransfer.items[0]?.webkitGetAsEntry?.() : null;
-    if (entry?.isDirectory) lookIn(entry as FileSystemDirectoryEntry);
-    else choose(e.dataTransfer.files);
-  }
-  const lookIn = (folder: FileSystemDirectoryEntry) => void look(folder.name, () => findInDroppedFolder(folder), true);
+    if (found) void look(found.file.name, () => found, { prepared: found.prepared ?? false, deeper });
+    else if (folder) lookIn(folder);
+    else choose(files);
+  }, [look, lookIn, choose]);
+  const over = useDrop(take);
+  // An app that was dropped on another page of this site, or that this browser has read and REA is to read next.
+  useEffect(() => { const given = takeOver(); if (given) take(given); }, [take]);
   function chooseFolder(files: FileList | null) {
     if (controller.current || !files?.length) return;
     const folder = pickedFolder(files);
@@ -148,7 +162,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   }
 
   async function send(file: File) {
-    if (controller.current) return;
+    if (controller.current || api === null) return;
     if (!canKeepToken()) { setProblem(said('Your browser is blocking storage for this site, so you couldn’t open the map afterwards. Allow it, or use another browser window.')); return; }
     const abort = new AbortController();
     controller.current = abort;
@@ -212,10 +226,14 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const words = service === 'direct' && limits ? limitWords(limits) : null;
   const none = service === 'direct' && limits?.left === 0;
   const canSend = found?.verdict === 'ok' || found?.verdict === 'warn';
+  const isOpen = service === 'direct' || service === 'asking';
+  /** The browser can make a map of it, or has. */
+  const readable = found !== undefined && isReadableHere(found);
+  const seeHere = () => { if (picked) { handOn(inHand(picked)); router.push('/open'); } };
   return (
-    <section aria-label="Upload an app" tabIndex={-1} ref={place} className="upload">
+    <section aria-label="Pick an app" tabIndex={-1} ref={place} className="upload">
 
-      <label className={`drop${over ? ' is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+      <label className={`drop${over ? ' is-over' : ''}`}>
         {/* No "accept": Mac and Linux programs have no ending, and the check below explains a wrong pick better than a greyed-out file. */}
         <input ref={picker} id="app-file" type="file" aria-describedby="upload-found" onChange={(e) => { choose(e.target.files); e.target.value = ''; }} />
         <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking ?? picked?.file.name ?? 'Drop an app here'}</span>
@@ -231,8 +249,9 @@ export function UploadForm({ api, publicSiteKey }: Props) {
       {/* This line has its place before the server has answered. */}
       <p className={none ? 'notice upload__problem' : 'upload__limits'}>
         {service === 'asking' ? 'Checking how many uploads are left…'
-          : service === 'apart' ? <>For now, files are sent from another address, {new URL(api).host}. Check yours here first, then pick it once more there.</>
-            : words && <>{words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</>}
+          : service === 'closed' ? <>Electron apps are read in your browser. Uploads are closed on this copy of the site, so for anything else, <a href="/open">analyze it on your own computer</a>.</>
+            : service === 'apart' ? <>Electron apps are read in your browser. For now, other files are sent from another address, {new URL(api!).host}. Check yours here first, then pick it once more there.</>
+              : words && <>Electron apps are read in your browser, as many as you like. Others are uploaded. {words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</>}
       </p>
       <div id="upload-found" aria-live="polite">
         {picked && found && (
@@ -241,17 +260,18 @@ export function UploadForm({ api, publicSiteKey }: Props) {
             <p>{found.message}</p>
             {picked.missing.length > 0 && <p>The app lists {picked.missing.length === 1 ? 'a file that wasn’t' : `${picked.missing.length} files that weren’t`} in the folder, so the map can’t show {picked.missing.length === 1 ? 'it' : 'them'}: <span className="code">{picked.missing.slice(0, 3).join(', ')}{picked.missing.length > 3 && '…'}</span></p>}
             {picked.packed && <PackedList packed={picked.packed} />}
-            {canSend && service !== 'apart' && <p className="muted">Your file is deleted from the server once it’s been read. Only this browser tab can open the map, for a day, so save it if you want to keep it. {usualWait(found.id)}</p>}
-            {canSend && service === 'apart' && <Handover api={api} picked={picked} />}
+            {readable && canSend && <p>REA reads all of it, the packages inside too, and records how every file loads the others.</p>}
+            {canSend && isOpen && <p className="muted">Your file is deleted from the server once it’s been read. Only this browser tab can open the map, for a day, so save it if you want to keep it. {usualWait(found.id)}</p>}
+            {canSend && service === 'apart' && <Handover api={api!} picked={picked} />}
             <div className="go">
-              {found.verdict === 'ok' && service !== 'apart' && <button type="button" className="btn btn--main" disabled={none || service === 'asking'} onClick={() => void send(picked.file)}>Upload and map it</button>}
-              {found.verdict === 'fixable' && found.fixes?.map((fix, i) => <button key={fix.label} type="button" className={`btn${i === 0 ? ' btn--main' : ''}`} onClick={() => void look(fix.label.replace(/^Use (?:the )?/u, ''), fix.run, true)}>{fix.label}</button>)}
-              {found.help === 'map' && <a className="btn btn--main" href="/open">Open a map</a>}
+              {found.verdict === 'ok' && isOpen && <button type="button" className="btn btn--main" disabled={none || service === 'asking'} onClick={() => void send(picked.file)}>Upload and map it</button>}
+              {found.verdict === 'fixable' && found.fixes?.map((fix, i) => <button key={fix.label} type="button" className={`btn${i === 0 ? ' btn--main' : ''}`} onClick={() => void look(fix.label.replace(/^Use (?:the )?/u, ''), fix.run, { prepared: true })}>{fix.label}</button>)}
               {found.help === 'folder' && folders && <button type="button" className="btn btn--main" onClick={() => folderPicker.current?.click()}>Pick its folder</button>}
-              {(found.verdict === 'warn' || found.verdict === 'stop') && <button type="button" className={`btn${(found.help === 'folder' && folders) || found.help === 'map' ? '' : ' btn--main'}`} onClick={() => picker.current?.click()}>Pick another file</button>}
-              {found.verdict === 'warn' && service !== 'apart' && <button type="button" className="btn" disabled={none || service === 'asking'} onClick={() => void send(picked.file)}>Upload it anyway</button>}
+              {(found.verdict === 'warn' || found.verdict === 'stop') && <button type="button" className={`btn${found.help === 'folder' && folders ? '' : ' btn--main'}`} onClick={() => picker.current?.click()}>Pick another file</button>}
+              {readable && <button type="button" className="btn" onClick={seeHere}>{found.verdict === 'warn' ? 'Map it anyway' : 'See the map my browser makes'}</button>}
+              {found.verdict === 'warn' && !readable && isOpen && <button type="button" className="btn" disabled={none || service === 'asking'} onClick={() => void send(picked.file)}>Upload it anyway</button>}
               {found.help === 'local' ? <a href="/open">How to analyze it on your computer</a>
-                : found.help && found.help !== 'map' && found.verdict !== 'ok' && <button type="button" className="act" onClick={() => showGuide(found.help!)}>Show me where to find it</button>}
+                : found.help && found.verdict !== 'ok' && <button type="button" className="act" onClick={() => showGuide(found.help!)}>Show me where to find it</button>}
             </div>
             {found.verdict === 'stop' && <p className="muted small">Nothing was uploaded, so this didn’t use one of your uploads.</p>}
           </div>

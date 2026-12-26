@@ -55,7 +55,7 @@ const degree = (parts: PartIndex, p: Part) => (parts.outgoing.get(p.id)?.length 
 const byDegree = (parts: PartIndex) => (a: Part, b: Part) => degree(parts, b) - degree(parts, a) || a.name.localeCompare(b.name);
 const idsOf = (p: Part) => p.nodes.map((n) => n.id);
 /** Why a file's links are missing, in a few words, or null. */
-const issueOf = (p: Part) => (partNode(p, 'file')?.analysisIssue ? 'REA ran out of room before recording its links' : null);
+const issueOf = (ix: ProjectIndex, p: Part) => (partNode(p, 'file')?.analysisIssue ? `${capital(ix.reader)} ran out of room before recording its links` : null);
 
 interface Sides {
   main: Part | null;
@@ -179,12 +179,12 @@ function bridges(ix: ProjectIndex, b: MapBuilder, lane: Lane, s: Sides) {
     const apis = [...new Set(edgesFrom(ix, p).filter((e) => e.relation === 'exposes').map((e) => ix.byId.get(e.target)))].filter((n): n is NodeOf<'bridge-api'> => n?.kind === 'bridge-api');
     const only = apis.length === 1 ? apis[0]! : null;
     if (only && bridgeFunctions(only).length > 0) {
-      const card = b.card(lane, { id: only.id, title: `window.${only.apiKey ?? '?'}`, note: `set up by ${spotIn(p.name, only.evidence)}`, ids: [only.id, ...idsOf(p)], code: true, family: 'boundary', gap: issueOf(p) });
+      const card = b.card(lane, { id: only.id, title: `window.${only.apiKey ?? '?'}`, note: `set up by ${spotIn(p.name, only.evidence)}`, ids: [only.id, ...idsOf(p)], code: true, family: 'boundary', gap: issueOf(ix, p) });
       bridgeRows(b, card, only, '');
       if (only.unknownMemberCount && !only.readMembers) b.row(card, { id: `${only.id}#?`, label: `${only.unknownMemberCount} not resolved`, ids: [only.id], code: false, unresolved: true });
       continue;
     }
-    const card = b.card(lane, { id: p.id, title: p.name, note: p.owner ? `preload script in ${p.owner}` : 'preload script', ids: idsOf(p), code: true, family: 'boundary', quiet: p.owner !== null, gap: issueOf(p) });
+    const card = b.card(lane, { id: p.id, title: p.name, note: p.owner ? `preload script in ${p.owner}` : 'preload script', ids: idsOf(p), code: true, family: 'boundary', quiet: p.owner !== null, gap: issueOf(ix, p) });
     for (const api of apis) {
       b.row(card, { id: api.id, label: `window.${api.apiKey ?? '?'}`, detail: bridgeFunctions(api).length === 0 && api.unknownMemberCount ? 'functions not read' : null, ids: [api.id] });
       bridgeRows(b, card, api, `${api.apiKey ?? '?'}.`);
@@ -218,7 +218,7 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
     }
   };
   if (s.main) {
-    const card = b.card(lane, { id: s.main.id, title: s.main.name, note: 'starts the app', ids: idsOf(s.main), code: true, family: 'runtime', gap: issueOf(s.main) });
+    const card = b.card(lane, { id: s.main.id, title: s.main.name, note: 'starts the app', ids: idsOf(s.main), code: true, family: 'runtime', gap: issueOf(ix, s.main) });
     addHandlers(card, byFile.get(s.main) ?? []);
   }
   for (const [file, list] of byFile) {
@@ -242,7 +242,7 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
   }
   const loose = s.loose.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (loose.length) {
-    const card = b.card(lane, { id: 'loose-files', title: capital(count(loose.length, 'other script')), note: 'REA didn’t see what loads these', family: 'code', quiet: true });
+    const card = b.card(lane, { id: 'loose-files', title: capital(count(loose.length, 'other script')), note: `${capital(ix.reader)} didn’t see what loads these`, family: 'code', quiet: true });
     for (const p of loose) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
   }
   if (s.sources.length) {
@@ -289,7 +289,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const named = settings.filter((x) => x.name !== null);
     for (const x of named.length > 8 ? named.sort((x, y) => x.name!.localeCompare(y.name!)) : named) b.row(card, { id: x.id, label: x.name!, ids: [x.id] });
     const unread = settings.filter((x) => x.name === null);
-    if (unread.length) b.row(card, { id: 'storage:unread', label: 'more, with names REA couldn’t read', alone: 'settings without a name', ids: unread.map((x) => x.id), code: false, unresolved: true });
+    if (unread.length) b.row(card, { id: 'storage:unread', label: `more, with names ${ix.reader} couldn’t read`, alone: 'settings without a name', ids: unread.map((x) => x.id), code: false, unresolved: true });
   }
 
   const filed = stored.filter((x) => x.storageKind === 'settings-file' && x.name !== null);
@@ -686,11 +686,11 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     const offers = about.length > 2 ? say`${count(functions.length, 'function')}, for ${list(about.map((t) => ref(t.title.slice(0, -1), [first!.id])), 6)}` : list(functions.map((m) => ref(`${m}()`, [first!.id])), 5);
     out.push(say`The page asks the app for things through ${ref(`window.${first!.apiKey ?? '?'}`, [first!.id])}, which offers ${offers}${more.length ? say`. It also gets ${list(more.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}` : ''}.`);
   } else if (apis.length) {
-    out.push(say`Preload scripts hand the page ${list(uniqueRefs(apis.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id]))), 4)}. REA couldn’t read which functions are inside.`);
+    out.push(say`Preload scripts hand the page ${list(uniqueRefs(apis.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id]))), 4)}. ${capital(ix.reader)} couldn’t read which functions are inside.`);
   }
   if (!apis.length && s.preloads.length) {
     const own = s.preloads.filter((p) => p.owner === null);
-    if (own.length) out.push(say`${capital(count(own.length, 'preload script'))} ${own.length === 1 ? 'runs' : 'run'} before its pages load: ${list(own.map(file), 3)}. REA didn’t find what ${own.length === 1 ? 'it hands' : 'they hand'} to the page.`);
+    if (own.length) out.push(say`${capital(count(own.length, 'preload script'))} ${own.length === 1 ? 'runs' : 'run'} before its pages load: ${list(own.map(file), 3)}. ${capital(ix.reader)} didn’t find what ${own.length === 1 ? 'it hands' : 'they hand'} to the page.`);
   }
   const channels = all.filter((m) => m.owner === null && direction(m) !== 'to outer page');
   const order = new Map([...drawn].map((id, i) => [id, i]));
@@ -698,7 +698,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const unnamed = channels.length - named.length;
   if (named.length) {
     const answered = named.filter((m) => m.ids.some((id) => (ix.incoming.get(id) ?? []).some((e) => { const h = ix.byId.get(e.source); return e.relation === 'handles' && h?.kind === 'ipc-handler' && h.side === 'main'; }))).length;
-    out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ' REA found the code that answers each one.' : ''}`);
+    out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ` ${capital(ix.reader)} found the code that answers each one.` : ''}`);
     // What they're for, which their names only hint at: one example of each thing.
     const said = new Set<string>();
     const does = named.flatMap((m) => {
@@ -707,12 +707,12 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     }).sort((x, y) => x.best.rank - y.best.rank).filter(({ best }) => !said.has(plainText(best.short)) && said.add(plainText(best.short)));
     if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.name!, m.ids)} ${best.short}`), 3)}.`);
   }
-  if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} REA couldn’t read, because the code passes ${unnamed === 1 ? 'it' : 'them'} along in ${unnamed === 1 ? 'a variable' : 'variables'}.`);
-  else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but REA couldn’t read their names, because the code passes them along in variables.`);
+  if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} ${ix.reader} couldn’t read, because the code passes ${unnamed === 1 ? 'it' : 'them'} along in ${unnamed === 1 ? 'a variable' : 'variables'}.`);
+  else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but ${ix.reader} couldn’t read their names, because the code passes them along in variables.`);
   const inPackages = all.filter((m) => m.owner !== null);
   if (!channels.length && inPackages.length) {
     const owners = [...new Set(inPackages.map((c) => c.owner!))];
-    out.push(say`REA found no messages in its own code. The ${ref(count(inPackages.length, 'message'), inPackages.map((c) => c.id), false)} it did find ${inPackages.length === 1 ? 'belongs' : 'belong'} to ${owners.length === 1 ? ref(owners[0]!, inPackages.map((c) => c.id)) : count(owners.length, 'package')}.`);
+    out.push(say`${capital(ix.reader)} found no messages in its own code. The ${ref(count(inPackages.length, 'message'), inPackages.map((c) => c.id), false)} it did find ${inPackages.length === 1 ? 'belongs' : 'belong'} to ${owners.length === 1 ? ref(owners[0]!, inPackages.map((c) => c.id)) : count(owners.length, 'package')}.`);
   }
 
   const own = parts.parts.filter((p) => p.owner === null && isScript(p));
@@ -781,7 +781,7 @@ export function buildJavascript(ix: ProjectIndex, parts: PartIndex): Built {
   const root = nodesOf(ix, 'package').find((p) => p.path === 'package.json');
   const entry = root?.main ? own.find((p) => 'path' in p.nodes[0]! && samePath((p.nodes[0] as { path: string }).path, root.main!)) : undefined;
   const pages = parts.parts.filter((p) => p.owner === null && partNode(p, 'file')?.fileKind === 'html');
-  if (entry) b.card(start, { id: entry.id, title: entry.name, note: 'named in package.json', ids: idsOf(entry), code: true, family: 'runtime', gap: issueOf(entry) });
+  if (entry) b.card(start, { id: entry.id, title: entry.name, note: 'named in package.json', ids: idsOf(entry), code: true, family: 'runtime', gap: issueOf(ix, entry) });
   for (const p of pages) b.card(start, { id: p.id, title: p.name, note: 'web page', ids: idsOf(p), code: true, family: 'runtime' });
   const folders = new Map<string, Part[]>();
   for (const p of own) if (p !== entry) pushTo(folders, p.where ?? '', p);
@@ -804,7 +804,7 @@ export function buildJavascript(ix: ProjectIndex, parts: PartIndex): Built {
   system(ix, parts, b, reach, own);
   const summary: Sentence[] = [];
   if (entry) summary.push(say`It starts in ${ref(entry.name, idsOf(entry))} and has ${count(own.length, 'script')} of its own.`);
-  else if (own.length) summary.push(say`It has ${count(own.length, 'script')} of its own. REA didn’t find a starting file.`);
+  else if (own.length) summary.push(say`It has ${count(own.length, 'script')} of its own. ${capital(ix.reader)} didn’t find a starting file.`);
   summary.push(...reachSentences(ix, parts));
   return { b, paths: [], summary };
 }

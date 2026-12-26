@@ -123,6 +123,17 @@ export class Originals {
     return names;
   }
 
+  /** The files a source map says a packed file was made from, by the names its authors gave them. */
+  async sourcesOf(map: string): Promise<{ file: string; name: string; hasText: boolean }[]> {
+    const known = [...this.packed.values()].find((p) => p?.path === map)?.parts;
+    let parts = known;
+    if (!parts) { try { parts = partsOf(JSON.parse(await this.files.read(map) ?? '')) ?? []; } catch { parts = []; } }
+    return parts.flatMap(({ map: { sources, contents, root } }) => sources.flatMap((name, i) => {
+      const file = name && sourcePath(name, root, map);
+      return file && !MADE_UP.test(file) ? [{ file, name, hasText: contents[i] !== null }] : [];
+    }));
+  }
+
   private async load(file: string): Promise<Packed | null> {
     const known = this.packed.get(file);
     if (known !== undefined) return known;

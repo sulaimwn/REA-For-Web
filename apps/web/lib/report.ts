@@ -1,5 +1,5 @@
 // A report of one app to keep or send: the summary, what was found, what couldn't be read, notes and answers.
-import { displayName, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
+import { displayName, isGuess, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
 import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
 import { CATEGORY, engineWords, foundWords, notFound } from './findings.ts';
@@ -12,7 +12,7 @@ export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string
     const n = ix.byId.get(id);
     if (!n) return `A part this version of the app doesn’t have (${id})`;
     const at = whereOf(n.evidence);
-    return [`${displayName(n)}, ${typeName(n).toLowerCase()}${n.origin.source === 'rea' ? '' : ' (this site’s guess)'}`, at && `at ${at}`].filter(Boolean).join('\n');
+    return [`${displayName(n)}, ${typeName(n).toLowerCase()}${isGuess(n) ? ' (this site’s guess)' : n.origin.source === 'rea' || ix.reader !== 'REA' ? '' : ' (read by this site)'}`, at && `at ${at}`].filter(Boolean).join('\n');
   };
   const plainAnswer = (text: string) => text.replace(/\[([^\]\n]*)\]\(node:[^)\n]*\)/gu, '$1');
   return [
@@ -20,7 +20,7 @@ export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string
     ['Worth a look', anatomy.checks.map((c) => `${c.title}\n${plainText(c.text)}`).join('\n\n')],
     ['Paths through it', anatomy.paths.slice(0, 40).map((p) => [p.title, ...p.steps.map((s, i) => `  ${i + 1}. ${plainText(s.text)}${s.where ? ` (${s.where})` : ''}`)].join('\n')).join('\n\n')],
     ['What was found', [...findings.filter((f) => f.status === 'found').map((f) => [`${CATEGORY[f.category]}: ${foundWords(ix, f)}`, f.unresolvedCount && `${f.unresolvedCount} not readable.`, ...f.notes.map(plainNote)].filter(Boolean).join(' ').replace(/(?<=: [\d,]+) (?=\S)/u, '. ')), notFound(ix)].filter(Boolean).join('\n')],
-    ['What REA couldn’t see', [
+    [`What ${ix.reader} couldn’t see`, [
       `Coverage: ${a.coverage.status}.`, a.filesWithAnalysisIssues > 0 && `${a.filesWithAnalysisIssues} files lost their links.`, `${nodesOf(ix, 'analysis-gap').length} parts couldn’t be read.`,
       a.coverage.truncated && 'Collection stopped early at a limit.', ...groupNotes(a.limitations).map((g) => `${g.text}${g.count > 1 ? ` (${g.count - 1} more like this, about other files)` : ''}`),
     ].filter(Boolean).join('\n')],

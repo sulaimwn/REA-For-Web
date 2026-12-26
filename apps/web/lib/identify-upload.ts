@@ -61,6 +61,9 @@ const withExtension = (file: File, allowed: RegExp, extension: string) =>
   allowed.test(file.name) ? file : rename(file, `${file.name}.${extension}`);
 const count = (n: number) => n.toLocaleString('en-US');
 
+/** An Electron app that the visitor's own browser can read: see read-here.ts. */
+export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => id === 'asar' || id === 'asar-unpacked' || id === 'asar-discord-bootstrap';
+
 export async function identifyUpload(file: File, options: IdentifyOptions = {}): Promise<Identified> {
   const max = options.maxBytes ?? 512 * MIB;
   if (file.size === 0) return { verdict: 'stop', id: 'empty', title: 'This file is empty', message: 'Pick a different file.' };
@@ -387,6 +390,8 @@ export interface Found {
   missing: string[];
   /** For an app folder that was packed here: the files that went in, and the ones that stay on the visitor's disk. */
   packed?: Packed;
+  /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
+  prepared?: boolean;
 }
 export interface Packed { sent: string[]; kept: string[] }
 

@@ -39,7 +39,7 @@ function unreadChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const files = [...new Set(nodesOf(ix, 'file').filter((f) => f.analysisIssue).map((f) => parts.partOf.get(f.id)!))].filter((p) => p.owner === null).sort((x, y) => weight(x) - weight(y));
   const central = files.filter((p) => weight(p) < 3);
   if (!central.length) return [];
-  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`REA ran out of room on ${list(central.map((p) => ref(p.name, [p.id])), 3)}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
+  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ran out of room on ${list(central.map((p) => ref(p.name, [p.id])), 3)}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
 }
 
 /** Things an Electron app does that this map can't follow, or that open it up more than usual. */
@@ -49,7 +49,7 @@ function electronChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const remote = uses.get('@electron/remote');
   if (remote) out.push({ id: 'remote', title: 'Pages can reach the main process directly', ids: remote.by.map((p) => p.id), text: say`${list(remote.by.map((p) => ref(p.name, [p.id])), 3)} ${remote.by.length === 1 ? 'uses' : 'use'} ${ref('@electron/remote', remote.ids)}, which lets a page work with the main process’s objects without a message for each.` });
   const carriers = [...table('node').IPC_LIBRARIES].flatMap((name) => { const u = uses.get(name); return u ? [{ name, ...u }] : []; });
-  if (carriers.length) out.push({ id: 'ipc-library', title: 'Some messages aren’t on this map', ids: carriers.flatMap((c) => c.by.map((p) => p.id)), text: say`Its own messages go through ${list(carriers.map((c) => ref(c.name, c.ids)), 2)}. REA can’t follow that package, so their names are missing here.` });
+  if (carriers.length) out.push({ id: 'ipc-library', title: 'Some messages aren’t on this map', ids: carriers.flatMap((c) => c.by.map((p) => p.id)), text: say`Its own messages go through ${list(carriers.map((c) => ref(c.name, c.ids)), 2)}. ${capital(ix.reader)} can’t follow that package, so their names are missing here.` });
   for (const api of nodesOf(ix, 'bridge-api')) {
     const open = (ix.outgoing.get(api.id) ?? []).filter((e) => e.relation === 'sends' || e.relation === 'invokes').map((e) => ix.byId.get(e.target)).find((n) => n?.kind === 'ipc-channel' && n.channel === null);
     if (open && parts.partOf.get(api.id)!.owner === null) out.push({ id: `open-bridge:${api.id}`, title: 'A bridge function may send any message', ids: [api.id, open.id], text: say`${ref(`window.${api.apiKey ?? '?'}`, [api.id])} has a function that sends a ${ref('message whose name isn’t fixed', [open.id], false)}. It’s worth checking that it only accepts names it knows.` });

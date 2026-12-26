@@ -1,4 +1,5 @@
-import type { Anatomy, Path } from '@rea-studio/anatomy';
+import { capital, type Anatomy, type Path, type Reader } from '@rea-studio/anatomy';
+import type { ReactNode } from 'react';
 import { CodeAt } from './Code';
 import { Words } from './Words';
 
@@ -14,6 +15,9 @@ interface Props {
   onAsk?: ((question: string) => void) | undefined;
   /** An example with paths, to offer when this app has none. */
   elsewhere?: { title: string; href: string } | null;
+  reader?: Reader;
+  /** What else can be done with this app. Stands right below the summary. */
+  more?: ReactNode;
 }
 
 const PATHS_TITLE: Record<Anatomy['appKind'], string> = {
@@ -21,10 +25,10 @@ const PATHS_TITLE: Record<Anatomy['appKind'], string> = {
 };
 /** Why there may be nothing to follow. A gap without a word would look like a fault of the page. */
 const NO_PATHS: Partial<Record<Anatomy['appKind'], string>> = {
-  electron: 'REA couldn’t follow any message all the way, from the page that sends it to the code that answers it.',
-  dotnet: 'REA didn’t find a chain of calls that could be followed from start to finish.',
-  native: 'REA didn’t find a chain of calls that could be followed from start to finish.',
-  android: 'REA didn’t find a chain that could be followed from the home screen on.',
+  electron: 'couldn’t follow any message all the way, from the page that sends it to the code that answers it.',
+  dotnet: 'didn’t find a chain of calls that could be followed from start to finish.',
+  native: 'didn’t find a chain of calls that could be followed from start to finish.',
+  android: 'didn’t find a chain that could be followed from the home screen on.',
 };
 
 /** Above the map on small screens, where the panel is out of sight. */
@@ -49,7 +53,7 @@ export function AppIntro({ title, what = null, anatomy, following, onFollow, onM
 }
 
 /** The app in plain words: what it is, what to look at, and paths to follow through it. */
-export function AboutApp({ title, what = null, anatomy, following, onFollow, onAsk, elsewhere = null }: Props) {
+export function AboutApp({ title, what = null, anatomy, following, onFollow, onAsk, elsewhere = null, reader = 'REA', more = null }: Props) {
   const { summary, checks, paths, questions, appKind } = anatomy;
   // The answer to "How is this app put together?" is what stands right above it.
   const asks = questions.filter((q) => q !== 'How is this app put together?');
@@ -58,7 +62,8 @@ export function AboutApp({ title, what = null, anatomy, following, onFollow, onA
       <h2 className="panel__title" tabIndex={-1} data-focus="">{title}, in short</h2>
       {what && <p className="about__line">{what}</p>}
       {summary.length ? summary.map((s, i) => <p key={i} className="about__line"><Words text={s} /></p>)
-        : <p className="muted">REA didn’t find enough in this app to sum it up. The list of everything it found is under Everything.</p>}
+        : <p className="muted">{capital(reader)} didn’t find enough in this app to sum it up. The list of everything it found is under Everything.</p>}
+      {more}
 
       {onFollow && (paths.length > 0 || NO_PATHS[appKind]) && (
         <section className="panel__part">
@@ -67,7 +72,7 @@ export function AboutApp({ title, what = null, anatomy, following, onFollow, onA
             <ul className="follow">
               {paths.slice(0, 8).map((p) => <FollowItem key={p.id} path={p} open={p.id === following} onToggle={() => onFollow(p.id === following ? null : p.id)} />)}
             </ul>
-          ) : <p className="muted">{NO_PATHS[appKind]}{elsewhere && <> <a href={elsewhere.href}>{elsewhere.title}</a> has some.</>}</p>}
+          ) : <p className="muted">{capital(reader)} {NO_PATHS[appKind]}{elsewhere && <> <a href={elsewhere.href}>{elsewhere.title}</a> has some.</>}</p>}
           {paths.length > 8 && <p className="muted small">{paths.length - 8} more. Pick a part on the map to see the paths through it.</p>}
         </section>
       )}

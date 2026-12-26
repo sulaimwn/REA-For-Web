@@ -70,7 +70,7 @@ export function Notebook({ ix, parts, anatomy, title, about, workspace, onPart, 
 
       <section className="panel__part">
         <h3>Take it with you</h3>
-        <p>A report with the summary, what was found, what REA couldn’t see, your notes and kept answers. Check it for private names before you share it.</p>
+        <p>A report with the summary, what was found, what couldn’t be seen, your notes and kept answers. Check it for private names before you share it.</p>
         <div className="row">
           {(['md', 'html'] as const).map((format) => (
             <button key={format} type="button" className="btn btn--small" onClick={() => downloadReport(reportSections(ix, anatomy, title, records, about), format, title)}>{format === 'md' ? 'Markdown' : 'Web page'}</button>

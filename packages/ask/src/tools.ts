@@ -3,7 +3,7 @@
 // "answered by" or "used by", as they do on the map.
 import type Anthropic from '@anthropic-ai/sdk';
 import {
-  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, titleOf, TYPE_MEANING, whereOf,
+  buildAnatomy, buildParts, codeIn, codeText, indexProject, isGuess, isUnlikelyEndpoint, partRank, purposeOf, titleOf, TYPE_MEANING, whereOf,
   type Anatomy, type FindCode, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
 } from '@rea-studio/anatomy';
 import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
@@ -161,13 +161,14 @@ function facts(n: StudioNode): Record<string, unknown> {
 function read(app: AppIndex, p: Part, ids: IdCodec) {
   const evidence = evidenceOf(p);
   const caveats = [...new Set(evidence.flatMap((e) => e.limitations))];
-  const guess = p.nodes.find((n) => n.origin.source !== 'rea')?.origin;
+  // In a map made without REA everything is this site's reading, and saying so of each part tells nothing.
+  const guess = p.nodes.find((n) => (app.ix.reader === 'REA' ? n.origin.source !== 'rea' : isGuess(n)))?.origin;
   const purpose = p.nodes.map((n) => purposeOf(app.ix, n)).find((x) => x !== null);
   return {
     ...partRef(p, ids),
     ...(TYPE_MEANING[p.type] ? { meaning: TYPE_MEANING[p.type] } : {}),
     ...(purpose ? { purpose } : {}),
-    ...(guess?.source === 'studio-heuristic' ? { guess: `This site’s own inference, not a finding by REA: ${guess.basis}` } : {}),
+    ...(guess?.source === 'studio-heuristic' ? { guess: `${app.ix.reader === 'REA' ? 'This site’s own inference, not a finding by REA' : 'Only a guess'}: ${guess.basis}` } : {}),
     facts: Object.assign({}, ...[...p.nodes].reverse().map(facts)) as Record<string, unknown>,
     seen: evidence.slice(0, 8).map((e, i) => {
       // A file's own record covers all of it, and its first lines say little.

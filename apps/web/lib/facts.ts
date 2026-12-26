@@ -1,6 +1,6 @@
 // What REA recorded about a part, as label and value pairs in plain words.
-import type { Part } from '@rea-studio/anatomy';
-import { bridgeFunctions, isNodeBuiltin, upTo } from '@rea-studio/anatomy';
+import type { Part, Reader } from '@rea-studio/anatomy';
+import { bridgeFunctions, capital, isNodeBuiltin, upTo } from '@rea-studio/anatomy';
 import type { StudioNode } from '@rea-studio/schema';
 
 export type Fact = [label: string, value: string];
@@ -46,14 +46,14 @@ type Loose = [label: string, value: string | number | null | undefined];
 /** The first of many names. All of them are on the map. */
 const some = (names: string[], most = 40) => (names.length > most + 5 ? `${names.slice(0, most).join(', ')} and ${(names.length - most).toLocaleString('en-US')} more` : names.join(', '));
 
-function nodeFacts(n: StudioNode, appKind: string): Loose[] {
+function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
   switch (n.kind) {
     case 'process':
       return [['File', n.path], ['Written as', n.declaredPath === n.path ? null : n.declaredPath], ['Found because', FOUND_BY[n.mechanism] ?? n.mechanism.replace(/^call:/u, 'code calls ')]];
     case 'window':
       return [['Opened in', n.sourcePath], ['Preload script', n.preloadPath ?? 'none found'], ...n.webPreferences.filter((w) => w.name !== 'preload').map((w): Loose => [w.name, w.value === null ? w.expression ?? w.status : typeof w.value === 'boolean' ? setting(w.name, w.value) : String(w.value)])];
     case 'bridge-api':
-      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', some(bridgeFunctions(n).map((m) => `${m}()`)) || 'functions REA couldn’t read'], ['Not resolved', n.readMembers ? null : n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
+      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', some(bridgeFunctions(n).map((m) => `${m}()`)) || `functions ${reader} couldn’t read`], ['Not resolved', n.readMembers ? null : n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
     case 'ipc-channel':
       return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', (u.variant && VARIANTS[u.variant]) ?? SENDS[u.operation] ?? u.operation])];
     case 'ipc-handler':
@@ -68,7 +68,7 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'storage':
       return [['Name', n.name ?? 'set while running'], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the program' : n.mechanism.replace(/^call:/u, 'a call to ')]];
     case 'worker':
-      return [['Started with', n.expression], ['File', n.resolvedPath ?? 'REA couldn’t tell which file']];
+      return [['Started with', n.expression], ['File', n.resolvedPath ?? `${capital(reader)} couldn’t tell which file`]];
     case 'file':
       return [['File', n.path || 'the whole app'], ['Size', size(n.bytes)], ['Read', n.parseStatus === 'complete' ? 'fully' : n.parseStatus === 'partial' ? 'in part' : null], ['Problem', n.analysisIssue ? `${n.analysisIssue.message} (${n.analysisIssue.code})` : null]];
     case 'source-file':
@@ -78,7 +78,7 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'module':
       return [['File', n.path], ['Module type', n.format === 'esm' ? 'ES module' : n.format === 'commonjs' ? 'CommonJS' : null], ['Exports', n.bundler ? null : n.exportNames.join(', ') || null]];
     case 'external-module':
-      return [['Imported as', n.specifier || 'a name REA couldn’t read'], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
+      return [['Imported as', n.specifier || `a name ${reader} couldn’t read`], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
     case 'bundle-chunk':
       return [['File', n.path]];
     case 'package':
@@ -115,9 +115,9 @@ function packedBy(part: Part): string | null {
 }
 
 /** Facts from every node of a part, without repeats. */
-export function factsOf(part: Part, appKind: string): Fact[] {
+export function factsOf(part: Part, appKind: string, reader: Reader = 'REA'): Fact[] {
   const out = new Map<string, string>();
-  for (const n of part.nodes) for (const [label, value] of nodeFacts(n, appKind)) {
+  for (const n of part.nodes) for (const [label, value] of nodeFacts(n, appKind, reader)) {
     if (value === null || value === undefined || value === '' || out.has(label)) continue;
     out.set(label, String(value));
   }

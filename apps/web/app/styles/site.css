@@ -16,6 +16,8 @@
 .hero__lead { font-size: clamp(18px, 1.45vw, 21px); line-height: 1.45; color: var(--ink-2); max-width: 34em; }
 .hero__go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 20px; }
 .hero__go .btn { min-height: 48px; padding: 9px 22px; font-size: 18px; }
+.hero__drop { margin-top: 12px; color: var(--ink-3); font-size: 16px; }
+@media (hover: none) { .hero__drop { display: none; } }
 
 .hero-map__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
 .hero-map__picks { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -90,6 +92,10 @@
 .drop input:disabled { cursor: default; }
 .drop__title { font-size: 27px; font-weight: 750; line-height: 1.15; max-width: 100%; overflow-wrap: anywhere; }
 .drop__hint { color: var(--print-2); }
+/* An app held over a page without a box of its own */
+.drop-here { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 26px; pointer-events: none; color: var(--print); background-color: var(--mat);
+  background-image: linear-gradient(rgb(var(--grid) / 0.07) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--grid) / 0.07) 1px, transparent 1px); background-size: 16px 16px; box-shadow: inset 0 0 0 14px var(--mat), inset 0 0 0 17px var(--message); }
+.drop-here p { font-size: clamp(30px, 5vw, 60px); font-weight: 800; letter-spacing: -0.02em; text-align: center; }
 /* What the picked file turned out to be */
 .found { margin-top: 18px; padding-left: 16px; border-left: 4px solid var(--link); }
 .found h2 { margin: 0; font-size: 23px; }

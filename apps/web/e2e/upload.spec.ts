@@ -2,11 +2,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { asar } from '../tests/apps.ts';
+import { elf } from '../tests/apps.ts';
 import { appFile, button, noErrors, ready, tiny } from './site';
 
 const ID = '11111111-1111-4111-8111-111111111111';
-const APP = { name: 'app.asar', mimeType: '', buffer: asar({ 'package.json': '{"name":"notes","main":"main.js"}', 'main.js': 'require("electron")' }) };
+/** Not an Electron app: those are read in the browser (here.spec.ts). */
+const APP = { name: 'notes.elf', mimeType: '', buffer: elf() };
 const pick = (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => appFile(page).setInputFiles(file);
 const ticket = { jobId: ID, jobToken: 't'.repeat(64), uploadUrl: '/bytes', headers: {}, expiresAt: '' };
 
@@ -38,7 +39,7 @@ test('an app goes from the picked file to its map, telling where it is on the wa
   await page.goto('/upload');
   await expect(page.getByText('This network gets 3 uploads a day, and none are used yet.', { exact: false })).toBeVisible();
   await pick(page, APP);
-  await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await button(page, 'Upload and map it').click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
   await expect(page.getByText('2 apps are ahead of yours.', { exact: false })).toBeVisible();
@@ -84,6 +85,12 @@ test('a picked project folder sends its code and nothing private, and lists both
   await page.goto('/upload');
   await expect(button(page, 'Pick a folder')).toBeVisible();
   await page.locator('input[webkitdirectory]').setInputFiles(root);
+  // Its map is made right here first.
+  await ready(page);
+  await expect(page.locator('.credits')).toContainText('The app never left your computer');
+  await page.getByRole('tab', { name: 'Files' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Files' })).not.toContainText('customers.csv');
+  await button(page, 'Upload it for REA to read').click();
   await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
   await page.getByText('2 files from the folder go along').click();
   await expect(page.getByText('src/main.js')).toBeVisible();
@@ -182,8 +189,8 @@ test('a file picked before the page has finished loading isn’t lost', async ({
   await server(page);
   await page.route('**/*.js*', async (r) => { await gate; await r.continue(); });
   await page.goto('/upload', { waitUntil: 'commit' });
-  await pick(page, { ...APP, name: 'early.asar' });
+  await pick(page, { ...APP, name: 'early.elf' });
   go();
-  await expect(page.getByText('early.asar')).toBeVisible();
+  await expect(page.getByText('early.elf')).toBeVisible();
   await expect(button(page, 'Upload and map it')).toBeEnabled();
 });

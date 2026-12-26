@@ -34,6 +34,8 @@ export interface Helper { at: Range; names: number; unnamed: number }
 export interface OpenedWindow { at: Range; settings: [name: string, on: boolean][]; preload: string | null }
 /** The first place where a file uses something from outside: `{ module: 'electron', feature: 'shell' }`. */
 export interface Used { module: string; feature: string; at: Range }
+/** `win.loadFile('index.html')`: a page of the app's own that a window is told to show. */
+export interface ShownPage { at: Range; path: string; by: 'loadFile' | 'loadURL' }
 /** What a preload script puts under `window`. */
 export interface Bridge { key: string; at: Range; members: string[]; value: Value }
 /** The page calls a function of a bridge. */
@@ -79,7 +81,12 @@ export class Finder {
   readonly found: Found[] = [];
   readonly helpers = new Map<string, Helper>();
   readonly windows: OpenedWindow[] = [];
+  readonly pages: ShownPage[] = [];
+  /** Files worth reading that weren't: too big for the room there is, or not JavaScript as this knows it. */
+  skipped: string[] = [];
   readonly used: Used[] = [];
+  /** What each file loads by name, each name once. */
+  readonly loads: { specifier: string; at: Range }[] = [];
   readonly bridges: Bridge[] = [];
   readonly bridgeCalls: BridgeCall[] = [];
   private readonly hands = new Map<Js, Hands[]>();
@@ -91,7 +98,7 @@ export class Finder {
   private readonly givenTo = new Map<JsFile, Map<Js, { node: Js; scope: Scope }>>();
 
   /** `known`: names under `window` that are bridges, for scripts whose preload script isn't here. */
-  constructor(private readonly files: readonly JsFile[], modules: Modules, private readonly known: ReadonlySet<string> = new Set()) {
+  constructor(readonly files: readonly JsFile[], modules: Modules, private readonly known: ReadonlySet<string> = new Set()) {
     this.values = new Values(modules);
   }
 
@@ -104,6 +111,8 @@ export class Finder {
     for (const file of this.files) for (const { node, scope } of file.calls) this.exposed(node, scope, file);
     for (const file of this.files) {
       const seen = new Set<string>();
+      const named = new Set<string>();
+      for (const { specifier, node } of file.loads) if (!named.has(specifier)) { named.add(specifier); this.loads.push({ specifier, at: this.range(node, file) }); }
       for (const c of file.calls) { this.direct(c.node, c.scope, file); this.outside(c.node, c.scope, file, seen); }
     }
     // Each round finds functions that hand their text on to ones already found.
@@ -334,9 +343,28 @@ export class Finder {
     this.bridges.push({ key, at: this.range(c, file), members, value });
   }
 
-  /** Windows it opens, and what it uses of Electron and Node.js. */
+  /** The file a window is told to show, the many ways that's written: a path, a `file:` address, `url.format({ pathname })`. */
+  private pageAt(e: Js | undefined, scope: Scope, file: JsFile, depth = 0): string | null {
+    if (!e || depth > 4) return null;
+    const next = (x: Js | undefined) => this.pageAt(x, scope, file, depth + 1);
+    const known = this.values.of(e, scope, file);
+    if (known?.t === 'text') return known.text;
+    if (e.type === 'MemberExpression' && !e['computed'] && e['property'].name === 'href') return next(e['object']);
+    if (e.type !== 'CallExpression') return null;
+    if (e['callee'].type === 'MemberExpression' && e['callee'].property.name === 'toString') return next(e['callee'].object);
+    const does = this.values.of(e['callee'], scope, file);
+    if (does?.t !== 'outside' || does.module !== 'url') return null;
+    const [first] = e['arguments'] as Js[];
+    return does.path.at(-1) === 'pathToFileURL' ? next(first) : does.path.at(-1) === 'format' ? textOf(this.values.member(this.values.of(first, scope, file), 'pathname')) : null;
+  }
+
+  /** Windows it opens, the pages in them, and what it uses of Electron and Node.js. */
   private outside(c: Js, scope: Scope, file: JsFile, seen: Set<string>): void {
     const { callee, args } = called(c);
+    if (c.type === 'CallExpression' && callee.type === 'MemberExpression' && !callee['computed'] && /^load(?:File|URL)$/u.test(callee['property'].name)) {
+      const path = this.pageAt(args[0], scope, file);
+      if (path !== null && path.length <= LONGEST_TEXT && /\.html?(?:[?#]|$)/iu.test(path) && !/^(?!file:)[a-z][\w+.-]+:/iu.test(path)) this.pages.push({ at: this.range(c, file), path, by: callee['property'].name });
+    }
     const value = this.values.of(callee, scope, file);
     if (value?.t === 'page') {
       const [key, ...way] = value.path;

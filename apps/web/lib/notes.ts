@@ -51,7 +51,7 @@ const NOTES: [RegExp, (...parts: string[]) => string][] = [
   [/^([\d,]+) with bytecode only/u, (a) => `${one(a!, 'One was', 'were')} read only as the phone’s own instructions.`],
   [/^([\d,]+) proven empty initializers/u, (a) => `${one(a!, 'One that the compiler probably made is', 'that the compiler probably made are')} left out.`],
   [/^([\d,]+) have compiler-style names/u, (a) => `${one(a!, 'One was', 'were')} probably made by the compiler, judging by the name.`],
-  [/^([\d,]+) files? lost relationship details/u, (a) => `REA ran out of room for ${one(a!, 'one file', 'files')}, so ${n(a!) === '1' ? 'its' : 'their'} links are missing.`],
+  [/^([\d,]+) files? lost relationship details/u, (a) => `There was no room left for ${one(a!, 'one file', 'files')}, so ${n(a!) === '1' ? 'its' : 'their'} links are missing.`],
   [/^([\d,]+) (main|preload|renderer|utility)$/u, (a, b) => one(a!, ...ROLES[b!]!)],
   [/^([\d,]+) IPC operations? uses? dynamic channel names?/u, (a) => `${one(a!, 'One message has a name', 'messages have names')} that the app puts together while it runs.`],
   [/^([\d,]+) of ([\d,]+) renderer messages? paired/u, (a, b) => (a === b ? `The code that answers ${n(a!) === '1' ? 'the one message' : `all ${n(a!)} messages`} that pages send was found.` : `The code that answers was found for ${n(a!) === '0' ? 'none' : n(a!)} of the ${n(b!)} messages that pages send.`)],

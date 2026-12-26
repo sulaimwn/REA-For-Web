@@ -117,16 +117,6 @@ function checkProject(given: unknown): StudioProject {
   };
 }
 
-/**
- * A map with the code of the app it was made from. The app is read here in the browser and goes nowhere. It has to be
- * the very same file: in any other version, line 17 is a different line.
- */
-export async function addCode(project: StudioProject, app: File): Promise<StudioProject> {
-  const [{ fingerprint }, { asarFiles, withCode }] = await Promise.all([import('./fingerprint.ts'), import('@rea-studio/rea-adapter/code')]);
-  if (await fingerprint(app) !== project.target.sha256) throw new ProjectFileError(`This map wasn’t made from this ${app.name}. An app that updates itself can change between the two: make the map again, then open both.`);
-  return withCode(project, await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : new Uint8Array(await app.slice(at, at + bytes).arrayBuffer()))));
-}
-
 /** A finished map, or the file REA's own command wrote, which becomes one here. */
 export async function readProjectFile(file: File): Promise<StudioProject> {
   if (file.size > MAX_PROJECT_BYTES) throw new ProjectFileError('This file is too large to open in the browser.');

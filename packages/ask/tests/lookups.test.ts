@@ -1,7 +1,9 @@
 // The lookups a model uses, on real analyses.
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
+import { plainText } from '@rea-studio/anatomy';
 import { NODE_KINDS } from '@rea-studio/schema';
+import { directAnswer } from '../src/direct.js';
 import { ASK_TOOLS, idsFor, indexApp, runLookup, type AppIndex } from '../src/tools.js';
 import { app, idOf, project } from './apps.js';
 
@@ -94,6 +96,15 @@ describe('looking at one part', () => {
     const calls = look(tiny, 'get_neighbors', { id: idOf(tiny, 'window.notesApi'), direction: 'in' }).links;
     assert.ok(calls.some((l: { relation: string; certainty?: string }) => l.relation === 'called by' && l.certainty === 'this site’s guess'));
   });
+});
+
+it('says nothing in REA’s name about a map that was made without it', () => {
+  const { project } = tiny.ix;
+  const own = indexApp({ ...project, analysis: { ...project.analysis, engine: { package: 'rea-for-web', version: '1', operation: 'first-look' }, coverage: { ...project.analysis.coverage, status: 'partial' } } });
+  assert.match(own.anatomy.summary.map(plainText).join(' '), /This site found the code that answers each one\./u);
+  const answers = own.anatomy.questions.map((q) => directAnswer(own, q)?.answer ?? '');
+  assert.ok(answers.some((a) => a.includes('This site could only read part of this app')));
+  for (const text of [...answers, ...own.anatomy.summary.map(plainText), ...own.anatomy.checks.map((c) => plainText(c.text))]) assert.doesNotMatch(text, /\bREA\b/u);
 });
 
 describe('finding a path', () => {

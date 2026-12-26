@@ -31,4 +31,4 @@ export function notFound(ix: ProjectIndex): string | null {
 }
 
 /** The analyzer and its release. REA's own files don't record which release wrote them. */
-export const engineWords = ({ engine }: ProjectIndex['project']['analysis']): string => `${engine.package}${/^\d/u.test(engine.version) ? ` ${engine.version}` : ', release not recorded'}`;
+export const engineWords = ({ engine }: ProjectIndex['project']['analysis']): string => engine.package === 'rea-for-web' ? 'this site’s own reader' : `${engine.package}${/^\d/u.test(engine.version) ? ` ${engine.version}` : ', release not recorded'}`;

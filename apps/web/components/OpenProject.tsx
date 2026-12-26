@@ -1,69 +1,123 @@
 'use client';
 
-// Opening a map made on the visitor's own computer. The file is read here in the browser and goes nowhere.
+// Maps that stay on the visitor's own computer: one made here from an Electron app, or a file that a command wrote.
+// Either way the file is read here in the browser and goes nowhere.
 import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { addCode, ProjectFileError, readProjectFile } from '../lib/open-project';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { handOn, takeOver, type InHand } from '../lib/dropped';
+import type { Found } from '../lib/identify-upload';
+import { ProjectFileError, readProjectFile } from '../lib/open-project';
+import { readHere, ReadHereError, whyNot } from '../lib/read-here';
+import { saveProject } from '../lib/save-project';
 import { Explorer } from './explorer/Explorer';
 import { ProjectBoundary } from './ProjectBoundary';
+import { useDrop } from './useDrop';
 import { historyIndex } from './useView';
-import { Page, REPO_URL } from './site/Chrome';
+import { Page, REA_REPO_URL, REPO_URL } from './site/Chrome';
 import { CopyLine } from './site/CopyLine';
 
+interface Opened {
+  project: StudioProject;
+  note: string;
+  /** The app this browser made the map from, for REA to read next. */
+  app: Found | null;
+}
+/** `offer`: an app that this browser can't read, but REA can. */
+interface Problem { message: string; offer: InHand | null }
+interface Work { name: string; share: number | null }
+
+const isApp = (f: File) => /\.(?:asar|exe|dll|apk|elf|so|macho|dylib)$/iu.test(f.name);
+const nameOf = ({ folder, files, found }: InHand) => folder?.name ?? found?.file.name ?? files.map((f) => f.name).join(' + ');
+
+class NotHere extends ProjectFileError {
+  constructor(message: string, readonly offer: InHand | null) { super(message); }
+}
+
+/** A map from what was picked: a finished one, one with the app it was made from, or an Electron app alone. */
+async function mapFrom(given: InHand, how: { signal: AbortSignal; onShare: (share: number) => void }): Promise<Opened> {
+  const { folder, files } = given;
+  const map = folder || given.found ? undefined : files.find((f) => !isApp(f));
+  if (map) {
+    const read = await readProjectFile(map);
+    const app = files.find((f) => /\.asar$/iu.test(f.name));
+    const opened = 'Opened from a file on this computer, without uploading it';
+    // The code in a map file is whatever its maker put there. The app itself always says it better.
+    if (app) return { project: await readHere({ app, project: read }, how), note: opened, app: null };
+    return { project: read, note: read.excerpts?.length ? `${opened}. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there` : opened, app: null };
+  }
+  const { findInDroppedFolder, identifyUpload, isReadableHere } = await import('../lib/identify-upload');
+  const inside = folder ? await findInDroppedFolder(folder) : null;
+  if (folder && !inside) throw new NotHere(`There’s no Electron app in ${folder.name}, so your browser can’t read it by itself.`, null);
+  const found: Found = given.found ?? (inside ? { ...inside, prepared: true } : { file: files[0]!, missing: [] });
+  const what = await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity });
+  if (!isReadableHere(what)) {
+    const other = what.verdict === 'ok';
+    throw new NotHere(other ? `${what.title === 'Android app' ? 'This is an Android app' : `This is a ${what.title.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase())}`}. A browser can only read Electron apps by itself. Run one of the commands below on it, or upload it.` : `${what.title}. ${what.message}`, other ? { ...given, found, deeper: true } : null);
+  }
+  const app = { ...found, file: what.file ?? found.file };
+  try {
+    const project = await readHere({ app: app.file, folder: found.packed !== undefined }, how);
+    const lost = found.missing.length;
+    return { project, app, note: `The app never left your computer${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
+  } catch (e) {
+    if (e instanceof ReadHereError && e.problem === 'stopped') throw e;
+    throw new NotHere(`${whyNot(e)}${e instanceof ReadHereError && e.problem === 'no-code' ? '' : ' REA can still read it on our server.'}`, { ...given, found: app, deeper: true });
+  }
+}
+
 export function OpenProject() {
-  const [project, setProject] = useState<StudioProject | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [over, setOver] = useState(false);
-  const [codeFrom, setCodeFrom] = useState<'app' | 'map' | null>(null);
-  const turn = useRef(0);
+  const router = useRouter();
+  const [opened, setOpened] = useState<Opened | null>(null);
+  /** Back leads from a map to the page it was opened on, and Forward to the map again. */
+  const [inside, setInside] = useState(false);
+  const [work, setWork] = useState<Work | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const reading = useRef<AbortController | null>(null);
   /** The browser's place in history when a map was opened. */
   const from = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
   const closed = useRef(false);
 
-  /** The map, with or without the app it was made from. */
-  async function open(files: File[]) {
-    if (!files.length) return;
-    const mine = ++turn.current;
-    setBusy(true);
-    setError(null);
+  const open = useCallback(async (given: InHand) => {
+    if (!given.folder && !given.found && !given.files.length) return;
+    reading.current?.abort();
+    const abort = new AbortController();
+    reading.current = abort;
+    const name = nameOf(given);
+    setProblem(null);
+    setWork({ name, share: null });
     try {
-      const isApp = (f: File) => /\.(?:asar|exe|dll|apk)$/iu.test(f.name);
-      const app = files.find(isApp);
-      const map = files.find((f) => !isApp(f));
-      if (!map) throw new ProjectFileError(`${app!.name} is the app itself. Make its map first with one of the commands below, then drop the file that it writes.`);
-      let read = await readProjectFile(map);
-      // The code in a map file is whatever its maker put there. The app itself always says it better.
-      const checked = app !== undefined && /\.asar$/iu.test(app.name);
-      if (checked) read = await addCode(read, app);
-      await prepareAnatomy(read.target.appKind).catch(() => { throw new ProjectFileError('The site was updated since you opened this page. Reload the page, then pick the file again.'); });
-      if (turn.current !== mine) return;
+      const made = await mapFrom(given, { signal: abort.signal, onShare: (share) => { if (reading.current === abort) setWork({ name, share }); } });
+      await prepareAnatomy(made.project.target.appKind).catch(() => { throw new ProjectFileError('The site was updated since you opened this page. Reload the page, then pick the file again.'); });
+      if (reading.current !== abort) return;
       from.current = historyIndex();
-      setCodeFrom(checked ? 'app' : read.excerpts?.length ? 'map' : null);
-      setProject(read);
+      history.pushState({ reaView: from.current + 1 }, '');
+      setOpened(made);
+      setInside(true);
+      window.scrollTo(0, 0);
     } catch (e) {
-      if (turn.current === mine) setError(e instanceof ProjectFileError ? e.message : 'Your browser couldn’t read this file. Try copying it somewhere else first.');
+      if (reading.current !== abort || abort.signal.aborted) return;
+      setProblem({ message: e instanceof ProjectFileError ? e.message : e instanceof ReadHereError ? whyNot(e) : 'Your browser couldn’t read this file. Try copying it somewhere else first.', offer: e instanceof NotHere ? e.offer : null });
     } finally {
-      if (turn.current === mine) setBusy(false);
+      if (reading.current === abort) { reading.current = null; setWork(null); }
     }
-  }
-  function drop(e: DragEvent) {
-    e.preventDefault();
-    setOver(false);
-    void open([...e.dataTransfer.files]);
-  }
-  /** Back to choosing. The steps taken through the map go with it, or Back would do nothing once for each of them. */
-  const close = () => {
-    const steps = historyIndex() - from.current;
-    if (steps > 0) history.go(-steps);
-    turn.current++;
-    closed.current = true;
-    setProject(null);
-    window.scrollTo(0, 0);
-  };
-  const name = project ? titleOf(project) : undefined;
+  }, []);
+  const stop = () => { reading.current?.abort(); reading.current = null; setWork(null); };
+
+  // An app that was dropped on another page of this site.
+  useEffect(() => { const given = takeOver(); if (given) void open(given); }, [open]);
+  useEffect(() => () => { reading.current?.abort(); reading.current = null; }, []);
+  useEffect(() => {
+    const moved = () => setInside((was) => { const now = historyIndex() > from.current; if (was && !now) closed.current = true; return now; });
+    window.addEventListener('popstate', moved);
+    return () => window.removeEventListener('popstate', moved);
+  }, []);
+  const over = useDrop((what) => { if (!inside) void open(what); });
+
+  const shown = inside ? opened : null;
+  const name = shown ? titleOf(shown.project) : work ? `Reading ${work.name}…` : undefined;
   useEffect(() => {
     if (!name) return;
     const before = document.title;
@@ -71,54 +125,83 @@ export function OpenProject() {
     return () => { document.title = before; };
   }, [name]);
   useEffect(() => {
-    if (project || !closed.current) return;
+    if (shown || !closed.current) return;
     closed.current = false;
+    window.scrollTo(0, 0);
     picker.current?.focus({ preventScroll: true });
-  }, [project]);
+  }, [shown]);
 
-  if (project) {
+  /** On to the page that sends apps, with this one in hand. */
+  const upload = (what: InHand) => { handOn(what); router.push('/upload'); };
+  if (shown) {
+    const { project, note, app } = shown;
+    const close = () => history.go(from.current - historyIndex());
     return (
       <ProjectBoundary again="Open another file" onReset={close}>
-        <Explorer address="private" project={project} title={titleOf(project)} note={`Opened from a file on this computer, without uploading it${codeFrom === 'map' ? '. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there' : ''}`}
-          actions={<button type="button" className="btn btn--small" onClick={close}>Open another</button>} />
+        <Explorer address="private" project={project} title={titleOf(project)} note={note}
+          more={app && (
+            <div className="about__more">
+              <p>Your browser made this map by itself. <a href={REA_REPO_URL}>REA</a> takes a few minutes and goes further: it also reads the packages inside, and how every file loads the others.</p>
+              <button type="button" className="btn btn--small" onClick={() => upload({ folder: null, files: [], found: app, deeper: true })}>Upload it for REA to read</button>
+            </div>
+          )}
+          actions={<>
+            {app && <button type="button" className="btn btn--small" onClick={() => saveProject(project)}>Save map</button>}
+            <button type="button" className={`btn btn--small${app ? ' bar__extra' : ''}`} onClick={close}>{app ? 'Another app' : 'Open another'}</button>
+          </>} />
       </ProjectBoundary>
+    );
+  }
+  if (work) {
+    return (
+      <Page here="open">
+        <h1>Reading your app</h1>
+        <p className="upload__name code">{work.name}</p>
+        <p className="page__lead" role="status">Your browser is reading it, right here on your computer. Nothing is uploaded.</p>
+        <progress className="meter" {...(work.share === null ? {} : { value: work.share })} max={1} aria-label="Code read" />
+        <div className="go"><button type="button" className="btn" onClick={stop}>Stop</button></div>
+      </Page>
     );
   }
   return (
     <Page here="open">
       <h1>See your app without uploading it</h1>
-      <p className="page__lead">Analyze it on your own computer with one command, then open the result here. Your browser reads the file itself, and opening it sends nothing anywhere.</p>
-      <label className={`drop${over ? ' is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
-        <input ref={picker} id="map-file" type="file" multiple accept=".json,application/json,.asar" onChange={(e) => { void open([...(e.target.files ?? [])]); e.target.value = ''; }} />
-        <span className="drop__title">{busy ? 'Reading it…' : 'Drop the map file here'}</span>
-        <span className="drop__hint">It ends in .rea.json or .studio.json. Or click to pick it.</span>
+      <p className="page__lead">Drop an Electron app here and your browser reads it by itself, in seconds. For any other program, run one command on your own computer and open the file it writes. Nothing is sent anywhere.</p>
+      <label className={`drop${over ? ' is-over' : ''}`}>
+        <input ref={picker} id="map-file" type="file" multiple onChange={(e) => { void open({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
+        <span className="drop__title">Drop an app or its map here</span>
+        <span className="drop__hint">An app.asar, an app’s whole folder, a .studio.json or a .rea.json. Or click to choose a file.</span>
       </label>
-      {error && <p className="notice notice--bad upload__problem" role="alert">{error}</p>}
+      {problem && (
+        <div className="notice notice--bad upload__problem" role="alert">
+          <p>{problem.message}</p>
+          {problem.offer && <div className="row"><button type="button" className="btn btn--small" onClick={() => upload(problem.offer!)}>Upload it instead</button></div>}
+        </div>
+      )}
 
-      <h2>An Electron app, with one command</h2>
-      <p>You need <a href="https://nodejs.org">Node.js</a> 24 (24.22.1 or newer) or 26 (26.12.1 or newer). This fetches REA, reads the app without running it, and writes <span className="code">my-app.rea.json</span> in the folder you’re in:</p>
-      <CopyLine text={'npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain'} label="the command" />
-      <p>Drop that file on the green box above. Drop <span className="code">app.asar</span> together with it, and the map can also show the app’s code.</p>
+      <h2>Electron apps, right here</h2>
+      <p>Discord, Slack, Notion, Obsidian, VS Code and thousands of other desktop programs are made with Electron. Their code sits in a file called <span className="code">app.asar</span>, or in a folder called <span className="code">app</span>, inside the app’s <span className="code">resources</span> folder. The easiest way is to drop the whole folder: the right part is found for you.</p>
+      <p><a href="/upload#where-title">Step-by-step help for finding it</a></p>
       <p className="muted">Asking the open map a question is the one thing that can send something: when the map itself has no answer, the page asks you first.</p>
-      <p className="muted">If Windows says that running scripts is disabled, type <span className="code">npx.cmd</span> instead of <span className="code">npx</span>. REA is a large download the first time.</p>
 
-      <h2>Any other app, with this project’s tool</h2>
-      <p>It also finds more in very large Electron apps, by reading their biggest files a second time.</p>
+      <h2>Any other app, with one command</h2>
+      <p>This runs REA, the full analyzer, on your own computer. It only reads the app and never starts it.</p>
       <ol className="numbered">
         <li>
-          Get it once. You need Git too.
+          Get this project’s tool once. You need Git and <a href="https://nodejs.org">Node.js</a> 24 (24.22.1 or newer) or 26 (26.12.1 or newer).
           <CopyLine text={`git clone ${REPO_URL}`} label="the download command" />
           <CopyLine text="cd REA-For-Web" label="the command that opens the folder" />
           <CopyLine text="npm ci --ignore-scripts" label="the install command" />
         </li>
         <li>
-          Point it at an app. It only reads the file and never runs it.
+          Point it at an app.
           <CopyLine text={'npm run analyze -w rea-studio -- "path/to/app.exe"'} label="the analyze command" />
         </li>
         <li>It writes <span className="code">app.studio.json</span> in the REA-For-Web folder. Drop that on the green box above.</li>
       </ol>
+      <p className="muted">If Windows says that running scripts is disabled, type <span className="code">npm.cmd</span> instead of <span className="code">npm</span>. REA is a large download the first time.</p>
 
-      <h2>What it can read</h2>
+      <h2>What the command can read</h2>
       <dl className="reads">
         <div><dt>Electron and JavaScript apps</dt><dd>An <span className="code">.asar</span> file or an unpacked app folder. Nothing else to install.</dd></div>
         <div><dt>.NET programs</dt><dd>An <span className="code">.exe</span> or <span className="code">.dll</span>. Nothing else to install.</dd></div>
@@ -127,6 +210,10 @@ export function OpenProject() {
         <div><dt>Websites</dt><dd>An <span className="code">https://</span> address. It opens in a fresh, hidden Chrome, so the page does run there.</dd></div>
       </dl>
       <p>More in the <a href={`${REPO_URL}/blob/main/apps/cli/README.md`}>command’s own guide</a>.</p>
+
+      <h2>With REA alone</h2>
+      <p>REA can also be run by itself on an Electron app. Drop the file it writes on the green box, together with <span className="code">app.asar</span> if you want to see the code:</p>
+      <CopyLine text={'npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain'} label="the command" />
     </Page>
   );
 }

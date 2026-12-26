@@ -6,4 +6,4 @@ import { withCode } from './code.js';
 
 const { project, path, room } = workerData as { project: StudioProject; path: string; room: number };
 const files = await openApp(path);
-try { parentPort!.postMessage(await withCode(project, files, room)); } finally { await files.close(); }
+try { parentPort!.postMessage(await withCode(project, files, { room })); } finally { await files.close(); }

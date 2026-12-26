@@ -219,7 +219,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
       </div>
       {turns.length === 0 && (
         <>
-          <p>Answers come from what REA found in this app, with links to the evidence. These are answered right here, from the map:</p>
+          <p>Answers come from what {ix.reader} found in this app, with links to the evidence. These are answered right here, from the map:</p>
           <ul className="asks panel__part">
             {anatomy.questions.map((q) => <li key={q}><button type="button" className="asks__item" onClick={() => { ask(q); box.current?.focus({ preventScroll: true }); }}>{q}</button></li>)}
           </ul>

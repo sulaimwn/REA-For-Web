@@ -1,4 +1,4 @@
-import { bridgeFunctions, capital, count, isUnlikelyEndpoint, ownerWords, purposeOf, TYPE_MEANING, whereOf, type Anatomy, type Card, type Part, type PartIndex, type PartLink, type ProjectIndex, type Row, type SourceRange } from '@rea-studio/anatomy';
+import { bridgeFunctions, isGuess, capital, count, isUnlikelyEndpoint, ownerWords, purposeOf, TYPE_MEANING, whereOf, type Anatomy, type Card, type Part, type PartIndex, type PartLink, type ProjectIndex, type Row, type SourceRange } from '@rea-studio/anatomy';
 import type { Evidence } from '@rea-studio/schema';
 import { useContext, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
@@ -24,9 +24,9 @@ interface Props {
   note?: ReactNode;
 }
 
-/** One part: what it is, where it sits in the flow, what it's joined to, and how REA knows. */
+/** One part: what it is, where it sits in the flow, what it's joined to, and how anyone knows. */
 export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, around, onPart, onAround, onClose, note }: Props) {
-  const facts = factsOf(part, appKind);
+  const facts = factsOf(part, appKind, ix.reader);
   const ids = new Set(part.nodes.map((n) => n.id));
   const through = anatomy.paths.filter((p) => p.steps.some((s) => s.ids.some((id) => ids.has(id))));
   // One function of a bridge: its own path rather than everyone's.
@@ -36,7 +36,8 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
   // A row for all functions of one topic: `clipboard`.
   const topic = member?.endsWith('.') ? member : null;
   const functions = topic ? part.nodes.flatMap((n) => (n.kind === 'bridge-api' ? bridgeFunctions(n) : [])).filter((f) => f.startsWith(topic)) : [];
-  const guess = part.nodes.find((n) => n.origin.source !== 'rea')?.origin;
+  // Without REA everything was read by this site, and only a guess is worth a word.
+  const guess = part.nodes.find((n) => (ix.reader === 'REA' ? n.origin.source !== 'rea' : isGuess(n)))?.origin;
   const ours = part.nodes.every((n) => n.origin.source !== 'rea');
   const into = parts.incoming.get(part.id) ?? [];
   const out = parts.outgoing.get(part.id) ?? [];
@@ -61,7 +62,7 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
       {(meaning || purpose) && <p className="part__meaning">{[meaning, purpose].filter(Boolean).join(' ')}</p>}
       {guess?.source === 'studio-heuristic' && (guess.heuristic === 'code-reading'
         ? <p className="part__meaning">{guess.basis} <span className="muted">This site read that in the app’s code. REA didn’t list it.</span></p>
-        : <p className="notice small">This is this site’s own guess, not something REA reported. {guess.basis}</p>)}
+        : <p className="notice small">This is this site’s own guess{ix.reader === 'REA' && ', not something REA reported'}. {guess.basis}</p>)}
       <div className="part__actions">
         {(into.length > 0 || out.length > 0) && (
           <button type="button" className="btn btn--small" onClick={() => onAround(!around)}>{around ? 'Back to the whole app' : 'Show what’s around it'}</button>
@@ -219,7 +220,7 @@ const CONFIDENCE: Record<Evidence['confidence'], string> = { exact: 'exact', hig
 
 function EvidenceList({ records }: { records: Evidence[] }) {
   const [shown, setShown] = useState(3);
-  if (records.length === 0) return <p className="muted">REA gave no evidence record for this.</p>;
+  if (records.length === 0) return <p className="muted">There’s no record of where this was found.</p>;
   return (
     <>
       <ul className="evidence">
@@ -228,7 +229,7 @@ function EvidenceList({ records }: { records: Evidence[] }) {
           return (
             <li key={i} className="evidence__item">
               <p>{STATE[e.state]}{loc && <> at <span className="code"><Name>{loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}` : loc.file}</Name></span></>}{loc?.kind === 'source-range' && loc.original && <>, written in <span className="code"><Name>{`${loc.original.file}:${loc.original.start.line}`}</Name></span></>}</p>
-              <p className="muted small">{CONFIDENCE[e.confidence]}, {e.authority === 'studio-heuristic' ? 'worked out by this site' : <>from <span className="code">{e.extractor}</span></>}</p>
+              <p className="muted small">{CONFIDENCE[e.confidence]}, {e.authority === 'studio-heuristic' ? 'worked out by this site' : e.extractor === 'first-look' ? 'found by this site' : <>from <span className="code">{e.extractor}</span></>}</p>
               {e.limitations.length > 0 && (
                 <details className="small">
                   <summary>{e.limitations.length === 1 ? 'One caveat' : `${e.limitations.length} caveats`}</summary>

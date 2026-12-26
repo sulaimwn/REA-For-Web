@@ -162,7 +162,7 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
       <Page here="upload">
         <h1>{heading}</h1>
         <p className="page__lead" role="alert">{text}</p>
-        <div className="go"><a className="btn btn--main" href="/upload">Upload an app</a><a href="/open">Analyze it on your own computer</a></div>
+        <div className="go"><a className="btn btn--main" href="/upload">Map an app</a><a href="/open">Analyze it on your own computer</a></div>
       </Page>
     );
   }

@@ -1,6 +1,7 @@
 import tiny from '../public/projects/tiny-electron.preview.json';
 import { REA_REPO_URL, REPO_URL, SiteFooter, SiteHeader } from '../components/site/Chrome';
 import { CopyLine } from '../components/site/CopyLine';
+import { DropAnywhere } from '../components/site/DropAnywhere';
 import { HeroMap } from '../components/site/HeroMap';
 import { ThumbMap } from '../components/site/Thumb';
 import { loadDemos, type DemoEntry } from '../lib/demos';
@@ -24,14 +25,16 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and says where in the app it found each thing. For Electron apps, that’s the line of code itself. An open-source analyzer called <a href={REA_REPO_URL}>REA</a> reads your app. It never runs it.</p>
+            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and says where in the app it found each thing. Electron apps are read right in your browser, down to the line of code. The rest is read by <a href={REA_REPO_URL}>REA</a>, an open-source analyzer. Your app is never run.</p>
             <div className="hero__go">
-              <a className="btn btn--main" href="/upload">Upload an app</a>
+              <a className="btn btn--main" href="/upload">Map your own app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
             </div>
+            <p className="hero__drop">Or drop an app anywhere on this page.</p>
           </div>
         </section>
         <HeroMap preview={tiny as unknown as Preview} />
+        <DropAnywhere />
 
         <section className="band" id="examples">
           <h2>Apps already taken apart</h2>
@@ -46,7 +49,7 @@ export default function HomePage() {
 
         <section className="band" id="files">
           <h2>What you can hand it</h2>
-          <p className="band__lead">One program file, up to 512 MB. Not an installer: the file that ends up on the computer after installing.</p>
+          <p className="band__lead">The app’s folder, or the one file that holds its code. Not an installer: what ends up on the computer after installing.</p>
           <table className="kinds">
             <thead><tr><th scope="col">Kind of app</th><th scope="col">File</th><th scope="col">Where it usually is</th></tr></thead>
             <tbody>
@@ -77,7 +80,7 @@ export default function HomePage() {
               </tr>
             </tbody>
           </table>
-          <p className="samples"><a href="/upload">Upload an app</a> has step-by-step help for finding each one.</p>
+          <p className="samples">There’s <a href="/upload#where-title">step-by-step help</a> for finding each one.</p>
         </section>
 
         <div className="pair">
@@ -91,11 +94,11 @@ export default function HomePage() {
           <section>
             <h2>What happens to your file</h2>
             <ul>
-              <li>It’s read inside a sealed container with no network. Nothing in it is ever started.</li>
-              <li>The file is deleted once it’s been read. The map stays on the server, and can hold lines of the app’s code.</li>
-              <li>Only the browser tab that uploaded a file can open its map, for a day. Save it if you want to keep it. Someone who uploads the very same file gets the same map.</li>
+              <li>An Electron app never leaves your computer. Your browser reads it, and the map is gone when you close the tab, unless you save it.</li>
+              <li>Any other program is uploaded, up to 512 MB, and read inside a sealed container with no network. Nothing in it is ever started.</li>
+              <li>The uploaded file is deleted once it’s been read. Its map stays on the server, and only the browser tab that sent the file can open it, for a day. Someone who uploads the very same file gets the same map.</li>
               <li>Three uploads a day from one network, one app at a time. Large apps can take many minutes.</li>
-              <li>Rather keep it to yourself? <a href="/open">Analyze it on your own computer</a> and open the result here, without uploading anything.</li>
+              <li>Rather upload nothing at all? <a href="/open">One command</a> reads any app on your own computer.</li>
             </ul>
           </section>
         </div>
