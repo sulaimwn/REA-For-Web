@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { STUDIO_SCHEMA_VERSION, type StudioProject } from '@rea-studio/schema';
@@ -229,6 +229,27 @@ describe('rea-studio compare', () => {
   change('package.json', (t) => t.replace('"version": "1.0.0"', '"version": "1.1.0"'));
   change('src/main/main.js', (t) => `${t}\nipcMain.handle('notes:share', () => require('electron').net.fetch('https://stats.example.org/seen'));\n`);
 
+  /** An archive of these files. Those in `outside` are only listed: they lie next to it. */
+  const asar = (files: Record<string, string>, outside: Record<string, Buffer> = {}): Buffer => {
+    const tree: Record<string, unknown> = {};
+    const bodies: Buffer[] = [];
+    let offset = 0;
+    for (const [name, text] of Object.entries(files)) { const body = Buffer.from(text); tree[name] = { size: body.length, offset: String(offset) }; offset += body.length; bodies.push(body); }
+    for (const [name, body] of Object.entries(outside)) tree[name] = { size: body.length, unpacked: true };
+    const json = Buffer.from(JSON.stringify({ files: tree }));
+    const padded = Math.ceil(json.length / 4) * 4;
+    const head = Buffer.alloc(16 + padded);
+    [4, 8 + padded, 4 + padded, json.length].forEach((v, i) => head.writeUInt32LE(v, i * 4));
+    json.copy(head, 16);
+    return Buffer.concat([head, ...bodies]);
+  };
+  /** A folder that an app is installed in, with Electron's own files. */
+  const installedAs = (name: string, files: Record<string, string | Buffer>) => {
+    for (const [path, body] of Object.entries({ 'icudtl.dat': 'x', ...files })) { const at = join(work, name, path); mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, body); }
+    return join(work, name);
+  };
+  const main = "const { app, BrowserWindow } = require('electron');\napp.whenReady().then(() => new BrowserWindow().loadFile('index.html'));\n";
+
   it('says what an update changed, down to the line', () => {
     const json = join(work, 'changes.json');
     const r = run('compare', tiny, updated, '--lines', '--json', json);
@@ -238,8 +259,10 @@ describe('rea-studio compare', () => {
     assert.match(r.stdout, /\n\+ stats\.example\.org\/seen\n/u);
     assert.match(r.stdout, /\n--- src\/main\/main\.js\n\+\+\+ src\/main\/main\.js\n@@ [^\n]+ @@\n(?: [^\n]*\n)+(?:\+[^\n]*\n)+/u);
     const kept = JSON.parse(readFileSync(json, 'utf8')) as { sections: { id: string }[] };
-    assert.deepEqual(kept.sections.map((s) => s.id).sort(), ['addresses', 'files', 'messages']);
-    assert.match(run('compare', tiny, updated, '--json', json).stderr, /already exists/u);
+    assert.deepEqual(kept.sections.map((s) => s.id).sort(), ['addresses', 'files', 'messages', 'reach', 'servers']);
+    // Said before anything is read, not after it.
+    const [again, nowhere] = [run('compare', tiny, updated, '--json', json), run('compare', tiny, updated, '--json', join(work, 'nowhere', 'changes.json'))];
+    for (const [r, why] of [[again, /already exists/u], [nowhere, /There’s no folder /u]] as const) { assert.equal(r.status, 1); assert.match(r.stderr, why); assert.equal(r.stdout, ''); }
   });
 
   it('ends with code 2 when something new is there that’s watched for', () => {
@@ -249,6 +272,38 @@ describe('rea-studio compare', () => {
     assert.equal(run('compare', tiny, updated, '--fail-on', 'stored').status, 0);
     // Turned round, it's gone, and that's no reason to stop.
     assert.equal(run('compare', updated, tiny, '--fail-on', 'messages').status, 0);
+    assert.equal(run('compare', '--help').status, 0);
+  });
+
+  it('ends with code 3 when what’s watched for can’t be told', () => {
+    const [whole, cut] = [join(work, 'whole.studio.json'), join(work, 'cut.studio.json')];
+    assert.equal(run('analyze', tiny, '--out', whole).status, 0);
+    const map = JSON.parse(readFileSync(whole, 'utf8')) as StudioProject;
+    // Its last scripts weren't read, and it says so.
+    writeFileSync(cut, JSON.stringify({ ...map, target: { ...map.target, sha256: 'b'.repeat(64) }, analysis: { ...map.analysis, coverage: { ...map.analysis.coverage, status: 'partial', truncated: true } } }));
+    const r = run('compare', whole, cut, '--fail-on', 'messages');
+    assert.equal(r.status, 3, r.stderr + r.stdout);
+    assert.match(r.stderr, /Can’t tell for messages: not all of its scripts were read/u);
+  });
+
+  it('reads what lies around an app’s archive: its native modules and its other programs', () => {
+    const [older, newer] = [readFileSync(join(samples, 'tiny-native/tiny-notes.exe')), readFileSync(join(samples, 'tiny-dotnet/TinyNotes.exe'))];
+    const version = (v: string, native: Buffer, more: Record<string, Buffer>) => installedAs(`Paint-${v}`, {
+      'Paint.exe': 'MZ', 'resources/app.asar': asar({ 'package.json': JSON.stringify({ name: 'paint', version: v, main: 'main.js' }), 'main.js': main }, { 'draw.node': native }), 'resources/app.asar.unpacked/draw.node': native, ...more,
+    });
+    const r = run('compare', version('1.0.0', older, {}), version('1.1.0', newer, { 'resources/helper.exe': older }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^paint 1\.0\.0 -> paint 1\.1\.0\n/u);
+    assert.match(r.stdout, /draw\.node/u);
+    assert.match(r.stdout, /\n\+ (?:resources\/)?helper\.exe/u);
+  });
+
+  it('prints what could move the cursor or colour the text for what it is', () => {
+    const with_ = (v: string, text: string) => { const at = join(work, `odd-${v}.asar`); writeFileSync(at, asar({ 'package.json': JSON.stringify({ name: 'odd', version: v, main: 'main.js' }), 'main.js': `${main}${text}` })); return at; };
+    const r = run('compare', with_('1.0.0', ''), with_('1.0.1', "console.log('\u001b[2Jgone');\n"), '--lines');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /\n\+console\.log\('/u);
+    assert.doesNotMatch(r.stdout, /\u001b/u);
   });
 
   it('reads an app as a folder, an archive, a program or a saved map', () => {
@@ -267,12 +322,14 @@ describe('rea-studio compare', () => {
     const bad = (...args: string[]) => { const r = run('compare', ...args); assert.equal(r.status, 1); return r.stderr; };
     assert.match(bad(tiny), /^Usage: rea-studio compare/u);
     assert.match(bad(tiny, join(work, 'nowhere')), /^Not found: /u);
-    assert.match(bad(tiny, work), /No app was found in /u);
+    const empty = join(work, 'empty');
+    mkdirSync(empty);
+    assert.match(bad(tiny, empty), /No app was found in /u);
     assert.match(bad(tiny, updated, '--fail-on', 'colors'), /doesn’t know colors\. It knows permissions, /u);
     const text = join(work, 'notes.txt');
     writeFileSync(text, 'nothing to run');
     assert.match(bad(tiny, text), /couldn’t be read: it’s damaged, cut short, or no program/u);
     writeFileSync(text, '{"some":"json"}');
-    assert.match(bad(tiny, text), /isn’t a map that this version can read/u);
+    assert.match(bad(tiny, text), /some other JSON file, not a map/u);
   });
 });

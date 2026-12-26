@@ -34,23 +34,21 @@ export function isPacked(text: string): boolean {
  */
 function matches(a: Int32Array, b: Int32Array): [number, number][] {
   const out: [number, number][] = [];
-  const within = (a0: number, a1: number, b0: number, b1: number) => {
+  // A list of what's left to do rather than a function that calls itself: texts can be nested deep in changes.
+  const todo: [number, number, number, number][] = [[0, a.length, 0, b.length]];
+  for (let next = todo.pop(); next; next = todo.pop()) {
+    let [a0, a1, b0, b1] = next;
     while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) out.push([a0++, b0++]);
-    let same = 0;
-    while (a0 < a1 - same && b0 < b1 - same && a[a1 - same - 1] === b[b1 - same - 1]) same++;
-    [a1, b1] = [a1 - same, b1 - same];
-    if (a0 < a1 && b0 < b1) {
-      const anchors = onceInBoth(a, b, a0, a1, b0, b1);
-      if (anchors.length) {
-        let [i, j] = [a0, b0];
-        for (const [x, y] of anchors) { within(i, x, j, y); out.push([x, y]); [i, j] = [x + 1, y + 1]; }
-        within(i, a1, j, b1);
-      } else if ((a1 - a0) * (b1 - b0) <= MOST.table) longest(a, b, a0, a1, b0, b1, out);
-    }
-    for (let i = 0; i < same; i++) out.push([a1 + i, b1 + i]);
-  };
-  within(0, a.length, 0, b.length);
-  return out;
+    while (a0 < a1 && b0 < b1 && a[a1 - 1] === b[b1 - 1]) out.push([--a1, --b1]);
+    if (a0 === a1 || b0 === b1) continue;
+    const anchors = onceInBoth(a, b, a0, a1, b0, b1);
+    if (anchors.length) {
+      out.push(...anchors);
+      let [i, j] = [a0, b0];
+      for (const [x, y] of [...anchors, [a1, b1] as const]) { if (i < x && j < y) todo.push([i, x, j, y]); [i, j] = [x + 1, y + 1]; }
+    } else if ((a1 - a0) * (b1 - b0) <= MOST.table) longest(a, b, a0, a1, b0, b1, out);
+  }
+  return out.sort((x, y) => x[0] - y[0]);
 }
 
 function onceInBoth(a: Int32Array, b: Int32Array, a0: number, a1: number, b0: number, b1: number): [number, number][] {

@@ -1,5 +1,6 @@
 // What machine code inside another kind of app can ask the system for, by the names it borrows: a native add-on of an
 // Electron app, or a library in an Android app. Its own code isn't read, so nothing here says that it does any of it.
+import { pushTo } from './project.js';
 import { groupByPurpose, type NamePurpose } from './purposes.js';
 import { tableIf } from './tables.js';
 import { list, plainText } from './words.js';
@@ -30,7 +31,7 @@ export function abilitiesOf({ borrows }: Machine): Abilities | null {
   if (before !== undefined) return before;
   const all = names.classifyImports(Object.entries(borrows).flatMap(([library, some]) => some.map((name) => ({ library, name }))));
   const by = new Map<string, string[]>();
-  for (const { item, result } of all) if (!result?.runtime) for (const id of names.notableFor(item.library, item.name)) by.set(id, [...by.get(id) ?? [], names.importForms(item.library, item.name)[0] ?? item.name]);
+  for (const { item, result } of all) if (!result?.runtime) for (const id of names.notableFor(item.library, item.name)) pushTo(by, id, names.importForms(item.library, item.name)[0] ?? item.name);
   const rank = (id: string) => { const i = RARE.findIndex(([x]) => x === id); return i < 0 ? RARE.length : i; };
   const both = by.has('reads-registry') && by.has('writes-registry');
   const can = names.NOTABLE_IMPORTS.flatMap(({ id, says }) => (by.has(id) && !(both && id === 'reads-registry') ? [{ id, says: both && id === 'writes-registry' ? 'read and write the Windows registry' : says.replace(/^can /u, ''), names: by.get(id)!, isRare: rank(id) < ORDINARY, rank: rank(id) }] : [])).sort((a, b) => a.rank - b.rank);

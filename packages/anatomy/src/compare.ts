@@ -305,8 +305,8 @@ const ONLY_NUMBER = /(^|\/)\d+(?=\.\w+$)/u;
 const WORDS = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*\d{0,2}$|^[a-z-]+$/u;
 const plainFile = (path: string): string => path.replace(HEX, '$1*').replace(ONLY_NUMBER, '$1*').replace(EIGHT, (whole, before: string, end: string) => (WORDS.test(end) ? whole : `${before}*`));
 
-/** Everything that's compared, by its short name. */
-export const COMPARED: readonly { id: string; title: string }[] = KINDS.map(({ id, title }) => ({ id, title }));
+/** Everything that's compared and can be new, by its short name. */
+export const COMPARED: readonly { id: string; title: string }[] = KINDS.filter(({ id }) => id !== 'made').map(({ id, title }) => ({ id, title }));
 
 /** Which of two releases came first, by their numbers. A trial release comes before the one it's a trial of. 0 when they don't say. */
 export function compareVersions(a: string | null, b: string | null): number {
@@ -488,6 +488,22 @@ function countChanges({ sections }: Comparison): string[] {
   if (gone.length) out.push(`Gone: ${plainText(list(gone, 8))}.`);
   if (versions) out.push(`${capital(count(versions, 'library or package', 'libraries and packages'))} came in another version.`);
   return out;
+}
+
+/** What a check on every build stops at: things that are new, and doors or windows that are less closed than they were. */
+export function newIn({ sections }: Comparison, id: string): string[] {
+  const s = sections.find((x) => x.id === id);
+  if (!s) return [];
+  const opened = id === 'doors' ? s.changed.filter((x) => x.to === 'open to every app') : id === 'windows' ? [] : id === 'native-files' ? s.changed.filter((x) => x.gains?.length) : id === 'permissions' ? s.changed.filter((x) => x.to === 'on every version') : [];
+  return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
+}
+/** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+/** Why it can't be told whether something of this kind is new, or null when it can. */
+export function cantTell({ tooMany, before, after, unsure, oneSided }: Comparison, id: string): string | null {
+  if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';
+  if (FROM_SCRIPTS.has(id) && (before.isPart || after.isPart || unsure)) return 'not all of its scripts were read';
+  return oneSided && (id === 'sources' || id === 'libraries') ? 'only one of the two says what it was built from' : null;
 }
 
 /** How something changed: `3.5.1 → 3.6.0`. */
