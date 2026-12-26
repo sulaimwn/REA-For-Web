@@ -142,6 +142,80 @@ test('a finished map dropped where apps go is opened', async ({ page }) => {
   await expect(page.getByText('Opened from a file on this computer', { exact: false })).toBeVisible();
 });
 
+/** A tiny app in some version, with a few things that later versions may change. */
+const release = (version: string, { messages = ['save'], servers = ['https://notes.app/v1/sync'] } = {}) => ({
+  name: `notes-${version}.asar`, mimeType: '', buffer: asar({
+    'package.json': JSON.stringify({ name: 'notes', version, main: 'main.js' }), 'index.html': '<script src="page.js"></script>', 'page.js': `const { ipcRenderer } = require('electron');\n${messages.map((m) => `ipcRenderer.invoke('${m}');`).join('\n')}`,
+    'main.js': `const { app, BrowserWindow, ipcMain, net } = require('electron');\napp.whenReady().then(() => new BrowserWindow({}).loadFile('index.html'));\n${messages.map((m) => `ipcMain.handle('${m}', () => {});`).join('\n')}\n${servers.map((s) => `net.fetch('${s}');`).join('\n')}`,
+  }),
+});
+const OLDER = release('1.0.0', { messages: ['save', 'export-all'] });
+const NEWER = release('1.1.0', { messages: ['save', 'share'], servers: ['https://notes.app/v1/sync', 'https://stats.example.org/seen'] });
+const changes = (page: Page) => page.getByRole('region', { name: 'What changed' });
+const changed = (page: Page, name: string) => changes(page).getByRole('listitem').filter({ hasText: name });
+
+test('another version is held against the open map, and sent nowhere', async ({ page }) => {
+  const clean = noErrors(page);
+  const out = sent(page);
+  await page.goto('/open');
+  await mapFile(page).setInputFiles(NEWER);
+  await ready(page);
+  await page.getByRole('tab', { name: 'What changed' }).click();
+  const box = changes(page).locator('label input');
+  await box.setInputFiles({ name: 'holiday.png', mimeType: '', buffer: Buffer.from('nothing like an app') });
+  await expect(changes(page).getByRole('alert')).toContainText('holiday.png: We don’t recognize this file');
+  await box.setInputFiles(OLDER);
+  await expect(changes(page).getByRole('heading', { name: 'From 1.0.0 to 1.1.0' })).toBeVisible();
+  await expect(changed(page, 'New: share')).toBeVisible();
+  await expect(changed(page, 'Gone: export-all')).toBeVisible();
+  await expect(changed(page, 'New: stats.example.org/seen')).toBeVisible();
+  await expect(changed(page, 'v1/sync')).toHaveCount(0);
+  // What's on the open map can be looked at, and what's gone from it can't.
+  await changed(page, 'New: share').getByRole('button').click();
+  await expect(details(page).getByRole('heading', { name: 'share' })).toBeVisible();
+  await expect(changed(page, 'Gone: export-all').getByRole('button')).toHaveCount(0);
+
+  await button(page, 'Swap old and new').click();
+  await expect(changes(page).getByRole('heading', { name: 'From 1.1.0 to 1.0.0' })).toBeVisible();
+  await expect(changed(page, 'New: export-all')).toBeVisible();
+  // Looking at something else doesn't lose it.
+  await page.getByRole('tab', { name: 'Files' }).click();
+  await page.getByRole('tab', { name: 'What changed' }).click();
+  await expect(changed(page, 'New: export-all')).toBeVisible();
+  await button(page, 'Compare with another').click();
+  await expect(changes(page).getByText('Drop the other version here')).toBeVisible();
+  // Dropped anywhere on the map, it's compared as well.
+  await page.getByRole('tab', { name: 'Map', exact: true }).click();
+  await drop(page, '.explorer__main', OLDER.name, OLDER.buffer);
+  await expect(changes(page).getByRole('heading', { name: 'From 1.0.0 to 1.1.0' })).toBeVisible();
+  expect(out).toEqual([]);
+  clean();
+});
+
+test('two versions picked at once open side by side, a saved map among them too', async ({ page }) => {
+  await page.goto('/open');
+  await mapFile(page).setInputFiles([NEWER, OLDER]);
+  await expect(changes(page).getByRole('heading', { name: 'From 1.0.0 to 1.1.0' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'notes' })).toBeVisible();
+
+  // The map kept from the last version, and the app after its update.
+  await page.goto('/upload');
+  await appFile(page).setInputFiles(OLDER);
+  await ready(page);
+  const saved = page.waitForEvent('download');
+  await button(page, 'Save map').click();
+  const map = { name: 'notes.studio.json', mimeType: '', buffer: readFileSync((await (await saved).path())!) };
+  await page.goto('/upload');
+  await appFile(page).setInputFiles([map, NEWER]);
+  await expect(changes(page).getByRole('heading', { name: 'From 1.0.0 to 1.1.0' })).toBeVisible();
+  await expect(changed(page, 'New: share')).toBeVisible();
+  // With the app it was made from, a map is only that app's.
+  await page.goto('/upload');
+  await appFile(page).setInputFiles([map, OLDER]);
+  await ready(page);
+  await expect(changes(page)).toHaveCount(0);
+});
+
 const SAMPLES = '../../fixtures/sample-apps/';
 for (const [kind, path, said] of [
   ['a .NET program', 'tiny-dotnet/TinyNotes.exe', 'Its code names one web address'], ['a Windows program', 'tiny-native/tiny-notes.exe', 'sync_notes uses the network'], ['a Linux program', 'tiny-linux/tiny-notes', 'sync_notes uses the network'],

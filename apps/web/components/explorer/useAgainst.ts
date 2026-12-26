@@ -1,53 +1,62 @@
-// The other version of the app that's open: read here in the browser, or given with an example.
-import { compareMaps, compareVersions, prepareAnatomy, type Comparison } from '@rea-studio/anatomy';
+// The other version of the app that's open: read here in the browser, or told by a file that came with an example.
+import { prepareAnatomy } from '@rea-studio/anatomy';
+import type { Comparison } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { nameOf, type InHand } from '../../lib/dropped';
-import type { Against } from './ChangesView';
+import type { InHand } from '../../lib/dropped';
 
-export function useAgainst(project: StudioProject, first: StudioProject | null, ready: string | null) {
+/** `share`: how much of the other version is read. Null before that's known, and for one that's only being fetched. */
+export type Against = { is: 'nothing'; problem?: string } | { is: 'coming'; name: string | null; share: number | null } | { is: 'known'; comparison: Comparison; /** Which side is the map that's open. */ open: 'before' | 'after' };
+
+const comparing = () => import('@rea-studio/anatomy/compare');
+const NOT_HERE = 'The part of this page that compares versions didn’t load. The site may have been updated since you opened it: save this map, then reload the page.';
+
+/** `first`: a version that came along. `ready`: where an example's comparison is kept, which is fetched once it’s `wanted`. */
+export function useAgainst(project: StudioProject, { first, ready, wanted }: { first: StudioProject | null; ready: string | null; wanted: boolean }) {
   const [against, setAgainst] = useState<Against>({ is: 'nothing' });
-  const other = useRef<StudioProject | null>(null);
   const busy = useRef<AbortController | null>(null);
 
-  const hold = useCallback(async (against: StudioProject, turn = false) => {
-    await Promise.all([prepareAnatomy(project.target.appKind), prepareAnatomy(against.target.appKind)]);
-    other.current = against;
+  const hold = useCallback(async (other: StudioProject) => {
+    const [{ compareMaps, compareVersions }] = await Promise.all([comparing().catch(() => { throw new Error(NOT_HERE); }), prepareAnatomy(project.target.appKind), prepareAnatomy(other.target.appKind)]);
     // Without numbers to go by, the one that's open is taken for the newer one.
-    const isNewer = compareVersions(project.target.version, against.target.version) >= 0 !== turn;
-    setAgainst({ is: 'known', comparison: isNewer ? compareMaps(against, project) : compareMaps(project, against), open: isNewer ? 'after' : 'before' });
+    const isNewer = compareVersions(project.target.version, other.target.version) >= 0;
+    setAgainst({ is: 'known', comparison: isNewer ? compareMaps(other, project) : compareMaps(project, other), open: isNewer ? 'after' : 'before' });
   }, [project]);
 
-  const read = useCallback(async (given: InHand) => {
-    if (!given.folder && !given.found && !given.files.length) return;
+  /** Whatever is under way now, unless something else was started since. */
+  const run = useCallback(async (name: string | null, work: (abort: AbortController, isMine: () => boolean) => Promise<void>) => {
     busy.current?.abort();
     const abort = new AbortController();
     busy.current = abort;
     const isMine = () => busy.current === abort;
-    const name = nameOf(given);
-    setAgainst({ is: 'reading', name, share: null });
-    try {
-      const { projectFrom } = await import('../../lib/open-app');
-      const made = await projectFrom(given, { signal: abort.signal, onShare: (share) => { if (isMine()) setAgainst({ is: 'reading', name, share }); } });
-      if (isMine()) await hold(made);
-    } catch (e) {
-      if (isMine()) setAgainst({ is: 'nothing', problem: e instanceof Error && e.name === 'Error' && e.message ? e.message : 'That couldn’t be read. If the app is running, close it, or copy the file somewhere else first.' });
-    } finally {
-      if (isMine()) busy.current = null;
-    }
-  }, [hold]);
-  const forget = useCallback(() => { busy.current?.abort(); busy.current = null; other.current = null; setAgainst({ is: 'nothing' }); }, []);
-  const swap = () => { if (against.is === 'known' && other.current) void hold(other.current, against.open === 'after' ? compareVersions(project.target.version, other.current.target.version) >= 0 : compareVersions(project.target.version, other.current.target.version) < 0); };
+    setAgainst({ is: 'coming', name, share: null });
+    try { await work(abort, isMine); } catch (e) {
+      // Whoever throws a plain Error wrote it for people to read. The browser's own have names of their own.
+      if (isMine()) setAgainst({ is: 'nothing', problem: e instanceof Error && !(e instanceof DOMException) && !/^(?:Type|Range|Syntax|Reference)Error$/u.test(e.name) && e.message ? e.message : 'Your browser couldn’t read that. If the app is running, close it, or copy the file somewhere else first.' });
+    } finally { if (isMine()) busy.current = null; }
+  }, []);
 
-  useEffect(() => { if (first) void hold(first); }, [first, hold]);
-  /** An example's comparison was made beforehand, and only comes when somebody wants to see it. */
-  const [asked, setAsked] = useState(false);
+  const read = useCallback((name: string, find: () => Promise<InHand>) => {
+    void run(name, async ({ signal }, isMine) => {
+      const { openOne } = await import('../../lib/open-app').catch(() => { throw new Error(NOT_HERE); });
+      const { project: other } = await openOne(await find(), { signal, onShare: (share) => { if (isMine()) setAgainst({ is: 'coming', name, share }); } });
+      if (isMine()) await hold(other);
+    });
+  }, [run, hold]);
+
+  useEffect(() => { if (first) void run(null, async () => hold(first)); }, [first, run, hold]);
   useEffect(() => {
-    if (!asked || !ready) return;
-    let on = true;
-    fetch(ready).then((r) => (r.ok ? r.json() as Promise<Comparison> : null)).then((c) => { if (on && c) setAgainst((now) => (now.is === 'nothing' ? { is: 'known', comparison: c, open: 'after' } : now)); }, () => undefined);
-    return () => { on = false; };
-  }, [asked, ready]);
-  useEffect(() => () => busy.current?.abort(), []);
-  return { against, read, swap, forget, ask: () => setAsked(true) };
+    if (!ready || !wanted) return;
+    void run(null, async ({ signal }, isMine) => {
+      const answer = await fetch(ready, { signal });
+      if (!answer.ok) throw new Error('What changed couldn’t be fetched. Reload the page to try again.');
+      const comparison = await answer.json() as Comparison;
+      if (isMine()) setAgainst({ is: 'known', comparison, open: 'after' });
+    });
+  }, [ready, wanted, run]);
+  useEffect(() => () => { busy.current?.abort(); busy.current = null; }, []);
+
+  const forget = () => { busy.current?.abort(); busy.current = null; setAgainst({ is: 'nothing' }); };
+  const swap = () => void comparing().then(({ turned }) => setAgainst((now) => (now.is === 'known' ? { ...now, comparison: turned(now.comparison), open: now.open === 'after' ? 'before' : 'after' } : now)));
+  return { against, read, swap, forget };
 }

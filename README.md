@@ -15,6 +15,7 @@ It's built around [REA](https://github.com/morluto/rea) by morluto, an open-sour
 - **Read the app in short.** A few sentences say what starts it, what it's made of, what it can do on the computer and which addresses it names. Every name in them opens its evidence.
 - **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written. For Electron and JavaScript apps, each step shows the app's own line of code. For Android apps, it shows which screen's code gets to the camera, your location or your contacts, and what Android asks you first.
 - **Look around any part.** What leads to it, what it leads to, what was recorded about it and where.
+- **See what an update changed.** Bring an older or a newer version of the same app, and the page says what one of them has and the other doesn't: permissions, libraries, servers, messages, settings, classes. Where an app ships its source maps, that goes down to the original files that were added, dropped and edited. See [what changed in GitHub Desktop from 3.5.5 to 3.6.3](https://reaforweb.com/explore/github-desktop?view=changes).
 - **Ask.** Common questions are answered straight from the map, at once. Others go to a free open model, or to Claude with your own key; for an app of your own, only after you've said so. Answers link the parts they're about, so you can check them.
 - **See what's missing.** "Blind spots" lists the parts that couldn't be read and why. Not finding something never counts as proof that it isn't there.
 - **Keep it.** Add notes, keep answers, save the map as a file, or take a report with you. All of it stays in your browser.
@@ -50,7 +51,7 @@ We also wrote the same small notes app five times over, so you can check every l
 | **Go programs** | any of these | Its own packages, what each does, and the modules it was built from |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you, and of several releases the newest.
+It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you, and of several releases the newest. Two versions at once are compared.
 
 No server is needed. Your browser reads the app and shows the map, usually within a few seconds: 2 for Discord's start-up code, 4 for GitHub Desktop, 4 for YouTube on Android and 5 for Excel with its 154,000 functions, on the PC this was written on. Once the page has loaded it works without a connection, so you can go offline first and see for yourself that nothing is sent. For our samples, these maps say all that REA's do.
 

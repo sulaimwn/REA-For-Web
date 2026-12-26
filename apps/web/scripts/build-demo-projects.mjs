@@ -26,9 +26,10 @@ const OURS = 'A small notes app that we wrote ourselves, to check this site’s 
 const DEMOS = [
   {
     // A finished map, made with `npm run analyze` from the app as it's installed and cut down by scripts/trim-map.mjs.
-    slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json',
+    // What changed since an earlier version: scripts/compare-maps.mjs, from this site's own maps of both.
+    slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json', changes: 'github-desktop-3.5.5-3.6.3.changes.json',
     what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
-    blurb: 'A Git client with 75 messages between its pages and its main process. Follow one to the line of TypeScript that answers it.',
+    blurb: 'A Git client. Follow one of the 75 messages between its pages and its main process to the line of TypeScript that answers it, or see what the update from 3.5.5 changed.',
     note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license',
   },
   {
@@ -115,10 +116,14 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, map, read, what, source = null, blurb, note, targetName, app } of DEMOS) {
+for (const { slug, title, file, map, read, what, source = null, blurb, note, targetName, app, changes } of DEMOS) {
   const { raw, project: whole } = read ? await readHere(read) : map ? finished(map) : load(file, targetName ? { targetName } : {});
   const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
+
+  const comparison = changes ? JSON.parse(readFileSync(new URL(changes, samples), 'utf8')) : null;
+  if (comparison && comparison.after.version !== project.target.version) throw new Error(`${changes} is about ${comparison.after.version}, and the map of ${title} about ${project.target.version}`);
+  if (comparison) writeFileSync(new URL(`${slug}.changes.json`, out), JSON.stringify(comparison));
 
   await prepareAnatomy(project.target.appKind);
   const anatomy = buildAnatomy(project);
@@ -136,7 +141,7 @@ for (const { slug, title, file, map, read, what, source = null, blurb, note, tar
 
   const trim = raw._fixture_trim?.graph;
   index.push({
-    slug, title, what, source, blurb,
+    slug, title, what, source, blurb, since: comparison?.before.version ?? null,
     name: project.target.name, version: project.target.version, appKind: project.target.appKind,
     nodes: project.nodes.length, edges: project.edges.length, coverage: project.analysis.coverage.status,
     sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items found` : null].filter(Boolean).join('. ') || null,

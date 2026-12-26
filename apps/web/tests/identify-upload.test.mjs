@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { pickedFolder } from '../lib/dropped.ts';
-import { findInDroppedFolder, identifyUpload, isReadableHere, openUp } from '../lib/identify-upload.ts';
+import { dropped, nameOf, pickedFolder } from '../lib/dropped.ts';
+import { findInDroppedFolder, identifyUpload, isReadableHere, openUp, partsTogether } from '../lib/identify-upload.ts';
+import { readApp } from '../lib/read-app.ts';
 import { asar, dotnetStarter, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
 const sample = (path) => readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url));
@@ -142,7 +143,12 @@ describe('a dropped folder', () => {
 
   it('picks the newest of several installed versions', async () => {
     const version = (text) => ({ resources: { 'app.asar': asar({ 'package.json': PACKAGE, 'main.js': text }) } });
-    assert.equal((await find(folder('Slack', { 'app-4.9.0': version('old'), 'app-4.40.1': version('new'), packages: {} }))).inside['main.js'], 'new');
+    const slack = await find(folder('Slack', { 'app-4.9.0': version('old'), 'app-4.1.0': version('oldest'), 'app-4.40.1': version('new'), packages: {} }));
+    assert.equal(slack.inside['main.js'], 'new');
+    // The one before it is what an update changed.
+    assert.equal(slack.older.version, '4.9.0');
+    assert.equal((await readAsar((await slack.older.take()).file))['main.js'], 'old');
+    for (const other of [{ 'app-4.40.1': version('new') }, { 'app-4.40.1': version('new'), 'also-4.40.1': version('the same') }, { one: version('no number'), two: version('neither') }]) assert.equal((await findInDroppedFolder(folder('Slack', other))).older, undefined);
     // Folders may be named after anything. What an app says of itself decides.
     const said = (v, text) => ({ resources: { app: { 'package.json': `{"name":"code","version":"${v}","main":"main.js"}`, 'main.js': text } } });
     assert.equal((await find(folder('Editor', { '2242ebbb54': said('1.139.0', 'old'), '2a59476c9b': said('1.141.0', 'new'), '1f00': said('1.99.10', 'older') }))).inside['main.js'], 'new');
@@ -168,6 +174,19 @@ describe('a dropped folder', () => {
     const one = await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'cat.png': 'x', 'setup.exe': 'x' }));
     assert.deepEqual([one.file.name, one.prepared], ['notes.apk', false]);
     assert.deepEqual((await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'Maps.apks': apk, 'cat.png': 'x' }))).map((f) => f.name).sort(), ['Maps.apks', 'notes.apk']);
+  });
+
+  it('puts the parts of one Android app together, the way they come off a phone', async () => {
+    const part = (path) => zip([['AndroidManifest.xml', Buffer.from('x')], [path, Buffer.from('x')]]);
+    const parts = { 'base.apk': sample('field-notes/field-notes.apk'), 'split_config.arm64_v8a.apk': part('lib/arm64-v8a/libnotes.so'), 'split_config.en.apk': part('res/a.png') };
+    const files = Object.entries(parts).map(([name, bytes]) => file(bytes, name));
+    const [whole, found] = [partsTogether(files), await findInDroppedFolder(folder('pulled', parts))];
+    assert.deepEqual([whole.name, found.file.name, whole.size, (await identifyUpload(whole)).id], ['base.apks', 'base.apks', found.file.size, 'apk-parts']);
+    const { project } = await readApp({ app: whole }, () => {});
+    assert.deepEqual([project.target.about.productName, project.target.appKind], ['Field Notes 🌿', 'android']);
+    assert.ok(project.contents.some((f) => f.path.endsWith('libnotes.so')), 'what’s in the other parts is there too');
+    // Two apps, a part without its app, an app without parts, and an app next to something else.
+    for (const names of [['a.apk', 'b.apk'], ['split_config.en.apk', 'split_config.arm64_v8a.apk'], ['base.apk'], ['base.apk', 'notes.exe'], ['base.apk', 'split_x.apk', 'other.apk']]) assert.equal(partsTogether(names.map((n) => file(Buffer.from('x'), n))), null, names.join());
   });
 
   it('uses a real half of a universal Mac app instead of the file that picks one', async () => {
@@ -236,5 +255,19 @@ describe('an archive that keeps files beside it', () => {
     const found = await identifyUpload(partial, { unpackedAsarSupported: true });
     assert.deepEqual([found.id, found.verdict], ['asar', 'ok']);
     assert.match(found.message, /^2 files, one of them a script\. The app keeps 1 more beside it/u);
+  });
+});
+
+describe('what’s dropped on a page', () => {
+  const item = (name, isDirectory) => ({ webkitGetAsEntry: () => ({ name, isDirectory }), getAsFile: () => file(Buffer.from('x'), name) });
+  const given = (...items) => { const d = dropped({ dataTransfer: { items, files: items.map((i) => i.getAsFile()) } }); const say = ({ folder, files, other }) => [folder?.name ?? null, files.map((f) => f.name), ...(other ? [say(other)] : [])]; return [say(d), nameOf(d)]; };
+  it('is one app, or two of them when there’s a folder', () => {
+    assert.deepEqual(given(item('app-1.2', true)), [['app-1.2', []], 'app-1.2']);
+    assert.deepEqual(given(item('app.asar', false)), [[null, ['app.asar']], 'app.asar']);
+    assert.deepEqual(given(item('app-1.2', true), item('app-1.3', true)), [['app-1.2', [], ['app-1.3', []]], 'app-1.2 + app-1.3']);
+    assert.deepEqual(given(item('app-1.2', true), item('old.asar', false)), [['app-1.2', [], [null, ['old.asar']]], 'app-1.2 + old.asar']);
+    // An app and its map stay together, and a pile of things is no pair.
+    assert.deepEqual(given(item('app.asar', false), item('app.studio.json', false)), [[null, ['app.asar', 'app.studio.json']], 'app.asar + app.studio.json']);
+    assert.equal(given(item('a', true), item('b', true), item('c', true))[0][2], undefined);
   });
 });

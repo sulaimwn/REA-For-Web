@@ -7,7 +7,8 @@ import { joinedTo } from '../../lib/leads';
 import { spots } from '../../lib/trace';
 import { MAX_CITES, searchFromView, START, type Side, type Tab, type View } from '../../lib/view';
 import { anchorSelector, Mat } from '../Mat';
-import type { InHand } from '../../lib/dropped';
+import { nameOf, type InHand } from '../../lib/dropped';
+import type { Found } from '../../lib/identify-upload';
 import { Announcer, useSay } from '../Say';
 import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
 import { tabId, Tabs } from '../Tabs';
@@ -55,7 +56,9 @@ export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
 }
 
 const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'Blind spots'], ['changes', 'What changed']];
-const ChangesView = lazy(() => import('./ChangesView').then((m) => ({ default: m.ChangesView })));
+const ChangesView = lazy(() => import('./ChangesView').then((m) => ({ default: m.ChangesView }), () => ({ default: NotThere })));
+/** A part of the page that's only fetched when it's needed. After a new release of the site it's gone from the server. */
+function NotThere() { return <p className="notice" role="alert">This part of the page didn’t load. The site may have been updated since you opened it: save what you need, then reload the page.</p>; }
 /** An example with messages to follow, for apps that have none. */
 const WITH_PATHS = { title: 'Tiny Notes for Electron', href: '/explore/tiny-electron' };
 
@@ -82,9 +85,9 @@ export interface ExplorerProps {
   /** Another version of the app, that came along with it. */
   other?: StudioProject | null;
   /** An older version that lay in the same folder. */
-  beside?: { version: string; take: () => Promise<InHand> } | null;
-  /** Where an example's comparison with the version before is kept. */
-  changes?: string | null;
+  beside?: Found['older'] | null;
+  /** An example's comparison with an earlier version: which one, and the file that has it. */
+  changes?: { since: string; file: string } | null;
 }
 
 /** The explorer for a loaded project. */
@@ -136,12 +139,16 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     return row && found.length > 1 ? { row, found } : null;
   }, [isAt, drawn, view.at, parts]);
 
-  const versions = useAgainst(project, other, changes);
+  /** An example has no other version than the one that may have come with it. */
+  const canCompare = address === 'private' || changes !== null;
+  const tab = view.tab === 'changes' && !canCompare ? 'map' : view.tab;
+  const versions = useAgainst(project, { first: other, ready: changes?.file ?? null, wanted: tab === 'changes' });
   /** Another app dropped on an open map is held against it. */
-  const compareWith = (given: InHand) => { visit({ tab: 'changes', open: false }); void versions.read(given); };
-  const over = useDrop((what) => { if (!covered) compareWith(what); });
+  const compare = (name: string, find: () => Promise<InHand>) => { visit({ tab: 'changes', open: false }); versions.read(name, find); };
+  const compareWith = (given: InHand) => { if (given.folder || given.found || given.files.length) compare(nameOf(given), async () => given); };
+  const compareBeside = () => { if (beside) compare(`${title} ${beside.version}`, async () => ({ folder: null, files: [], found: await beside.take() })); };
+  const over = useDrop(address === 'private' ? (what) => { if (!covered) compareWith(what); } : null);
   useEffect(() => { if (other) visit({ tab: 'changes' }, true); }, [other, visit]);
-  useEffect(() => { if (view.tab === 'changes') versions.ask(); });
   const joined = useMemo(() => (picked && !around ? joinedTo(picked, lanes, anatomy.wires) : null), [picked, around, lanes, anatomy.wires]);
 
   // Focus. Pressing something can remove it or cover it, and then the keyboard has to be put somewhere that makes
@@ -288,7 +295,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const marked = cited?.anchors ?? (following ? spots(following) : picked ? [picked] : []);
   const markedKey = marked.join(' ');
   useEffect(() => {
-    if (!marked.length || !bring.current || covered || view.tab !== 'map') return;
+    if (!marked.length || !bring.current || covered || tab !== 'map') return;
     bring.current = false;
     // On a small screen a followed path is told right above the map, which is where it starts.
     if (narrow && following) return;
@@ -300,7 +307,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     const top = (following && !cited ? first : found).reduce((a, b) => (b.getBoundingClientRect().top < a.getBoundingClientRect().top ? b : a));
     top.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markedKey, covered, view.tab, narrow]);
+  }, [markedKey, covered, tab, narrow]);
 
   // Someone's own map takes the place of the page they were waiting on. Its name is the first thing to hear.
   useEffect(() => {
@@ -313,7 +320,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     { name: 'List everything found', run: () => { visit({ tab: 'parts' }); focusOn(theMap); } },
     { name: 'Browse files', run: () => { visit({ tab: 'files' }); focusOn(theMap); } },
     { name: 'Blind spots: what couldn’t be read', run: () => { visit({ tab: 'limits' }); focusOn(theMap); } },
-    { name: 'What changed since another version', run: () => { visit({ tab: 'changes' }); focusOn(theMap); } },
+    ...(canCompare ? [{ name: changes ? `What changed since ${changes.since}` : 'Compare with another version', run: () => { visit({ tab: 'changes' }); focusOn(theMap); } }] : []),
     { name: 'About this app and its paths', run: () => { visit({ part: null, at: null, around: null, cites: [] }); openSide('about'); } },
     { name: 'Ask a question', run: () => openSide('ask', true) },
     { name: 'Notes and report', run: () => openSide('notes') },
@@ -337,6 +344,16 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const kept = workspace.records.bookmarks.length + workspace.records.answers.length;
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
+  /** The first thing to do with an app whose earlier version is at hand. */
+  const since = beside && versions.against.is === 'nothing' ? { version: beside.version, words: 'The version before it was in the same folder.', go: compareBeside }
+    : changes && tab !== 'changes' ? { version: changes.since, words: 'This example comes with an earlier version to compare with.', go: () => { visit({ tab: 'changes', open: false }); showMap(); } } : null;
+  const doMore = (since || more) && (
+    <>
+      {since && <div className="about__more"><p>{since.words}</p><button type="button" className="btn btn--small" onClick={since.go}>What changed since {since.version}?</button></div>}
+      {more}
+    </>
+  );
+
   const steps = narrow && following && !around && !cited && <section className="map-steps" aria-label={`Following ${following.title}`}><Steps path={following} /></section>;
 
   return (
@@ -349,14 +366,14 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
         {address === 'link' && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href, () => say('Link copied'))}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
         {actions}
       </>} />
-      {over && view.tab !== 'changes' && <div className="drop-here" aria-hidden="true"><p>Drop it to see what changed</p></div>}
+      {over && tab !== 'changes' && <div className="drop-here" aria-hidden="true"><p>Drop it to see what changed</p></div>}
       <div className="explorer__body">
         <main id="explorer-main" className="explorer__main" inert={covered}>
           <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onMore={() => openSide('about')} /></div>
-          <Tabs name="Views" panel="view" at={view.tab} onGo={(tab) => visit({ tab })}
-            tabs={TABS.map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="Only part of this app could be read">partly read</span></> : label] as const)} />
-          <div id="view" role="tabpanel" aria-labelledby={tabId('view', view.tab)} tabIndex={-1}>
-            {view.tab === 'map' && (
+          <Tabs name="Views" panel="view" at={tab} onGo={(to) => visit({ tab: to })}
+            tabs={TABS.filter(([id]) => id !== 'changes' || canCompare).map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="Only part of this app could be read">partly read</span></> : label] as const)} />
+          <div id="view" role="tabpanel" aria-labelledby={tabId('view', tab)} tabIndex={-1}>
+            {tab === 'map' && (
               <>
                 {around ? (
                   <p className="map-line"><button type="button" className="act" onClick={() => undo({ around: null })}>Whole app</button> <span aria-hidden="true">/</span> Around <span className="code">{around.part.name}</span></p>
@@ -376,15 +393,15 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
                 )}
               </>
             )}
-            {view.tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
-            {view.tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} />}
-            {view.tab === 'changes' && (
+            {tab === 'parts' && <EverythingView ix={ix} parts={parts} lanes={anatomy.lanes} picked={view.part} onPart={openPart} />}
+            {tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} />}
+            {tab === 'changes' && (
               <Suspense fallback={<p className="muted">One moment…</p>}>
-                <ChangesView ix={ix} against={versions.against} over={over} beside={beside?.version ?? null} onOther={compareWith} onBeside={() => void beside!.take().then(compareWith)}
-                  onStop={versions.forget} onSwap={versions.swap} onForget={versions.forget} onPart={openPart} />
+                <ChangesView against={versions.against} over={over} beside={beside?.version ?? null} onOther={address === 'private' ? compareWith : null} onBeside={compareBeside}
+                  onSwap={versions.swap} onForget={versions.forget} onPart={openPart} isHere={(id) => ix.byId.has(id)} />
               </Suspense>
             )}
-            {view.tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} note={address === 'link' ? note : null} onPart={openPart} />}
+            {tab === 'limits' && <LimitsView ix={ix} hearsay={hearsay} note={address === 'link' ? note : null} onPart={openPart} />}
           </div>
           <p className="credits">
             {note && <>{note}. </>}
@@ -410,13 +427,13 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
                   if (narrow) showMap(); else focusOn(() => panel.current?.querySelector('.part__actions button'));
                 }} onClose={close}
                 note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
-            ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} reader={ix.reader} more={more} />)}
+            ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} reader={ix.reader} more={doMore} />)}
             {everAsked && (
               <div hidden={side !== 'ask'}>
                 {!askPanel ? <p className="muted">One moment…</p> : askPanel === 'failed' ? (
                   <div className="notice" role="alert"><p>The part of this page that answers questions didn’t load. The site may have been updated since you opened it.</p><button type="button" className="act" onClick={loadAsk}>Try again</button></div>
                 ) : <askPanel.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked}
-                  marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && view.tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
+                  marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
               </div>
             )}
             {side === 'notes' && <Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={(cites) => mark({ cites: cites.slice(0, MAX_CITES), path: null })} />}

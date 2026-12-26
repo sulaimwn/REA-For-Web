@@ -64,6 +64,11 @@ check('every example has its data', async () => {
   }
 });
 
+check('an example says what an update changed', async () => {
+  const { status, headers } = await get('/projects/github-desktop.changes.json', { method: 'HEAD' });
+  must(status === 200 && headers.get('content-type')?.startsWith('application/json'), `it answers ${status}, as ${headers.get('content-type')}`);
+});
+
 check('the thread that reads apps in the browser can’t reach the network', async () => {
   // The script that starts it only comes once the page is at rest, so the page's own scripts are where the search begins.
   const scripts = new Set();

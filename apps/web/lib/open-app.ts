@@ -1,8 +1,9 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
-import { compareVersions, prepareAnatomy, titleOf } from '@rea-studio/anatomy';
+import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
+import { compareVersions } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { nameOf, type InHand } from './dropped';
-import { findInDroppedFolder, isReadableHere, openUp, type Found, type Identified } from './identify-upload';
+import { findInDroppedFolder, isReadableHere, openUp, partsTogether, type Found, type Identified } from './identify-upload';
 import { ProjectFileError, readProjectFile } from './open-project';
 import { readHere, ReadHereError, warmUp, whyNot, type Stuck } from './read-here';
 
@@ -48,7 +49,9 @@ export async function openMap({ folder, files, found }: InHand, how: How): Promi
 
 /** What was picked, looked at from the outside: which app it is, or why it isn't one. */
 export async function look(given: InHand, signal: AbortSignal): Promise<Picked> {
-  const { folder, files, found, deeper = false } = given;
+  const { folder, found, deeper = false } = given;
+  const whole = partsTogether(given.files);
+  const files = whole ? [whole] : given.files;
   if (!folder && !found && files.length > 1) throw new ProjectFileError('One app at a time, please. Pick a single file, or drop the app’s whole folder.');
   const inside = folder ? await findInDroppedFolder(folder) : null;
   if (folder && !inside) throw new ProjectFileError(`No program was found in ${folder.name}. Pick the app’s own file instead.`);
@@ -72,23 +75,44 @@ export async function mapOf({ app, name }: Picked, how: How): Promise<Opened> {
   return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };
 }
 
-/** Another app or map, for holding against the one that's open. Errors are written for whoever picked it. */
-export async function projectFrom(given: InHand, how: How): Promise<StudioProject> {
+/** An app or a map, without a question on the way. Errors are written for whoever picked it. */
+export async function openOne(given: InHand, how: How): Promise<Opened> {
   const made = await openMap(given, how);
-  if (made) return made.project;
+  if (made) return made;
   const picked = await look(given, how.signal);
-  if (!canMap(picked)) throw new Error(`${picked.what.title}. ${picked.what.message}`);
-  try { return (await mapOf(picked, how)).project; } catch (e) {
+  const stop = ({ title, message }: { title: string; message: string }) => new ProjectFileError(`${picked.name}: ${title}. ${message}`);
+  if (!canMap(picked)) throw stop(picked.what);
+  try { return await mapOf(picked, how); } catch (e) {
     const stuck = e instanceof ReadHereError ? whyNot(e.problem) : null;
-    throw stuck ? new Error(`${stuck.title}. ${stuck.message}`) : e;
+    throw stuck ? stop(stuck) : e;
   }
 }
 
-/** Two versions at once: the newer one's map, and the other to hold against it. */
-export async function openPair([first, second]: readonly [File, File], how: How): Promise<Opened & { other: StudioProject }> {
-  const [a, b] = [await projectFrom({ folder: null, files: [first] }, how), await projectFrom({ folder: null, files: [second] }, how)];
-  const [project, other] = compareVersions(a.target.version, b.target.version) >= 0 ? [a, b] : [b, a];
-  return { project, other, title: titleOf(project), app: null, hearsay: false, note: 'Your browser read both versions by itself, without uploading them' };
+/** Two apps, two maps, or one of each. Null when what was picked is something else. */
+async function bothOf({ folder, files, found, other }: InHand): Promise<{ two: [InHand, InHand]; map: boolean } | null> {
+  if (other) return { two: [{ folder, files, ...(found ? { found } : {}) }, other], map: false };
+  if (folder || found || files.length !== 2 || partsTogether(files)) return null;
+  const [first, second] = await Promise.all(files.map(isMap));
+  return { two: files.map((f) => ({ folder: null, files: [f] })) as [InHand, InHand], map: first !== second };
+}
+
+/** What needs no look from the outside: a finished map, or two versions of an app. Null when it's one app. */
+export async function openAtOnce(given: InHand, how: How): Promise<Opened | null> {
+  const both = await bothOf(given);
+  if (!both) return openMap(given, how);
+  // A map with the app it was made from. When the two are of different versions, that's what there is to see.
+  let wrong: ReadHereError | null = null;
+  if (both.map && given.files.some((f) => /\.asar$/iu.test(f.name))) {
+    try { return await openMap(given, how); } catch (e) { if (e instanceof ReadHereError && e.problem === 'other-app') wrong = e; else throw e; }
+  }
+  const half = (from: number): How => ({ ...how, onShare: (share) => how.onShare(from + share / 2) });
+  how.onShare(0);
+  const [a, b] = [await openOne(both.two[0], half(0)), await openOne(both.two[1], half(0.5))];
+  if (a.project.target.sha256 === b.project.target.sha256) return a.app ? a : b;
+  // Another app altogether, or the same version made anew: a slip of the hand, and no update.
+  if (wrong && (a.project.target.name !== b.project.target.name || compareVersions(a.project.target.version, b.project.target.version) === 0)) throw wrong;
+  const [now, before] = compareVersions(a.project.target.version, b.project.target.version) >= 0 ? [a, b] : [b, a];
+  return { ...now, other: before.project };
 }
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */

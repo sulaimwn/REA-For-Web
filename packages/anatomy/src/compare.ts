@@ -18,8 +18,14 @@ export interface Item {
   /** Worth a sentence of its own when it's new or gone. */
   big?: true;
 }
-/** `from` and `to` are the same for something that kept its size and has other contents. `was`: its nodes in the older map. */
-export interface Moved extends Item { from: string; to: string; was: string[] }
+export interface Moved extends Item {
+  from: string;
+  to: string;
+  /** For something that looks the same from the outside, `from` and `to` being equal, and isn't: what's different. */
+  edited?: string;
+  /** Its nodes in the older map. */
+  was: string[];
+}
 /** A word that many of these have in their names, and the rest of the app mostly doesn't, with how many do. */
 export type Topic = [word: string, n: number];
 /** One kind of thing, such as permissions. Only kinds with a difference are listed. */
@@ -181,15 +187,17 @@ const KINDS: readonly Kind[] = [
     for (const f of nodesOf(ix, 'native-function')) if (!f.exported && !isUnnamedFunction(f) && !/^_|\b(?:std|__\w+)::/u.test(f.name) && (f.package === undefined || f.package === 'main')) yield [f.name, item(f.name, [f.id], null, true)];
   }, hasAll('functions', 'native-function')),
   kind('files', 'Files of code', 'file of code', 'files of code', function* (ix) {
-    // Pieces of a bundle that only differ in the made-up part of their names are told together.
-    const alike = new Map<string, NodeOf<'file'>[]>();
+    // Pieces of a bundle that only differ in the made-up part of their names are told together. `chunk-bbozeimx.js` could be a word, unless there are many like it.
     const files = nodesOf(ix, 'file').filter((f) => f.path !== '' && f.fileKind === 'javascript' && own(f.path));
-    for (const f of files) pushTo(alike, f.path.replace(ENDING, '$1*'), f);
-    for (const [name, all] of alike) if (all.length < 4) { alike.delete(name); for (const f of all) pushTo(alike, plainFile(f.path), f); }
-    for (const [key, all] of alike) {
+    const alike = new Map<string, number>();
+    const ending = (f: NodeOf<'file'>) => f.path.replace(EIGHT, '$1*');
+    for (const f of files) alike.set(ending(f), (alike.get(ending(f)) ?? 0) + 1);
+    const pieces = new Map<string, NodeOf<'file'>[]>();
+    for (const f of files) pushTo(pieces, alike.get(ending(f))! > 3 ? ending(f) : plainFile(f.path), f);
+    for (const [key, all] of pieces) {
       const [bytes, isKnown] = [all.reduce((n, f) => n + (f.bytes ?? 0), 0), all.every((f) => f.bytes !== null)];
       const state = `${all.length > 1 ? `${number(all.length, 'file')}, ` : ''}${size(bytes)}`;
-      yield [key, { ...item(all.length > 1 ? key : all[0]!.path, all.map((f) => f.id), isKnown ? state : null, true), ...(isKnown ? { state, size: bytes } : {}) }];
+      yield [key, { ...item(key, all.map((f) => f.id), isKnown ? state : null, true), ...(isKnown ? { state, size: bytes } : {}) }];
     }
   }),
   kind('made', 'How big it is, and what it was made with', 'number', 'numbers', function* (ix) {
@@ -206,10 +214,13 @@ const KINDS: readonly Kind[] = [
   }),
 ];
 
-/** `chunk-bbozeimx.js`: it could be a word, unless there are many like it. */
-const ENDING = /([.-])[\w-]{8}(?=\.\w+$)/u;
-/** Build tools put a mark of a file's contents into its name, which changes with every version: `main.3f9a1c2e.js`. */
-function plainFile(path: string): string { return path.replace(/([.-])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{8,40}(?=\.\w+$)|([.-])(?=\w*\d)(?=\w*[A-Za-z])[\w-]{8}(?=\.\w+$)/gu, '$1$2*'); }
+/** Build tools put a mark of a file's contents into its name, which changes with every version: `main.3f9a1c2e.js`, `shared-C8mmSgEa.js`, `4711.js`. */
+const HEX = /(^|[/.-])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{8,40}(?=(?:\.\w+){1,3}$)/u;
+const EIGHT = /(^|[/.-])([\w-]{8})(?=(?:\.\w+){1,3}$)/u;
+const ONLY_NUMBER = /(^|\/)\d+(?=\.\w+$)/u;
+/** `mainView`, `renderer` and `worker01` mean something. */
+const WORDS = /^[A-Z]?[a-z]{2,}(?:[A-Z][a-z]{2,})*\d{0,2}$|^[a-z-]+$/u;
+const plainFile = (path: string): string => path.replace(HEX, '$1*').replace(ONLY_NUMBER, '$1*').replace(EIGHT, (whole, before: string, end: string) => (WORDS.test(end) ? whole : `${before}*`));
 
 /** Which of two releases came first, by their numbers. 0 when those don't say. */
 export function compareVersions(a: string | null, b: string | null): number {
@@ -245,7 +256,8 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
     const changed = [...now].flatMap(([key, x]) => {
       const was = old.get(key);
       const isOther = was && ((was.state !== undefined && x.state !== undefined && was.state !== x.state) || [...x.marks ?? []].some(([file, mark]) => (was.marks?.get(file) ?? mark) !== mark));
-      return isOther ? [{ by: Math.abs((x.size ?? 0) - (was.size ?? 0)), moved: { ...plain(at(key, x)), from: was.state ?? '', to: x.state ?? '', was: was.ids } satisfies Moved }] : [];
+      const [from, to] = [was?.state ?? '', x.state ?? ''];
+      return isOther ? [{ by: Math.abs((x.size ?? 0) - (was.size ?? 0)), moved: { ...plain(at(key, x)), note: x.note === to ? null : x.note, from, to, ...(from === to ? { edited: to ? `${to}, edited` : 'another version' } : {}), was: was.ids } satisfies Moved }] : [];
     }).sort((x, y) => y.by - x.by).map(({ moved }) => moved);
     shared += [...now.keys()].filter((key) => old.has(key)).length;
     // Something that only one of the two maps can say at all is no difference between the apps.
@@ -298,9 +310,11 @@ function topicsOf(items: readonly Item[], others: readonly Item[]): Topic[] {
   return [...now].filter(([w, n]) => n >= 3 && n / items.length >= 0.12 && n / items.length > 3 * usual(w) && usual(w) < 0.04).sort((x, y) => y[1] - x[1]).slice(0, 4);
 }
 
-/** What stands out, in sentences: first what it can do now that it couldn't, then how much of everything is new and gone. */
+/** What stands out, in sentences: what it can do now that it couldn't, and what its authors worked on. */
 export function tellChanges({ sections, isSame }: Comparison): string[] {
   if (isSame) return ['Nothing can have changed: this is the very same file.'];
+  if (!sections.length) return ['Nothing that these maps show has changed.'];
+  if (sections.every((s) => s.id === 'made')) return ['Nothing that goes by a name is new or gone. Only its size or its numbers changed.'];
   const out: string[] = [];
   const said = (items: readonly Item[], of: (x: Item) => string = (x) => x.label) => plainText(list(items.map(of), 6));
   const by = (id: string) => sections.find((s) => s.id === id);
@@ -319,23 +333,28 @@ export function tellChanges({ sections, isSame }: Comparison): string[] {
   }
   const wordy = sections.find((s) => s.topics?.added.length);
   if (wordy) out.push(`Names say what the new ${wordy.id === 'sources' ? 'ones' : KINDS.find((k) => k.id === wordy.id)!.noun[1]} are about: ${plainText(list(wordy.topics!.added.map(([word, n], i) => `${n.toLocaleString('en-US')} have “${word}”${i ? '' : ' in them'}`)))}.`);
-  const numbers = (side: 'added' | 'gone') => sections.filter((s) => s.id !== 'sources' && s[side].length).map((s) => { const { noun } = KINDS.find((k) => k.id === s.id)!; return count(s[side].length, noun[0], noun[1]); });
-  const [added, gone, versions] = [numbers('added'), numbers('gone'), by('libraries')?.changed.length ?? 0];
-  if (added.length) out.push(`New: ${plainText(list(added, 8))}.`);
-  if (gone.length) out.push(`Gone: ${plainText(list(gone, 8))}.`);
-  if (versions) out.push(`${capital(count(versions, 'library or package', 'libraries and packages'))} came in another version.`);
-  if (!out.length) out.push(sections.length ? 'Nothing that this map shows by name is new or gone. Only the numbers below changed.' : 'Nothing that this map shows has changed.');
   return out;
 }
 
-/** How something changed: `3.5.1 → 3.6.0`, or that only its contents did. */
-export const changeWords = ({ from, to }: Pick<Moved, 'from' | 'to'>, arrow = '→'): string => (from !== to ? `${from} ${arrow} ${to}` : [to, 'other contents'].filter(Boolean).join(', '));
+/** How much of everything is new, gone and changed. */
+function countChanges({ sections }: Comparison): string[] {
+  const out: string[] = [];
+  const numbers = (side: 'added' | 'gone') => sections.filter((s) => s.id !== 'sources' && s[side].length).map((s) => { const { noun } = KINDS.find((k) => k.id === s.id)!; return count(s[side].length, noun[0], noun[1]); });
+  const [added, gone, versions] = [numbers('added'), numbers('gone'), sections.find((s) => s.id === 'libraries')?.changed.length ?? 0];
+  if (added.length) out.push(`New: ${plainText(list(added, 8))}.`);
+  if (gone.length) out.push(`Gone: ${plainText(list(gone, 8))}.`);
+  if (versions) out.push(`${capital(count(versions, 'library or package', 'libraries and packages'))} came in another version.`);
+  return out;
+}
+
+/** How something changed: `3.5.1 → 3.6.0`. */
+export const changeWords = ({ from, to, edited }: Pick<Moved, 'from' | 'to' | 'edited'>, arrow = '→'): string => edited ?? `${from} ${arrow} ${to}`;
 
 /** All of it as text, to keep or to send. */
 export function changesText(c: Comparison): string {
   const release = (r: Release) => [r.name, r.version].filter(Boolean).join(' ');
   const note = (x: Item) => (x.note ? ` (${x.note})` : '');
-  const lines = [`${release(c.before)} -> ${release(c.after)}`, '', ...tellChanges(c), ...doubtsAbout(c).map((n) => `(${n})`)];
+  const lines = [`${release(c.before)} -> ${release(c.after)}`, '', ...tellChanges(c), ...countChanges(c), ...doubtsAbout(c).map((n) => `(${n})`)];
   for (const s of c.sections) lines.push('', s.title, ...s.added.map((x) => `+ ${x.label}${note(x)}`), ...s.gone.map((x) => `- ${x.label}${note(x)}`), ...s.changed.map((x) => `~ ${x.label}: ${changeWords(x, '->')}`));
   return `${lines.join('\n')}\n`;
 }

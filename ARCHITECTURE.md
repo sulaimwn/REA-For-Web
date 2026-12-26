@@ -119,6 +119,9 @@ adapter's number in `storage.ts` whenever the same file would come out different
   each has `within` set and is drawn when it's picked.
 - **Names are read, and the map says so.** What a borrowed function is for (`purposes.ts`, `names/`) comes from tables of
   documented names. The tables are large, so they load per kind of app: await `prepareAnatomy(kind)` first.
+- **Two versions side by side** (`compare.ts`, loaded by itself as `@rea-studio/anatomy/compare`). It goes by names that
+  last from one version to the next, and leaves out what build tools make up anew. What only one of two maps could have
+  told is never called a change: kinds that a map holds just a part of are counted, and maps by different readers say so.
 - **Every sentence is checked.** `tests/maps.test.ts` draws a map of every committed analysis and checks that nothing is
   drawn twice, points nowhere or reads badly. `tests/known-apps.test.ts` holds our own samples against their source.
 

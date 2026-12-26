@@ -9,6 +9,8 @@ export interface DemoEntry {
   what: string;
   /** The folder under fixtures/sample-apps with its source code, for the apps we wrote ourselves. */
   source: string | null;
+  /** An earlier version that this one can be compared with. */
+  since: string | null;
   /** One or two sentences for the examples list. */
   blurb: string;
   name: string;

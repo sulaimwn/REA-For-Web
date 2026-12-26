@@ -53,6 +53,18 @@ describe('a first look at an app', () => {
     }
   });
 
+  it('lists everything that was shipped, and marks every original file so that versions can be told apart', async () => {
+    const map = (contents: (string | null)[]) => JSON.stringify({ version: 3, sources: contents.map((_, i) => `webpack:///./src/${'abc'[i]}.ts`), sourcesContent: contents, names: [], mappings: 'AAAA' });
+    const app = (contents: (string | null)[]) => look({ 'package.json': '{"main":"main.js"}', 'main.js': 'x()\n//# sourceMappingURL=main.js.map', 'main.js.map': map(contents), 'logo.png': 'png!', ...Object.fromEntries(Array.from({ length: 61 }, (_, i) => [`node_modules/dep/lib/${i}.js`, 'ab'])) });
+    const [one, two] = [await app(['let a;\nlet b;\n', 'x', null]), await app(['let a;\r\nlet b;\r\n', 'y', null])];
+    const prints = (p: StudioProject) => ofKind(p, 'source-file').map((n) => [n.path, n.lines, n.print]);
+    assert.deepEqual(prints(one).map(([path, lines]) => [path, lines]), [['src/a.ts', 2], ['src/b.ts', 1], ['src/c.ts', undefined]]);
+    assert.equal(prints(one)[0]![2], prints(two)[0]![2], 'how lines end says nothing about what’s in them');
+    assert.notEqual(prints(one)[1]![2], prints(two)[1]![2]);
+    assert.deepEqual(one.contents!.map((f) => [f.path, f.files ?? 1]).sort(), [['logo.png', 1], ['main.js', 1], ['main.js.map', 1], ['node_modules/dep/lib/', 61], ['package.json', 1]]);
+    assert.equal(one.contents!.find((f) => f.files)!.bytes, 122);
+  });
+
   it('says which files it had no room for, and never takes a package’s code for the app’s', async () => {
     const ipc = (name: string) => `require('electron').ipcMain.handle('${name}', () => {});`;
     const p = await look({

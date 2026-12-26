@@ -89,11 +89,9 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     setPicked(null);
     setLooking(name);
     try {
-      const { isPlain, look, mapOf, openMap, openPair, ReadHereError, whyNot } = await opening();
+      const { isPlain, look, mapOf, openAtOnce, ReadHereError, whyNot } = await opening();
       try {
-        let made = 'again' in given ? null : await openMap(given, how);
-        const two = !made && 'files' in given && !given.folder && !given.found ? given.files : [];
-        if (two.length === 2) { setReading({ name, share: null }); made = await openPair([two[0]!, two[1]!], how); }
+        let made = 'again' in given ? null : await openAtOnce(given, how);
         if (!made) {
           what = 'again' in given ? given.again : await look(given, abort.signal);
           if (!isMine()) return;
@@ -136,7 +134,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
     let on = true;
     const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1_500));
-    later(() => { if (on) void Promise.all([opening().then((m) => m.getReady()), explorer()]).then(() => { if (on) setIsReady(true); }, () => { /* said when it's needed */ }); });
+    later(() => { if (on) void Promise.all([opening().then((m) => m.getReady()), explorer(), import('./explorer/ChangesView')]).then(() => { if (on) setIsReady(true); }, () => { /* said when it's needed */ }); });
     return () => { on = false; };
   }, []);
   useEffect(() => {
@@ -188,8 +186,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     return (
       <ProjectBoundary again={app ? 'Map another app' : 'Open another file'} isOurs={app !== null} onReset={close}>
         <Suspense fallback={null}>
-          <Explorer address="private" project={project} title={shown.title} note={note} hearsay={shown.hearsay} other={shown.other ?? null}
-            beside={app?.older ? { version: app.older.version, take: async () => ({ folder: null, files: [], found: await app.older!.take() }) } : null}
+          <Explorer address="private" project={project} title={shown.title} note={note} hearsay={shown.hearsay} other={shown.other ?? null} beside={app?.older ?? null}
             more={app && api !== null && (project.target.appKind === 'electron' || project.target.appKind === 'javascript') && (
               <div className="about__more">
                 <p>Your browser made this map by itself. <a href={REA_REPO_URL}>REA</a> takes a few minutes and goes further: it also reads the packages inside, and how every file loads the others.</p>
@@ -243,6 +240,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
               </p>
             )}
             <p className="upload__limits">Nothing is sent anywhere unless you ask for it. <span className={isReady ? undefined : 'is-coming'}>See for yourself: go offline now, and it still works.</span></p>
+            <p>Two versions of one app? {isPhone ? 'Pick' : 'Drop'} both at once and see what changed between them.</p>
           </>
         )}
         <div id="upload-found" aria-live="polite">
