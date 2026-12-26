@@ -101,9 +101,9 @@ job before the analyzer runs, then cleans raw data and local staging as usual.
 ## Cache identity and retention
 
 The uploaded file SHA-256 is separate from REA's subject/project id. Cache keys
-include schema 0.1.0, REA 7.2.0, adapter/cache revision 12 and the analysis file kind
-(T081; results from earlier revisions stay readable to the jobs that made them). Increment the cache revision
-when adapter semantics or analysis settings change. Cache reuse happens only
+include schema 0.1.0, REA 7.2.0, the adapter/cache revision and the analysis file kind
+(T081; results from earlier revisions stay readable to the jobs that made them). `resultKey` in
+`packages/pipeline/src/storage.ts` has the revision. Increment it when adapter semantics or analysis settings change. Cache reuse happens only
 after the worker has downloaded and verified a fresh upload with the same hash.
 This proves possession before exposing a cached result.
 Different file kinds have separate cache paths. A PE uploaded as .asar must reach

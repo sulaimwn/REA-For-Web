@@ -332,6 +332,8 @@ export interface NativeAddonNode extends NodeBase<'native-addon'> {
   requestedMembers?: string[];
   /** What it borrows from the system and other files, by library. The name is empty where the file doesn't say which. Only in maps made without REA. */
   borrows?: Record<string, string[]>;
+  /** A short mark that's the same for the same bytes, to tell versions apart. Only with `borrows`. */
+  print?: string;
 }
 
 /**
@@ -771,6 +773,8 @@ export interface AnalysisInfo {
   filesWithAnalysisIssues: number;
   /** Parts of REA's output intentionally left out of this project. `managed-fields` are listed on their type instead. */
   omitted: ('semantic-graph' | 'export-shape-nodes' | 'managed-fields')[];
+  /** Kinds of which there were more than a map holds. Only in maps made without REA. */
+  shortened?: ('packages' | 'files' | 'sources' | 'messages')[];
 }
 
 /** REA `summary.ipc`, renamed. Lets the UI explain IPC gaps. */

@@ -2,6 +2,7 @@
 // maps alone, by the names that things keep from one version to the next. Nothing here says why.
 import type { StudioProject } from '@rea-studio/schema';
 import { eventMeaning, permissionMeaning } from './android-words.js';
+import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes, PURPOSE } from './purposes.js';
@@ -28,6 +29,9 @@ export interface Moved extends Item {
   to: string;
   /** For something that looks the same from the outside, `from` and `to` being equal, and isn't: what's different. */
   edited?: string;
+  /** For machine code: what it could ask the system for in only one of the two versions. */
+  gains?: string[];
+  loses?: string[];
   /** Its nodes in the older map, and its text there. */
   was: string[];
   wasText?: TextAt;
@@ -48,8 +52,10 @@ export interface Release {
 export interface Comparison {
   before: Release;
   after: Release;
-  /** The very same file. */
+  /** The very same file, with nothing next to it that differs. */
   isSame: boolean;
+  /** The very same file, and yet there are differences: they're next to it, or in what this site learned to read. */
+  isSameCode?: true;
   /** Both seem to be the same app. When not, the differences say little. */
   isOneApp: boolean;
   /** Some classes lost their names when the app was built. */
@@ -59,6 +65,10 @@ export interface Comparison {
   sections: Section[];
   /** How many things of these kinds both have. */
   shared: number;
+  /** How many things are in scripts that the other map had no room for, so that nobody can say whether they're new or gone. */
+  unsure?: number;
+  /** What whoever made this comparison has to say about it. */
+  note?: string;
 }
 
 interface Known extends Item {
@@ -68,6 +78,8 @@ interface Known extends Item {
   marks?: ReadonlyMap<string, string>;
   /** How much of it there is, to put what changed the most first. */
   size?: number;
+  /** What it can ask the system for that few programs can. */
+  can?: ReadonlyMap<string, string>;
 }
 type Of = (ix: ProjectIndex) => Iterable<[key: string, item: Known]>;
 interface Kind {
@@ -79,6 +91,8 @@ interface Kind {
   /** Whether the map has all of them. */
   isWhole?: (ix: ProjectIndex) => boolean;
 }
+/** Whether a map has all there are of something. */
+const hasRoomFor = (what: NonNullable<StudioProject['analysis']['shortened']>[number]) => (ix: ProjectIndex) => !ix.project.analysis.shortened?.includes(what);
 const kind = (id: string, title: string, one: string, many: string, of: Of, isWhole?: Kind['isWhole']): Kind => ({ id, title, noun: [one, many], of, ...(isWhole ? { isWhole } : {}) });
 
 const item = (label: string, ids: string[], note: string | null = null, code = false): Known => ({ label, note, code, ids });
@@ -129,7 +143,7 @@ const KINDS: readonly Kind[] = [
     }
     for (const a of nodesOf(ix, 'assembly')) for (const r of a.references) yield [r.name, { ...item(r.name, [a.id]), ...(r.version ? { state: r.version } : {}) }];
     for (const name of ix.project.target.needs ?? []) yield [name.replace(/\.so[\d.]*$/u, ''), { ...item(name, nodesOf(ix, 'native-import').filter((i) => i.library === name).slice(0, 50).map((i) => i.id), 'needed to start', true), state: name }];
-  }),
+  }, hasRoomFor('packages')),
   kind('addresses', 'Web addresses', 'web address', 'web addresses', function* (ix) { for (const e of nodesOf(ix, 'endpoint')) if (!isUnlikelyEndpoint(e) && !(isScripted(ix) && e.mechanism === WRITTEN)) yield [e.value.replace(/\/+$/u, ''), item(shownAddress(e.value), [e.id], null, true)]; }),
   kind('servers', 'Servers written in its code', 'server written in its code', 'servers written in its code', function* (ix) {
     if (!isScripted(ix)) return;
@@ -155,14 +169,14 @@ const KINDS: readonly Kind[] = [
     for (const p of nodesOf(ix, 'process')) if (p.role === 'renderer' && own(p.path)) yield [plainFile(p.path), item(basename(p.path), [p.id], null, true)];
   }),
   kind('background', 'Background parts', 'background part', 'background parts', function* (ix) { for (const c of nodesOf(ix, 'android-component')) if (c.componentType !== 'activity') yield [c.className, item(displayName(c), [c.id], { service: 'service', receiver: 'receiver', provider: 'data provider' }[c.componentType], true)]; }),
-  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }),
+  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
   kind('bridges', 'What pages may call', 'function that pages may call', 'functions that pages may call', function* (ix) { for (const api of nodesOf(ix, 'bridge-api')) for (const f of bridgeFunctions(api)) yield [`${api.apiKey}.${f}`, item(`window.${api.apiKey ?? '?'}.${f}()`, [api.id], null, true)]; }),
   kind('stored', 'Stored data', 'place where data is stored', 'places where data is stored', function* (ix) {
     for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', 'settings-file': 'setting', registry: 'registry', file: 'file' }, x.storageKind) ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }];
   }),
   kind('sources', 'The original files it was built from', 'original file', 'original files', function* (ix) {
     for (const s of nodesOf(ix, 'source-file')) if (own(s.path)) yield [s.path, { ...item(s.path, [s.id], s.lines === undefined ? null : number(s.lines, 'line'), true), ...(s.contentAvailable ? { text: { file: s.path, map: s.sourceMapPath } } : {}), ...(s.lines === undefined || !s.print ? {} : { state: number(s.lines, 'line'), marks: new Map([['', s.print]]), size: s.lines }) }];
-  }),
+  }, hasRoomFor('sources')),
   kind('offers', 'What it offers other programs', 'function for other programs', 'functions for other programs', function* (ix) { for (const f of nodesOf(ix, 'native-function')) if (f.exported) yield [f.name, item(f.name, [f.id], null, true)]; }),
   kind('borrowed', 'Borrowed functions', 'borrowed function', 'borrowed functions', function* (ix) {
     const imports = nodesOf(ix, 'native-import');
@@ -170,8 +184,19 @@ const KINDS: readonly Kind[] = [
     for (const i of imports) { const p = purposes?.get(i.id); if (p?.runtime) continue; yield [`${i.library.toLowerCase()}!${i.entryPoint}`, item(i.entryPoint, [i.id], p && p.purpose !== 'other' ? `for ${PURPOSE.get(p.purpose)!.noun}` : i.library || null, true)]; }
   }),
   kind('native-files', 'Native code files', 'native code file', 'native code files', function* (ix) {
-    for (const a of nodesOf(ix, 'native-addon')) yield [basename(a.path), item(basename(a.path), [a.id], null, true)];
-    for (const f of nodesOf(ix, 'file')) if (/^lib\/.+\.so$/u.test(f.path)) yield [basename(f.path), item(basename(f.path), [f.id], ix.project.target.appKind === 'android' ? table('androidParts').nativeFileWords(basename(f.path)) : null, true)];
+    const inside = ({ bytes, print, ...n }: Pick<NodeOf<'native-addon'>, 'bytes' | 'print' | 'borrows'>): Pick<Known, 'state' | 'size' | 'marks' | 'can'> => {
+      const abilities = abilitiesOf(n);
+      return { ...(bytes === null ? {} : { state: size(bytes), size: bytes }), ...(print ? { marks: new Map([['bytes', print]]) } : {}), ...(abilities ? { can: new Map(abilities.can.map((x) => [x.id, x.says])) } : {}) };
+    };
+    for (const a of nodesOf(ix, 'native-addon')) yield [basename(a.path), { ...item(basename(a.path), [a.id], abilitiesBrief(a), true), ...inside(a) }];
+    // An Android app has one of each for every kind of processor. The first stands for all.
+    const seen = new Set<string>();
+    for (const f of nodesOf(ix, 'file')) {
+      const name = basename(f.path);
+      if (!/^lib\/.+\.so$/u.test(f.path)) continue;
+      yield [name, { ...item(name, [f.id], ix.project.target.appKind === 'android' ? table('androidParts').nativeFileWords(name) : null, true), ...(seen.has(name) ? {} : inside(f)) }];
+      seen.add(name);
+    }
   }),
   kind('classes', 'Classes', 'class', 'classes', function* (ix) {
     // How much code a class has says whether it was worked on, where the program tells.
@@ -209,7 +234,7 @@ const KINDS: readonly Kind[] = [
       const marks = new Map([...(one?.print ? [['text', one.print] as const] : []), ...(isKnown ? [['bytes', String(bytes)] as const] : [])]);
       yield [key, { ...item(key, all.map((f) => f.id), isKnown ? state : null, true), marks, ...(isKnown ? { state, size: bytes } : {}), ...(one ? { text: { file: one.path } } : {}) }];
     }
-  }),
+  }, hasRoomFor('files')),
   kind('made', 'How big it is, and what it was made with', 'number', 'numbers', function* (ix) {
     const { project } = ix;
     const whole = nodesOf(ix, 'file').find((f) => f.path === '');
@@ -256,27 +281,37 @@ function gather(ix: ProjectIndex, of: Of): Map<string, Known> {
   return out;
 }
 
+/** The scripts that a map had no room for. What's only in them can't be told as new or gone. */
+const unread = (ix: ProjectIndex) => new Set(nodesOf(ix, 'file').flatMap((f) => (f.analysisIssue?.category === 'resource_constraint' ? [f.path] : [])));
+/** The files that say something is there. */
+const saidIn = (ix: ProjectIndex, ids: readonly string[]): string[] => ids.flatMap((id) => (ix.byId.get(id)?.evidence ?? []).flatMap(({ location: at }) => (at?.kind === 'source-range' ? [at.file] : [])));
+
 /**
- * Await `prepareAnatomy` for both kinds of app first. `shown`: the map that people look at, when that's yet another one
+ * Await `prepareFor` both maps first. `shown`: the map that people look at, when that's yet another one
  * of the newer version. What's new or changed then leads to its parts.
  */
 export function compareMaps(before: StudioProject, after: StudioProject, shown?: StudioProject): Comparison {
   const [a, b, seen] = [indexProject(before), indexProject(after), shown && indexProject(shown)];
   const sections: Section[] = [];
   const tooMany: string[] = [];
-  let [shared, differ] = [0, 0];
+  let [shared, differ, unsure] = [0, 0, 0];
+  const [lostA, lostB] = [unread(a), unread(b)];
+  /** Leaves out what the other map may only have missed. */
+  const sure = (ix: ProjectIndex, lost: ReadonlySet<string>, items: [string, Known][]) => (lost.size && isScripted(ix) ? items.filter(([, x]) => { const files = saidIn(ix, x.ids); const isSure = !files.length || !files.every((f) => lost.has(f)); if (!isSure) unsure++; return isSure; }) : items);
   const plain = ({ label, note, code, ids, big, text }: Known): Item => ({ label, note, code, ids, ...(big ? { big } : {}), ...(text ? { text } : {}) });
   for (const { id, title, of, isWhole = () => true } of KINDS) {
     if (!isWhole(a) || !isWhole(b)) { tooMany.push(id); continue; }
     const [old, now, here] = [gather(a, of), gather(b, of), seen && gather(seen, of)];
     const at = (key: string, x: Known): Known => (here ? { ...x, ids: here.get(key)?.ids ?? [] } : x);
-    const added = [...now].filter(([key]) => !old.has(key)).map(([key, x]) => plain(at(key, x)));
-    const gone = [...old].filter(([key]) => !now.has(key)).map(([, x]) => plain(x));
+    const added = sure(b, lostA, [...now].filter(([key]) => !old.has(key))).map(([key, x]) => plain(at(key, x)));
+    const gone = sure(a, lostB, [...old].filter(([key]) => !now.has(key))).map(([, x]) => plain(x));
     const changed = [...now].flatMap(([key, x]) => {
       const was = old.get(key);
       const isOther = was && ((was.state !== undefined && x.state !== undefined && was.state !== x.state) || [...x.marks ?? []].some(([file, mark]) => (was.marks?.get(file) ?? mark) !== mark));
       const [from, to] = [was?.state ?? '', x.state ?? ''];
-      return isOther ? [{ by: Math.abs((x.size ?? 0) - (was.size ?? 0)), moved: { ...plain(at(key, x)), note: x.note === to ? null : x.note, from, to, ...(from === to ? { edited: to ? `${to}, edited` : 'another version' } : {}), was: was.ids, ...(was.text ? { wasText: was.text } : {}) } satisfies Moved }] : [];
+      const only = (one: Known, other: Known) => (one.can && other.can ? [...one.can].flatMap(([id, says]) => (other.can!.has(id) ? [] : [says])) : []);
+      const [gains, loses] = was ? [only(x, was), only(was, x)] : [[], []];
+      return isOther ? [{ by: Math.abs((x.size ?? 0) - (was.size ?? 0)), moved: { ...plain(at(key, x)), note: x.note === to ? null : x.note, from, to, ...(from === to ? { edited: id === 'native-files' ? `another build${to && `, ${to}`}` : to ? `${to}, edited` : 'another version' } : {}), ...(gains.length ? { gains } : {}), ...(loses.length ? { loses } : {}), was: was.ids, ...(was.text ? { wasText: was.text } : {}) } satisfies Moved }] : [];
     }).sort((x, y) => y.by - x.by).map(({ moved }) => moved);
     shared += [...now.keys()].filter((key) => old.has(key)).length;
     // Something that only one of the two maps can say at all is no difference between the apps.
@@ -294,23 +329,24 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
     name: titleOf(ix.project), version: ix.project.target.version, reader: ix.reader, made: ix.project.analysis.engine.version, isPart: ix.project.analysis.coverage.status !== 'complete' && tooMany.length === 0,
   });
   return {
-    before: release(a), after: release(b), isSame: x.sha256 === y.sha256, isOneApp: x.appKind === y.appKind && isNamedTheSame,
+    before: release(a), after: release(b), isSame: x.sha256 === y.sha256 && !sections.length, ...(x.sha256 === y.sha256 && sections.length ? { isSameCode: true as const } : {}), ...(unsure ? { unsure } : {}), isOneApp: x.appKind === y.appKind && isNamedTheSame,
     isCut: [a, b].some((ix) => nodesOf(ix, 'managed-type').some((t) => t.renamed)), tooMany, sections, shared,
   };
 }
 
 /** The same two the other way round: what was new is gone. */
 export function turned(c: Comparison): Comparison {
-  return { ...c, before: c.after, after: c.before, sections: c.sections.map((s) => ({ ...s, added: s.gone, gone: s.added, ...(s.topics ? { topics: { added: s.topics.gone, gone: s.topics.added } } : {}), changed: s.changed.map(({ text, wasText, ...x }) => ({ ...x, from: x.to, to: x.from, ids: x.was, was: x.ids, ...(wasText ? { text: wasText } : {}), ...(text ? { wasText: text } : {}) })) })) };
+  return { ...c, before: c.after, after: c.before, sections: c.sections.map((s) => ({ ...s, added: s.gone, gone: s.added, ...(s.topics ? { topics: { added: s.topics.gone, gone: s.topics.added } } : {}), changed: s.changed.map(({ text, wasText, gains, loses, ...x }) => ({ ...x, from: x.to, to: x.from, ids: x.was, was: x.ids, ...(loses ? { gains: loses } : {}), ...(gains ? { loses: gains } : {}), ...(wasText ? { text: wasText } : {}), ...(text ? { wasText: text } : {}) })) })) };
 }
 
 /** What may make two maps differ although the apps don't. */
-export function doubtsAbout({ before: a, after: b, isOneApp, isCut, tooMany }: Comparison): string[] {
+export function doubtsAbout({ before: a, after: b, isOneApp, isCut, tooMany, unsure }: Comparison): string[] {
   return [
     ...(isOneApp ? [] : ['These look like two different apps, so most of this says little.']),
     ...(a.reader !== b.reader ? ['REA made one of these maps and this site made the other. They read different things, so some of this may be about them and not about the app. Dropping both versions here compares like with like.']
       : a.made !== b.made ? [`${a.reader === 'REA' ? 'Two releases of REA' : 'Two releases of this site'} made these maps, and the newer one may read more. Something that seems new could then have been there all along. Reading both versions again settles it.`] : []),
     ...(a.isPart || b.isPart ? [`${a.isPart && b.isPart ? 'Neither was' : `The ${a.isPart ? 'older' : 'newer'} one wasn’t`} read in full, so something may only seem to be new or gone.`] : []),
+    ...(unsure ? [`${capital(count(unsure, 'thing'))} ${unsure === 1 ? 'is' : 'are'} in scripts that one of the two maps had no room for. Whether ${unsure === 1 ? 'it’s' : 'they’re'} new or gone can’t be told, so ${unsure === 1 ? 'it isn’t' : 'they aren’t'} listed.`] : []),
     ...(tooMany.length ? [`An app this big has more ${plainText(list(KINDS.filter((k) => tooMany.includes(k.id) && k.id !== 'packages').map((k) => k.noun[1].replace('named ', ''))))} than a map shows, so those are only counted here.`] : []),
     ...(isCut && !tooMany.includes('classes') ? ['Names that were cut when the app was built change with every version, so classes without a name of their own are left out.'] : []),
   ];
@@ -330,11 +366,12 @@ function topicsOf(items: readonly Item[], others: readonly Item[]): Topic[] {
 }
 
 /** What stands out, in sentences: what it can do now that it couldn't, and what its authors worked on. */
-export function tellChanges({ sections, isSame }: Comparison): string[] {
+export function tellChanges({ sections, isSame, isSameCode, before, after }: Comparison): string[] {
   if (isSame) return ['Nothing can have changed: this is the very same file.'];
   if (!sections.length) return ['Nothing that these maps show has changed.'];
   if (sections.every((s) => s.id === 'made')) return ['Nothing that goes by a name is new or gone. Only its size or its numbers changed.'];
   const out: string[] = [];
+  if (isSameCode) out.push(before.made === after.made && before.reader === after.reader ? 'The app’s own code is the very same file. What differs lies next to it.' : 'This is the very same file. What’s listed here was there all along: the newer map only reads more.');
   const said = (items: readonly Item[], of: (x: Item) => string = (x) => x.label) => plainText(list(items.map(of), 6));
   const by = (id: string) => sections.find((s) => s.id === id);
   const big = (id: string, side: 'added' | 'gone') => (by(id)?.[side] ?? []).filter((x) => x.big);
@@ -345,6 +382,7 @@ export function tellChanges({ sections, isSame }: Comparison): string[] {
   tell('features', 'gone', (x) => `No code was found any more that ${said(x, (f) => f.note!)}.`);
   tell('libraries', 'added', (x) => `It brings along new code for ads or tracking: ${said(x)}.`);
   tell('libraries', 'gone', (x) => `Code for ads or tracking is gone: ${said(x)}.`);
+  for (const x of (by('native-files')?.changed ?? []).filter((x) => x.gains?.length).slice(0, 3)) out.push(`By the functions it borrows, ${x.label} can now also ${plainText(list(x.gains!, 4))}.`);
   const sources = by('sources');
   if (sources) {
     const parts = [sources.added.length && `${number(sources.added.length, 'is', 'are')} new`, sources.changed.length && `${number(sources.changed.length, 'was', 'were')} changed`, sources.gone.length && `${number(sources.gone.length, 'is', 'are')} gone`].filter((x): x is string => typeof x === 'string');
@@ -367,7 +405,8 @@ function countChanges({ sections }: Comparison): string[] {
 }
 
 /** How something changed: `3.5.1 → 3.6.0`. */
-export const changeWords = ({ from, to, edited }: Pick<Moved, 'from' | 'to' | 'edited'>, arrow = '→'): string => edited ?? `${from} ${arrow} ${to}`;
+export const changeWords = ({ from, to, edited, gains, loses }: Pick<Moved, 'from' | 'to' | 'edited' | 'gains' | 'loses'>, arrow = '→'): string =>
+  [edited ?? `${from} ${arrow} ${to}`, gains?.length ? `can now also ${plainText(list(gains, 4))}` : '', loses?.length ? `can no longer ${plainText(list(loses, 4, 'or'))}` : ''].filter(Boolean).join(', ');
 
 /** All of it as text, to keep or to send. */
 export function changesText(c: Comparison): string {

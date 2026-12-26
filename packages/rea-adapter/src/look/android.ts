@@ -7,6 +7,7 @@ import { assessEndpoint } from '../heuristics.js';
 import { asksAList, featureOf, featureOfField, featureOfText, isPhonesOwn, LOGGED_BY_LIBRARIES } from './android-features.js';
 import { isEverywhere, libraryOf } from './android-libraries.js';
 import { codeInside } from './android-inside.js';
+import { printOfBytes } from '../print.js';
 import { borrowedBy } from './borrows.js';
 import { BundleResources, readBundleXml } from './bundle.js';
 import { DexApp, isCompanion, type Known, type Spot, type Watch, writtenIn } from './dex-app.js';
@@ -592,7 +593,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     const bytes = size <= room ? await zip.read(path, room) : null;
     room -= bytes?.length ?? 0;
     const borrows = bytes && borrowedBy(bytes);
-    d.nodes.push({ ...seen, id: `file:${path}`, kind: 'file', label: path.split('/').pop()!, path, fileKind: 'other', bytes: size, parseStatus: null, analysisIssue: null, ...(borrows ? { borrows } : {}) });
+    d.nodes.push({ ...seen, id: `file:${path}`, kind: 'file', label: path.split('/').pop()!, path, fileKind: 'other', bytes: size, parseStatus: null, analysisIssue: null, ...(borrows ? { borrows } : {}), ...(bytes ? { print: printOfBytes(bytes) } : {}) });
     d.link('app', 'contains', `file:${path}`, 'It’s in the app.');
   }
   for (const { at, name } of libraries) {

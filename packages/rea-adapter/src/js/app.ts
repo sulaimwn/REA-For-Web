@@ -41,7 +41,7 @@ const isRelative = (specifier: string) => /^\.{0,2}\//u.test(specifier);
 const pauses = () => { let last = performance.now(); return async () => { if (performance.now() - last < 40) return; await new Promise<void>((go) => { setTimeout(go); }); last = performance.now(); }; };
 
 /** The texts of files in order, a few of them read ahead: a browser takes half a millisecond to get to each, and hardly more for six at once. */
-async function* textsOf(files: AppFiles, paths: readonly string[]): AsyncGenerator<[path: string, text: string | null]> {
+export async function* textsOf(files: AppFiles, paths: readonly string[]): AsyncGenerator<[path: string, text: string | null]> {
   const soon: Promise<string | null>[] = [];
   for (const [i, path] of paths.entries()) {
     for (let next = i + soon.length; soon.length < 6 && next < paths.length; next++) {

@@ -78,6 +78,8 @@ class Merge {
   private readonly byId: Map<string, StudioNode>;
   private readonly fileId = new Map<string, string>();
   private readonly scripts: Set<string>;
+  /** There are more messages than a map holds. */
+  private isCut = false;
   /** Which sides of the app each starting file is. */
   private readonly roles = new Map<string, Set<string>>();
   /** What REA has already: `sends main.js save`, `imports main.js electron shell`. */
@@ -129,7 +131,7 @@ class Merge {
     return nodes.map((n) => (n.kind !== 'file' ? n : skipped.has(n.path) ? { ...n, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: 'This site had no room left to read this file.', retryable: false } } : odd.has(n.path) ? { ...n, analysisIssue: { code: 'odd', category: 'syntax', message: 'This site couldn’t make sense of this file’s code.', retryable: false } } : read.has(n.path) ? { ...n, parseStatus: 'complete' as const } : n));
   }
   private analysis(): StudioProject['analysis'] {
-    const { analysis } = this.project;
+    const analysis: StudioProject['analysis'] = { ...this.project.analysis, ...(this.isCut ? { shortened: ['messages'] } : {}) };
     const [read, lost] = [this.read.files.length, this.read.skipped.length + this.read.odd.length];
     return isOwn(this.project) ? { ...analysis, coverage: { ...analysis.coverage, status: lost ? 'partial' : 'complete' }, filesWithAnalysisIssues: lost, statistics: { ...analysis.statistics, parsedJavascriptFiles: read, parseFailures: lost } } : analysis;
   }
@@ -168,7 +170,7 @@ class Merge {
   private messages(): { id: string; name: string; handler: Code }[] {
     const messages = this.read.found.filter((f): f is Found & { sink: MessageCall } => f.sink.what === 'message' && this.fileId.has(f.at.file) && this.belongs(f.at.file, f.sink.side));
     const names = new Set<string>();
-    for (const m of messages) if (names.size < MOST.messages) names.add(m.text);
+    for (const m of messages) if (names.size < MOST.messages) names.add(m.text); else if (!names.has(m.text)) this.isCut = true;
     const channels = new Map<string, string>();
     for (const n of this.ofKind('ipc-channel')) if (n.channel !== null && !channels.has(n.channel)) channels.set(n.channel, n.id);
     const answers = new Map<string, IpcHandlerNode>();

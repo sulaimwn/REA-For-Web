@@ -87,6 +87,7 @@ function Known({ comparison: c, open, edits, onSwap, onForget, onPart, isHere }:
     <>
       <h2>{c.isSame ? 'The same file twice' : <>From <span className="num">{named(c.before, c.after)}</span> to <span className="num">{named(c.after, c.before)}</span></>}</h2>
       {told.map((t) => <p key={t}>{t}</p>)}
+      {c.note && <p className="notice small">{c.note}</p>}
       {doubts.map((n) => <p key={n} className="notice small">{n}</p>)}
       <div className="row changes__do">
         {!c.isSame && <button type="button" className="btn btn--small" onClick={() => void navigator.clipboard?.writeText(changesText(c)).then(() => say('Copied'))}>Copy as text</button>}

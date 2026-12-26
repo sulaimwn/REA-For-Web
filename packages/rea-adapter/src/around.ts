@@ -4,6 +4,7 @@ import type { NativeAddonNode, StudioProject } from '@rea-studio/schema';
 import { contentsOf } from './contents.js';
 import type { ListedFiles } from './excerpts.js';
 import { borrowedBy, detailsOf, electronIn } from './look/borrows.js';
+import { printOfBytes } from './print.js';
 import type { Source } from './look/zip.js';
 import { FIRST_LOOK } from './reader.js';
 
@@ -50,8 +51,9 @@ export async function withMachineCode(project: StudioProject, files: ListedFiles
     if (!source || read >= MOST.files || source.size > MOST.bytes || source.size > left) return node;
     read++;
     left -= source.size;
-    const borrows = borrowedBy(await source.read(0, source.size));
-    return borrows ? { ...node, borrows } : node;
+    const bytes = await source.read(0, source.size);
+    const borrows = borrowedBy(bytes);
+    return borrows ? { ...node, borrows, print: printOfBytes(bytes) } : node;
   };
   for (const [i, n] of nodes.entries()) if (n.kind === 'native-addon') nodes[i] = await withBorrows(n, files.source?.(n.path) ?? null);
   for (const { node, source } of outside) nodes.push(await withBorrows(node, source));

@@ -8,13 +8,13 @@ import { prepareAnatomy } from '../src/index.js';
 import { project } from './apps.js';
 
 type Made = { kind: StudioNode['kind'] } & Record<string, unknown>;
-type Extra = { version?: string; sha256?: string; name?: string; reader?: string; partly?: boolean } & Partial<Pick<StudioProject, 'contents' | 'around' | 'findings'>>;
+type Extra = { version?: string; sha256?: string; name?: string; reader?: string; partly?: boolean; shortened?: StudioProject['analysis']['shortened'] } & Partial<Pick<StudioProject, 'contents' | 'around' | 'findings'>>;
 const base = project('tiny-electron.asar.rea-7.2.0.json');
 /** A map with only these parts in it, made by this site. */
-function app(kind: StudioProject['target']['appKind'], nodes: Made[], { version = '1.0.0', sha256 = version, name = 'notes', reader = '2', partly = false, contents, around, findings = [] }: Extra = {}): StudioProject {
+function app(kind: StudioProject['target']['appKind'], nodes: Made[], { version = '1.0.0', sha256 = version, name = 'notes', reader = '2', partly = false, shortened, contents, around, findings = [] }: Extra = {}): StudioProject {
   return {
     ...base, id: sha256, target: { name, version, sha256, format: 'asar', appKind: kind }, edges: [], findings, ...(contents ? { contents } : {}), ...(around ? { around } : {}),
-    analysis: { ...base.analysis, engine: { package: 'rea-for-web', version: reader, operation: 'first-look' }, coverage: { ...base.analysis.coverage, status: partly ? 'partial' : 'complete' } },
+    analysis: { ...base.analysis, engine: { package: 'rea-for-web', version: reader, operation: 'first-look' }, coverage: { ...base.analysis.coverage, status: partly ? 'partial' : 'complete' }, ...(shortened ? { shortened } : {}) },
     nodes: nodes.map((n, i) => ({ id: `${version} ${i}`, label: String(i), origin: { source: 'studio-heuristic', heuristic: 'first-look', basis: '' }, evidence: [], ...n }) as unknown as StudioNode),
   };
 }
@@ -137,6 +137,42 @@ describe('two versions of an app', () => {
   it('leads to the parts of the map that’s shown, when that’s a third one', () => {
     const c = compareMaps(app('electron', [message('a')]), app('electron', [message('b'), message('c')], { version: '2' }), { ...app('electron', [message('b')], { version: 'shown' }) });
     assert.deepEqual(c.sections[0]!.added.map((x) => [x.label, x.ids]), [['b', ['shown 0']], ['c', []]]);
+  });
+
+  it('says when machine code became something else, and what more it could do', () => {
+    const addon = (print: string, bytes: number, ...names: string[]): Made => ({ kind: 'native-addon', path: 'native/tiny.node', bytes, print, borrows: { 'KERNEL32.dll': ['CloseHandle', ...names] } });
+    const [a, b, c] = [app('electron', [addon('p1', 124_000, 'ReadFile')]), app('electron', [addon('p2', 4_800_000, 'ReadFile', 'CreateProcessW', 'DeleteFileW')], { version: '2' }), app('electron', [addon('p3', 124_000, 'ReadFile')], { version: '3' })];
+    const grown = compareMaps(a, b);
+    assert.deepEqual(said(grown, 'native-files'), { added: [], gone: [], changed: ['tiny.node: 121 KB → 4.6 MB, can now also start other programs and delete files'] });
+    assert.deepEqual(tellChanges(grown), ['By the functions it borrows, tiny.node can now also start other programs and delete files.']);
+    assert.deepEqual(said(turned(grown), 'native-files')!.changed, ['tiny.node: 4.6 MB → 121 KB, can no longer start other programs or delete files']);
+    // Another build of the same size is another build all the same.
+    assert.deepEqual(said(compareMaps(a, c), 'native-files')!.changed, ['tiny.node: another build, 121 KB']);
+    assert.equal(said(compareMaps(a, { ...a, target: { ...a.target, version: '4' } }), 'native-files'), null);
+  });
+
+  it('doesn’t call it the very same when something next to it differs, or when a newer reader found more', () => {
+    const [a, b] = [app('electron', [message('save')], { sha256: 'same' }), app('electron', [message('save'), { kind: 'native-addon', path: '../listener.node', bytes: 9_000 }], { sha256: 'same' })];
+    const c = compareMaps(a, b);
+    assert.deepEqual([c.isSame, c.isSameCode, tellChanges(c)[0]], [false, true, 'The app’s own code is the very same file. What differs lies next to it.']);
+    const d = compareMaps(a, app('electron', [message('save'), message('share')], { sha256: 'same', reader: '3' }));
+    assert.equal(tellChanges(d)[0], 'This is the very same file. What’s listed here was there all along: the newer map only reads more.');
+    assert.deepEqual([compareMaps(a, a).isSame, tellChanges(compareMaps(a, a))], [true, ['Nothing can have changed: this is the very same file.']]);
+  });
+
+  it('only counts what a map holds a part of', () => {
+    const pack = (name: string): Made => ({ kind: 'package', name, version: '1.0.0', path: `node_modules/${name}/package.json`, main: null });
+    const c = compareMaps(app('electron', [pack('react')], { shortened: ['packages', 'files'] }), app('electron', [pack('vue'), message('a')], { version: '2' }));
+    assert.deepEqual([said(c, 'libraries'), c.tooMany], [null, ['libraries', 'files']]);
+    assert.ok(doubtsAbout(c).includes('An app this big has more libraries and packages and files of code than a map shows, so those are only counted here.'), doubtsAbout(c).join('\n'));
+  });
+
+  it('leaves out what’s in a script that the other map had no room for', () => {
+    const at = (file: string) => [{ state: 'inferred', confidence: 'high', authority: 'studio-heuristic', extractor: 'code-reading', limitations: [], location: { kind: 'source-range', file, start: { line: 1, column: 0 }, end: { line: 1, column: 9 } } }];
+    const big = (isRead: boolean): Made => ({ ...script('big.js'), ...(isRead ? {} : { parseStatus: null, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: '', retryable: false } }) });
+    const c = compareMaps(app('electron', [big(true), { ...message('in-big'), evidence: at('big.js') }, { ...message('in-main'), evidence: at('main.js') }]), app('electron', [big(false)], { version: '2', partly: true }));
+    assert.deepEqual([said(c, 'messages'), c.unsure], [{ added: [], gone: ['in-main'], changed: [] }, 1]);
+    assert.ok(doubtsAbout(c).includes('One thing is in scripts that one of the two maps had no room for. Whether it’s new or gone can’t be told, so it isn’t listed.'), doubtsAbout(c).join('\n'));
   });
 
   it('counts how big it is', () => {
