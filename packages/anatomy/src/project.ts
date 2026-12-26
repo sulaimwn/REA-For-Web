@@ -1,0 +1,200 @@
+// Index and names over a StudioProject. No REA types, no DOM.
+import type { Evidence, FindingCoverage, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
+import type { Certainty, KindFamily } from './types.js';
+
+export interface ProjectIndex {
+  project: StudioProject;
+  byId: Map<string, StudioNode>;
+  outgoing: Map<string, StudioEdge[]>;
+  incoming: Map<string, StudioEdge[]>;
+  byKind: Map<StudioNodeKind, StudioNode[]>;
+  /** The artifact root `file` node (path ''), which `contains` almost everything. */
+  rootId: string | null;
+}
+
+export function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+export function indexProject(project: StudioProject): ProjectIndex {
+  const byId = new Map(project.nodes.map((n) => [n.id, n]));
+  const outgoing = new Map<string, StudioEdge[]>();
+  const incoming = new Map<string, StudioEdge[]>();
+  const byKind = new Map<StudioNodeKind, StudioNode[]>();
+  for (const e of project.edges) {
+    pushTo(outgoing, e.source, e);
+    pushTo(incoming, e.target, e);
+  }
+  for (const n of project.nodes) pushTo(byKind, n.kind, n);
+  const root = project.nodes.find((n) => n.kind === 'file' && n.path === '');
+  return { project, byId, outgoing, incoming, byKind, rootId: root?.id ?? null };
+}
+
+export type NodeOf<K extends StudioNodeKind> = Extract<StudioNode, { kind: K }>;
+
+/** Nodes of one kind, typed. */
+export function nodesOf<K extends StudioNodeKind>(ix: Pick<ProjectIndex, 'byKind'>, kind: K): NodeOf<K>[] {
+  return (ix.byKind.get(kind) ?? []) as NodeOf<K>[];
+}
+
+export const KIND_FAMILY: Record<StudioNodeKind, KindFamily> = {
+  process: 'runtime', window: 'runtime', worker: 'runtime', assembly: 'runtime', 'android-component': 'runtime',
+  'bridge-api': 'boundary', 'ipc-channel': 'boundary', 'ipc-handler': 'boundary', 'native-import': 'boundary',
+  'native-addon': 'system', storage: 'system', endpoint: 'system', 'external-member': 'system', 'android-permission': 'system',
+  package: 'code', file: 'code', module: 'code', 'external-module': 'code', 'bundle-chunk': 'code', 'source-file': 'code',
+  'source-map': 'code', 'managed-type': 'code', 'managed-method': 'code', 'native-function': 'code',
+  'analysis-gap': 'gap',
+};
+
+/** The order parts are listed in when nothing better decides it. Noisy, unfiltered kinds go last. */
+export const KIND_ORDER: readonly StudioNodeKind[] = [
+  'process', 'android-component', 'window', 'bridge-api', 'ipc-channel', 'ipc-handler', 'native-addon', 'worker', 'storage',
+  'assembly', 'native-import', 'managed-type', 'managed-method', 'native-function', 'android-permission',
+  'package', 'file', 'module', 'bundle-chunk', 'external-module', 'external-member', 'source-map', 'source-file', 'endpoint', 'analysis-gap',
+];
+
+export function basename(path: string): string {
+  const i = path.lastIndexOf('/');
+  return i === -1 ? path : path.slice(i + 1);
+}
+
+/** The folder part of a path without its trailing slash, or null at the top level. */
+export function dirname(path: string): string | null {
+  const i = path.lastIndexOf('/');
+  return i <= 0 ? null : path.slice(0, i);
+}
+
+/** `TinyNotes.NoteStore` → `NoteStore`, keeping compiler-made names such as `<PushAsync>d__0` intact. */
+export function shortType(fullName: string): string {
+  if (fullName.startsWith('<')) return fullName;
+  const i = fullName.lastIndexOf('.');
+  return i === -1 ? fullName : fullName.slice(i + 1);
+}
+
+/** Ghidra's placeholder names for unnamed code (stripped release builds). */
+const GENERIC_FUNCTION = /^(thunk_)?(FUN|SUB|LAB)_[0-9a-f]+$/iu;
+export const isUnnamedFunction = (n: StudioNode | undefined): boolean => n?.kind === 'native-function' && GENERIC_FUNCTION.test(n.name);
+
+/** An REA endpoint candidate the `endpoint-shape` heuristic judged unlikely (T012). Shown last, never removed. */
+export function isUnlikelyEndpoint(n: StudioNode): boolean {
+  return n.kind === 'endpoint' && n.assessment?.verdict === 'unlikely';
+}
+
+/** The number to show for a finding. Endpoints leave out the unlikely candidates; the notes still give both totals (T078). */
+export function findingCount(ix: Pick<ProjectIndex, 'byKind'>, f: FindingCoverage): number {
+  return f.category === 'endpoints' ? (ix.byKind.get('endpoint') ?? []).filter((n) => !isUnlikelyEndpoint(n)).length : f.count;
+}
+
+/** A short, human name for a node. REA labels are sometimes internal (e.g. `BrowserWindow@6:14-13:4`). */
+export function displayName(n: StudioNode): string {
+  switch (n.kind) {
+    case 'ipc-channel':
+      return n.channel ?? `${n.channelExpression ?? '?'} (set while running)`;
+    case 'ipc-handler':
+      return n.channel ?? `${n.channelExpression ?? '?'} (set while running)`;
+    case 'window':
+      return `Window in ${basename(n.sourcePath)}`;
+    case 'process':
+      return basename(n.path) || n.path;
+    case 'bridge-api':
+      return `window.${n.apiKey ?? '?'}`;
+    case 'storage':
+      return n.name ?? 'key not resolved';
+    case 'worker':
+      return n.resolvedPath ? basename(n.resolvedPath) : n.expression ?? 'worker';
+    case 'file':
+      // A website's root is its page; show the URL (T021).
+      return n.path === '' ? (/^https?:\/\//u.test(n.label) ? n.label : 'the whole app') : basename(n.path);
+    case 'endpoint':
+      return n.value.trim() === '' ? '(blank value)' : n.value;
+    case 'analysis-gap':
+      return basename(n.path) || n.label;
+    case 'source-file':
+    case 'module':
+    case 'native-addon':
+    case 'bundle-chunk':
+      return basename(n.path);
+    case 'source-map':
+      return n.path ? basename(n.path) : n.label;
+    case 'external-module':
+      return n.specifier || '(name not resolved)';
+    case 'package':
+      return n.name;
+    case 'assembly':
+      return n.name;
+    case 'managed-type':
+      return shortType(n.fullName);
+    case 'managed-method':
+      return `${shortType(n.declaringType)}.${n.name}`;
+    case 'native-import':
+      return n.entryPoint;
+    case 'external-member':
+      return n.name === '.ctor' ? 'constructor' : `${n.name}()`;
+    case 'native-function':
+      return n.name;
+    case 'android-component':
+      return shortType(n.className);
+    case 'android-permission':
+      return n.name.replace(/^android\.permission\./u, '');
+  }
+}
+
+/** `src/main.js:17`, or the file alone, or null when REA recorded no place. */
+export function whereOf(evidence: readonly Evidence[] | Evidence): string | null {
+  const list = Array.isArray(evidence) ? (evidence as readonly Evidence[]) : [evidence as Evidence];
+  const exact = list.find((e) => e.location?.kind === 'source-range')?.location;
+  if (exact?.kind === 'source-range') return `${exact.file}:${exact.start.line}`;
+  return list.find((e) => e.location)?.location?.file ?? null;
+}
+
+/** The line number alone, for places where the file is already named. */
+export function lineOf(evidence: readonly Evidence[]): string | null {
+  const loc = evidence.find((e) => e.location?.kind === 'source-range')?.location;
+  return loc?.kind === 'source-range' ? `:${loc.start.line}` : null;
+}
+
+/** An address as it's shown: https is the norm and left out, anything else is worth seeing. */
+export const shownAddress = (value: string) => value.replace(/^https:\/\//u, '');
+
+export function certaintyOf(e: StudioEdge): Certainty {
+  if (e.origin.source !== 'rea') return 'heuristic';
+  return e.evidence.state === 'observed' ? 'observed' : 'inferred';
+}
+
+const RANK: Record<Certainty, number> = { observed: 0, inferred: 1, heuristic: 2 };
+/** Several edges for one link: the strongest one decides how it's drawn. */
+export const strongest = (list: readonly Certainty[]): Certainty => list.reduce((a, b) => (RANK[b] < RANK[a] ? b : a), 'heuristic' as Certainty);
+/** Several steps in a row: the chain is only as sure as its weakest step. */
+export const weakest = (list: readonly Certainty[]): Certainty => list.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'observed' as Certainty);
+
+/**
+ * Node ids carry a 64-digit digest: of the node itself, or of the whole app in front of a readable name.
+ * The short form keeps 8 digits of the one and drops the other, for links and for models to quote.
+ */
+export const shortId = (id: string) => /^jag_node_([0-9a-f]{8})[0-9a-f]{56}$/u.exec(id)?.[1] ?? (id.replace(/^[a-z-]+:[0-9a-f]{64}:/u, '') || id);
+
+export interface IdCodec {
+  short(id: string): string;
+  /** The full id for a short or full one, or null when it names nothing in this project. */
+  full(text: string | null | undefined): string | null;
+}
+
+/** Short ids for one project. Where two nodes would share one, both keep their full ids. */
+export function idCodec(ix: Pick<ProjectIndex, 'byId'>): IdCodec {
+  let shorts: Map<string, string | null> | null = null;
+  const all = () => {
+    if (shorts) return shorts;
+    shorts = new Map();
+    for (const id of ix.byId.keys()) {
+      const s = shortId(id);
+      shorts.set(s, shorts.has(s) ? null : id);
+    }
+    return shorts;
+  };
+  return {
+    short: (id) => (all().get(shortId(id)) === id ? shortId(id) : id),
+    full: (text) => (!text ? null : ix.byId.has(text) ? text : all().get(text) ?? null),
+  };
+}

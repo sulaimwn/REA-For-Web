@@ -1,0 +1,107 @@
+// Assembles lanes, cards, rows and wires, and remembers where each node was placed.
+import type { Card, Certainty, KindFamily, Lane, Row, Wire, WireKind } from './types.js';
+import { strongest } from './project.js';
+
+/** A source linked to at least this many rows of one card gets one line to the card instead. */
+const BUNDLE_AT = 3;
+
+export class MapBuilder {
+  readonly lanes: Lane[] = [];
+  readonly places = new Map<string, string>();
+  private readonly cardOfRow = new Map<string, string>();
+  private readonly anchors = new Set<string>();
+  private readonly raw = new Map<string, Wire>();
+
+  lane(id: string, title: string, hint: string, empty: string): Lane {
+    const lane: Lane = { id, title, hint, empty, cards: [] };
+    this.lanes.push(lane);
+    return lane;
+  }
+
+  card(lane: Lane, card: { id: string; title: string; family: KindFamily } & Partial<Omit<Card, 'rows'>>): Card {
+    const full: Card = { note: null, ids: [], code: false, quiet: false, gap: null, rows: [], ...card };
+    lane.cards.push(full);
+    this.anchors.add(full.id);
+    for (const id of full.ids) if (!this.places.has(id)) this.places.set(id, full.id);
+    return full;
+  }
+
+  row(card: Card, row: { id: string; label: string } & Partial<Row>): Row {
+    const full: Row = { detail: null, ids: [], code: true, unresolved: false, ...row };
+    card.rows.push(full);
+    this.anchors.add(full.id);
+    this.cardOfRow.set(full.id, card.id);
+    for (const id of full.ids) if (!this.places.has(id)) this.places.set(id, full.id);
+    return full;
+  }
+
+  /** Where a node is drawn, or null. */
+  at(nodeId: string | undefined): string | null {
+    return nodeId === undefined ? null : this.places.get(nodeId) ?? null;
+  }
+
+  /** Links two placed cards or rows. Ignores ends that aren't on the map, and repeats. */
+  wire(from: string | null, to: string | null, kind: WireKind, certainty: Certainty): void {
+    if (!from || !to || from === to || !this.anchors.has(from) || !this.anchors.has(to)) return;
+    if (this.cardOfRow.get(from) === to || this.cardOfRow.get(to) === from) return;
+    const id = `${from}|${to}`;
+    const known = this.raw.get(id);
+    if (known) known.certainty = strongest([known.certainty, certainty]);
+    else this.raw.set(id, { id, from, to, kind, certainty, through: [from, to] });
+  }
+
+  /**
+   * One script that uses twelve settings would draw twelve nearly identical lines. Lines that share an
+   * end and land on the same card become one line to that card; `through` keeps the rows, so picking a
+   * row still lights the right line.
+   */
+  wires(): Wire[] {
+    const bundle = (wires: Wire[], end: 'from' | 'to'): Wire[] => {
+      const other = end === 'to' ? 'from' : 'to';
+      const groups = new Map<string, Wire[]>();
+      const kept: Wire[] = [];
+      for (const w of wires) {
+        const card = this.cardOfRow.get(w[end]);
+        if (card === undefined) kept.push(w);
+        else {
+          const key = `${w[other]}|${card}|${w.kind}`;
+          groups.set(key, [...(groups.get(key) ?? []), w]);
+        }
+      }
+      for (const group of groups.values()) {
+        const first = group[0]!;
+        if (group.length < BUNDLE_AT) {
+          kept.push(...group);
+          continue;
+        }
+        const card = this.cardOfRow.get(first[end])!;
+        const merged: Wire = { ...first, certainty: strongest(group.map((w) => w.certainty)), through: [...new Set([card, ...group.flatMap((w) => w.through)])] };
+        merged[end] = card;
+        merged.id = `${merged.from}|${merged.to}`;
+        kept.push(merged);
+      }
+      return kept;
+    };
+    return bundle(bundle([...this.raw.values()], 'to'), 'from');
+  }
+
+  /** Reorders rows so lines between neighbouring lanes cross less: rows follow the order of what they link to. */
+  orderRowsBy(card: Card, orderOf: (rowId: string) => number) {
+    const at = new Map(card.rows.map((r, i) => [r.id, [orderOf(r.id), i] as const]));
+    card.rows.sort((a, b) => at.get(a.id)![0] - at.get(b.id)![0] || at.get(a.id)![1] - at.get(b.id)![1]);
+  }
+
+  /** The average position of the rows an anchor links to, for `orderRowsBy`. Unlinked rows go last. */
+  linkedPosition(anchor: string, direction: 'from' | 'to'): number {
+    const other = direction === 'from' ? 'to' : 'from';
+    const positions: number[] = [];
+    const flat = new Map<string, number>();
+    let i = 0;
+    for (const lane of this.lanes) for (const c of lane.cards) {
+      flat.set(c.id, i++);
+      for (const r of c.rows) flat.set(r.id, i++);
+    }
+    for (const w of this.raw.values()) if (w[direction] === anchor) positions.push(flat.get(w[other]) ?? 0);
+    return positions.length ? positions.reduce((a, b) => a + b, 0) / positions.length : Number.MAX_SAFE_INTEGER;
+  }
+}
