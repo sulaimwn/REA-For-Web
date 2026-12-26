@@ -211,7 +211,7 @@ function androidSummary(
     const sensitive = permissions.filter(({ m }) => m?.sensitive);
     // Ones for old phones only say little about the app on this one, so they come last and say so.
     const shown = [...(sensitive.length ? sensitive : permissions)].sort((x, y) => Number(x.p.maxSdkVersion != null) - Number(y.p.maxSdkVersion != null));
-    out.push(say`It asks for ${count(permissions.length, 'permission')}. ${sensitive.length ? 'The ones Android checks with the user are' : 'They include'} ${list(shown.map(({ p, m }) => { const max = upTo(p.maxSdkVersion); return say`${ref(m?.label ?? displayName(p), [p.id], m === null)}${max ? ` (${max})` : ''}`; }), 6)}.`);
+    out.push(say`It asks for ${count(permissions.length, 'permission')}${shown.length === permissions.length ? ': ' : sensitive.length ? '. The ones Android checks with the user are ' : '. They include '}${list(shown.map(({ p, m }) => { const max = upTo(p.maxSdkVersion); return say`${ref(m?.label ?? displayName(p), [p.id], m === null)}${max ? ` (${max})` : ''}`; }), 6)}.`);
   }
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
   const stored = nodesOf(ix, 'storage');

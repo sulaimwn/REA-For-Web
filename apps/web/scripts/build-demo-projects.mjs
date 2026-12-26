@@ -50,8 +50,8 @@ const DEMOS = [
   { slug: 'tiny-native', title: 'Tiny Notes for Windows', file: 'tiny-native.rea-7.2.0.json', blurb: 'A small C program: a file, a registry key and a web address.' },
   { slug: 'tiny-linux', title: 'Tiny Notes for Linux', file: 'tiny-linux.rea-7.2.0.json', blurb: 'The same idea in C for Linux: two files and a web address.' },
   {
-    slug: 'reaforweb-site', title: 'This website, in October 2026', file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
-    blurb: 'The first version of this site, captured in a browser: its scripts and the libraries in them.', note: 'Captured from a development build, so the scripts aren’t minified',
+    slug: 'reaforweb-site', title: 'reaforweb.com', file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
+    blurb: 'The first version of this site, captured in a browser: its scripts and the libraries in them.', note: 'The first version of this site, captured in October 2026 from a development build, so its scripts aren’t minified',
   },
 ];
 

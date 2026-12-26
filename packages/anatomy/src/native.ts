@@ -7,7 +7,7 @@ import type { StudioNode } from '@rea-studio/schema';
 import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
 import { certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
-import { groupByPurpose, importPurposes, type NamePurpose, type PurposeGroup } from './purposes.js';
+import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
 import type { Built } from './electron.js';
@@ -187,16 +187,21 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const groups = groupByPurpose(imports, (i) => g.purposeOf.get(i.id));
   const usedBy = (i: Import) => new Set((ix.incoming.get(i.id) ?? []).map((e) => e.source)).size;
   const cardOf = new Map<string, string>();
-  const group = (id: string, title: string, note: string, found: Import[], quiet: boolean) => {
-    const card = b.card(borrowed, { id, title, note, family: 'boundary', quiet });
+  const addAll = (card: Card, found: Import[], detail: string | null) => {
     for (const i of [...found].sort((x, y) => usedBy(y) - usedBy(x) || x.entryPoint.localeCompare(y.entryPoint))) {
-      cardOf.set(i.id, id);
-      b.row(card, { id: i.id, label: i.entryPoint, ids: [i.id] });
+      cardOf.set(i.id, card.id);
+      b.row(card, { id: i.id, label: i.entryPoint, detail, ids: [i.id] });
     }
   };
-  for (const { words, items, telling } of [...groups].sort((x, y) => Number(y.telling) - Number(x.telling))) group(`purpose:${words.id}`, words.title, count(items.length, 'function'), items, !telling);
+  for (const { words, items } of groups.filter((x) => x.telling)) addAll(b.card(borrowed, { id: `purpose:${words.id}`, title: words.title, note: count(items.length, 'function'), family: 'boundary' }), items, null);
+  // What nearly every program borrows shares one folded card. A card for each kind buried the ones that say something.
+  const everyday = groups.filter((x) => !x.telling);
   const added = imports.filter((i) => g.purposeOf.get(i.id)?.runtime);
-  if (added.length) group('purpose:runtime', 'Support code', 'most programs have these', added, true);
+  if (everyday.length || added.length) {
+    const card = b.card(borrowed, { id: 'purpose:everyday', title: 'Everyday functions', note: everydayNote(groups), family: 'boundary', quiet: true });
+    for (const { words, items } of everyday) addAll(card, items, words.noun.replace(/^the /u, ''));
+    addAll(card, added, 'support code');
+  }
 
   const stored = nodesOf(ix, 'storage');
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));

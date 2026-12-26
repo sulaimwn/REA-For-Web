@@ -2,7 +2,7 @@
 import { MapBuilder } from './map.js';
 import type { PartIndex } from './parts.js';
 import { certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
-import { groupByPurpose, memberPurpose, type MemberPurpose, type PurposeGroup } from './purposes.js';
+import { everydayNote, groupByPurpose, memberPurpose, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
 import type { Built } from './electron.js';
@@ -85,15 +85,24 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const purposes = new Map<string, MemberPurpose>(members.map((m) => [m.id, memberPurpose(m)]));
   const byPurpose = (list: readonly Borrowed[]) => groupByPurpose(list, (m) => purposes.get(m.id));
   const groups = byPurpose(members);
-  const group = (id: string, title: string, found: readonly Borrowed[], quiet: boolean, note?: string) => {
+  // Overloads share a name, so they share a row.
+  const namesOf = (found: readonly Borrowed[]) => {
     const names = new Map<string, string[]>();
     for (const m of found) pushTo(names, borrowedName(m), m.id);
-    const card = b.card(library, { id, title, note: note ?? (quiet || found.every((m) => purposes.get(m.id)!.sure) ? count(names.size, 'method') : 'judging by the method names'), family: 'system', quiet });
-    for (const [label, ids] of names) b.row(card, { id: ids[0]!, label, ids });
+    return names;
   };
-  for (const { words, items, telling } of [...groups].sort((x, y) => Number(y.telling) - Number(x.telling))) group(`purpose:${words.id}`, words.title, items, !telling);
+  for (const { words, items } of groups.filter((g) => g.telling)) {
+    const names = namesOf(items);
+    const card = b.card(library, { id: `purpose:${words.id}`, title: words.title, note: items.every((m) => purposes.get(m.id)!.sure) ? count(names.size, 'method') : 'judging by the method names', family: 'system' });
+    for (const [label, ids] of names) b.row(card, { id: ids[0]!, label, ids });
+  }
+  const everyday = groups.filter((g) => !g.telling);
   const support = members.filter((m) => purposes.get(m.id)!.runtime);
-  if (support.length) group('purpose:runtime', 'Support code', support, true, 'what the compiler writes for await and loops');
+  if (everyday.length || support.length) {
+    const card = b.card(library, { id: 'purpose:everyday', title: 'Everyday methods', note: everydayNote(groups), family: 'system', quiet: true });
+    for (const [items, detail] of [...everyday.map((g) => [g.items, g.words.noun.replace(/^the /u, '')] as const), [support, 'support code'] as const])
+      for (const [label, ids] of namesOf(items)) if (b.at(ids[0]) === null) b.row(card, { id: ids[0]!, label, detail, ids });
+  }
   if (names) namedThings(ix, b, names);
   const imports = nodesOf(ix, 'native-import');
   const byLibrary = new Map<string, typeof imports>();

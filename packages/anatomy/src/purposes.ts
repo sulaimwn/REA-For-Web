@@ -2,6 +2,7 @@
 // which purpose is in names/. All of it is our reading of names, never an REA finding, and the map says so.
 import type { NodeOf } from './project.js';
 import { table } from './tables.js';
+import { list, plainText } from './words.js';
 
 export type Purpose =
   | 'files' | 'network' | 'data' | 'registry' | 'processes' | 'ui' | 'devices' | 'crypto' | 'security' | 'system' | 'console' | 'time'
@@ -69,6 +70,12 @@ export function memberPurpose(n: NodeOf<'external-member'>): MemberPurpose {
   const found = table('dotnet').classifyDotnetMember(n);
   return found ? { ...found, sure: found.by === 'type' } : { ...UNKNOWN, sure: false };
 }
+
+/** What the everyday groups are for, as a note under the one card they share. */
+export const everydayNote = (groups: readonly PurposeGroup<unknown>[]): string => {
+  const nouns = groups.filter((g) => !g.telling && g.words.everyday && g.words.id !== 'other').map((g) => g.words.noun);
+  return nouns.length ? `for ${plainText(list(nouns, 3))}` : 'nearly every program has these';
+};
 
 /** Items grouped by purpose, most telling first. What the compiler added is left out. */
 export interface PurposeGroup<T> { words: PurposeWords; items: T[]; telling: boolean }
