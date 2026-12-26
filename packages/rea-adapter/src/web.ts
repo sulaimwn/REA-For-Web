@@ -1,7 +1,7 @@
 // REA 6.4.0 `analyze_web_bundle` (a website's scripts, captured through a browser) → StudioProject (T021).
 // Fixture: fixtures/samples/reaforweb-dev-landing.web-bundle.rea-6.4.0.json.
 // The result isn't an application graph: it lists captured scripts, string routes and endpoint
-// candidates with script locations, and inferences (framework and bundler fingerprints). Scripts
+// candidates with script locations, and inferences (framework and bundler fingerprints, in REA 7 also doubtful endpoints). Scripts
 // become files under a root for the page; routes/endpoints hang off the script they're in; each
 // fingerprint becomes an external module the scripts are inferred to use.
 import {
@@ -29,6 +29,11 @@ const list = (p: ReaProps | null | undefined, key: string): ReaProps[] => {
   return Array.isArray(v) ? v.filter((x): x is ReaProps => !!x && typeof x === 'object' && !Array.isArray(x)) : [];
 };
 const CONFIDENCE: readonly string[] = ['exact', 'high', 'medium', 'low', 'unknown'];
+const confidenceOf = (inference: ReaProps): Confidence => {
+  const c = str(inference, 'confidence') ?? 'unknown';
+  return (CONFIDENCE.includes(c) ? c : 'unknown') as Confidence;
+};
+const isEndpointCandidate = (inference: ReaProps) => str(inference, 'kind') === 'endpoint_candidate';
 
 export function isWebBundle(raw: unknown): boolean {
   return !!raw && typeof raw === 'object' && (raw as { operation?: unknown }).operation === WEB_OPERATION;
@@ -91,17 +96,22 @@ export function adaptWebBundle(raw: unknown, options: AdapterOptions): { project
     edges.push({ id: `${node.id}:contained`, source: root.id, target: node.id, relation: 'contains', evidence: node.evidence[0] as Evidence, origin: { source: 'rea' }, details: {} });
   }
 
-  // Routes and endpoint candidates, each attached to its script.
-  const candidates = [
-    ...list(obj(r, 'observations'), 'routes').map((x) => ({ x, kind: 'route' as const })),
-    ...list(obj(r, 'observations'), 'endpoints').map((x) => ({ x, kind: 'network' as const })),
+  // Routes and endpoint candidates, each attached to its script. REA 7 lists an address among its inferences, next to
+  // the frameworks, when it can't name the object it's passed to (`app.get('/api/items')`): that's a less certain
+  // endpoint, not a library.
+  const candidates: { kind: 'route' | 'network'; value: string | null; mechanism: string | null; at: ReaProps | null; doubt?: Pick<Evidence, 'state' | 'confidence' | 'limitations'> }[] = [
+    ...list(obj(r, 'observations'), 'routes').map((x) => ({ kind: 'route' as const, value: str(x, 'value'), mechanism: str(x, 'mechanism'), at: obj(x, 'location') })),
+    ...list(obj(r, 'observations'), 'endpoints').map((x) => ({ kind: 'network' as const, value: str(x, 'value'), mechanism: str(x, 'mechanism'), at: obj(x, 'location') })),
+    ...list(r, 'inferences').filter(isEndpointCandidate).flatMap((x) => list(x, 'basis').map((b) => ({
+      kind: 'network' as const, value: str(x, 'value'), mechanism: str(b, 'detector')?.replace(/:unverified-network-receiver$/u, '') ?? null, at: b,
+      doubt: { state: 'inferred' as const, confidence: confidenceOf(x), limitations: ['REA couldn’t tell which object this is passed to, so it may not be a request.'] },
+    }))),
   ];
-  candidates.forEach(({ x, kind }, i) => {
-    const loc = obj(x, 'location');
-    const script = scripts.get(str(loc, 'script_key') ?? '');
-    const value = str(x, 'value') ?? '';
-    const mechanism = str(x, 'mechanism') ?? 'unknown';
-    const evidence = observed(script?.path ?? null, num(loc, 'line'), num(loc, 'column'));
+  candidates.forEach(({ kind, at, doubt, ...c }, i) => {
+    const script = scripts.get(str(at, 'script_key') ?? '');
+    const value = c.value ?? '';
+    const mechanism = c.mechanism ?? 'unknown';
+    const evidence: Evidence = { ...observed(script?.path ?? null, num(at, 'line'), num(at, 'column')), ...doubt };
     const node: StudioNode = {
       id: `web:${id}:${kind}:${i}`, kind: 'endpoint', label: value, evidence: [evidence], origin: { source: 'rea' },
       endpointKind: kind, value, mechanism,
@@ -115,9 +125,8 @@ export function adaptWebBundle(raw: unknown, options: AdapterOptions): { project
   for (const inf of list(r, 'inferences')) {
     const value = str(inf, 'value');
     const kind = str(inf, 'kind');
-    if (!value || !kind) continue;
-    const c = str(inf, 'confidence') ?? 'unknown';
-    const confidence = (CONFIDENCE.includes(c) ? c : 'unknown') as Confidence;
+    if (!value || !kind || isEndpointCandidate(inf)) continue;
+    const confidence = confidenceOf(inf);
     let fw = frameworks.get(value);
     if (!fw) {
       fw = { id: `web:${id}:fingerprint:${value}`, kind: 'external-module', label: value, evidence: [], origin: { source: 'rea' }, specifier: value, resolution: 'external' };

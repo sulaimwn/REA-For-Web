@@ -25,7 +25,7 @@ import {
   type StudioNode,
   type StudioProject,
 } from '@rea-studio/schema';
-import { manifestComponents } from './android-manifest.js';
+import { manifestComponents, permissionLimits } from './android-manifest.js';
 import { isKnownAndroidBodyGap, type AndroidMethodIdentity } from './android-method-gap.js';
 import { ReaOutputError } from './errors.js';
 import { assessEndpoints } from './heuristics.js';
@@ -167,9 +167,12 @@ export function adaptAndroidBundle(raw: unknown, options: AdapterOptions): { pro
   });
   contains(root, packageId, manifestEvidence);
   const permissions = Array.isArray(pkg.permissions) ? pkg.permissions.filter((p): p is string => typeof p === 'string') : [];
+  const limits = permissionLimits(manifestText);
   for (const permission of permissions) {
     const nodeId = id(`permission:${permission}`);
-    addNode({ id: nodeId, kind: 'android-permission', label: permission.replace(/^android\.permission\./u, ''), evidence: [manifestEvidence], origin: rea, name: permission });
+    const maxSdkVersion = limits.get(permission);
+    addNode({ id: nodeId, kind: 'android-permission', label: permission.replace(/^android\.permission\./u, ''), evidence: [manifestEvidence], origin: rea, name: permission,
+      ...(maxSdkVersion === undefined ? {} : { maxSdkVersion }) });
     contains(packageId, nodeId, manifestEvidence);
   }
   const classNodeId = new Map<string, string>();
@@ -178,6 +181,7 @@ export function adaptAndroidBundle(raw: unknown, options: AdapterOptions): { pro
     const node: AndroidComponentNode = {
       id: nodeId, kind: 'android-component', label: c.className.split('.').pop() as string, evidence: [manifestEvidence], origin: rea,
       componentType: c.componentType, className: c.className, exported: c.exported, intentActions: c.intentActions, authorities: c.authorities, launcher: c.launcher,
+      ...(c.permission === undefined ? {} : { permission: c.permission }), opens: c.opens,
     };
     if (addNode(node)) classNodeId.set(c.className, nodeId);
     contains(packageId, nodeId, manifestEvidence);

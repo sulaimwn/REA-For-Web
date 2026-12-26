@@ -24,6 +24,7 @@ import {
 import { ReaOutputError } from './errors.js';
 import { assessEndpoints } from './heuristics.js';
 import type { AdapterOptions, AdapterReport } from './index.js';
+import { isTellingString, STRING_LIMITATION, STRING_REFERENCE, stringNode, stringUse } from './program-strings.js';
 import type { ReaProps } from './rea-types.js';
 
 interface Envelope {
@@ -41,17 +42,13 @@ export function isNativeBundle(raw: unknown): boolean {
   return !!raw && typeof raw === 'object' && 'binary_overview' in raw && 'list_procedures' in raw;
 }
 
-const URL_STRING = /^(https?|wss?):\/\/\S+$/u;
-const REGISTRY_STRING = /^(Software|SOFTWARE|HKEY_[A-Z_]+|System|SYSTEM)\\\S/u;
-const FILE_STRING = /^[\w .-]+\.(txt|json|db|sqlite|ini|log|cfg|xml|dat)$/iu;
-
 /** Which strings the collector should find references for: URLs, registry paths and data-file names. */
 export function interestingNativeStrings(listStrings: unknown): string[] {
   const items = (listStrings as Envelope | null)?.normalized_result;
   if (!Array.isArray(items)) return [];
   return items
     .filter((s): s is { address: string; value: string } => !!s && typeof s.address === 'string' && typeof s.value === 'string')
-    .filter((s) => URL_STRING.test(s.value) || REGISTRY_STRING.test(s.value) || FILE_STRING.test(s.value))
+    .filter((s) => isTellingString(s.value))
     .map((s) => s.address);
 }
 
@@ -156,6 +153,7 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
   };
 
   // Direct calls from each function (Ghidra's resolved callees; indirect calls may be missing).
+  const called = new Set<string>();
   for (const [address, env] of Object.entries(callees)) {
     const source = resolve(address);
     const targets = env?.normalized_result;
@@ -169,7 +167,8 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
         continue;
       }
       const id = `${source}->${target}`;
-      if (target === source || edges.some((e) => e.id === id)) continue;
+      if (target === source || called.has(id)) continue;
+      called.add(id);
       edges.push({ id, source, target, relation: 'calls', evidence, origin: { source: 'rea' }, details: {} });
       report.reaEdges++;
     }
@@ -181,17 +180,8 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
   for (const [address, env] of Object.entries(xrefs)) {
     const value = stringByAddress.get(address);
     if (!value) continue;
-    const literalEvidence = evidenceFrom(b['list_strings'] as Envelope, 'list_strings');
     const evidence = evidenceFrom(env, 'xrefs');
-    const isUrl = URL_STRING.test(value);
-    const isRegistry = REGISTRY_STRING.test(value);
-    const rule = 'native-string-classification';
-    const origin = { source: 'studio-heuristic' as const, heuristic: rule, basis: `Classify the observed string ${JSON.stringify(value)} by its spelling.` };
-    const classification: Evidence = { ...literalEvidence, state: 'inferred', authority: 'studio-heuristic', extractor: rule,
-      limitations: [...literalEvidence.limitations, 'A URL, registry path or file-name string does not prove network or storage use.'] };
-    const node: StudioNode = isUrl
-      ? { id: `native:${sha256}:string:${address}`, kind: 'endpoint', label: value, evidence: [literalEvidence, classification], origin, endpointKind: 'network', value, mechanism: 'string-literal' }
-      : { id: `native:${sha256}:string:${address}`, kind: 'storage', label: value, evidence: [literalEvidence, classification], origin, storageKind: isRegistry ? 'registry' : 'file', name: value, mechanism: 'string-literal' };
+    const node = stringNode(`native:${sha256}:string:${address}`, value, evidenceFrom(b['list_strings'] as Envelope, 'list_strings'));
     nodes.push(node);
     const users = new Set<string>();
     const refs = env?.normalized_result;
@@ -204,10 +194,8 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
       }
     }
     for (const fn of users) {
-      edges.push({ id: `${fn}->${node.id}`, source: fn, target: node.id, relation: isUrl ? 'calls' : 'persists_to',
-        evidence: { ...evidence, state: 'inferred', authority: 'studio-heuristic', extractor: 'native-string-reference', limitations: [...evidence.limitations, 'The function references this string; how it uses it is not analyzed.'] },
-        origin: { source: 'studio-heuristic', heuristic: 'native-string-reference', basis: 'REA resolves a string reference to this function; Studio infers a possible use from the string spelling.' }, details: { mechanism: 'string reference' } });
-      report.heuristicEdges['native-string-reference'] = (report.heuristicEdges['native-string-reference'] ?? 0) + 1;
+      edges.push(stringUse(fn, node, evidence, 'REA resolves a string reference to this function;'));
+      report.heuristicEdges[STRING_REFERENCE] = (report.heuristicEdges[STRING_REFERENCE] ?? 0) + 1;
     }
     if (users.size === 0) edges.push({ id: `${root.id}->${node.id}`, source: root.id, target: node.id, relation: 'contains', evidence, origin: { source: 'rea' }, details: {} });
   }
@@ -233,7 +221,7 @@ export function adaptNativeBundle(raw: unknown, options: AdapterOptions): { proj
   limitations.push('Coverage describes the collected function and defined-string inventory, not every possible behavior in the program.');
   limitations.push('Entry-point flags use a Studio symbol-name pattern; they do not prove the executable header’s entry address.');
   if (format === 'elf') limitations.push('REA’s collected ELF imports identify symbols but do not identify their providing libraries.');
-  limitations.push('Endpoint/storage classification and possible uses of string references are Studio heuristics, not REA-reported network or storage operations.');
+  limitations.push(STRING_LIMITATION);
   if (incomplete) limitations.push(`Incomplete collection: ${missingCalls} callee queries, ${missingRefs} string-reference queries and ${missingContaining} reference-resolution queries missing; ${report.droppedEdgesDanglingEndpoint} calls unresolved.${Array.isArray(strings) ? '' : ' String inventory missing.'}`);
 
   const project: StudioProject = {

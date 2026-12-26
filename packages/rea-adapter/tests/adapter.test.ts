@@ -243,7 +243,7 @@ describe('GitHub Desktop 3.6.5 (trimmed real bundle)', () => {
 
 describe('.asar input (tiny-electron packed with @electron/asar)', () => {
   const TINY_ASAR = 'tiny-electron-asar.rea-6.4.0.json';
-  type Raw = { normalized_result: { graph: { nodes: { node_id: string; kind: string }[]; edges: { source_node_id: string; relation: string }[] } } };
+  type Raw = { normalized_result: { graph: { nodes: { node_id: string; kind: string; observations: { label: string }[] }[]; edges: { source_node_id: string; relation: string }[] } } };
   const kindCounts = (p: StudioProject) => p.nodes.reduce<Record<string, number>>((m, n) => ((m[n.kind] = (m[n.kind] ?? 0) + 1), m), {});
 
   it('produces the same project as the extracted directory, without gaps', () => {
@@ -305,18 +305,20 @@ describe('.asar input (tiny-electron packed with @electron/asar)', () => {
     assert.equal(report.droppedSelfEdges, 7);
   });
 
-  it('calls an app Electron when only renderer/preload processes are found', () => {
+  it('calls an archive Electron for its pages alone, since nothing else reads .asar files (e.g. Obsidian’s obsidian.asar)', () => {
     const raw = structuredClone(load(TINY_ASAR)) as Raw;
     const g = raw.normalized_result.graph;
-    g.nodes = g.nodes.filter((n) => n.kind !== 'electron-main');
+    const elsewhere = /^(?:electron-main|electron-preload|browser-window|context-bridge-api|ipc-channel|ipc-handler)$/;
+    g.nodes = g.nodes.filter((n) => !elsewhere.test(n.kind) && n.observations[0]?.label !== 'electron');
+    assert.deepEqual(ofKind(toStudioProject(raw, opts), 'process').map((n) => n.role), ['renderer']);
     assert.equal(toStudioProject(raw, opts).target.appKind, 'electron');
-    g.nodes = g.nodes.filter((n) => !n.kind.startsWith('electron-'));
+    g.nodes = g.nodes.filter((n) => n.kind !== 'electron-renderer');
     assert.equal(toStudioProject(raw, opts).target.appKind, 'javascript');
   });
 });
 
 describe('heuristic: bridge member reads', () => {
-  const heuristicEdges = (p: StudioProject) => p.edges.filter((e) => e.origin.source === 'studio-heuristic');
+  const heuristicEdges = (p: StudioProject) => p.edges.filter((e) => e.origin.source === 'studio-heuristic' && e.origin.heuristic === 'bridge-member-read');
 
   it('links renderer reads of window.<apiKey>.<member> to the bridge (tiny-electron)', () => {
     const { project: p, report } = adaptReaResult(load(TINY), opts);
@@ -339,26 +341,28 @@ describe('heuristic: bridge member reads', () => {
       { from: 'src/renderer/renderer.js', to: 'notesApi', relation: 'calls', via: 'window.notesApi.list', at: 'src/renderer/renderer.js:6' },
       { from: 'src/renderer/renderer.js', to: 'notesApi', relation: 'calls', via: 'window.notesApi.save', at: 'src/renderer/renderer.js:5' },
     ]);
-    assert.deepEqual(report.heuristicEdges, { 'bridge-member-read': 2 });
+    assert.equal(report.heuristicEdges['bridge-member-read'], 2);
   });
 
   it('labels heuristic edges as inferred studio heuristics and leaves REA edges untouched', () => {
-    const withHeuristics = toStudioProject(load(TINY), opts);
-    for (const e of heuristicEdges(withHeuristics)) {
-      assert.equal(e.origin.source === 'studio-heuristic' && e.origin.heuristic, 'bridge-member-read');
+    const { project: withHeuristics, report } = adaptReaResult(load(TINY), opts);
+    const added = withHeuristics.edges.filter((e) => e.origin.source === 'studio-heuristic');
+    for (const e of added) {
       assert.equal(e.evidence.state, 'inferred');
       assert.equal(e.evidence.confidence, 'medium');
       assert.equal(e.evidence.authority, 'studio-heuristic');
     }
+    // Two reads of the bridge, and what the three handlers lead to (handler-reach.test.ts).
+    assert.deepEqual(report.heuristicEdges, { 'bridge-member-read': 2, 'handler-reach': 8 });
+    assert.equal(added.length, 10);
     const reaEdges = withHeuristics.edges.filter((e) => e.origin.source === 'rea');
-    assert.equal(reaEdges.length, withHeuristics.edges.length - 2);
     assert.equal(reaEdges.length, 56, 'same REA edges as before heuristics');
   });
 
   it('adds nothing when the app has no bridge API (GitHub Desktop)', () => {
     const { project, report } = adaptReaResult(load(GHD), opts);
     assert.equal(heuristicEdges(project).length, 0);
-    assert.deepEqual(report.heuristicEdges, { 'bridge-member-read': 0 });
+    assert.equal(report.heuristicEdges['bridge-member-read'], 0);
   });
 
   it('ignores reads of members the bridge does not expose', () => {

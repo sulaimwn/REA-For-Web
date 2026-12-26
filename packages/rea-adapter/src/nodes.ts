@@ -5,6 +5,8 @@ import type {
   IpcChannelNode,
   IpcOperation,
   IpcSide,
+  IpcVariant,
+  LinkSchemeRole,
   Origin,
   StudioNode,
   WebPreference,
@@ -17,15 +19,24 @@ export type ConvertedNode =
   | { type: 'node'; node: StudioNode }
   /** An external module; `dedupeKey` is set when it should merge with others. */
   | { type: 'external'; node: ExternalModuleNode; dedupeKey: string | null }
-  | { type: 'dropped'; reason: 'export-shape' }
+  | { type: 'dropped'; reason: 'export-shape' | 'native-export' }
   | { type: 'unrecognized'; node: StudioNode; reaKind: string };
 
 const REA: Origin = { source: 'rea' };
 const IPC_OPERATIONS: readonly string[] = ['send', 'send-sync', 'invoke', 'on', 'handle'];
 
 const toSide = (v: string | null): IpcSide | null => (v === 'renderer' || v === 'main' ? v : null);
-const toOperation = (v: string | null): IpcOperation | null =>
-  v !== null && IPC_OPERATIONS.includes(v) ? (v as IpcOperation) : null;
+/** Calls REA tells apart that the schema files under their nearest relative. */
+const RELATIVE_OF: Readonly<Record<IpcVariant, IpcOperation>> = { once: 'on', 'handle-once': 'handle', 'post-message': 'send', 'send-to-host': 'send' };
+
+/** What an IPC call does, or null for a call this adapter doesn't know. */
+export function toIpcCall(v: string | null): { operation: IpcOperation; variant?: IpcVariant } | null {
+  if (v === null) return null;
+  if (IPC_OPERATIONS.includes(v)) return { operation: v as IpcOperation };
+  return Object.hasOwn(RELATIVE_OF, v) ? { operation: RELATIVE_OF[v as IpcVariant], variant: v as IpcVariant } : null;
+}
+
+const LINK_SCHEME_ROLES: readonly LinkSchemeRole[] = ['os-default-client', 'handler', 'interceptor', 'privileged-scheme'];
 
 function fileKindOf(v: string | null): FileNode['fileKind'] {
   return v === 'javascript' || v === 'html' || v === 'json' || v === 'package-json' ? v : 'other';
@@ -182,6 +193,15 @@ export function convertNode(n: ReaNode): ConvertedNode {
       };
     }
 
+    // `utilityProcess.fork(file)`. REA gives the path as written and the file it leads to, or only the code that works it out.
+    case 'electron-utility': {
+      const written = str(p, 'module_path') ?? str(p, 'module_expression') ?? '';
+      return {
+        type: 'node',
+        node: { ...base(str(p, 'service_name') ?? (written || null)), kind: 'process', role: 'utility', path: str(p, 'resolved_path') ?? written, declaredPath: written, mechanism: 'call:utilityProcess.fork' },
+      };
+    }
+
     case 'browser-window':
       return { type: 'node', node: { ...base(null), kind: 'window', sourcePath: str(p, 'source_path') ?? '', webPreferences: webPreferences(p), preloadPath: str(p, 'preload_path') } };
 
@@ -195,12 +215,12 @@ export function convertNode(n: ReaNode): ConvertedNode {
       const usages: IpcChannelNode['usages'] = [];
       for (const o of obs) {
         const side = toSide(str(o.properties, 'side'));
-        const operation = toOperation(str(o.properties, 'operation'));
+        const call = toIpcCall(str(o.properties, 'operation'));
         const resolution = str(o.properties, 'resolution');
-        if (side === null || operation === null || (resolution !== 'literal' && resolution !== 'dynamic')) {
+        if (side === null || call === null || (resolution !== 'literal' && resolution !== 'dynamic')) {
           return unrecognized(n, base(null));
         }
-        usages.push({ side, operation });
+        usages.push({ side, ...call });
       }
       const dynamic = obs.some((o) => str(o.properties, 'resolution') === 'dynamic');
       if (!dynamic && firstStr(obs, 'channel') === null) return unrecognized(n, base(null));
@@ -219,15 +239,15 @@ export function convertNode(n: ReaNode): ConvertedNode {
 
     case 'ipc-handler': {
       const side = toSide(str(p, 'side'));
-      const operation = toOperation(str(p, 'operation'));
-      if (side === null || operation === null) return unrecognized(n, base(null));
+      const call = toIpcCall(str(p, 'operation'));
+      if (side === null || call === null) return unrecognized(n, base(null));
       return {
         type: 'node',
         node: {
           ...base(null),
           kind: 'ipc-handler',
           side,
-          operation,
+          ...call,
           channel: str(p, 'channel'),
           channelExpression: str(p, 'channel_expression'),
           handlerKind: str(p, 'handler_kind') ?? 'unknown',
@@ -257,7 +277,23 @@ export function convertNode(n: ReaNode): ConvertedNode {
       return { type: 'node', node: { ...base(null), kind: 'storage', storageKind: str(p, 'storage_kind') ?? 'unknown', name: str(p, 'name'), mechanism: str(p, 'mechanism') ?? 'unknown' } };
 
     case 'worker':
+    case 'service-worker':
       return { type: 'node', node: { ...base(str(p, 'expression')), kind: 'worker', expression: str(p, 'expression'), resolvedPath: str(p, 'resolved_path') } };
+
+    case 'url-scheme': {
+      const scheme = firstStr(obs, 'scheme') ?? '';
+      // A name that can't be a scheme, such as one with a space in it, is given only as it was written.
+      const expression = firstStr(obs, 'scheme_expression') ?? (scheme ? null : firstStr(obs, 'scheme_literal'));
+      const roles = new Set(obs.map((o) => str(o.properties, 'role')));
+      return {
+        type: 'node',
+        node: { ...base(scheme ? `${scheme}://` : expression), kind: 'link-scheme', scheme, schemeExpression: expression, roles: LINK_SCHEME_ROLES.filter((r) => roles.has(r)) },
+      };
+    }
+
+    // Names the app's code takes from a .node file. The caller lists them on the add-on they belong to.
+    case 'native-export':
+      return { type: 'dropped', reason: 'native-export' };
 
     case 'unknown':
       return {

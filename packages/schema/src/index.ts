@@ -595,7 +595,11 @@ export interface EdgeDetails {
   /** .NET calls: how many call sites the drawn edge stands for. */
   callSites?: number;
   // What a message handler reaches (origin `handler-reach`): ipc-handler --calls--> something outside the app's own code.
-  /** What is used of the module, as written after its name: `writeFileSync`, `promises.readFile`, `app.getPath`. Absent when it's the module itself. */
+  /**
+   * What is used of the module, as written after its name: `writeFileSync`, `promises.readFile`, `app.getPath`. Absent
+   * when it's the module itself. For something a call gave back, only what is used of that: `kill` after
+   * `const child = spawn(file)`. The module has no `kill`; the link's `basis` names the call.
+   */
   member?: string;
   /**
    * The app's own functions on the way from the handler, in calling order, each with the place it is written. Empty

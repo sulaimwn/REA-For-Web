@@ -3,12 +3,14 @@
 // Input is a bundle keyed by REA operation name (see fixtures/samples/tiny-dotnet.rea-6.4.0.json):
 //   project_managed_application_graph  required: REA's graph of assembly, types, methods, P/Invoke
 //   inspect_managed_artifact           optional: references, resources, architecture, entry point
-//   inspect_managed_members            optional: CIL call edges and the member refs they target
+//   inspect_managed_members            optional: CIL call edges and the member refs they target; since REA 6.7
+//                                      also the type each target belongs to and the strings the code loads
 //   inspect_managed_native_boundaries  optional: not read directly; its facts are in the projection
 // Older projections keep structure only. REA 6.8 also projects internal calls;
 // the member inspection enriches those links and supplies external call targets.
 import {
   COVERAGE_STATUSES,
+  DOTNET_STRING_FINDING_CATEGORIES,
   RELATIONS,
   STUDIO_SCHEMA_VERSION,
   type AssemblyNode,
@@ -25,7 +27,9 @@ import {
 } from '@rea-studio/schema';
 import { ReaOutputError } from './errors.js';
 import { toEvidence } from './evidence.js';
+import { assessEndpoints } from './heuristics.js';
 import type { AdapterOptions, AdapterReport } from './index.js';
+import { isTellingString, STRING_LIMITATION, STRING_REFERENCE, stringNode, stringUse, type StringNode } from './program-strings.js';
 import { bool, num, obj, str } from './read.js';
 import type { ReaCoverage, ReaEdge, ReaNode, ReaProps } from './rea-types.js';
 
@@ -86,6 +90,34 @@ function basename(path: string | undefined): string {
   const parts = (path ?? '').split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? 'unknown';
 }
+
+const isGeneric = (m: ReaProps) => (num(obj(m, 'signature'), 'generic_parameter_count') ?? 0) > 0;
+const memberKey = (type: string | null, name: string | null) => JSON.stringify([type, name]);
+/** Methods or member references by the type they belong to and their name. */
+function byMember(items: ReaProps[], typeKey: string): Map<string, ReaProps[]> {
+  const out = new Map<string, ReaProps[]>();
+  for (const m of items) {
+    const key = memberKey(str(m, typeKey), str(m, 'name'));
+    const known = out.get(key);
+    if (known) known.push(m);
+    else out.set(key, [m]);
+  }
+  return out;
+}
+
+const only = <T>(found: readonly T[] | undefined): T | undefined => (found?.length === 1 ? found[0] : undefined);
+
+/**
+ * The program's own methods a reference can mean. A member of one of its own generic types (`Repository<Note>.Save`) is
+ * listed as a reference too, with the signature of the method itself. Tokens that start with 01 are types outside the program.
+ */
+function ownMethods(ref: ReaProps, named: ReaProps[] | undefined): ReaProps[] {
+  if (str(ref, 'parent_token')?.startsWith('0x01')) return [];
+  const signature = (m: ReaProps) => str(obj(m, 'signature'), 'raw_sha256');
+  return (named ?? []).filter((m) => signature(m) !== null && signature(m) === signature(ref));
+}
+/** REA names a type inside another one by its last name alone. `Enumerator` can be the program's, or that of any .NET list. */
+const isAmbiguousType = (type: string | null) => type !== null && !type.startsWith('<') && !/[.`]/u.test(type);
 
 export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { project: StudioProject; report: AdapterReport } {
   const bundle = raw as Record<string, unknown>;
@@ -322,7 +354,30 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
 
   // --- CIL details and external calls from inspect_managed_members.
   const memberRefs = new Map(list(members, 'member_refs').map((m) => [str(m, 'token') ?? '', m]));
+  const refsByMember = byMember([...memberRefs.values()], 'parent_name');
+  const methodsByMember = byMember(list(members, 'methods'), 'declaring_type');
   const externals = new Map<string, ExternalMemberNode>();
+  /** The node for something outside the assembly. `ref` is its row in the program's own list, when it's known which one. */
+  const external = (id: string, name: string, call: ReaProps, ref: ReaProps | undefined, evidence: Evidence | undefined): string => {
+    if (externals.has(id)) return id;
+    const type = str(call, 'target_declaring_type');
+    const sig = obj(ref, 'signature');
+    const parameterTypes = Array.isArray(sig?.['parameter_types']) ? (sig['parameter_types'] as unknown[]).filter((t): t is string => typeof t === 'string') : [];
+    const node: ExternalMemberNode = {
+      id,
+      kind: 'external-member',
+      label: `${type ? `${type}.` : ''}${name}(${ref ? parameterTypes.join(', ') : '…'})`,
+      evidence: evidence ? [evidence] : [],
+      origin: { source: 'rea' },
+      ...('target_declaring_type' in call ? { declaringType: type } : {}),
+      name,
+      parameterTypes,
+      returnType: str(sig, 'return_type'),
+    };
+    externals.set(id, node);
+    nodes.push(node);
+    return id;
+  };
   const calls = new Map(edges.filter(e => e.relation === 'calls').map(e => [`${e.source}|${e.target}`, e]));
   const projectedCalls = new Set(calls.values());
   for (const c of list(members, 'call_edges')) {
@@ -347,28 +402,32 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
       const ref = memberRefs.get(targetToken);
       const name = str(c, 'target_name') ?? (ref ? str(ref, 'name') : null);
       if (ref && name) {
-        const id = `managed-member-ref:${sha256}:${targetToken}`;
-        if (!externals.has(id)) {
-          const sig = obj(ref, 'signature');
-          const parameterTypes = Array.isArray(sig?.['parameter_types']) ? (sig['parameter_types'] as unknown[]).filter((t): t is string => typeof t === 'string') : [];
-          const node: ExternalMemberNode = {
-            id,
-            kind: 'external-member',
-            label: `${name}(${parameterTypes.join(', ')})`,
-            evidence: evidence ? [evidence] : [],
-            origin: { source: 'rea' },
-            name,
-            parameterTypes,
-            returnType: str(sig, 'return_type'),
-          };
-          externals.set(id, node);
-          nodes.push(node);
+        const type = str(c, 'target_declaring_type');
+        const own = ownMethods(ref, methodsByMember.get(memberKey(type, name)));
+        if (own.length > 1 || (own.length === 1 && isAmbiguousType(type))) {
+          skip('own-or-outside');
+          continue;
         }
-        target = id;
+        target = methodIdByToken.get(str(only(own), 'token') ?? '') ?? external(`managed-member-ref:${sha256}:${targetToken}`, name, c, ref, evidence);
+      }
+    } else if (targetKind === 'method-spec' && str(c, 'target_name') !== null) {
+      // An instantiation of a generic method, such as `Start<TStateMachine>`. REA names the method, not its row.
+      const name = str(c, 'target_name')!;
+      const type = str(c, 'target_declaring_type');
+      const own = methodsByMember.get(memberKey(type, name))?.filter(isGeneric);
+      if (own?.length) {
+        target = methodIdByToken.get(str(only(own), 'token') ?? '');
+        if (target === undefined) {
+          skip('own-generic-overload'); // REA names the method, not which of its overloads
+          continue;
+        }
+      } else {
+        const ref = only(refsByMember.get(memberKey(type, name))?.filter(isGeneric));
+        target = external(ref ? `managed-member-ref:${sha256}:${str(ref, 'token') ?? ''}` : `managed-member-name:${sha256}:${type ?? ''}.${name}`, name, c, ref, evidence);
       }
     }
     if (target === undefined) {
-      skip(targetKind); // e.g. method-spec: a generic instantiation REA doesn't name
+      skip(targetKind); // e.g. method-spec before REA 6.7: a generic instantiation without a name
       continue;
     }
     const key = `${source}|${target}`;
@@ -393,6 +452,35 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
     edges.push(edge);
   }
 
+  // --- URLs, registry paths and data files among the strings the code loads (REA 6.7 and later).
+  const strings = obj(members, 'user_strings');
+  const stringNodes = new Map<string, StringNode>(); // by REA's token for the string
+  const membersEvidence = [...methodByToken.values()][0]?.evidence[0] ?? assembly?.evidence[0] ?? toEvidence(null);
+  for (const s of list(strings, 'literals')) {
+    const token = str(s, 'token');
+    const value = str(s, 'value');
+    if (token === null || value === null || stringNodes.has(token) || !isTellingString(value)) continue;
+    const node = stringNode(`managed-string:${sha256}:${token}`, value, membersEvidence);
+    stringNodes.set(token, node);
+    nodes.push(node);
+  }
+  const uses = new Set<string>();
+  for (const m of stringNodes.size > 0 ? list(members, 'methods') : []) {
+    const method = methodByToken.get(str(m, 'token') ?? '');
+    for (const step of method ? list(obj(m, 'body'), 'anchors') : []) {
+      const node = str(step, 'opcode') === 'ldstr' ? stringNodes.get(str(step, 'operand') ?? '') : undefined;
+      if (!method || !node) continue;
+      const use = stringUse(method.id, node, method.evidence[0] ?? membersEvidence, 'REA records that this method loads the string;');
+      if (uses.has(use.id)) continue;
+      uses.add(use.id);
+      edges.push(use);
+    }
+  }
+  if (strings) {
+    report.heuristicEdges[STRING_REFERENCE] = uses.size;
+    report.endpointVerdicts = assessEndpoints(nodes);
+  }
+
   // --- project
   const graphCoverage: StudioProject['analysis']['coverage'] = {
     status: toCoverageStatus(graph.coverage?.status ?? obj(result, 'coverage')?.['status']),
@@ -407,6 +495,8 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
     ? 'No managed member inspection was supplied; only projected calls are shown. External targets and call-site details may be missing.'
     : 'No managed member inspection was supplied, so calls between methods are not shown.');
   limitations.push('Studio classifies compiler-style type names by their angle-bracket naming pattern; this does not prove whether a type was compiler-generated.');
+  if (strings) limitations.push(STRING_LIMITATION);
+  if (strings && str(strings, 'state') !== 'complete') limitations.push('REA read only part of the program’s strings, so addresses and file names may be missing.');
   const summary = obj(result, 'summary');
 
   const project: StudioProject = {
@@ -428,7 +518,7 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
       filesWithAnalysisIssues: 0,
       omitted: ['managed-fields'],
     },
-    findings: managedFindings(nodes, graphCoverage.status),
+    findings: managedFindings(nodes, graphCoverage.status, strings !== null),
     ipcSummary: {
       operations: 0, literalChannels: 0, dynamicChannelOperations: 0, rendererTransmissions: 0, rendererListeners: 0,
       mainHandlers: 0, pairedRendererTransmissions: 0, ambiguousRendererTransmissions: 0, unpairedLiteralRendererTransmissions: 0,
@@ -439,7 +529,7 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
   return { project, report };
 }
 
-function managedFindings(nodes: StudioNode[], coverage: CoverageStatus): FindingCoverage[] {
+function managedFindings(nodes: StudioNode[], coverage: CoverageStatus, withStrings: boolean): FindingCoverage[] {
   const of = <K extends StudioNode['kind']>(kind: K) => nodes.filter((n): n is Extract<StudioNode, { kind: K }> => n.kind === kind);
   const finding = (category: FindingCoverage['category'], count: number, notes: string[]): FindingCoverage => ({
     category,
@@ -463,5 +553,9 @@ function managedFindings(nodes: StudioNode[], coverage: CoverageStatus): Finding
       'REA proves the declarations only, not that each native library or export exists.',
     ]),
     finding('external-apis', of('external-member').length, ['Methods outside the app that its code calls. Unresolved declaring types are not guessed.']),
+    // Older REA output has no strings to look in, which is not the same as finding none.
+    ...(withStrings ? DOTNET_STRING_FINDING_CATEGORIES.map((category) => (category === 'endpoints'
+      ? finding(category, of('endpoint').length, ['URLs found as strings in the program'])
+      : finding(category, of('storage').length, ['Registry paths and data-file names found as strings']))) : []),
   ];
 }

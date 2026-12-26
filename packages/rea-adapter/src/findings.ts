@@ -46,7 +46,7 @@ export function buildFindings(nodes: StudioNode[], edges: StudioEdge[], ipc: Ipc
       ...(issueFiles > 0 ? [`${plural(issueFiles, 'file')} lost relationship details to REA resource limits`] : []),
     ]),
     finding('processes', processes.length, 0,
-      (['main', 'preload', 'renderer'] as const)
+      (['main', 'preload', 'renderer', 'utility'] as const)
         .map((role) => [role, processes.filter((p) => p.role === role).length] as const)
         .filter(([, n]) => n > 0)
         .map(([role, n]) => `${n} ${role}`)),
