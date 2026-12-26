@@ -8,10 +8,13 @@ import { Originals } from './originals.js';
 
 export { asarFiles, type AppFiles, type ReadAt } from './excerpts.js';
 
-/** `files` has to be the app REA read. A map is whole without this, so trouble with the code only leaves it out. */
-export async function withCode(project: StudioProject, files: AppFiles): Promise<StudioProject> {
+/**
+ * `files` has to be the app REA read. A map is whole without this, so trouble with the code only leaves it out. `room`: how
+ * many characters of code there's memory for, at about 60 bytes each.
+ */
+export async function withCode(project: StudioProject, files: AppFiles, room?: number): Promise<StudioProject> {
   const originals = new Originals(project, files);
   let read = await withAbout(project, files);
-  try { read = await withCodeReading(read, files, originals); } catch { /* the map stays as REA made it */ }
+  try { read = await withCodeReading(read, files, originals, room); } catch { /* the map stays as REA made it */ }
   return withExcerpts(read, files, {}, originals);
 }

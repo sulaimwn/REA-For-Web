@@ -4,6 +4,6 @@ import type { StudioProject } from '@rea-studio/schema';
 import { openApp } from './app-files.js';
 import { withCode } from './code.js';
 
-const { project, path } = workerData as { project: StudioProject; path: string };
+const { project, path, room } = workerData as { project: StudioProject; path: string; room: number };
 const files = await openApp(path);
-try { parentPort!.postMessage(await withCode(project, files)); } finally { await files.close(); }
+try { parentPort!.postMessage(await withCode(project, files, room)); } finally { await files.close(); }

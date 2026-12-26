@@ -23,6 +23,8 @@ export type Value =
 export interface Modules {
   /** The file a relative import leads to, when it's one of the app's. */
   resolve(from: JsFile, specifier: string): JsFile | null;
+  /** The files next to it, itself left out. Packers split a big app into several files that share their modules. */
+  siblings(of: JsFile): JsFile[];
 }
 
 const DEEP = 24;
@@ -222,8 +224,10 @@ export class Values {
       const id = first?.type === 'Literal' ? String(first['value']) : null;
       if (b && id !== null && e['arguments'].length === 1 && ((b.kind === 'param' && b.index === 2) || (b.kind === 'function' && isLoader(b.init!, file)))) {
         const { byId, all } = this.modulesIn(file);
-        const other = b.kind === 'function' || all.has(b.of!) ? byId.get(id) : undefined;
-        if (other) return this.packedExports(other, file);
+        const isIts = b.kind === 'function' || all.has(b.of!);
+        const here = isIts ? byId.get(id) : undefined;
+        const there = isIts && !here ? this.moduleNextTo(file, id) : null;
+        if (here || there) return here ? this.packedExports(here, file) : this.packedExports(there!.fn, there!.file);
       }
       // esbuild: `var require_x = __commonJS({ "x.js"(exports, module) { … } })`.
       const lazy = b?.init?.type === 'CallExpression' && e['arguments'].length === 0 ? b.init['arguments'][0] : null;
@@ -325,7 +329,7 @@ export class Values {
       this.defining.set(file, all = new Map());
       for (const { node, scope } of file.calls) {
         const [first, second, ...more]: Js[] = node['arguments'];
-        if (node.type !== 'CallExpression' || first?.type !== 'Identifier' || !(more.length === 1 ? second!.type === 'Literal' : more.length === 0 && second?.type === 'ObjectExpression')) continue;
+        if (node.type !== 'CallExpression' || first?.type !== 'Identifier' || !(more.length === 1 ? second!.type === 'Literal' || (second!.type === 'ObjectExpression' && more[0]!.type === 'ObjectExpression') : more.length === 0 && second?.type === 'ObjectExpression')) continue;
         const key = scope.find(first['name']) ?? (first['name'] === 'exports' ? 'exports' : null);
         if (key) all.set(key, [...(all.get(key) ?? []), { node, scope }]);
       }
@@ -339,9 +343,19 @@ export class Values {
         const how = args[2]!.type === 'ObjectExpression' ? (args[2]!['properties'] as Js[]).find((p) => keyOf(p) === 'get' || keyOf(p) === 'value') : null;
         const get = how ? late(how['value']) ?? (() => this.of(how['value'], scope, file)) : late(args[2]);
         if (get) own.set(String(args[1]!['value']), get);
-      } else if (args.length === 2 && args[1]!.type === 'ObjectExpression') for (const p of args[1]!['properties'] as Js[]) { const get = p.type === 'Property' ? late(p['value']) : null; const key = p.type === 'Property' ? keyOf(p) : null; if (get && key !== null) own.set(key, get); }
+      } else if (args[1]!.type === 'ObjectExpression') {
+        // rspack writes names that never change next to the getters: `n.d(t, { save: () => save }, { NAME: 'save-note' })`.
+        for (const p of (args[2]?.['properties'] ?? []) as Js[]) { const key = p.type === 'Property' ? keyOf(p) : null; if (key !== null) own.set(key, () => this.of(p['value'], scope, file)); }
+        for (const p of args[1]!['properties'] as Js[]) { const get = p.type === 'Property' ? late(p['value']) : null; const key = p.type === 'Property' ? keyOf(p) : null; if (get && key !== null) own.set(key, get); }
+      }
     }
     return own;
+  }
+
+  /** A module that a packer put into a file next to this one. None when two of them have one by that id. */
+  private moduleNextTo(file: JsFile, id: string): { fn: Js; file: JsFile } | null {
+    const found = this.modules.siblings(file).flatMap((f) => { const fn = this.modulesIn(f).byId.get(id); return fn ? [{ fn, file: f }] : []; });
+    return found.length === 1 ? found[0]! : null;
   }
 
   /** webpack's modules in a file, by id: `{ 1234: (e, t, n) => { … } }`. */

@@ -36,19 +36,22 @@ const seenAt = (at: Range, extractor = CODE_READING, confidence: Evidence['confi
 const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
 const covers = (at: Range, r: Range) => r.file === at.file && r.start.line === at.start.line && r.start.column >= at.start.column && (r.end.line < at.end.line || (r.end.line === at.end.line && r.end.column <= at.end.column));
 
-/** The app's own scripts, those it starts from first. Packages keep what they do to themselves. */
-function scriptsOf(project: StudioProject): string[] {
-  const starts = new Set(project.nodes.flatMap((n) => (n.kind === 'process' ? [n.path] : [])));
-  return project.nodes.flatMap((n) => (n.kind === 'file' && n.fileKind === 'javascript' && !/(?:^|\/)node_modules\//u.test(n.path) ? [n.path] : []))
-    .sort((a, b) => Number(starts.has(b)) - Number(starts.has(a)) || a.split('/').length - b.split('/').length);
+/** The app's own scripts. Packages keep what they do to themselves. */
+const scriptsOf = (project: StudioProject): string[] => project.nodes.flatMap((n) => (n.kind === 'file' && n.fileKind === 'javascript' && !/(?:^|\/)node_modules\//u.test(n.path) ? [n.path] : []));
+/** Those it starts from: its main process, its preload scripts, and what its pages load. */
+function startsOf(project: StudioProject): Set<string> {
+  const byId = new Map(project.nodes.map((n) => [n.id, n]));
+  const pages = new Set(project.nodes.flatMap((n) => (n.kind === 'process' ? [n.path] : [])));
+  const loaded = project.edges.flatMap((e) => { const [from, to] = [byId.get(e.source), byId.get(e.target)]; return e.relation === 'loads' && from && 'path' in from && from.path !== null && pages.has(from.path!) && to?.kind === 'file' ? [to.path] : []; });
+  return new Set([...pages, ...loaded]);
 }
 
-/** The project with what the app's own code says. `files` has to be the app REA read. */
-export async function withCodeReading(project: StudioProject, files: AppFiles, originals = new Originals(project, files)): Promise<StudioProject> {
+/** The project with what the app's own code says. `files` has to be the app REA read. `room`: see readApp. */
+export async function withCodeReading(project: StudioProject, files: AppFiles, originals = new Originals(project, files), room?: number): Promise<StudioProject> {
   const { appKind } = project.target;
   if (appKind !== 'electron' && appKind !== 'javascript') return project;
   const bridges = project.nodes.flatMap((n) => (n.kind === 'bridge-api' && n.apiKey ? [n.apiKey] : []));
-  const found = await readApp(files, scriptsOf(project), bridges);
+  const found = await readApp(files, scriptsOf(project), { bridges, starts: startsOf(project), room });
   if (!found || (appKind === 'javascript' && !isElectron(found))) return project;
   // Packing leaves one letter of a function's name. The source map often has the rest.
   const names = await originals.names(found.found.flatMap((f) => (f.helper ? [f.at] : [])));
