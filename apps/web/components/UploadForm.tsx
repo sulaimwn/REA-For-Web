@@ -54,11 +54,18 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const challengeBox = useRef<HTMLDivElement>(null);
   const controller = useRef<AbortController | null>(null);
   const turn = useRef(0);
+  /**
+   * Whether the server reads archives that list files kept outside them. Ones that answer this page do; older ones
+   * turn such an archive down, so there the whole folder is needed.
+   */
+  const readsPartial = useRef<Promise<boolean>>(Promise.resolve(api === ''));
   const router = useRouter();
 
   useEffect(() => {
     const abort = new AbortController();
-    void askLimits(api, abort.signal).then((answer) => {
+    const asked = askLimits(api, abort.signal);
+    if (api) readsPartial.current = asked.then((answer) => answer !== null);
+    void asked.then((answer) => {
       if (abort.signal.aborted) return;
       setLimits(answer);
       if (api) setService(answer ? 'direct' : 'apart');
@@ -76,7 +83,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
       if (turn.current !== mine) return;
       if (!got) { setProblem(said(`There’s no app.asar in ${name}, so it’s probably not an Electron app. Pick the program file itself.`)); return; }
       const { file, missing } = got instanceof File ? { file: got, missing: [] } : got;
-      const found = await identifyUpload(file);
+      const found = await identifyUpload(file, { unpackedAsarSupported: await readsPartial.current });
       if (turn.current === mine) setPicked({ file: found.file ?? file, found, missing, prepared: prepared || (found.file !== undefined && found.file !== file) });
     } catch (e) {
       if (turn.current === mine) setProblem(said(e instanceof DOMException ? 'Your browser couldn’t read that. If the app is running, close it, or copy the file somewhere else first.' : e instanceof Error ? e.message : 'That file couldn’t be read.'));
@@ -222,10 +229,12 @@ export function UploadForm({ api, publicSiteKey }: Props) {
 
 /** For an upload server that only takes files on its own page: hand over the right file, ready to pick. */
 function Handover({ api, picked }: { api: string; picked: Picked }) {
+  const go = <a className="btn btn--main" href={`${api}/upload?here`}>Go to the upload page</a>;
+  if (!picked.prepared) return <><p>This is the right file. It’s sent from another page: pick the same file there.</p><div className="go">{go}</div></>;
   return (
     <ol className="numbered">
-      {picked.prepared && <li><button type="button" className="btn btn--small" onClick={() => saveFile(picked.file, picked.file.name)}>Save {picked.file.name}</button> It was put together here, so it isn’t on your disk yet.</li>}
-      <li><a className="btn btn--small" href={`${api}/upload?here`}>Go to the upload page</a> and pick {picked.prepared ? 'the file you saved' : 'the same file'} there.</li>
+      <li><button type="button" className="btn" onClick={() => saveFile(picked.file, picked.file.name)}>Save {picked.file.name}</button> It was put together here, so it isn’t on your disk yet.</li>
+      <li>{go} and pick the file you saved there.</li>
     </ol>
   );
 }

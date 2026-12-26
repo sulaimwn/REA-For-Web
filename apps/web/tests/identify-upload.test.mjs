@@ -126,3 +126,17 @@ describe('a dropped folder', () => {
     assert.equal(await findInDroppedFolder(folder('Photos', { 'a.png': 'x', 2026: { 'b.png': 'y' } })), null);
   });
 });
+
+describe('an archive that keeps files beside it', () => {
+  const partial = file(asar({ 'package.json': PACKAGE, 'main.js': 'x', node_modules: { n: { 'a.node': UNPACKED } } }), 'app.asar');
+  it('needs its folder where the server can’t read it alone', async () => {
+    const found = await identifyUpload(partial);
+    assert.deepEqual([found.id, found.verdict], ['asar-unpacked', 'stop']);
+    assert.match(found.message, /Drag the whole resources folder/u);
+  });
+  it('is fine elsewhere, and says what the folder would add', async () => {
+    const found = await identifyUpload(partial, { unpackedAsarSupported: true });
+    assert.deepEqual([found.id, found.verdict], ['asar', 'ok']);
+    assert.match(found.message, /^2 files, one of them a script\. The app keeps 1 more beside it/u);
+  });
+});

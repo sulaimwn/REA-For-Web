@@ -31,9 +31,8 @@ export interface Identified {
 
 export interface IdentifyOptions {
   /**
-   * False while the analysis worker refuses .asar files that list files in app.asar.unpacked
-   * (apps/worker/src/preflight.ts). A dropped folder avoids that: mergeUnpacked() puts them back.
-   * Set to true once a worker that accepts them is deployed.
+   * Whether the server's analysis worker takes .asar files that list files in app.asar.unpacked. Releases from
+   * before T084 don't. A dropped folder works everywhere: mergeUnpacked() puts those files back.
    */
   unpackedAsarSupported?: boolean;
   maxBytes?: number;
@@ -127,7 +126,7 @@ async function inspectAsar(file: File, head: DataView, options: IdentifyOptions)
     return { verdict: 'stop', id: 'asar-no-scripts', title: 'There’s no app code in this archive', message: 'It holds only data files. Look for the file named app.asar in the app’s resources folder.', help: 'windows' };
   if (unpacked > 0 && !options.unpackedAsarSupported)
     return { verdict: 'stop', id: 'asar-unpacked', title: 'We need the folder, not just this file', message: `This app keeps ${count(unpacked)} ${unpacked === 1 ? 'file' : 'files'} next to app.asar, in app.asar.unpacked. Drag the whole resources folder onto this page instead.`, help: 'windows' };
-  return { verdict: 'ok', id: 'asar', file: sent, title: 'Electron app', message: `${count(files)} files, ${count(scripts)} of them scripts.${unpacked ? ` ${count(unpacked)} more live outside the archive and will show as gaps.` : ''}` };
+  return { verdict: 'ok', id: 'asar', file: sent, title: 'Electron app', message: `${files - unpacked === 1 ? 'One file, a script.' : `${count(files - unpacked)} files, ${scripts === 1 ? 'one of them a script' : `${count(scripts)} of them scripts`}.`}${unpacked ? ` The app keeps ${count(unpacked)} more beside it, in app.asar.unpacked. Drop the whole resources folder here to include ${unpacked === 1 ? 'it' : 'them'}.` : ''}` };
 }
 
 // ---------------------------------------------------------------- Windows programs
