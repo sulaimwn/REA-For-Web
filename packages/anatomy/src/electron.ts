@@ -382,17 +382,18 @@ const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode): Part 
   return holder ? parts.partOf.get(holder.source)! : null;
 };
 
-/** Where on the map something a handler reaches is drawn. */
-function spotFor(b: MapBuilder, to: StudioNode, member: string): string | null {
+/** Where on the map something a handler reaches is drawn. The app itself is its main file. */
+function spotFor(b: MapBuilder, to: StudioNode, member: string, main: Part | null): string | null {
   if (to.kind !== 'external-module') return b.at(to.id);
   const key = importKey(to.specifier);
-  if (key === 'electron') return b.has(`electron:${member.split('.')[0]}`);
+  if (key === 'electron') return b.has(`electron:${member.split('.')[0]}`) ?? (member.startsWith('app.') ? b.at(main?.id) : null);
   return key === null ? null : b.has(key.startsWith('node:') ? key : `package:${key}`);
 }
 
-const MAX_REACHES = 2;
-/** The last steps of a path: what the code behind a handler ends up doing, from REA's function-level analysis. */
-function reachSteps(ix: ProjectIndex, b: MapBuilder, handler: StudioNode): PathStep[] {
+/** Things like looking up a folder's name, which only matter when there's nothing else to say. */
+const MINOR = 5;
+/** What the code behind a handler ends up doing, from REA's function-level analysis, most telling first. */
+function reachesOf(ix: ProjectIndex, handler: StudioNode) {
   const found = (ix.outgoing.get(handler.id) ?? []).filter((e) => e.relation === 'calls').flatMap((e) => {
     const to = ix.byId.get(e.target);
     const member = e.details.member ?? '';
@@ -401,23 +402,26 @@ function reachSteps(ix: ProjectIndex, b: MapBuilder, handler: StudioNode): PathS
     const doing = to.kind === 'endpoint' ? { does: 'mentions', rank: 1 } : to.kind === 'storage' ? { does: 'uses saved data', rank: 2 } : to.kind === 'window' ? { does: 'opens a window', rank: 2 } : to.kind === 'worker' ? { does: 'starts a worker', rank: 3 } : memberDoing(module, member);
     return doing ? [{ e, to, member, module, ...doing }] : [];
   }).sort((x, y) => x.rank - y.rank);
+  const telling = found.filter((r) => r.rank < MINOR);
   const said = new Set<string>();
-  const out: PathStep[] = [];
-  for (const r of found) {
-    if (said.has(r.does) || out.length === MAX_REACHES) continue;
-    said.add(r.does);
-    const by = r.e.details.via?.at(-1)?.name;
-    const what = r.to.kind === 'external-module' ? ref(r.module === 'electron' ? r.member : `${r.module}.${r.member}`, [r.to.id]) : null;
-    out.push({
-      from: b.at(handler.id), at: spotFor(b, r.to, r.member), ids: [handler.id, r.to.id], where: whereOf(r.e.evidence), certainty: certaintyOf(r.e),
-      text: [by ? ref(`${by}()`, [handler.id]) : 'That code', ` ${r.does}`, ...(what ? [' with ', what] : r.to.kind === 'endpoint' ? [' ', ref(shownAddress(r.to.value), [r.to.id])] : [])],
-    });
-  }
-  return out;
+  return (telling.length ? telling : found).filter((r) => !said.has(r.does) && said.add(r.does));
+}
+
+/**
+ * The last step of a path: the most telling thing the code behind a handler does. What else it does is said along with
+ * it, because the analysis knows that but not in which order, and a step of its own would claim one.
+ */
+function reachSteps(ix: ProjectIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
+  const [r, ...more] = reachesOf(ix, handler);
+  if (!r) return [];
+  const by = r.e.details.via?.at(-1)?.name;
+  const what = r.to.kind === 'external-module' ? ref(r.module === 'electron' ? r.member : `${r.module}.${r.member}`, [r.to.id]) : null;
+  const text = say`${by ? ref(`${by}()`, [handler.id]) : 'That code'} ${r.does}${what ? say` with ${what}` : r.to.kind === 'endpoint' ? say` ${ref(shownAddress(r.to.value), [r.to.id])}` : ''}${more.length ? say`, and also ${list(more.slice(0, 3).map((m) => (m.to.kind === 'endpoint' ? say`mentions ${ref(shownAddress(m.to.value), [m.to.id])}` : m.does)), 3)}` : ''}`;
+  return [{ from: b.at(handler.id), at: spotFor(b, r.to, r.member, main), ids: [handler.id, r.to.id], where: whereOf(r.e.evidence), certainty: certaintyOf(r.e), text }];
 }
 
 /** Message paths: page script → bridge function → message → the code that answers → what that code does. */
-function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Message[]): Path[] {
+function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Message[], main: Part | null): Path[] {
   const paths: Path[] = [];
   const messageOf = new Map(all.flatMap((m) => m.ids.map((id) => [id, m] as const)));
   /** `sent`: the node the sender used. An answer found on another node of the same name is our match, not REA's. */
@@ -429,7 +433,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     return [{
       from: b.at(id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty,
       text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(m.name ?? 'it', [h.id])}`,
-    }, ...reachSteps(ix, b, h)];
+    }, ...reachSteps(ix, b, h, main)];
   }));
   const covered = new Set<Message>();
   for (const api of nodesOf(ix, 'bridge-api')) {
@@ -507,10 +511,10 @@ function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
 }
 
 /** From a handler to what its code ends up using. */
-function wireReach(ix: ProjectIndex, b: MapBuilder) {
+function wireReach(ix: ProjectIndex, b: MapBuilder, main: Part | null) {
   for (const h of nodesOf(ix, 'ipc-handler')) for (const e of ix.outgoing.get(h.id) ?? []) {
     const to = ix.byId.get(e.target);
-    if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, to, e.details.member ?? ''), 'use', certaintyOf(e));
+    if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, to, e.details.member ?? '', main), 'use', certaintyOf(e));
   }
 }
 
@@ -536,8 +540,8 @@ export function buildElectron(ix: ProjectIndex, parts: PartIndex): Built {
   // Handlers stay in file order; messages follow their handlers, and bridge functions follow their messages.
   for (const card of message.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
   for (const card of bridge.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
-  wireReach(ix, b);
-  const paths = messagePaths(ix, parts, b, all);
+  wireReach(ix, b, s.main);
+  const paths = messagePaths(ix, parts, b, all, s.main);
   const drawn = b.lanes.flatMap((l) => l.cards.flatMap((c) => c.rows.map((r) => r.id)));
   const position = new Map(drawn.map((id, i) => [id, i]));
   paths.sort((x, y) => (position.get(x.id) ?? 0) - (position.get(y.id) ?? 0));
@@ -573,6 +577,12 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   if (named.length) {
     const answered = paths.filter((p) => p.steps.some((x) => /answers/u.test(String(x.text[1] ?? '')))).length;
     out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ' REA found the code that answers each one.' : ''}`);
+    // What they're for, which their names only hint at.
+    const does = named.flatMap((m) => {
+      const best = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles')).flatMap((e) => reachesOf(ix, ix.byId.get(e.source)!)).filter((r) => r.rank < MINOR && r.does !== 'mentions').sort((x, y) => x.rank - y.rank)[0];
+      return best ? [{ m, best }] : [];
+    }).sort((x, y) => x.best.rank - y.best.rank);
+    if (does.length) out.push(say`${does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.name!, m.ids)} ${best.does}`), 3)}.`);
   }
   if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} REA couldn’t read, because ${unnamed === 1 ? 'it’s' : 'they’re'} set while the app runs.`);
   else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but REA couldn’t read their names, because they’re set while the app runs.`);

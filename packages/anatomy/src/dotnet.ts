@@ -1,12 +1,12 @@
 // .NET programs, from REA's managed static analysis.
 import { MapBuilder } from './map.js';
 import type { PartIndex } from './parts.js';
-import { certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
+import { certaintyOf, isUnlikelyEndpoint, memberName, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, memberPurpose, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
 import type { Built } from './electron.js';
-import { capital, count, list, methodName, ref, say } from './words.js';
+import { capital, count, list, ref, say } from './words.js';
 
 type Method = NodeOf<'managed-method'>;
 
@@ -19,11 +19,8 @@ const generatedFrom = (name: string) => table('dotnet').dotnetGenerated(ownName(
 /** Written by the compiler or a design tool rather than a person. */
 export const isGeneratedType = (fullName: string) => table('dotnet').dotnetGenerated(ownName(fullName)) !== null || table('dotnet').DOTNET_GENERATED_TYPES.test(fullName);
 /** `File.WriteAllText()` when the analysis names the class, else `WriteAllText()`. */
-const borrowedName = (n: Borrowed) => {
-  const type = 'declaringType' in n && typeof n.declaringType === 'string' ? shortType(n.declaringType) : null;
-  return n.name === '.ctor' ? (type ? `new ${type}()` : 'constructors') : `${type ? `${type}.` : ''}${n.name}()`;
-};
-const methodLabel = (m: Method) => (m.name === '.ctor' ? 'new()' : m.name === '.cctor' ? 'static set-up' : `${m.name}()`);
+const borrowedName = (n: Borrowed) => (n.name === '.ctor' && !n.declaringType ? 'constructors' : memberName(n.name, n.declaringType ? shortType(n.declaringType) : null));
+const methodLabel = (m: Method) => (m.name === '.ctor' ? 'new()' : memberName(m.name));
 
 export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const b = new MapBuilder();
@@ -127,7 +124,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   for (const m of called) {
     const { uses, natives } = usesOf(m);
     if (!uses.length && !natives.length) continue;
-    const label = methodName(shortType(m.declaringType), m.name);
+    const label = memberName(m.name, shortType(m.declaringType));
     const steps: PathStep[] = [
       { from: b.at(entry!.id), at: b.at(m.id), ids: [entry!.id, m.id], where: null, certainty: 'observed', text: say`${ref(`${shortType(entry!.declaringType)}.${entry!.name}`, [entry!.id])} ${m.name === '.ctor' ? 'creates' : 'calls'} ${ref(label, [m.id])}` },
       ...uses.map(({ words, items }): PathStep => ({
@@ -175,7 +172,7 @@ function dotnetSummary(
     told++;
     const does = [...new Set(doing.flatMap((x) => x.purposes))].map((p) => p.does);
     const named = doing.filter((x) => x.m.name !== '.ctor');
-    const who = (named.length ? named : doing).map(({ m }) => ref(m.name === '.ctor' ? 'when it’s created' : `${m.name}()`, [m.id], m.name !== '.ctor'));
+    const who = (named.length ? named : doing).map(({ m }) => ref(m.name === '.ctor' ? 'when it’s created' : memberName(m.name), [m.id], m.name !== '.ctor'));
     out.push(say`${ref(shortType(t.fullName), [t.id])} ${list(does, 2)} (${list(who, 3)}).`);
   }
   if (told && !sure) out.push(['That’s judging by the names of the library methods they call.']);

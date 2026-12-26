@@ -127,7 +127,10 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const names = b.lane('names', 'Names inside', 'Files and addresses it mentions', 'No files or addresses found');
 
   const before = new Set(main?.before.map((f) => f.id));
-  const isOwn = (f: Fn) => f.id === main?.fn.id || (!isRuntimeFunction(f.name) && !before.has(f.id));
+  // In a program that kept its names, code without a name that nothing calls and that calls nothing is the linker's.
+  const kept = g.functions.filter((f) => !isUnnamedFunction(f)).length > g.functions.length / 2;
+  const isStub = (f: Fn) => kept && isUnnamedFunction(f) && !g.callers.has(f.id) && !g.callees.has(f.id) && !g.imports.has(f.id);
+  const isOwn = (f: Fn) => f.id === main?.fn.id || (!isRuntimeFunction(f.name) && !before.has(f.id) && !isStub(f));
   const own = g.functions.filter(isOwn);
   const runtime = g.functions.filter((f) => !isOwn(f));
   const big = own.length > LIST_ALL + 1;

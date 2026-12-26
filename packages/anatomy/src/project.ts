@@ -70,7 +70,17 @@ export function dirname(path: string): string | null {
 export function shortType(fullName: string): string {
   if (fullName.startsWith('<')) return fullName;
   const i = fullName.lastIndexOf('.');
-  return i === -1 ? fullName : fullName.slice(i + 1);
+  // .NET writes `List<T>` as `List\`1`.
+  return (i === -1 ? fullName : fullName.slice(i + 1)).replace(/`([1-9])(?!\d)/gu, (_, n: string) => `<${['T', 'U', 'V', 'W'].slice(0, Number(n)).join(', ')}${Number(n) > 4 ? ', …' : ''}>`);
+}
+
+/** A method the way C# code would write it: `Save()`, the property `Count` for `get_Count`, `new NoteStore()` for a constructor. */
+export function memberName(name: string, type: string | null = null): string {
+  const of = type ? `${type}.` : '';
+  if (name === '.ctor' || name === '<init>') return type ? `new ${type}()` : 'constructor';
+  if (name === '.cctor' || name === '<clinit>') return type ? `${type} set-up` : 'static set-up';
+  const property = /^(get|set)_(.+)$/u.exec(name);
+  return property ? `${property[1] === 'set' ? 'set ' : ''}${of}${property[2]}` : `${of}${name}()`;
 }
 
 /** Ghidra's placeholder names for unnamed code (stripped release builds). */
@@ -129,11 +139,11 @@ export function displayName(n: StudioNode): string {
     case 'managed-type':
       return shortType(n.fullName);
     case 'managed-method':
-      return `${shortType(n.declaringType)}.${n.name}`;
+      return memberName(n.name, shortType(n.declaringType)).replace(/\(\)$/u, '');
     case 'native-import':
       return n.entryPoint;
     case 'external-member':
-      return n.name === '.ctor' ? 'constructor' : `${n.name}()`;
+      return memberName(n.name, n.declaringType ? shortType(n.declaringType) : null);
     case 'native-function':
       return n.name;
     case 'android-component':

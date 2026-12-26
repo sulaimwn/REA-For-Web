@@ -42,10 +42,6 @@ const SMALL = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eig
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${SMALL[n] ?? n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 }
-/** `new NoteStore()` for constructors, `NoteStore.Save()` for the rest. */
-export function methodName(type: string, name: string): string {
-  return name === '.ctor' ? `new ${type}()` : name === '.cctor' ? `${type} set-up` : `${type}.${name}()`;
-}
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const plainText = (s: Sentence): string => s.map((p) => (typeof p === 'string' ? p : p.text)).join('');
