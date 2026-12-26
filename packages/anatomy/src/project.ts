@@ -97,6 +97,12 @@ export function findingCount(ix: Pick<ProjectIndex, 'byKind'>, f: FindingCoverag
   return f.category === 'endpoints' ? (ix.byKind.get('endpoint') ?? []).filter((n) => !isUnlikelyEndpoint(n)).length : f.count;
 }
 
+/** `new Worker('./job.js')` → `job.js`, for a worker whose file isn't in the app. Null when the code works the name out. */
+export function workerFile(n: NodeOf<'worker'>): string | null {
+  const file = /^(?:new (?:Shared)?Worker|[\w.]*serviceWorker\.register)\(\s*(['"`])([^'"`$]+)\1/u.exec(n.expression ?? '')?.[2];
+  return file ? basename(file) : null;
+}
+
 /** A short, human name for a node. REA labels are sometimes internal (e.g. `BrowserWindow@6:14-13:4`). */
 export function displayName(n: StudioNode): string {
   switch (n.kind) {
@@ -113,7 +119,7 @@ export function displayName(n: StudioNode): string {
     case 'storage':
       return n.name ?? 'key not resolved';
     case 'worker':
-      return n.resolvedPath ? basename(n.resolvedPath) : n.expression ?? 'worker';
+      return n.resolvedPath ? basename(n.resolvedPath) : workerFile(n) ?? n.expression ?? 'worker';
     case 'link-scheme':
       return n.scheme ? `${n.scheme}://` : `${n.schemeExpression ?? '?'} (set while running)`;
     case 'file':

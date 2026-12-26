@@ -164,7 +164,8 @@ export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): 
     case 'sends':
       return to.kind === 'ipc-channel' ? ['sends', 'sent by'] : ['reaches', 'reached from'];
     case 'handles':
-      return ['answers', 'answered by'];
+      // Listening for a message from the app isn't answering it.
+      return from.kind === 'bridge-api' || (from.kind === 'ipc-handler' && from.side === 'renderer') ? ['listens for', 'heard by'] : ['answers', 'answered by'];
     case 'calls':
       // What a message handler's code reaches, which may be several functions away.
       if (from.kind === 'ipc-handler') return to.kind === 'endpoint' ? ['mentions', 'mentioned by'] : ['uses', 'used by'];

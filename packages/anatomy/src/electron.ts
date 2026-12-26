@@ -7,10 +7,10 @@ import { knownPurpose, knownRank } from './known.js';
 import { MapBuilder } from './map.js';
 import { memberDoing } from './members.js';
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
-import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Sentence } from './types.js';
-import { builtinName, capital, count, isNodeBuiltin, list, ref, say } from './words.js';
+import { builtinName, capital, count, isNodeBuiltin, list, plainText, ref, say } from './words.js';
 
 /** Node.js modules that reach outside the app, most telling first. Helpers such as `path` and `util` aren't listed. */
 const NODE_REACH: [module: string, what: string][] = [
@@ -112,9 +112,9 @@ function windowsAndPages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane
   }
   const workers = nodesOf(ix, 'worker');
   if (workers.length) {
-    const card = b.card(lane, { id: 'workers', title: capital(count(workers.length, 'background worker')), note: 'runs on its own thread', family: 'runtime' });
+    const card = b.card(lane, { id: 'workers', title: capital(count(workers.length, 'background worker')), note: workers.length === 1 ? 'runs on its own thread' : 'each on its own thread', family: 'runtime' });
     const service = (w: StudioNode) => (ix.incoming.get(w.id) ?? []).some((e) => e.details.linkKind === 'service-worker');
-    for (const w of workers) b.row(card, { id: w.id, label: parts.partOf.get(w.id)!.name, detail: service(w) ? 'service worker' : lineOf(w.evidence), ids: [w.id], unresolved: w.resolvedPath === null });
+    for (const w of workers) b.row(card, { id: w.id, label: parts.partOf.get(w.id)!.name, detail: service(w) ? 'service worker' : lineOf(w.evidence), ids: [w.id], unresolved: w.resolvedPath === null && workerFile(w) === null });
   }
   const foreign = s.pages.filter((p) => p.owner !== null);
   if (foreign.length) {
@@ -177,9 +177,11 @@ export function messagesOf(ix: ProjectIndex, parts: PartIndex): Message[] {
   });
 }
 
-function direction(m: Message): 'to app' | 'to page' | 'both ways' | null {
+function direction(m: Message): 'to app' | 'to page' | 'both ways' | 'to outer page' | null {
   // A page inside a page can message the one around it. That never reaches the main process.
-  const usages = m.nodes.flatMap((n) => n.usages).filter((u) => u.variant !== 'send-to-host');
+  const all = m.nodes.flatMap((n) => n.usages);
+  const usages = all.filter((u) => u.variant !== 'send-to-host');
+  if (all.length && !usages.length) return 'to outer page';
   const up = usages.some((u) => (u.side === 'renderer' && u.operation !== 'on') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
   const down = usages.some((u) => (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
   return up && down ? 'both ways' : up ? 'to app' : down ? 'to page' : null;
@@ -242,7 +244,8 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
   }
   if (s.helpers.length) {
     const card = b.card(lane, { id: 'helpers', title: capital(count(s.helpers.length, 'helper process', 'helper processes')), note: 'separate programs it starts', family: 'runtime' });
-    for (const p of s.helpers) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    // Without a file of its own the "path" is the code that works it out.
+    for (const p of s.helpers) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p), unresolved: !partNode(p, 'file') });
   }
   const others = s.mainFiles.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (others.length) {
@@ -264,6 +267,14 @@ const startLine = (n: StudioNode) => {
   return loc?.kind === 'source-range' ? loc.start.line * 10_000 + loc.start.column : 0;
 };
 
+/** Its native add-ons, its own first. Packages often ship the same file in two folders, which counts once. */
+function addonsOf(ix: ProjectIndex, parts: PartIndex): NodeOf<'native-addon'>[][] {
+  const by = new Map<string, NodeOf<'native-addon'>[]>();
+  for (const n of nodesOf(ix, 'native-addon')) pushTo(by, n.bytes === null ? n.id : `${basename(n.path)} ${n.bytes}`, n);
+  const rank = ([n]: NodeOf<'native-addon'>[]) => (parts.partOf.get(n!.id)!.owner ? 1 : 0);
+  return [...by.values()].sort((x, y) => rank(x) - rank(y) || x[0]!.path.localeCompare(y[0]!.path));
+}
+
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
 function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
   const ownIds = new Set(own.flatMap(idsOf));
@@ -278,11 +289,16 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     for (const l of links) b.row(card, { id: l.id, label: displayName(l), detail: l.roles?.includes('os-default-client') ? 'opens the app' : l.roles?.includes('interceptor') ? 'answered by the app' : l.roles?.includes('handler') ? 'for its own pages' : null, ids: [l.id], unresolved: l.scheme === '' });
   }
   const stored = nodesOf(ix, 'storage');
-  if (stored.length) {
-    const named = stored.filter((x) => x.name !== null);
+  const databases = stored.filter((x) => x.storageKind === 'sqlite');
+  if (databases.length) {
+    const card = b.card(lane, { id: 'databases', title: databases.length === 1 ? 'Database' : 'Databases', note: 'kept on this computer', family: 'system' });
+    for (const x of databases) b.row(card, { id: x.id, label: x.name ?? 'name not read', alone: x.name ?? 'a database', ids: [x.id], unresolved: x.name === null });
+  }
+  const settings = stored.filter((x) => x.storageKind !== 'sqlite');
+  if (settings.length) {
     const card = b.card(lane, { id: 'storage', title: 'Saved settings', note: 'in the page’s local storage', family: 'system' });
-    for (const x of named) b.row(card, { id: x.id, label: x.name!, ids: [x.id] });
-    const unread = stored.filter((x) => x.name === null);
+    for (const x of settings) if (x.name !== null) b.row(card, { id: x.id, label: x.name, ids: [x.id] });
+    const unread = settings.filter((x) => x.name === null);
     if (unread.length) b.row(card, { id: 'storage:unread', label: 'more, with names set while running', alone: 'settings without a name', ids: unread.map((x) => x.id), code: false, unresolved: true });
   }
 
@@ -313,11 +329,13 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'electron', title: 'Electron features', note: null, family: 'system' });
     for (const [name] of [...features].sort(([a], [c]) => a.localeCompare(c))) b.row(card, { id: `electron:${name}`, label: name, detail: ELECTRON_REACH[name]!, ids: [features.get(name)![0]!.target] });
   }
-  const addons = nodesOf(ix, 'native-addon');
+  const addons = addonsOf(ix, parts);
   if (addons.length) {
     const card = b.card(lane, { id: 'addons', title: 'Native code', note: count(addons.length, 'compiled add-on'), family: 'system' });
-    const rank = (n: StudioNode) => (parts.partOf.get(n.id)!.owner ? 1 : 0);
-    for (const n of [...addons].sort((x, y) => rank(x) - rank(y) || x.path.localeCompare(y.path))) b.row(card, { id: n.id, label: basename(n.path), detail: knownPurpose(basename(n.path)) ? null : parts.partOf.get(n.id)!.owner, ids: [n.id] });
+    for (const same of addons) {
+      const n = same[0]!;
+      b.row(card, { id: n.id, label: basename(n.path), detail: same.length > 1 ? `in ${count(same.length, 'place')}` : knownPurpose(basename(n.path)) ? null : parts.partOf.get(n.id)!.owner, ids: same.map((x) => x.id) });
+    }
   }
   const packages = [...imports].filter(([k]) => !k.startsWith('node:'));
   if (packages.length) {
@@ -339,7 +357,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
           if (name && features.has(name)) b.wire(from, `electron:${name}`, 'use', certaintyOf(e));
         } else if (key) b.wire(from, key.startsWith('node:') ? key : `package:${key}`, 'use', certaintyOf(e));
       } else if (to.kind === 'storage' || to.kind === 'endpoint' || to.kind === 'native-addon' || to.kind === 'worker' || to.kind === 'link-scheme') {
-        b.wire(from, to.kind === 'storage' && to.name === null ? 'storage:unread' : to.id, 'use', certaintyOf(e));
+        b.wire(from, to.kind === 'storage' && to.name === null && to.storageKind !== 'sqlite' ? 'storage:unread' : to.id, 'use', certaintyOf(e));
       }
     }
   }
@@ -383,7 +401,8 @@ const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode): Part 
 };
 
 /** Where on the map something a handler reaches is drawn. The app itself is its main file. */
-function spotFor(b: MapBuilder, to: StudioNode, member: string, main: Part | null): string | null {
+function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string, main: Part | null): string | null {
+  if (to.kind === 'module') return b.has(`package:${parts.partOf.get(to.id)!.owner}`);
   if (to.kind !== 'external-module') return b.at(to.id);
   const key = importKey(to.specifier);
   if (key === 'electron') return b.has(`electron:${member.split('.')[0]}`) ?? (member.startsWith('app.') ? b.at(main?.id) : null);
@@ -392,32 +411,67 @@ function spotFor(b: MapBuilder, to: StudioNode, member: string, main: Part | nul
 
 /** Things like looking up a folder's name, which only matter when there's nothing else to say. */
 const MINOR = 5;
-/** What the code behind a handler ends up doing, from REA's function-level analysis, most telling first. */
-function reachesOf(ix: ProjectIndex, handler: StudioNode) {
-  const found = (ix.outgoing.get(handler.id) ?? []).filter((e) => e.relation === 'calls').flatMap((e) => {
+interface Reach {
+  e: StudioEdge;
+  to: StudioNode;
+  member: string;
+  /** Finishes "this message …": `writes a file`. */
+  short: Sentence;
+  /** The same with the function it uses: `writes a file with fs.writeFileSync`. */
+  full: Sentence;
+  rank: number;
+}
+
+/** One thing the code behind a handler uses, in words. Null for what isn't worth a sentence, such as `path.join`. */
+function reachWords(parts: PartIndex, to: StudioNode, member: string): Pick<Reach, 'short' | 'full' | 'rank'> | null {
+  const same = (words: Sentence, rank: number) => ({ short: words, full: words, rank });
+  switch (to.kind) {
+    case 'endpoint':
+      if (isUnlikelyEndpoint(to)) return null;
+      return to.mechanism.startsWith('call:') ? same(say`makes a web request to ${ref(shownAddress(to.value), [to.id])}`, 1) : same(say`mentions ${ref(shownAddress(to.value), [to.id])}`, MINOR);
+    case 'storage': return same(say`uses ${to.storageKind === 'sqlite' ? 'the database' : 'the saved setting'} ${ref(to.name ?? 'without a name', [to.id], to.name !== null)}`, 2);
+    case 'window': return same(say`opens ${ref('a window', [to.id], false)}`, 2);
+    case 'worker': return same(say`starts ${ref('a background worker', [to.id], false)}`, 3);
+    case 'native-addon': return { short: say`runs compiled code in ${ref(basename(to.path), [to.id])}`, full: say`${member ? say`calls ${ref(`${member}()`, [to.id])}, compiled code in ` : 'runs compiled code in '}${ref(basename(to.path), [to.id])}`, rank: 3 };
+    case 'module': case 'external-module': {
+      const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);
+      if (name === null) return null;
+      const module = name.replace(/^node:/u, '');
+      const doing = memberDoing(module, member);
+      if (doing) return { short: [doing.does], full: say`${doing.does} with ${ref(module === 'electron' || !member ? member || module : `${module}.${member}`, [to.id])}`, rank: doing.rank };
+      // A package we know, used in a way we don't.
+      const known = name === 'electron' || name.startsWith('node:') ? null : table('node').classifyModule(name);
+      return known ? { short: say`uses ${ref(name, [to.id])}`, full: say`uses ${ref(name, [to.id])}, which ${known.means.split(';')[0]!}`, rank: 4 } : null;
+    }
+    default: return null;
+  }
+}
+
+/** What the code behind a handler ends up doing, from REA's function-level analysis, most telling first, each thing once. */
+function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNode): Reach[] {
+  const found = (ix.outgoing.get(handler.id) ?? []).filter((e) => e.relation === 'calls').flatMap((e): Reach[] => {
     const to = ix.byId.get(e.target);
     const member = e.details.member ?? '';
-    if (!to) return [];
-    const module = to.kind === 'external-module' ? importKey(to.specifier)?.replace(/^node:/u, '') ?? '' : '';
-    const doing = to.kind === 'endpoint' ? { does: 'mentions', rank: 1 } : to.kind === 'storage' ? { does: 'uses saved data', rank: 2 } : to.kind === 'window' ? { does: 'opens a window', rank: 2 } : to.kind === 'worker' ? { does: 'starts a worker', rank: 3 } : memberDoing(module, member);
-    return doing ? [{ e, to, member, module, ...doing }] : [];
+    const words = to && reachWords(parts, to, member);
+    return words ? [{ e, to: to!, member, ...words }] : [];
   }).sort((x, y) => x.rank - y.rank);
   const telling = found.filter((r) => r.rank < MINOR);
   const said = new Set<string>();
-  return (telling.length ? telling : found).filter((r) => !said.has(r.does) && said.add(r.does));
+  return (telling.length ? telling : found).filter((r) => !said.has(plainText(r.short)) && said.add(plainText(r.short)));
 }
 
 /**
  * The last step of a path: the most telling thing the code behind a handler does. What else it does is said along with
  * it, because the analysis knows that but not in which order, and a step of its own would claim one.
  */
-function reachSteps(ix: ProjectIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
-  const [r, ...more] = reachesOf(ix, handler);
+function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
+  const [r, ...more] = reachesOf(ix, parts, handler);
   if (!r) return [];
   const by = r.e.details.via?.at(-1)?.name;
-  const what = r.to.kind === 'external-module' ? ref(r.module === 'electron' ? r.member : `${r.module}.${r.member}`, [r.to.id]) : null;
-  const text = say`${by ? ref(`${by}()`, [handler.id]) : 'That code'} ${r.does}${what ? say` with ${what}` : r.to.kind === 'endpoint' ? say` ${ref(shownAddress(r.to.value), [r.to.id])}` : ''}${more.length ? say`, and also ${list(more.slice(0, 3).map((m) => (m.to.kind === 'endpoint' ? say`mentions ${ref(shownAddress(m.to.value), [m.to.id])}` : m.does)), 3)}` : ''}`;
-  return [{ from: b.at(handler.id), at: spotFor(b, r.to, r.member, main), ids: [handler.id, r.to.id], where: whereOf(r.e.evidence), certainty: certaintyOf(r.e), text }];
+  return [{
+    from: b.at(handler.id), at: spotFor(b, parts, r.to, r.member, main), ids: [handler.id, r.to.id], where: whereOf(r.e.evidence), certainty: certaintyOf(r.e),
+    text: say`${by ? ref(`${by}()`, [handler.id]) : 'That code'} ${r.full}${more.length ? say`, and also ${list(more.slice(0, 3).map((m) => m.short), 3)}` : ''}`,
+  }];
 }
 
 /** Message paths: page script → bridge function → message → the code that answers → what that code does. */
@@ -433,7 +487,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     return [{
       from: b.at(id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], where: whereOf(h.evidence), certainty,
       text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(m.name ?? 'it', [h.id])}`,
-    }, ...reachSteps(ix, b, h, main)];
+    }, ...reachSteps(ix, parts, b, h, main)];
   }));
   const covered = new Set<Message>();
   for (const api of nodesOf(ix, 'bridge-api')) {
@@ -444,6 +498,11 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
       const member = bridgeMember(e, api.apiKey);
       if (!message || !member) continue;
       covered.add(message);
+      if (e.relation === 'handles') {
+        const heard = listeningPath(ix, parts, b, api, member, message, e);
+        if (heard) paths.push(heard);
+        continue;
+      }
       const callers = new Map<string, PathStep>();
       for (const c of ix.incoming.get(api.id) ?? []) {
         if (c.relation !== 'calls' || c.details.mechanism !== `window.${api.apiKey}.${member}`) continue;
@@ -455,7 +514,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
       }
       const send: PathStep = {
         from: `${api.id}#${member}`, at: b.at(e.target), ids: [api.id, e.target], where: whereOf(e.evidence), certainty: certaintyOf(e),
-        text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.operation === 'invoke' ? ' and waits for the answer' : ''}`,
+        text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
       };
       paths.push({ id: `${api.id}#${member}`, title: `${api.apiKey}.${member}()`, code: true, steps: [...callers.values(), send, ...answerSteps(message, e.target)] });
     }
@@ -476,6 +535,27 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
   return paths;
 }
 
+/** A message from the app to the page: who sends it, the bridge function that passes it on, and the script that asked for it. */
+function listeningPath(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, api: NodeOf<'bridge-api'>, member: string, message: Message, e: StudioEdge): Path | null {
+  const name = `${api.apiKey}.${member}()`;
+  const at = `${api.id}#${member}`;
+  const senders = message.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((x) => (x.relation === 'sends' || x.relation === 'invokes') && x.details.side === 'main'));
+  const callers = (ix.incoming.get(api.id) ?? []).filter((c) => c.relation === 'calls' && c.details.mechanism === `window.${api.apiKey}.${member}`);
+  const once = <T,>(list: T[], key: (x: T) => string) => [...new Map(list.map((x) => [key(x), x])).values()];
+  const steps: PathStep[] = [
+    ...once(senders, (x) => parts.partOf.get(x.source)!.id).map((x): PathStep => {
+      const file = parts.partOf.get(x.source)!;
+      return { from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], where: whereOf(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.name ?? 'a message', [x.target])} to the page` };
+    }),
+    { from: b.at(e.target), at, ids: [api.id, e.target], where: whereOf(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.name ?? 'a message', [e.target])}` },
+    ...once(callers, (c) => parts.partOf.get(c.source)!.id).map((c): PathStep => {
+      const file = parts.partOf.get(c.source)!;
+      return { from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], where: whereOf(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` };
+    }),
+  ];
+  return steps.length > 1 ? { id: at, title: name, code: true, steps } : null;
+}
+
 /** The bridge member a REA call path belongs to: `electron-call-path notesApi.save (candidate)` → `save`. */
 export function bridgeMember(e: StudioEdge, apiKey: string | null): string | null {
   const path = /^electron-call-path (\S+) \(/u.exec(e.details.pairingBasis ?? '')?.[1];
@@ -491,7 +571,9 @@ function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     }
     for (const e of ix.outgoing.get(api.id) ?? []) {
       const member = bridgeMember(e, api.apiKey);
-      b.wire(member && api.members.includes(member) ? `${api.id}#${member}` : b.at(api.id), b.at(e.target), 'message', certaintyOf(e));
+      const here = member && api.members.includes(member) ? `${api.id}#${member}` : b.at(api.id);
+      if (e.relation === 'handles') b.wire(b.at(e.target), here, 'message', certaintyOf(e));
+      else b.wire(here, b.at(e.target), 'message', certaintyOf(e));
     }
   }
   for (const m of all) {
@@ -511,10 +593,10 @@ function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
 }
 
 /** From a handler to what its code ends up using. */
-function wireReach(ix: ProjectIndex, b: MapBuilder, main: Part | null) {
+function wireReach(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, main: Part | null) {
   for (const h of nodesOf(ix, 'ipc-handler')) for (const e of ix.outgoing.get(h.id) ?? []) {
     const to = ix.byId.get(e.target);
-    if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, to, e.details.member ?? '', main), 'use', certaintyOf(e));
+    if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, parts, to, e.details.member ?? '', main), 'use', certaintyOf(e));
   }
 }
 
@@ -540,7 +622,7 @@ export function buildElectron(ix: ProjectIndex, parts: PartIndex): Built {
   // Handlers stay in file order; messages follow their handlers, and bridge functions follow their messages.
   for (const card of message.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
   for (const card of bridge.cards) b.orderRowsBy(card, (id) => b.linkedPosition(id, 'from'));
-  wireReach(ix, b, s.main);
+  wireReach(ix, parts, b, s.main);
   const paths = messagePaths(ix, parts, b, all, s.main);
   const drawn = b.lanes.flatMap((l) => l.cards.flatMap((c) => c.rows.map((r) => r.id)));
   const position = new Map(drawn.map((id, i) => [id, i]));
@@ -577,12 +659,13 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   if (named.length) {
     const answered = paths.filter((p) => p.steps.some((x) => /answers/u.test(String(x.text[1] ?? '')))).length;
     out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ' REA found the code that answers each one.' : ''}`);
-    // What they're for, which their names only hint at.
+    // What they're for, which their names only hint at: one example of each thing.
+    const said = new Set<string>();
     const does = named.flatMap((m) => {
-      const best = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles')).flatMap((e) => reachesOf(ix, ix.byId.get(e.source)!)).filter((r) => r.rank < MINOR && r.does !== 'mentions').sort((x, y) => x.rank - y.rank)[0];
+      const best = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles')).flatMap((e) => reachesOf(ix, parts, ix.byId.get(e.source)!)).filter((r) => r.rank < MINOR).sort((x, y) => x.rank - y.rank)[0];
       return best ? [{ m, best }] : [];
-    }).sort((x, y) => x.best.rank - y.best.rank);
-    if (does.length) out.push(say`${does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.name!, m.ids)} ${best.does}`), 3)}.`);
+    }).sort((x, y) => x.best.rank - y.best.rank).filter(({ best }) => !said.has(plainText(best.short)) && said.add(plainText(best.short)));
+    if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.name!, m.ids)} ${best.short}`), 3)}.`);
   }
   if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} REA couldn’t read, because ${unnamed === 1 ? 'it’s' : 'they’re'} set while the app runs.`);
   else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but REA couldn’t read their names, because they’re set while the app runs.`);
@@ -624,19 +707,26 @@ function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const out: Sentence[] = [];
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
-  const settings = nodesOf(ix, 'storage').filter((x) => x.name !== null);
-  if (settings.length) out.push(say`It keeps ${count(settings.length, 'named setting')} in local storage, such as ${list(settings.slice(0, 3).map((x) => ref(x.name!, [x.id])), 3)}.`);
+  const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null);
+  const databases = stored.filter((x) => x.storageKind === 'sqlite');
+  if (databases.length) out.push(say`It keeps data in ${databases.length === 1 ? 'the database' : 'the databases'} ${list(databases.map((x) => ref(x.name!, [x.id])), 3)}.`);
+  const settings = stored.filter((x) => x.storageKind !== 'sqlite');
+  if (settings.length) out.push(say`It keeps ${count(settings.length, 'named setting')} in local storage${settings.length > 3 ? ', such as ' : ': '}${list(settings.slice(0, 3).map((x) => ref(x.name!, [x.id])), 3)}.`);
   const opened = nodesOf(ix, 'link-scheme').filter((l) => l.scheme !== '' && l.roles?.includes('os-default-client') && parts.partOf.get(l.id)!.owner === null);
   if (opened.length) out.push(say`It asks the system to open links that start with ${list(opened.map((l) => ref(displayName(l), [l.id])), 3)}, so a web page or another program can start it that way.`);
-  const addons = nodesOf(ix, 'native-addon');
+  const addons = addonsOf(ix, parts);
   if (addons.length) {
-    const ownFirst = [...addons].sort((a, b) => Number(parts.partOf.get(a.id)!.owner !== null) - Number(parts.partOf.get(b.id)!.owner !== null));
     const uses = new Map<string, NodeOf<'native-addon'>>();
-    for (const n of ownFirst) {
-      const what = knownPurpose(basename(n.path));
-      if (what && !uses.has(what)) uses.set(what, n);
+    for (const [n] of addons) {
+      const what = knownPurpose(basename(n!.path));
+      if (what && !uses.has(what)) uses.set(what, n!);
     }
-    out.push(say`It ships ${ref(count(addons.length, 'native add-on'), addons.map((n) => n.id), false)}, compiled code that JavaScript loads.${uses.size ? say` Judging by their names, they’re for ${list([...uses].sort((x, y) => knownRank(basename(x[1].path)) - knownRank(basename(y[1].path))).map(([what, n]) => say`${what} (${ref(basename(n.path), [n.id])})`), 5)}.` : say` They include ${list(ownFirst.map((n) => ref(basename(n.path), [n.id])), 3)}.`}`);
+    if (addons.length === 1) {
+      const only = addons[0]![0]!;
+      const asks = [...new Set(addons[0]!.flatMap((n) => n.requestedMembers ?? []))];
+      const what = knownPurpose(basename(only.path));
+      out.push(say`It ships ${ref(basename(only.path), [only.id])}, a native add-on: compiled code that JavaScript loads.${what ? ` Judging by its name, it’s for ${what}.` : ''}${asks.length ? say` The app asks it for ${list(asks.map((m) => ref(`${m}()`, [only.id])), 4)}.` : ''}`);
+    } else out.push(say`It ships ${ref(count(addons.length, 'native add-on'), addons.flat().map((n) => n.id), false)}, compiled code that JavaScript loads.${uses.size ? say` Judging by their names, they’re for ${list([...uses].sort((x, y) => knownRank(basename(x[1].path)) - knownRank(basename(y[1].path))).map(([what, n]) => say`${what} (${ref(basename(n.path), [n.id])})`), 5)}.` : say` They include ${list(addons.map(([n]) => ref(basename(n!.path), [n!.id])), 3)}.`}`);
   }
   return out;
 }

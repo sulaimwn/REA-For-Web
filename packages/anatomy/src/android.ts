@@ -64,7 +64,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   }
   const helpers = nodesOf(ix, 'managed-type').filter((t) => doing.has(t.id) && b.at(t.id) === null);
   if (helpers.length) {
-    const card = b.card(behind, { id: 'helpers', title: capital(count(helpers.length, 'other class', 'other classes')), note: 'with data or addresses in them', family: 'code' });
+    const card = b.card(behind, { id: 'helpers', title: capital(count(helpers.length, 'other class', 'other classes')), note: `with data or addresses in ${helpers.length === 1 ? 'it' : 'them'}`, family: 'code' });
     for (const t of helpers) b.row(card, { id: t.id, label: shortType(t.fullName), ids: [t.id] });
   }
   if (foreign.length) {

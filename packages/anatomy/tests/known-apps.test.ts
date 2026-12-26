@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { plainText, type Anatomy } from '../src/index.js';
-import { draw, type App } from './apps.js';
+import { draw, project, type App } from './apps.js';
 
 const path = (a: Anatomy, title: string) => {
   const found = a.paths.find((p) => p.title === title);
@@ -134,6 +134,62 @@ describe('Tiny Notes for Android', () => {
   });
 
   it('knows that nothing guards the receiver', () => assert.equal(plainText(app.anatomy.checks[0]!.text), 'One part of this app is open to every other app on the phone: BootReceiver.'));
+});
+
+// Its source is packages/rea-adapter/tests/samples/electron-shapes.
+describe('an app with every kind of message', () => {
+  let app: App;
+  before(async () => { app = await draw('electron-shapes.trimmed.rea-7.2.0.json'); });
+  const last = (title: string) => path(app.anatomy, title).at(-1);
+
+  it('says what the code behind a message does, whatever that is', () => {
+    assert.equal(last('shapes.save()'), 'That code writes a file with fs.writeFileSync @ main.js:38');
+    assert.equal(last('shapes.first()'), 'That code makes a folder with fs.mkdirSync @ main.js:42');
+    assert.equal(last('shapes.ready()'), 'That code makes a sound with shell.beep @ main.js:41');
+  });
+
+  it('gives one example of each thing its messages do', () =>
+    assert.match(summary(app.anatomy), /^For example, in-place writes a file, wrapped-export deletes files and request makes a web request to api\.example\.com\/items\.$/mu));
+
+  it('knows a message to the page around it from one to the app', () => {
+    const detail = (label: string) => app.anatomy.lanes.flatMap((l) => l.cards).flatMap((c) => c.rows).find((r) => r.label === label)?.detail;
+    assert.equal(detail('to-host'), 'to outer page');
+    assert.equal(detail('in-place'), 'to app');
+    assert.equal(detail('news'), 'to page');
+    assert.deepEqual(path(app.anatomy, 'shapes.tellHost()'), ['preload.js sends to-host to the page around this one @ preload.js:10']);
+  });
+
+  it('draws a message from the app towards the page, and never as something the page sends', () => {
+    assert.ok(wires(app).includes('news → onNews()'));
+    assert.ok(!app.anatomy.paths.some((p) => /onNews/u.test(p.title) && p.steps.some((s) => /sends news/u.test(plainText(s.text)))));
+  });
+
+  it('tells a database from a page’s settings, and names files that aren’t in the app', () => {
+    assert.deepEqual(rows(app.anatomy, 'Database'), ['notes.db']);
+    assert.match(summary(app.anatomy), /^It keeps data in the database notes\.db\.$/mu);
+    assert.deepEqual(rows(app.anatomy, 'Three background workers'), ['job.js', 'job.js', 'offline.js']);
+    assert.match(summary(app.anatomy), /^It ships hash\.node, a native add-on: compiled code that JavaScript loads\. The app asks it for hash\(\)\.$/mu);
+  });
+
+  it('says that any website can open it', () => assert.equal(app.anatomy.checks[0]!.title, 'A link can open it'));
+});
+
+describe('a message the app sends to its page', () => {
+  it('goes from the sender through the bridge to the script that listens', async () => {
+    const app = project('electron-shapes.trimmed.rea-7.2.0.json');
+    const channel = app.nodes.find((n) => n.kind === 'ipc-channel' && n.channel === 'news')!;
+    const main = app.nodes.find((n) => n.kind === 'file' && n.path === 'main.js')!;
+    const page = app.nodes.find((n) => n.kind === 'file' && n.path === 'page.js')!;
+    const api = app.nodes.find((n) => n.kind === 'bridge-api')!;
+    const at = (id: string) => ({ id, origin: { source: 'rea' as const }, evidence: main.evidence[0]! });
+    app.edges.push(
+      { ...at('sent'), source: main.id, target: channel.id, relation: 'sends', details: { channel: 'news', side: 'main', operation: 'send' } },
+      { ...at('called'), source: page.id, target: api.id, relation: 'calls', details: { mechanism: 'window.shapes.onNews' } },
+    );
+    assert.deepEqual(path((await draw(app)).anatomy, 'shapes.onNews()').map((s) => s.replace(/ @ .*/u, '')), [
+      'main.js sends news to the page', 'shapes.onNews() listens for news', 'page.js is told, because it called shapes.onNews()',
+    ]);
+  });
 });
 
 describe('apps other people wrote', () => {
