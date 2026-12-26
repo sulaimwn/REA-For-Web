@@ -54,8 +54,9 @@ export async function authorizeAdmission(request: Request) {
     if (request.headers.get('X-REA-Access-Key'))
       throw new PipelineError(403, 'The access key was not accepted. Clear it to upload without a key.');
     const identity = uploadIdentity(request);
+    // The check runs on the page that asks, which is either the main site or this one. authorizeOrigin let it through.
     if (config.publicChallenge)
-      await verifyChallenge(request.headers.get('X-REA-Turnstile-Token'), config.publicChallenge);
+      await verifyChallenge(request.headers.get('X-REA-Turnstile-Token'), { ...config.publicChallenge, hostname: new URL(request.headers.get('Origin')!).hostname });
     return { owner: false, identity };
   }
   authorizeMutation(request);

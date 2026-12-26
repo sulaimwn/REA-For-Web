@@ -1,7 +1,8 @@
 // A report of one app to keep or send: the summary, what was found, what couldn't be read, notes and answers.
-import { displayName, findingCount, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
+import { displayName, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
 import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
+import { CATEGORY, foundWords, notFound } from './findings.ts';
 import { groupNotes } from './notes.ts';
 import { saveFile } from './save-file.ts';
 
@@ -18,7 +19,7 @@ export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string
     ['In short', [`${title}${target.version ? ` ${target.version}` : ''}`, ...anatomy.summary.map(plainText), note].filter(Boolean).join('\n\n')],
     ['Worth a look', anatomy.checks.map((c) => `${c.title}\n${plainText(c.text)}`).join('\n\n')],
     ['Paths through it', anatomy.paths.slice(0, 40).map((p) => [p.title, ...p.steps.map((s, i) => `  ${i + 1}. ${plainText(s.text)}${s.where ? ` (${s.where})` : ''}`)].join('\n')).join('\n\n')],
-    ['What was found', findings.map((f) => [`${f.category}: ${f.status === 'found' ? findingCount(ix, f) : 'none found'}`, f.unresolvedCount && `${f.unresolvedCount} not readable`, ...f.notes].filter(Boolean).join('. ')).join('\n')],
+    ['What was found', [...findings.filter((f) => f.status === 'found').map((f) => [`${CATEGORY[f.category]}: ${foundWords(ix, f)}`, f.unresolvedCount && `${f.unresolvedCount} not readable`, ...f.notes].filter(Boolean).join('. ')), notFound(ix)].filter(Boolean).join('\n')],
     ['What REA couldn’t see', [
       `Coverage: ${a.coverage.status}.`, a.filesWithAnalysisIssues > 0 && `${a.filesWithAnalysisIssues} files lost their links.`, `${nodesOf(ix, 'analysis-gap').length} parts couldn’t be read.`,
       a.coverage.truncated && 'Collection stopped early at a limit.', ...groupNotes(a.limitations).map((g) => `${g.text}${g.count > 1 ? ` (${g.count - 1} more like this, about other files)` : ''}`),

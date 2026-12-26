@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { Page } from '../components/site/Chrome';
 import { loadDemos } from '../lib/demos';
+import { pageMetadata, SITE_NAME } from '../lib/site';
 
-export const metadata: Metadata = { title: 'Page not found | REA for Web', robots: { index: false } };
+export const metadata: Metadata = pageMetadata({ title: `Page not found | ${SITE_NAME}`, index: false });
 
 export default function NotFound() {
   return (

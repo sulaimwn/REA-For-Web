@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { REPO_URL } from '../../lib/site';
 import { ThemeSwitch } from '../ThemeSwitch';
 
-export const REPO_URL = 'https://github.com/sulaimwn/REA-For-Web';
+export { REPO_URL };
 export const REA_REPO_URL = 'https://github.com/morluto/rea';
 
 /** Two parts and the wire between them, on the mat. */

@@ -5,6 +5,7 @@ import { HeroMap } from '../components/site/HeroMap';
 import { ThumbMap } from '../components/site/Thumb';
 import { loadDemos, type DemoEntry } from '../lib/demos';
 import type { Preview } from '../lib/preview';
+import { SITE_JSON_LD } from '../lib/site';
 
 // Nothing here depends on the visitor. A build that would make it depend on one should fail.
 export const dynamic = 'error';
@@ -17,6 +18,7 @@ export default function HomePage() {
   const known = demos.filter((d) => !ours.includes(d));
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD).replaceAll('<', '\\u003c') }} />
       <SiteHeader />
       <main id="main" className="landing">
         <section className="hero">

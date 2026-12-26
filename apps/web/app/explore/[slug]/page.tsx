@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug } = await params;
   const demo = loadDemos().find((d) => d.slug === slug);
   if (!demo) return {};
-  return pageMetadata({ title: `How ${demo.title} is put together | ${SITE_NAME}`, description: demo.summary.slice(0, 300), path: `/explore/${slug}` });
+  return pageMetadata({ title: `How ${demo.title} is put together | ${SITE_NAME}`, description: `${demo.blurb} ${demo.summary}`, path: `/explore/${slug}` });
 }
 
 export default async function ExplorePage({ params }: { params: Promise<Params> }) {

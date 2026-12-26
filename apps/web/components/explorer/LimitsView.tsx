@@ -1,29 +1,7 @@
-import { displayName, findingCount, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
-import type { FindingCategory } from '@rea-studio/schema';
+import { displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
+import { CATEGORY, foundWords, notFound } from '../../lib/findings';
 import { groupNotes, reasonWords } from '../../lib/notes';
-
-export const CATEGORY: Record<FindingCategory, string> = {
-  processes: 'Processes', windows: 'Windows', ipc: 'Messages', 'bridge-apis': 'Bridges', 'native-addons': 'Native add-ons', storage: 'Stored data', workers: 'Workers', endpoints: 'Web addresses',
-  imports: 'Imports', 'source-files': 'Original source files', types: 'Classes', methods: 'Methods', 'native-imports': 'System functions', 'external-apis': 'Library methods', functions: 'Functions',
-  components: 'App components', permissions: 'Permissions',
-};
-
-/** What the count is a count of. A bare 0 would read as "it has none", which static analysis never shows. */
-function foundWords(ix: ProjectIndex, f: ProjectIndex['project']['findings'][number]): string {
-  const n = (v: number) => v.toLocaleString('en-US');
-  if (f.category === 'imports') {
-    // The app's own files import each other too; those links don't use a module.
-    const used = ix.project.edges.filter((e) => e.relation === 'imports' && ix.byId.get(e.target)?.kind === 'external-module').length;
-    return `${n(nodesOf(ix, 'external-module').length)} modules, used in ${n(used)} places`;
-  }
-  if (f.category === 'endpoints') {
-    const likely = findingCount(ix, f);
-    const unlikely = nodesOf(ix, 'endpoint').length - likely;
-    return [likely ? n(likely) : 'none likely', unlikely > 0 && `${n(unlikely)} unlikely`].filter(Boolean).join(', ');
-  }
-  return n(findingCount(ix, f));
-}
 
 /** What REA couldn't see, so nobody mistakes a blank for a "no". */
 export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: string | null; onPart: (id: string) => void }) {
@@ -35,7 +13,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
     for (const g of gaps) pushTo(groups, reasonWords(g.failure?.message), g);
     return [...groups].sort((x, y) => y[1].length - x[1].length);
   }, [gaps]);
-  const blanks = findings.filter((f) => f.status !== 'found').map((f) => CATEGORY[f.category].toLowerCase());
+  const blanks = notFound(ix);
   return (
     <section className="limits" aria-label="What REA couldn’t see">
       <h2>{complete ? 'REA read all of this app that it knows how to read' : 'REA couldn’t read all of this app'}</h2>
@@ -60,7 +38,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
           ))}
         </tbody>
       </table>
-      {blanks.length > 0 && <p>Looked for, but not found: {blanks.join(', ')}. There may still be some.</p>}
+      {blanks && <p>{blanks}</p>}
 
       {gaps.length > 0 && (
         <>

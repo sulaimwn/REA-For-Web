@@ -3,5 +3,5 @@ import { loadDemos } from '../lib/demos';
 import { SITE_URL } from '../lib/site';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return ['/', '/open', ...loadDemos().map((d) => `/explore/${d.slug}`)].map((path) => ({ url: `${SITE_URL}${path}` }));
+  return ['/', '/upload', '/open', ...loadDemos().map((d) => `/explore/${d.slug}`)].map((path) => ({ url: `${SITE_URL}${path}` }));
 }

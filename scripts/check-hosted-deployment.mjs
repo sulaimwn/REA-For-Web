@@ -91,7 +91,7 @@ try {
   }
   const home = await fetch(`${origin}/`);
   assert.equal(home.status, 200);
-  assert.ok((await home.text()).includes('Upload your own app'));
+  assert.ok((await home.text()).includes('Upload an app'));
   assert.equal((await fetch(`${origin}/projects/tiny-android.json`)).status, 200);
   console.log(`Packaged service ready at ${origin}/upload; testing the real upload flow.`);
   assert.ok(process.env.npm_execpath, 'Run using npm run test:hosted.');

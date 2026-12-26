@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { findInDroppedFolder, identifyUpload } from '../lib/identify-upload.ts';
-import { asar, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.mjs';
+import { asar, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
 const sample = (path) => readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url));
 const bytesOf = async (f) => Buffer.from(await f.arrayBuffer());

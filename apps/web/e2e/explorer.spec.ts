@@ -1,191 +1,217 @@
-import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import type { StudioProject } from '@rea-studio/schema';
-import type { DemoEntry } from '../lib/project';
-
-const demos: DemoEntry[] = JSON.parse(readFileSync('public/projects/index.json', 'utf8'));
-const tiny = '/explore/tiny-electron';
-const file = 'public/projects/tiny-electron.json';
-const project: StudioProject = JSON.parse(readFileSync(file, 'utf8'));
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+import { expect, test } from '@playwright/test';
+import { button, demos, details, fits, noErrors, onMap, ready, TINY, tiny, TINY_FILE } from './site';
 
 for (const demo of demos) {
-  test('opens ' + demo.slug, async ({ page }) => {
-    await page.goto('/explore/' + demo.slug);
-    await expect(page.locator('.react-flow__node').first()).toBeVisible();
-    if (demo.coverage !== 'complete') await expect(page.getByRole('note')).toContainText('fully analyze');
+  test(`${demo.slug} opens, with its summary, its map and nothing broken`, async ({ page }) => {
+    const clean = noErrors(page);
+    await page.goto(`/explore/${demo.slug}`);
+    await expect(page.getByRole('heading', { level: 1, name: demo.title })).toBeVisible();
+    await ready(page);
+    await expect(details(page).getByRole('heading', { name: `${demo.title}, in short` })).toBeVisible();
+    for (const tab of ['Everything', 'Files', /What REA couldn’t see/]) {
+      await page.getByRole('tab', { name: tab }).click();
+      await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible();
+    }
+    clean();
   });
 }
 
-test('keyboard commands, result selection, browser history and deep links', async ({ page }) => {
-  await page.goto(tiny);
-  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+test('Ctrl K finds a part, and the address, Back, Forward and a reload all keep it', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
   await page.keyboard.press('Control+k');
-  const input = page.getByRole('combobox', { name: 'Find a command or node' });
+  const input = page.getByRole('combobox', { name: 'Find a part or action' });
   await input.fill('notes:save');
-  await input.press('ArrowDown');
   await input.press('Enter');
-  await expect(page.locator('.inspector__title')).toContainText('notes:save');
-  const saved = page.url();
-  await button(page, 'Architecture overview').click();
-  await expect(page).not.toHaveURL(/focus=/);
-  await button(page, 'Go back').click();
-  await expect(page).toHaveURL(saved);
+  const heading = details(page).getByRole('heading', { level: 2 });
+  await expect(heading).toHaveText('notes:save');
+  await expect(page).toHaveURL(/[?&]part=/);
+  const link = page.url();
+  await button(page, 'Show what’s around it').click();
+  await expect(page.getByRole('region', { name: 'What’s around notes:save' })).toBeVisible();
   await page.goBack();
-  await expect(page.locator('.inspector__title')).toHaveCount(0);
-  await button(page, 'Go forward').click();
-  await expect(page).toHaveURL(saved);
-  await page.reload();
-  await expect(page.locator('.inspector__title')).toContainText('notes:save');
+  await expect(page).toHaveURL(link);
   await page.goBack();
-  await expect(page.locator('.inspector__title')).toHaveCount(0);
+  await expect(heading).toHaveText(/in short$/);
   await page.goForward();
-  await expect(page.locator('.inspector__title')).toContainText('notes:save');
+  await expect(heading).toHaveText('notes:save');
+  await page.reload();
+  await expect(heading).toHaveText('notes:save');
   await page.keyboard.press('Meta+k');
-  await input.fill('Open Ask');
+  await input.fill('Ask a question');
   await input.press('Enter');
-  await expect(page.getByLabel('Question')).toBeVisible();
+  await expect(page.getByLabel('Question', { exact: true })).toBeVisible();
 });
 
-test('filter combination, empty view and reset keep sidebar search available', async ({ page }) => {
-  await page.goto(tiny);
-  await button(page, 'Filters').click();
-  await page.getByLabel('Node kind').selectOption('ipc-channel');
-  await page.getByRole('combobox', { name: 'Evidence' }).selectOption('observed');
-  await page.getByLabel('Confidence').selectOption('exact');
-  await expect(page.locator('.react-flow__node')).toHaveCount(3);
-  await page.getByRole('combobox', { name: 'Evidence' }).selectOption('inferred');
-  await expect(page.getByText(/No nodes match/)).toBeVisible();
-  await page.getByRole('searchbox').fill('notesApi');
-  await page.locator('.node-list__item').first().click();
-  await expect(page.getByText(/Filters hide the focused node/)).toBeVisible();
-  await button(page, 'Clear filters').click();
-  await expect(page.locator('.react-flow__node').first()).toBeVisible();
+test('following a message numbers its steps and says how sure each one is', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  await button(page, 'notesApi.save()').click();
+  await expect(page.getByText('Following notesApi.save()')).toBeVisible();
+  const steps = details(page).locator('.steps li');
+  expect(await steps.count()).toBeGreaterThanOrEqual(3);
+  await expect(steps.nth(0)).toContainText('renderer.js calls notesApi.save()');
+  await expect(steps.nth(1)).toContainText('src/preload.js:4');
+  await expect(steps.nth(2)).toContainText('src/main/main.js:17');
+  await expect(page.locator('.hop')).toHaveCount(await steps.count());
+  await button(page, 'Stop').click();
+  await expect(page.locator('.hop')).toHaveCount(0);
 });
 
-test('resize by pointer and keyboard, persist widths, reset', async ({ page }) => {
-  await page.goto(tiny);
-  const left = page.getByRole('separator', { name: 'Sidebar width' });
-  const right = page.getByRole('separator', { name: 'Details width' });
-  const box = (await left.boundingBox())!;
-  await page.mouse.move(box.x + 5, box.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 45, box.y + 20);
-  await page.mouse.up();
-  await right.press('ArrowRight');
-  await page.reload();
-  await expect(left).toHaveAttribute('aria-valuenow', '330');
-  await expect(right).toHaveAttribute('aria-valuenow', '354');
-  await left.dblclick();
-  await expect(left).toHaveAttribute('aria-valuenow', '290');
+test('the list of everything can be searched and narrowed, and opens parts', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  await page.getByRole('tab', { name: 'Everything' }).click();
+  const rows = page.getByRole('tabpanel', { name: 'Everything' }).locator('tbody tr');
+  const all = await rows.count();
+  await page.getByRole('searchbox').fill('notes');
+  await expect.poll(() => rows.count()).toBeLessThan(all);
+  await rows.first().getByRole('button').click();
+  await expect(details(page).locator('.part__name')).toBeVisible();
+  await page.getByRole('searchbox').fill('nothing is called this');
+  await expect(page.getByText(/^Nothing matches/)).toBeVisible();
 });
 
-test('mobile local preview keeps navigation in memory', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/open');
-  await page.locator('input[type=file]').setInputFiles(file);
-  await expect(page.getByRole('separator', { name: 'Sidebar width' })).toBeHidden();
-  await page.getByRole('searchbox').fill('notesApi');
-  await page.locator('.node-list__item').first().click();
-  await expect(page.locator('.inspector__title')).toContainText('notesApi');
-  await expect(page).toHaveURL(/\/open$/);
-  await button(page, 'Go back').click();
-  await expect(page.locator('.inspector__title')).toHaveCount(0);
-  await button(page, 'Filters').click();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+test('tabs work with the arrow keys', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  await page.getByRole('tab', { name: 'Map' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Everything' })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('tab', { name: /What REA/ })).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(page.getByRole('tab', { name: 'Map' })).toBeFocused();
 });
 
-test('a cited answer opens evidence and restores the cited graph after reload', async ({ page }) => {
-  const ids = project.nodes.filter(n => n.label === 'notes:save').map(n => n.id);
-  await page.route('**/api/ask/free', route => route.fulfill({ json: {
-    response: ids.map((id, i) => '[Citation ' + i + '](node:' + id + ')').join(' '), tool_calls: [],
-  }}));
-  await page.goto(tiny);
-  await page.getByRole('tab', { name: 'Ask' }).click();
-  await page.getByLabel('Question').fill('Show the save channel');
-  await button(page, 'Ask').click();
-  await button(page, 'Save conversation').click();
-  await expect(page.getByText(/Conversation saved/)).toBeVisible();
-  await button(page, 'Citation 0').click();
-  await expect(page.locator('.inspector__title')).toContainText('notes:save');
-  await page.reload();
-  await expect(page.getByText('Nodes in the answer')).toBeVisible();
-  await expect(page.locator('.react-flow__node')).toHaveCount(ids.length);
-  await page.getByRole('tab', { name: 'Saved' }).click();
-  await page.getByText('Show the save channel', { exact: true }).click();
-  await button(page, 'Show cited nodes').click();
-  await button(page, 'Delete conversation').click();
-  await expect(page.getByText('Ask conversations · 0')).toBeVisible();
-});
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-test('invalid files stay local and a lost status check can resume without re-upload', async ({ page }) => {
-  let uploads = 0, checks = 0;
-  await page.route('**/api/uploads', route => {
-    uploads++;
-    return route.fulfill({ json: { jobId: 'sample', jobToken: 'private', uploadUrl: '/bytes', headers: {} } });
+  test('a followed message is shown by itself, in order, and the panel gives the map back', async ({ page }) => {
+    await page.goto(TINY);
+    await ready(page);
+    await fits(page);
+    await button(page, 'Read the rest').tap();
+    const panel = details(page);
+    await expect(panel).toBeInViewport();
+    await panel.getByRole('button', { name: 'notesApi.save()', exact: true }).tap();
+    await expect(panel).not.toBeInViewport();
+    await expect(page.getByText('Following notesApi.save()')).toBeInViewport();
+    await expect(onMap(page, 'save()').first()).toBeVisible();
+    await expect(onMap(page, 'quit()').first()).toBeHidden();
+    await button(page, 'Stop').tap();
+    await expect(onMap(page, 'quit()').first()).toBeVisible();
+    await fits(page);
   });
-  await page.route('**/bytes', route => route.fulfill({ status: 204 }));
-  await page.route('**/api/uploads/sample/complete', route => route.fulfill({ json: {} }));
-  await page.route('**/api/jobs/sample', route => ++checks === 1 ? route.abort() :
-    route.fulfill({ json: { status: 'failed', errorCode: 'timeout', error: 'Time limit reached.' } }));
-  await page.goto('/upload');
-  const input = page.getByLabel('Choose an application file');
-  await input.setInputFiles({ name: 'empty.apk', mimeType: '', buffer: Buffer.alloc(0) });
-  await expect(page.getByText(/file is empty/)).toBeVisible();
-  await expect(button(page, 'Analyze app')).toBeDisabled();
-  await input.setInputFiles({ name: 'sample.apk', mimeType: '', buffer: Buffer.from('test') });
-  await button(page, 'Analyze app').click();
-  await button(page, 'Retry status check').click();
-  await expect(page.getByRole('heading', { name: 'Analysis timed out' })).toBeVisible();
-  expect(uploads).toBe(1);
-});
 
-test('overview, annotated bookmarks, export and recent projects', async ({ page }) => {
-  await page.goto(tiny);
-  const overview = page.getByRole('region', { name: 'Project overview' });
-  await expect(overview.getByText('Analysis coverage')).toBeVisible();
-  await button(page, 'Remember project').click();
-  await overview.getByRole('button', { name: 'Bridge APIs' }).click();
-  await page.getByRole('button', { name: /Bookmark and add/ }).click();
-  const note = 'Check the sample </pre><strong>here</strong>';
-  await page.getByLabel('Note (optional)').fill(note);
-  await button(page, 'Save bookmark').click();
-  await page.reload();
-  await page.getByRole('tab', { name: 'Saved' }).click();
-  await expect(page.getByRole('region', { name: 'Saved work' }).getByText(note, { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Overview' }).click();
-  await overview.getByText('Export report').click();
-  for (const format of ['Markdown', 'HTML']) {
-    const pending = page.waitForEvent('download');
-    await button(page, format).click();
-    const download = await pending;
-    const data = readFileSync(await download.path(), 'utf8');
-    expect(data).toContain('window.notesApi');
-    expect(data).toContain(format === 'HTML' ? '&lt;/pre&gt;&lt;strong&gt;' : '    ' + note);
-    expect(data).not.toContain('rea-job:');
+  test('picking a part moves the keyboard into its panel, and closing it brings it back', async ({ page }) => {
+    await page.goto(TINY);
+    await ready(page);
+    const row = onMap(page, 'notes:save').first();
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#panel')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(row).toBeFocused();
+  });
+
+  for (const path of ['/', '/upload', '/open', '/explore/jq', '/nowhere']) {
+    test(`${path} fits the screen`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.getByRole('heading').first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await fits(page);
+    });
   }
-  await page.goto('/explore/tiny-android');
-  await expect(overview.getByText(/partial coverage/).first()).toBeVisible();
-  await page.getByRole('tab', { name: 'Saved' }).click();
-  await expect(page.getByText('Bookmarks · 0')).toBeVisible();
-  await page.getByRole('link', { name: 'Tiny Electron sample' }).click();
-  await page.getByRole('tab', { name: 'Saved' }).click();
-  await button(page, 'Remove').click();
-  await button(page, 'Clear recent projects').click();
-  await expect(page.getByText('Bookmarks · 0')).toBeVisible();
 });
 
-test('upload bookmarks and recent projects stay in the job session', async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem('rea-job:sample', 'test-token'));
-  await page.route('**/api/jobs/sample', route => route.fulfill({ json: { status: 'succeeded' } }));
-  await page.route('**/api/jobs/sample/project', route => route.fulfill({ json: project }));
-  await page.goto('/jobs/sample');
-  await button(page, 'Remember project').click();
-  await page.getByRole('region', { name: 'Project overview' }).getByRole('button', { name: 'Bridge APIs' }).click();
-  await page.getByRole('button', { name: /Bookmark and add/ }).click();
-  await button(page, 'Save bookmark').click();
+test('a map from this computer stays off the address bar, and Back still works', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  await page.goto('/open');
+  await page.getByLabel('Choose a .studio.json file').setInputFiles(TINY_FILE);
+  await ready(page);
+  await onMap(page, 'window.notesApi').click();
+  await expect(details(page).locator('.part__name')).toHaveText('window.notesApi');
+  await expect(page).toHaveURL(/\/open$/);
+  await page.goBack();
+  await expect(details(page).locator('.part__name')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/open$/);
+  expect(sent).toEqual([]);
+});
+
+test('notes, the report and the list of apps are kept, and the app’s text stays text', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  await onMap(page, 'window.notesApi').click();
+  await button(page, 'Add a note').click();
+  const note = 'Check this </pre><strong>here</strong>';
+  await page.getByLabel('Your note').fill(note);
+  await button(page, 'Save note').click();
   await page.reload();
-  await page.getByRole('tab', { name: 'Saved' }).click();
-  await expect(page.getByText('Bookmarks · 1')).toBeVisible();
-  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('rea:workspace:')))).toEqual([]);
+  await ready(page);
+  await page.getByRole('tab', { name: /^Notes/ }).click();
+  const notes = details(page);
+  await expect(notes.getByText(note, { exact: true })).toBeVisible();
+  // Indented text is code in Markdown, so nothing in it is formatted.
+  for (const [name, holds] of [['Markdown', `\n    ${note}`], ['Web page', '&lt;/pre&gt;&lt;strong&gt;here']] as const) {
+    const pending = page.waitForEvent('download');
+    await button(page, name).click();
+    const text = readFileSync(await (await pending).path(), 'utf8');
+    expect(text).toContain('window.notesApi');
+    expect(text).toContain(holds);
+  }
+  await button(page, 'Add this app to the list').click();
+  await page.goto('/explore/tiny-android');
+  await ready(page);
+  await page.getByRole('tab', { name: /^Notes/ }).click();
+  await expect(notes.getByText(note)).toHaveCount(0);
+  await notes.getByRole('link', { name: 'Tiny Notes for Electron' }).click();
+  await ready(page);
+  await page.getByRole('tab', { name: /^Notes/ }).click();
+  await notes.getByRole('button', { name: 'Remove' }).click();
+  await button(page, 'Clear the list').click();
+  await expect(notes.getByText('None listed')).toBeVisible();
+});
+
+test('notes on an uploaded app leave nothing behind in the browser', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('rea-job:sample', 'test-token'));
+  await page.route('**/api/jobs/sample', (route) => route.fulfill({ json: { status: 'succeeded' } }));
+  await page.route('**/api/jobs/sample/project', (route) => route.fulfill({ json: tiny }));
+  await page.goto('/jobs/sample');
+  await ready(page);
+  await onMap(page, 'window.notesApi').click();
+  await button(page, 'Add a note').click();
+  await page.getByLabel('Your note').fill('mine');
+  await button(page, 'Save note').click();
+  await page.reload();
+  await ready(page);
+  await page.getByRole('tab', { name: /^Notes/ }).click();
+  await expect(details(page).getByText('mine', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('rea:workspace')))).toEqual([]);
+});
+
+test('the front page’s map follows what you pick, and its examples lead to maps', async ({ page }) => {
+  const clean = noErrors(page);
+  await page.goto('/');
+  await button(page, 'Quit the app').click();
+  await expect(button(page, 'Quit the app')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.hero-map__steps')).toContainText('app:quit');
+  await page.getByRole('link', { name: /^GitHub Desktop/ }).click();
+  await expect(page).toHaveURL(/\/explore\/github-desktop$/);
+  await ready(page);
+  clean();
+});
+
+test('the theme is remembered', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  const before = await html.getAttribute('data-theme');
+  await page.getByRole('button', { name: /^Switch to / }).click();
+  await expect(html).not.toHaveAttribute('data-theme', before ?? '');
+  const after = await html.getAttribute('data-theme');
+  await page.goto('/upload');
+  await expect(html).toHaveAttribute('data-theme', after!);
 });

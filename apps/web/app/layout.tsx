@@ -9,11 +9,12 @@ import './styles/mat.css';
 import './styles/explorer.css';
 import './styles/site.css';
 import { THEME_SCRIPT } from '../components/ThemeSwitch';
-import { pageMetadata, SITE_NAME, SITE_URL } from '../lib/site';
+import { pageMetadata, SITE_ICONS, SITE_NAME, SITE_URL } from '../lib/site';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   applicationName: SITE_NAME,
+  icons: SITE_ICONS,
   ...pageMetadata({ title: `${SITE_NAME}: see how an app is put together`, path: '/' }),
 };
 

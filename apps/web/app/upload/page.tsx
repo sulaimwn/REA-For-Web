@@ -10,7 +10,7 @@ import { publicUploadSiteKey } from '../../lib/uploads-server';
 // Where uploads go is decided by the running service, not when the site is built.
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = pageMetadata({ title: `Upload an app | ${SITE_NAME}`, path: '/upload' });
+export const metadata: Metadata = pageMetadata({ title: `Upload an app | ${SITE_NAME}`, description: 'Hand over an app from your computer or phone and get a map of what’s inside. Your browser finds the right file first. It’s only read, never run.', path: '/upload' });
 
 export default async function UploadPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const api = uploadApi();
