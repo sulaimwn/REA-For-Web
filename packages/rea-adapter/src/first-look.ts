@@ -32,7 +32,7 @@ const INSIDE = 'It’s in the app.';
 export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Reading = {}): Promise<StudioProject | null> {
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
   const prints = new Map<string, string>();
-  const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
+  const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && !prints.has(path) && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
   const all = files.list();
   const own = all.filter((f) => !inPackage(f.path));
   if (!own.some((f) => kindOf(f.path) === 'javascript')) return null;

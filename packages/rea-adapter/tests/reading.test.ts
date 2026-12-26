@@ -148,6 +148,14 @@ describe('ways of writing that real apps use', () => {
     assert.deepEqual(await messagesIn({ 'build/main.js': main, 'page/main-53.js': chunk }), []);
   });
 
+  it('reads a file that doesn’t fit once, however many others import it', async () => {
+    const reads = new Map<string, number>();
+    const importers = Array.from({ length: 40 }, (_, i) => `p${i}.js`);
+    await readApp({ read: async (f) => { reads.set(f, (reads.get(f) ?? 0) + 1); return f === 'big.js' ? `const { ipcRenderer } = require('electron');${'z();'.repeat(20_000)}` : `const { ipcRenderer } = require('electron'); require('./big.js');`; } }, ['big.js', ...importers], { room: 90_000 });
+    // Looked through, and tried: once more than that would be once for every file that asks for it.
+    assert.ok(reads.get('big.js')! <= 2, `${reads.get('big.js')} times`);
+  });
+
   it('reads as much as there’s room for, and what matters most first', async () => {
     const small = `require('electron').ipcMain.on('small', () => {});`;
     const big = `${'x();'.repeat(30_000)}require('electron').ipcMain.on('big', () => {});`;
