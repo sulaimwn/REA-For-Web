@@ -1,5 +1,5 @@
 // Websites captured in a browser: the page, the scripts it loaded, the libraries in them and the addresses they name.
-import type { Built } from './electron.js';
+import type { Built } from './built.js';
 import { MapBuilder } from './map.js';
 import type { PartIndex } from './parts.js';
 import { certaintyOf, displayName, isUnlikelyEndpoint, nodesOf, pushTo, type ProjectIndex } from './project.js';

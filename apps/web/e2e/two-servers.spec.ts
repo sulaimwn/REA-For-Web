@@ -30,8 +30,8 @@ test('a file goes straight to the upload server, and its map comes back from the
     return body === undefined ? r.abort() : body === null ? r.fulfill({ status: 204, headers: cors }) : r.fulfill({ json: body, headers: cors });
   });
   await page.goto('/upload');
-  await expect(page.getByText('2 are left', { exact: false })).toBeVisible();
   await pick(page);
+  await expect(page.getByText('2 are left', { exact: false })).toBeVisible();
   await button(page, 'Upload and map it').click();
   await ready(page);
   expect(new URL(page.url()).origin).toBe(baseURL);
@@ -42,8 +42,8 @@ test('a file goes straight to the upload server, and its map comes back from the
 test('an upload server that doesn’t take files from here yet is handed the visitor, with the right file', async ({ page }) => {
   // An older release answers without letting this site read it, which the browser reports as a failed request.
   await page.goto('/upload');
-  await expect(page.getByText('are sent from another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
   await pick(page);
+  await expect(page.getByText('uploads go through another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   const go = page.getByRole('link', { name: 'Continue on uploads.reaforweb.com' });
   await expect(go).toHaveAttribute('href', `${UPLOADS}/upload?here`);

@@ -11,7 +11,7 @@ import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type Pu
 import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
-import type { Built } from './electron.js';
+import type { Built } from './built.js';
 import { capital, count, list, ref, say } from './words.js';
 
 type Fn = NodeOf<'native-function'>;

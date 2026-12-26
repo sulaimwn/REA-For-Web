@@ -11,12 +11,17 @@ export interface Way { part: Component; /** Its functions on the way there, the 
 export interface Ways {
   /** By what's reached, the shortest way first. */
   to: Map<string, Way[]>;
-  /** Classes of the app's own that a part's code gets to, with the function it comes in by. */
-  classes: Map<string, Set<string>>;
+  /** The other parts that a part's code opens or starts, from close by. */
+  opens: Map<string, StudioEdge[]>;
+  /** Classes of the app's own that a part's code gets to, and how sure that is. */
+  classes: Map<string, Map<string, Certainty>>;
 }
 
+/** Few enough steps, and sure enough ones, to say what a part does rather than what it could get to. */
+export const isClose = (w: Pick<Way, 'through' | 'guesses'>): boolean => w.through.length <= 5 && w.guesses <= 1;
+
 export function waysOut(ix: ProjectIndex, holder: (id: string) => string): Ways {
-  const [to, classes] = [new Map<string, Way[]>(), new Map<string, Set<string>>()];
+  const [to, opens, classes] = [new Map<string, Way[]>(), new Map<string, StudioEdge[]>(), new Map<string, Map<string, Certainty>>()];
   const parts = nodesOf(ix, 'android-component');
   const isPart = new Set(parts.map((p) => p.id));
   const typeOf = new Map<string, string>();
@@ -27,11 +32,14 @@ export function waysOut(ix: ProjectIndex, holder: (id: string) => string): Ways 
     const from = new Map<string, StudioEdge | null>((functionsOf.get(part.id) ?? []).map((m) => [m.id, null]));
     const queue = [...from.keys()];
     const found = new Set<string>();
-    const seen = new Set<string>();
+    const seen = new Map<string, Certainty>();
+    const started: StudioEdge[] = [];
+    /** The hops that lead to a function, and that function's place among them. */
+    const back = (at: string) => { const hops: StudioEdge[] = []; for (let e = from.get(at); e; e = from.get(e.source)) hops.unshift(e); return hops; };
     for (let i = 0; i < queue.length; i++) {
       const at = queue[i]!;
       const type = typeOf.get(at);
-      if (type && type !== part.id) seen.add(type);
+      if (type && type !== part.id && !seen.has(type)) seen.set(type, weakest(back(at).map(certaintyOf)));
       for (const e of ix.outgoing.get(at) ?? []) {
         const next = ix.byId.get(e.target);
         if (!next || e.relation === 'contains') continue;
@@ -41,20 +49,21 @@ export function waysOut(ix: ProjectIndex, holder: (id: string) => string): Ways 
           if (from.has(next.id) || (isPart.has(h) && h !== part.id)) continue;
           from.set(next.id, e);
           queue.push(next.id);
-        } else if (next.kind !== 'android-component' && !found.has(next.id)) {
+        } else if (!found.has(next.id) && next.id !== part.id) {
           found.add(next.id);
-          const hops: StudioEdge[] = [];
-          for (let e2 = from.get(at); e2; e2 = from.get(e2.source)) hops.unshift(e2);
+          const hops = back(at);
           const through = [...hops.map((h) => h.source), at].map((id) => ix.byId.get(id) as NodeOf<'managed-method'>);
           const sure = [...hops, e].map(certaintyOf);
           const way: Way = { part, through, last: e, certainty: weakest(sure), guesses: sure.filter((c) => c !== 'observed').length };
+          if (next.kind === 'android-component') { if (isClose(way)) started.push(e); continue; }
           const list = to.get(next.id);
           if (list) list.push(way); else to.set(next.id, [way]);
         }
       }
     }
     classes.set(part.id, seen);
+    opens.set(part.id, started);
   }
   for (const list of to.values()) list.sort((a, b) => a.through.length - b.through.length);
-  return { to, classes };
+  return { to, opens, classes };
 }

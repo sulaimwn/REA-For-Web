@@ -2,7 +2,6 @@
 // in REA's graph; here it's one part, with one name and one set of links.
 import type { StudioEdge, StudioNode } from '@rea-studio/schema';
 import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, KIND_FAMILY, KIND_ORDER, nodesOf, pushTo, strongest, type ProjectIndex } from './project.js';
-import { isGeneratedType } from './dotnet.js';
 import { table } from './tables.js';
 import type { Part, PartLink } from './types.js';
 import { relationWords, typeName } from './words.js';
@@ -16,6 +15,11 @@ export interface PartIndex {
   /** The part for the whole app, if REA gave it a node. It contains everything, so it has no links here. */
   rootId: string | null;
 }
+
+/** A nested .NET type's own name: `Notes.Sync/<PushAsync>d__0` → `<PushAsync>d__0`. */
+export const ownTypeName = (type: string) => type.split(/[./+](?![^<]*>)/u).pop() ?? type;
+/** Written by the compiler or a design tool rather than a person. */
+const isGeneratedType = (fullName: string) => table('dotnet').dotnetGenerated(ownTypeName(fullName)) !== null || table('dotnet').DOTNET_GENERATED_TYPES.test(fullName);
 
 /** Which node speaks for a part when several describe it. */
 const MAIN_NODE_ORDER = ['process:main', 'process:preload', 'process:renderer', 'process:utility', 'package', 'file', 'module'];

@@ -62,7 +62,7 @@ const withExtension = (file: File, allowed: RegExp, extension: string) =>
 const count = (n: number) => n.toLocaleString('en-US');
 
 /** A kind of app that the visitor's own browser can read: see read-here.ts. */
-export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => /^(?:asar|asar-unpacked|asar-discord-bootstrap|dotnet|updater|windows-program|installer-name|linux-program|macos-program)$/u.test(id);
+export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => /^(?:asar|asar-unpacked|asar-discord-bootstrap|dotnet|updater|windows-program|installer-name|linux-program|macos-program|apk)$/u.test(id);
 
 /** What a picked file comes down to: itself, or an app inside it that can be read here, taken out. */
 export async function openUp(file: File, options: IdentifyOptions = {}): Promise<{ file: File; found: Identified; taken: boolean }> {
@@ -371,7 +371,7 @@ async function inspectZip(file: File): Promise<Identified> {
   if (has('AndroidManifest.xml')) {
     if (!entries.some((e) => /^classes\d*\.dex$/u.test(e.name)))
       return { verdict: 'stop', id: 'apk-split', title: 'This is one part of an Android app, without its code', message: 'It holds only resources for one kind of phone. Pick base.apk instead.', help: 'android' };
-    return { verdict: 'ok', id: 'apk', file: withExtension(file, /\.apk$/iu, 'apk'), title: 'Android app', message: 'We’ll map its screens, services, permissions and code.' };
+    return { verdict: 'ok', id: 'apk', file: withExtension(file, /\.apk$/iu, 'apk'), title: 'Android app', message: 'We’ll map its screens, what its code uses of the phone, and the libraries inside.' };
   }
   const apks = entries.filter((e) => /^[^/]+\.apk$/iu.test(e.name) && !/^(?:split_)?config[._]/iu.test(e.name) && !/^split_/iu.test(e.name));
   if (apks.length) {

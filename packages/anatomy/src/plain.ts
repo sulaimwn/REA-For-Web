@@ -35,9 +35,20 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       return !p || p.purpose === 'other' ? null : p.runtime ? 'Nearly every program has it, whoever wrote it.' : `By its name, it’s one of the functions for ${PURPOSE.get(p.purpose)!.noun}.`;
     }
     case 'external-member': {
+      if (n.feature !== undefined) { const f = table('androidParts').ANDROID_FEATURES[n.feature]; return f ? `An app calls it when it ${f.does}.` : null; }
       if (kind !== 'dotnet') return null;
       const p = memberPurpose(n);
       return p.purpose === 'other' ? null : p.runtime ? 'Nearly every program has it, whoever wrote it.' : `It’s one of the methods for ${PURPOSE.get(p.purpose)!.noun}${p.sure ? '' : ', judging by its name'}.`;
+    }
+    case 'package': {
+      if (kind !== 'android' || n.path !== '') return null;
+      const { libraryKind, LIBRARY_KINDS } = table('androidParts');
+      const is = libraryKind(n.name);
+      return is === 'plain' ? null : `An app has it when it ${LIBRARY_KINDS[is].does}.`;
+    }
+    case 'file': {
+      const what = kind === 'android' && n.path.startsWith('lib/') ? table('androidParts').nativeFileWords(basename(n.path)) : null;
+      return what && `Judging by its name, it’s ${what}.`;
     }
     default:
       return null;

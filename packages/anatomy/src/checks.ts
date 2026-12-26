@@ -1,7 +1,7 @@
 // Settings and facts a reader may want to look at. Each one is something REA read in the app, with a plain
 // explanation of what it means. None of them says the app is unsafe.
 import { permissionMeaning } from './android-words.js';
-import { packageUses } from './electron.js';
+import { packageUses } from './package-uses.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, nodesOf, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes } from './purposes.js';

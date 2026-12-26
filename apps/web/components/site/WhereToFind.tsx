@@ -29,7 +29,7 @@ export function WhereToFind({ userAgent }: { userAgent: string }) {
   return (
     <Mine.Provider value={guideFor(userAgent)}><section className="where" aria-labelledby="where-title">
       <h2 id="where-title">Finding your app’s file</h2>
-      <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it, and reads it right there. Only an Android app is sent anywhere, and you’re asked first.</p>
+      <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it, and reads it right there. Nothing is sent anywhere.</p>
 
       <Guide id="windows" title="An app on Windows">
         <ol className="numbered">
@@ -65,7 +65,7 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
         <h3>Without a computer</h3>
         <ul className="bullets">
           <li>Open-source apps: find the app on <a href="https://f-droid.org">F-Droid</a> and tap <strong>Download APK</strong>.</li>
-          <li>An app you’ve installed: an APK extractor app can save a copy. Pick the <P>.apk</P> or <P>.apks</P> file it makes.</li>
+          <li>An app you’ve installed: an APK extractor app can save a copy. Pick the <P>.apk</P> or <P>.apks</P> file it makes. This page works on the phone itself, too.</li>
           <li>From APKMirror, take a version marked <strong>APK</strong>. A <strong>BUNDLE</strong> works too: the right part is taken out for you.</li>
         </ul>
         <h3>With a computer</h3>

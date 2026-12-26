@@ -82,7 +82,7 @@ export interface AndroidRole { is: string; many: string; /** People see it, or i
 const ROLES: [RegExp, AndroidRole][] = [
   [/(?:^|\.)(?:\w*DialogFragment\w*|\w*BottomSheetDialog\w*|(?:App)?(?:Alert)?Dialog(?:Compat)?|PopupWindow)$/u, { is: 'a pop-up', many: 'pop-ups', seen: true }],
   [/(?:^|\.)(?:\w*Fragment(?:Compat|V4|X)?)$/u, { is: 'part of a screen', many: 'parts of screens', seen: true }],
-  [/^android(?:x|\.support)?\.(?:\w+\.)*(?:View|ViewGroup|\w+View|\w+Layout|Button|\w+Button|EditText|ViewPager2?)$/u, { is: 'something it draws', many: 'things it draws', seen: true }],
+  [/^android(?:x|\.support)?\.(?:\w+\.)*(?:View|ViewGroup|\w+View|\w+Layout|Button|\w+Button|EditText|ViewPager2?)$/u, { is: 'a control of its own', many: 'controls of its own', seen: true }],
   [/^androidx\.work\.\w*Worker$|^android\.app\.job\.JobService$|^androidx\.core\.app\.JobIntentService$/u, { is: 'work it plans for later', many: 'kinds of planned work', seen: false }],
   [/^androidx\.lifecycle\.(?:Android)?ViewModel$/u, { is: 'keeps what a screen shows', many: 'classes that keep what a screen shows', seen: false }],
   [/^androidx\.room\.RoomDatabase$|\.SQLiteOpenHelper$/u, { is: 'a database', many: 'databases', seen: false }],

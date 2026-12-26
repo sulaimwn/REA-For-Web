@@ -37,8 +37,9 @@ test('an app goes from the picked file to its map, telling where it is on the wa
     { status: 'running', progress: { phase: 'javascript_worker_parse', message: 'JavaScript worker parse: main.js' } }, { status: 'succeeded', projectId: 'x' },
   ] });
   await page.goto('/upload');
-  await expect(page.getByText('This network gets 3 uploads a day, and none are used yet.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Nothing is sent anywhere unless you ask for it.', { exact: false })).toBeVisible();
   await pickForUpload(page, APP);
+  await expect(page.getByText('This network gets 3 uploads a day, and none are used yet.', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await button(page, 'Upload and map it').click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
@@ -87,7 +88,7 @@ test('a picked project folder sends its code and nothing private, and lists both
   await page.locator('input[webkitdirectory]').setInputFiles(root);
   // Its map is made right here first.
   await ready(page);
-  await expect(page.locator('.credits')).toContainText('The app never left your computer');
+  await expect(page.locator('.credits')).toContainText('Your browser read the app by itself, without uploading it');
   await page.getByRole('tab', { name: 'Files' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Files' })).not.toContainText('customers.csv');
   await button(page, 'Upload it for REA to read').click();

@@ -1,4 +1,4 @@
-// Maps of Electron apps made in the visitor's own browser: in seconds, and without the app leaving their computer.
+// Maps of apps made in the visitor's own browser: in seconds, and without the app leaving their device.
 import type { StudioProject } from '@rea-studio/schema';
 
 export interface Job {
@@ -51,7 +51,7 @@ export function whyNot(e: unknown): string {
   switch (e instanceof ReadHereError ? e.problem : null) {
     case 'other-app': return 'This map wasn’t made from this app. An app that updates itself can change between the two: make the map again, then open both.';
     case 'no-code': return 'There’s no app code in here. Look for the file named app.asar in the app’s resources folder.';
-    case 'other-kind': return 'Your browser can’t read this program by itself. It may be made for an uncommon processor, or hold no code, only pictures and the like.';
+    case 'other-kind': return 'Your browser can’t read this app by itself. It may be made for an uncommon processor, or hold no code, only pictures and the like.';
     case 'slow': return 'This app takes too long to read in a browser.';
     case 'stopped': return 'Stopped.';
     case 'broken': return 'Your browser couldn’t finish reading this app. It may have run out of memory.';

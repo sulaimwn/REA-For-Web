@@ -23,7 +23,7 @@ export interface Spot { fn: number; at: number }
  * follow one part's code. A function that leads to more than `crossing` places is one that everything goes through, such
  * as the one that makes all of an app's objects: past it, every part would seem to do everything.
  */
-const MOST = { answers: 8, heirs: 256, labels: 3, crossing: 60, hops: 12 };
+const MOST = { answers: 8, heirs: 256, labels: 3, crossing: 60, hops: 12, registers: 1_024 };
 
 export class DexApp {
   readonly types: string[] = [];
@@ -70,7 +70,8 @@ export class DexApp {
     let slots = 1024;
     while (slots < total * 2) slots *= 2;
     this.table = new Int32Array(slots).fill(-1);
-    this.maps = dexes.map((dex) => this.take(dex));
+    // A file that's damaged is left out. The rest of the app still says a lot.
+    this.maps = dexes.map((dex) => { try { return this.take(dex); } catch { return null; } });
     const types = this.types.length;
     this.rowOf = new Int32Array(types).fill(-1);
     this.superOf = new Int32Array(types).fill(-1);
@@ -79,11 +80,11 @@ export class DexApp {
     this.wasCalled = new Uint8Array(this.functions);
     this.callsFrom = new Int32Array(this.functions + 1);
     this.usesFrom = new Int32Array(this.functions + 1);
-    for (const [d, dex] of dexes.entries()) this.takeClasses(d, dex, isLibrary);
+    for (const [d, dex] of dexes.entries()) { const map = this.maps[d]; if (map) this.takeClasses(d, dex, map, isLibrary); }
   }
 
   /** Each file numbers its classes, names and functions its own way. These turn its numbers into the shared ones. */
-  private readonly maps: { types: Int32Array; functions: Int32Array }[];
+  private readonly maps: ({ types: Int32Array; functions: Int32Array } | null)[];
   private numberOf(map: Map<string, number>, list: string[], text: string): number {
     let n = map.get(text);
     if (n === undefined) { n = list.length; list.push(text); map.set(text, n); }
@@ -127,8 +128,7 @@ export class DexApp {
     }
   }
 
-  private takeClasses(d: number, dex: Dex, isLibrary: (name: string) => boolean): void {
-    const map = this.maps[d]!;
+  private takeClasses(d: number, dex: Dex, map: { types: Int32Array; functions: Int32Array }, isLibrary: (name: string) => boolean): void {
     for (let row = 0; row < dex.classes; row++) {
       const type = map.types[dex.classType(row)] ?? 0;
       // Android takes the first of two classes with one name.
@@ -305,6 +305,7 @@ export class DexApp {
   private follow(f: number, dex: Dex, map: { types: Int32Array; functions: Int32Array }, start: number, end: number, watched: ReadonlyMap<number, { watch: Watch; outside: string }[]>): void {
     const { u16 } = dex;
     const registers = u16[start - 8]!;
+    if (registers > MOST.registers) return;
     type State = Known[];
     let now: State | null = new Array<Known>(registers).fill(null);
     // What a function is given comes in the last registers: first what it belongs to, then the rest in order.

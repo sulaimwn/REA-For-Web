@@ -94,7 +94,8 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     findings.push({ at, id: `storage:${kind}:${name ?? '?'}`, relation: 'persists_to', basis: 'The function opens it by this name.', mechanism: call,
       make: () => ({ ...seen, id: `storage:${kind}:${name ?? '?'}`, kind: 'storage', label: name ?? '(name not read)', storageKind: kind, name, mechanism: `call:${call}` }) });
   };
-  const address = (at: Spot, value: string, mechanism: string) => {
+  const address = (at: Spot, written: string, mechanism: string) => {
+    const value = written.trim();
     const assessment = assessEndpoint({ value, mechanism });
     if (assessment.verdict === 'unlikely' || value.length > 500) return;
     findings.push({ at, id: `address:${value}`, relation: mechanism === 'call:WebView.loadUrl' ? 'loads' : 'calls', basis: 'The function names this address.', mechanism,
@@ -108,7 +109,8 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const opens: { at: Spot; type: number }[] = [];
   const tables: { at: Spot; name: string }[] = [];
   const libraries: { at: Spot; name: string }[] = [];
-  const parts = new Map(components.map((c) => [code.type(c.className), c]));
+  /** The parts whose class is in the app. A manifest may also name ones that a download brings later. */
+  const parts = new Map(components.map((c) => [code.type(c.className), c] as const).filter(([type]) => type >= 0));
   const opened = (at: Spot, type: number) => { if (parts.has(type)) opens.push({ at, type }); };
   const named = (at: Spot, name: string | null) => { if (name) opened(at, code.type(full(name))); };
   const watches: Watch[] = [
@@ -156,6 +158,27 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     },
     onNumber: (n, at) => { if (n >>> 24 === 0x7f) { const value = resourceText(n); if (value) address(at, value, 'string-resource'); } },
   });
+
+  // --- what a library is told to ask a server for, by a note on each function: `@GET("notes/{id}")`
+  const routes = new Map<number, string[]>();
+  for (const type of code.classes()) {
+    const at = code.place(type)!;
+    if (!(at.dex.classFlags(at.row) & FLAG.interface)) continue;
+    for (const [row, marks] of at.dex.marks(at.row).methods) for (const m of marks) {
+      const [kind, value] = [plain(at.dex.type(m.type)), m.values.get('value')];
+      const verb = VERB.exec(kind)?.[1];
+      if (value?.kind !== 'text' || !value.value || (verb === undefined && (!isCut(kind) || !/^\/?[\w{}.-]+(?:\/[\w{}.:-]+)+\/?$/u.test(value.value)))) continue;
+      const f = code.own(type).find((g) => code.name(g) === at.dex.text(at.dex.methodText(row)));
+      if (f === undefined || routes.size > MOST.addresses) continue;
+      const route = WEB.test(value.value) ? value.value : `${verb ? `${verb} ` : ''}/${value.value.replace(/^\//u, '')}`;
+      routes.set(f, [...routes.get(f) ?? [], route]);
+    }
+  }
+  const ask = (at: Spot, route: string) => findings.push({ at, id: `address:${route}`, relation: 'calls', basis: 'The function is a request to a server, by the note on it.', mechanism: 'note', make: () => ({ ...seen, id: `address:${route}`, kind: 'endpoint', label: route, endpointKind: 'route', value: route, mechanism: 'note on a function', assessment: { verdict: 'plausible', heuristic: 'endpoint-shape', basis: 'The path of a request, on the function that makes it.' } }) });
+  if (routes.size) {
+    for (const [f, all] of routes) for (const route of all) ask({ fn: f, at: 0 }, route);
+    for (const type of code.classes()) for (const f of code.own(type)) for (const call of code.callsOf(f)) for (const route of routes.get(call >> 1) ?? []) ask({ fn: f, at: 0 }, route);
+  }
 
   // --- where the pieces that the compiler made were written
   const homes = new Map<number, number>();
@@ -262,7 +285,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   if (firstType >= 0 && code.isRead[firstType]) typeNode(firstType);
 
   // --- from each part to everything its code can get to
-  const partTypes = [...parts.keys()].filter((t) => t >= 0 && code.isInApp(t) && code.isRead[t]);
+  const partTypes = [...parts.keys()].filter((t) => code.isInApp(t) && code.isRead[t]);
   const near = code.reach(partTypes);
   const start = firstType >= 0 && code.isRead[firstType] ? code.reach([firstType]) : null;
   const walked = new Set<string>();

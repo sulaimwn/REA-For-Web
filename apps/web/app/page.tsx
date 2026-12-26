@@ -25,7 +25,7 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and says where in the app it found each thing. Desktop programs are read right in your browser, in seconds, and stay on your computer. Android apps are read by <a href={REA_REPO_URL}>REA</a>, an open-source analyzer. Your app is never run.</p>
+            <p className="hero__lead">Hand it a desktop program or an Android app. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, and your app is never run.</p>
             <div className="hero__go">
               <a className="btn btn--main" href="/upload">Map your own app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
@@ -65,18 +65,18 @@ export default function HomePage() {
               </tr>
               <tr>
                 <th scope="row">Android apps</th>
-                <td className="code">.apk</td>
-                <td>Download one from F-Droid, or copy it off your own phone with <span className="code">adb</span>.</td>
+                <td className="code">.apk, .xapk</td>
+                <td>Download one from F-Droid or APKMirror, or copy it off your own phone with <span className="code">adb</span>.</td>
               </tr>
               <tr>
                 <th scope="row">Linux programs</th>
                 <td className="code">.elf, .so</td>
-                <td><span className="code">which name</span> tells you where a command lives. If the file has no ending, add <span className="code">.elf</span>.</td>
+                <td><span className="code">which name</span> tells you where a command lives. For an app with windows, take its folder.</td>
               </tr>
               <tr>
                 <th scope="row">Mac programs</th>
-                <td className="code">.macho, .dylib</td>
-                <td>Inside the app, in <span className="code">Contents/MacOS</span>. It has to be for one kind of processor.</td>
+                <td className="code">.app</td>
+                <td>Drag the app itself out of Applications. Its program is in <span className="code">Contents/MacOS</span>.</td>
               </tr>
             </tbody>
           </table>
@@ -94,11 +94,11 @@ export default function HomePage() {
           <section>
             <h2>What happens to your file</h2>
             <ul>
-              <li>A desktop program never leaves your computer. Your browser reads it, and the map is gone when you close the tab, unless you save it.</li>
-              <li>An Android app is uploaded, up to 512 MB, and read inside a sealed container with no network. Nothing in it is ever started.</li>
-              <li>The uploaded file is deleted once it’s been read. Its map stays on the server, and only the browser tab that sent the file can open it, for a day. Someone who uploads the very same file gets the same map.</li>
-              <li>Three uploads a day from one network, one app at a time. Large apps can take many minutes.</li>
-              <li>Rather upload nothing at all? <a href="/open">One command</a> reads any app on your own computer.</li>
+              <li>It stays with you. Your browser reads the app by itself, and the map is gone when you close the tab, unless you save it.</li>
+              <li>Nothing in it is ever started. It’s read the way you’d read a document.</li>
+              <li>For Electron apps there’s more to have: <a href={REA_REPO_URL}>REA</a>, the open-source analyzer this site is built around, also reads the packages inside and how every file loads the others. From the finished map you can hand your app to it.</li>
+              <li>Only then is it uploaded, up to 512 MB. It’s read in a sealed container with no network, and deleted right after. The map stays on the server for a day, and only the tab that sent the app can open it.</li>
+              <li>Rather run REA yourself? <a href="/open#rea">One command</a> does it on your own computer.</li>
             </ul>
           </section>
         </div>

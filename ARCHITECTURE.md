@@ -6,7 +6,7 @@ travels with every fact from the analyzer to the sentence on the screen.
 ```
 app file ──► REA ──► packages/rea-adapter ──► StudioProject ──► packages/anatomy ──► the map, summary, paths,
              (rea-agents 7.2.0)               facts + evidence   parts, lanes, words      details, Ask and MCP
-desktop program ──► this site's own readers ──────────┘ (in the visitor's browser, without REA)
+any app ──► this site's own readers ──────────────────┘ (in the visitor's browser, without REA)
 ```
 
 - **`packages/rea-adapter`** is the only code that reads REA's output. REA changes fast; only this changes with it.
@@ -22,12 +22,12 @@ desktop program ──► this site's own readers ──────────
 | **uploads.reaforweb.com** | A Linux host: the same web app in a container for its upload API, private Redis, a trusted queue worker, and one sealed container per analysis | By hand (`docs/public-disk-uploads.md`) |
 | **Your own computer** | `apps/cli` runs REA and the adapter, and `/open` reads the file | `git pull` |
 
-## Desktop programs, in the browser
+## Apps, in the browser
 
-A desktop program needs no server. `/upload` looks at what was dropped, takes an app out of what it's wrapped in, and
+An app needs no server. `/upload` looks at what was dropped, takes an app out of what it's wrapped in, and
 hands it on to `/open` in the tab's memory (`lib/dropped.ts`). There a worker reads it (`lib/read-here.ts`, `read-here.worker.ts`) and the map appears,
-usually in seconds. Nothing is sent. From the map, a visitor can hand the same app to REA, which goes through the
-upload below.
+usually in seconds. Nothing is sent. From the map of an Electron app, a visitor can hand the same app to REA, which
+goes through the upload below. So does a program for a processor that isn't read here.
 
 - **Compiled programs** are read by `lookAtProgram` (`@rea-studio/rea-adapter/look`), as bytes and without Ghidra. `clr.ts`
   reads a .NET program's tables and the code of its methods. For machine code, `pe-image.ts`, `elf.ts` and `macho.ts` say
@@ -35,6 +35,13 @@ upload below.
   goes through the code once to find every function, call and borrowed function. `main.ts` finds where the program's own
   code starts, `classes.ts` the names of C++ classes, `inside.ts` the libraries that were built in, and `native.ts` makes the
   map. A program with more than 5,000 functions gets the ones that say the most.
+- **Android apps** are read by `lookAtAndroid` (`look/android.ts`), a part of the file at a time. `zip.ts` takes files out,
+  `resources.ts` reads the manifest and the texts, `dex.ts` the lists and instructions of the compiled code. `dex-app.ts` makes
+  one app of all its code files and goes through it once: who calls whom, who makes whose objects, and what's handed to
+  the functions that open a database, a page or another screen. From each part in the manifest it then follows the code,
+  up to 12 functions deep, never through a function that everything goes through. That's how the map can say which
+  screen gets to the camera, also in an app whose names were cut. `android-features.ts` says what of the phone each of
+  Android's functions uses, `android-libraries.ts` whose code a class is. `anatomy/android-ways.ts` retells the ways.
 - **An Electron app's map is this site's own too.** `firstLook` (`@rea-studio/rea-adapter/first-look`) lists the archive's files, finds the
   main process, the pages and the source maps, and leaves the rest to the same reader that fills in REA's maps. Its
   `analysis.engine.package` is `rea-for-web`, and every node and link has a `studio-heuristic` origin: `first-look` for what's
@@ -43,8 +50,9 @@ upload below.
   wasn't found uses it.
 - **It's the same map.** `tests/first-look.test.ts` and `tests/look.test.ts` hold these maps against REA's for our sample
   programs: the same messages, handlers and windows, the same classes, methods and calls, the same functions at the same
-  addresses. For an Electron app, REA adds the packages inside and the imports between files. The instruction reader was
-  checked against objdump on five million instructions.
+  addresses. For Android, `tests/android-look.test.ts` also holds them against a second sample's sources, before and after its
+  names are cut. For an Electron app, REA adds the packages inside and the imports between files. The instruction readers
+  were checked against objdump on five million instructions, and against Android's dexdump on 1.2 million.
 - **A worker with a time limit** keeps the page quick, and is all that a file made to be hard to read can take down. Its
   own security policy lets it load its scripts and nothing else, so the browser itself makes sure that nothing it reads
   is sent anywhere (`READER_POLICY` in `next.config.ts`, and `public/_headers` for Cloudflare).

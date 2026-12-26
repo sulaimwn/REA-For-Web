@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Second Android sample of REA for Web. Hand-written; see ANSWER-KEY.md. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.reaforweb.fieldnotes" android:versionCode="7" android:versionName="2.1">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <application android:name=".FieldNotes" android:label="@string/app_name" android:allowBackup="false">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".SettingsActivity" android:label="@string/settings" android:exported="false" />
+        <service android:name=".SyncService" android:exported="@bool/sync_is_open" />
+        <receiver android:name="com.adjust.sdk.AdjustReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.vending.INSTALL_REFERRER" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

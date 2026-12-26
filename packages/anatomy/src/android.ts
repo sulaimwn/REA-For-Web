@@ -2,9 +2,9 @@
 // what they use of the phone, and what they store and contact. REA reads the code with its JADX provider; this site's own
 // reader (look/android.ts in the adapter) also says which functions lead there, and which libraries came along.
 import type { StudioNode } from '@rea-studio/schema';
-import { waysOut, type Way, type Ways } from './android-ways.js';
+import { isClose, waysOut, type Way, type Ways } from './android-ways.js';
 import { actionMeaning, eventMeaning, permissionMeaning, shortAction, upTo } from './android-words.js';
-import type { Built } from './electron.js';
+import type { Built } from './built.js';
 import { MapBuilder } from './map.js';
 import type { FeatureWords } from './names/android-parts.js';
 import { table } from './tables.js';
@@ -22,6 +22,8 @@ const SHARES = new Set(['SEND', 'SEND_MULTIPLE'].map((a) => `android.intent.acti
 const OPENS_THINGS = new Set([...SHARES, ...['VIEW', 'SENDTO', 'EDIT'].map((a) => `android.intent.action.${a}`)]);
 /** Methods Android calls by itself when a part starts. The rest wait for a press, a menu or an answer from another screen. */
 const RUNS_BY_ITSELF = /^(?:<init>|<clinit>|onCreate|onStart|onResume|onPostCreate|onPostResume|onNewIntent|onStartCommand|onHandleIntent|onHandleWork|onStartJob|doWork|onReceive)$/u;
+/** Buttons and the like that the app draws itself. There can be dozens, and they say little about it. */
+const CONTROLS = 'controls of its own';
 /** Without the permission that goes with these, Android refuses outright. */
 const REFUSED_WITHOUT = new Set(['camera', 'microphone', 'location', 'contacts', 'messages', 'call-log', 'calendar']);
 
@@ -65,8 +67,6 @@ function featuresUsed(ix: ProjectIndex, ways: Ways): Used[] {
     return members ? [{ id, words, members, ways: members.flatMap((m) => ways.to.get(m.id) ?? []).sort((a, b) => length(a) - length(b)) }] : [];
   });
 }
-/** Few enough steps, and sure enough ones, to say what a part does rather than what it could get to. */
-const isClose = (w: Way) => w.through.length <= 5 && w.guesses <= 1;
 /** Names that say nothing make a way harder to follow. */
 const length = (w: Way) => w.through.length + w.through.filter((m) => isCutName(m.declaringType)).length * 2;
 const isCutName = (type: string) => !type.includes('.') || /^[a-z]{1,2}\d?$/iu.test(shortType(type)) || /^X\.\w{3,4}$/u.test(type);
@@ -105,7 +105,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     for (const [many, found] of byRole) {
       const role = androidRole(found[0]!.extends)!;
       if (role.seen !== seen) continue;
-      const card = b.card(seen ? screens : behind, { id: `role:${many}`, title: capital(count(found.length, role.is.replace(/^an? /u, ''), many)), note: 'judging by what they build on', family: seen ? 'runtime' : 'code', quiet: many === 'things it draws' });
+      const card = b.card(seen ? screens : behind, { id: `role:${many}`, title: capital(count(found.length, role.is.replace(/^an? /u, ''), many)), note: 'judging by what they build on', family: seen ? 'runtime' : 'code', quiet: many === CONTROLS });
       for (const t of found.sort((x, y) => linkCount(ix, y) - linkCount(ix, x))) b.row(card, { id: t.id, label: shortType(t.fullName), ids: [t.id] });
     }
   };
@@ -282,10 +282,11 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     }
     // A part that names a permission checks it or asks for it. When it also does what the permission is for, that says it already.
     for (const [target, found] of out.to) for (const w of found) if (!goesWith.get(target)?.has(w.part.id)) b.wire(b.at(w.part.id), b.at(target), 'use', w.certainty);
-    for (const [part, reached] of out.classes) for (const id of reached) { const t = ix.byId.get(id); if (t?.kind === 'managed-type' && roles.get(t)) b.wire(b.at(part), b.at(id), 'call', 'inferred'); }
+    for (const [part, reached] of out.classes) for (const [id, sure] of reached) { const t = ix.byId.get(id); if (t?.kind === 'managed-type' && roles.get(t)) b.wire(b.at(part), b.at(id), 'call', sure); }
+    for (const [part, started] of out.opens) for (const e of started) b.wire(b.at(part), b.at(e.target), 'call', certaintyOf(e));
   }
 
-  const opens = (id: string) => ix.project.edges.filter((e) => e.relation === 'invokes' && ix.byId.get(e.target)?.kind === 'android-component' && holder(e.source) === id);
+  const opens = (id: string) => (isOurs ? out.opens.get(id) ?? [] : ix.project.edges.filter((e) => e.relation === 'invokes' && ix.byId.get(e.target)?.kind === 'android-component' && holder(e.source) === id));
   const paths = [...androidPaths(ix, b, launchers, wakes, opens, holder, out, used), ...featurePaths(ix, b, used, requested)];
   return { b, paths, summary: androidSummary(ix, { own, launchers, doors, byName, opens, permissions, addresses, used, watching, seen: [...byRole].filter(([, [t]]) => androidRole(t!.extends)!.seen) }) };
 }
@@ -327,11 +328,11 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
       if (!targets.length) break;
       const e = next[0]!;
       const by = ix.byId.get(e.source);
-      const screens = targets.every((id) => (ix.byId.get(id) as Component).componentType === 'activity');
+      const screens = targets.map((id) => (ix.byId.get(id) as Component).componentType === 'activity');
       const spot = spotOf(ix, e);
       // One way on, in code that runs without anyone's doing, is what happens next. Anything else is where it can go.
       if (targets.length > 1 || by?.kind !== 'managed-method' || !RUNS_BY_ITSELF.test(by.name)) {
-        steps.push({ from: b.at(at), at: b.at(targets[0]!), ids: targets, ...(targets.length > 1 ? { where: null } : spot), certainty: certaintyOf(e), text: say`From there it can ${screens ? 'open' : 'start'} ${list(targets.map(name), 4)}` });
+        steps.push({ from: b.at(at), at: b.at(targets[0]!), ids: targets, ...(targets.length > 1 ? { where: null } : spot), certainty: certaintyOf(e), text: say`From there it can ${screens.every(Boolean) ? 'open' : screens.some(Boolean) ? 'open or start' : 'start'} ${list(targets.map(name), 4)}` });
         return steps;
       }
       const to = ix.byId.get(e.target) as Component;
@@ -393,7 +394,8 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, byName, opens
   const name = (c: StudioNode) => ref(displayName(c), [c.id]);
   const { madeWith } = ix.project.target;
   const elsewhere = ownCodeElsewhere(madeWith);
-  if (elsewhere) out.push(say`It was made with ${madeWith!}. Its own code is ${elsewhere}, which isn’t on this map: what’s here is the Android side of it.`);
+  if (launchers[0]?.className === 'android.app.NativeActivity') out.push(say`Its screen is drawn by machine code in ${list(nodesOf(ix, 'file').filter((f) => f.path.startsWith('lib/')).map((f) => ref(basename(f.path), [f.id])), 3)}, which isn’t on this map: what’s here is the Android side of it.`);
+  else if (elsewhere) out.push(say`It was made with ${madeWith!}. Its own code is ${elsewhere}, which isn’t on this map: what’s here is the Android side of it.`);
   else if (madeWith) out.push(say`It’s written in ${madeWith}.`);
   const first = launchers[0];
   if (first) {
@@ -402,7 +404,7 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, byName, opens
   }
   const by = (type: Component['componentType']) => own.filter((c) => c.componentType === type);
   const kinds = ([['activity', 'screen'], ['service', 'service'], ['receiver', 'receiver'], ['provider', 'data provider']] as const).filter(([t]) => by(t).length).map(([t, word]) => ref(count(by(t).length, word), by(t).map((c) => c.id), false));
-  const pieces = seen.filter(([many]) => many !== 'things it draws').map(([many, found]) => ref(count(found.length, many === 'pop-ups' ? 'pop-up' : 'part of a screen', many), found.map((t) => t.id), false));
+  const pieces = seen.filter(([many]) => many !== CONTROLS).map(([many, found]) => ref(count(found.length, many === 'pop-ups' ? 'pop-up' : 'part of a screen', many), found.map((t) => t.id), false));
   if (kinds.length) out.push(say`It’s made of ${list([...kinds.slice(0, 1), ...pieces, ...kinds.slice(1)], 6)}.`);
   const personal = used.filter((u) => u.words.personal && u.ways.length > 0);
   if (personal.length) out.push(say`It has code that ${list(personal.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 5)}.`);

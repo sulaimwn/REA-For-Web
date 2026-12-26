@@ -8,6 +8,21 @@ export interface Xml { name: string; attributes: Map<string, Value>; children: X
 
 const MOST = { depth: 64, elements: 200_000, texts: 2_000_000, entries: 65_536 };
 
+/** Android writes a picture letter such as 🌿 as two halves of three bytes each, which no other reader of UTF-8 takes. */
+function letters(bytes: Uint8Array): string {
+  const text = new TextDecoder().decode(bytes);
+  if (!text.includes('\ufffd')) return text;
+  let out = '';
+  for (let p = 0; p < bytes.length;) {
+    const a = bytes[p]!;
+    const length = a < 0x80 ? 1 : a < 0xe0 ? 2 : a < 0xf0 ? 3 : 4;
+    if (length === 3 && a === 0xed) out += String.fromCharCode(0xd000 | ((bytes[p + 1]! & 0x3f) << 6) | (bytes[p + 2]! & 0x3f));
+    else out += new TextDecoder().decode(bytes.subarray(p, p + length));
+    p += length;
+  }
+  return out;
+}
+
 /** The list of texts that both formats start with. */
 class Texts {
   readonly count: number;
@@ -28,7 +43,7 @@ class Texts {
       const length = () => { const a = v.getUint8(p++); return a & 0x80 ? ((a & 0x7f) << 8) | v.getUint8(p++) : a; };
       length();
       const bytes = length();
-      return new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset + p, bytes));
+      return letters(new Uint8Array(v.buffer, v.byteOffset + p, bytes));
     }
     let length = v.getUint16(p, true);
     p += 2;
@@ -139,7 +154,7 @@ export class Resources {
     const names = this.kinds.get(id >>> 24);
     const entry = this.entry(id);
     if (!names || entry === null) return null;
-    return `${names.kinds.get(((id >>> 16) & 0xff) - 1) ?? '?'}/${names.names.get(this.keyOf(entry)) ?? '?'}`;
+    try { return `${names.kinds.get(((id >>> 16) & 0xff) - 1) ?? '?'}/${names.names.get(this.keyOf(entry)) ?? '?'}`; } catch { return null; }
   }
   private keyOf(entry: number): number { return this.v.getUint16(entry + 2, true) & 8 ? this.v.getUint16(entry, true) : this.v.getUint32(entry + 4, true); }
 
