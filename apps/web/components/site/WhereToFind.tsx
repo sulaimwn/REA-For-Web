@@ -29,7 +29,7 @@ export function WhereToFind({ userAgent }: { userAgent: string }) {
   return (
     <Mine.Provider value={guideFor(userAgent)}><section className="where" aria-labelledby="where-title">
       <h2 id="where-title">Finding your app’s file</h2>
-      <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it. An Electron app is read right there. For anything else, only that one file is sent, and you’re asked first.</p>
+      <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it, and reads it right there. Only an Android app is sent anywhere, and you’re asked first.</p>
 
       <Guide id="windows" title="An app on Windows">
         <ol className="numbered">

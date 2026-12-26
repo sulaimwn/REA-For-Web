@@ -83,11 +83,26 @@ test('a finished map dropped where apps go is opened', async ({ page }) => {
   await expect(page.getByText('Opened from a file on this computer', { exact: false })).toBeVisible();
 });
 
+const SAMPLES = '../../fixtures/sample-apps/';
+for (const [kind, path, said] of [
+  ['a .NET program', 'tiny-dotnet/TinyNotes.exe', 'Its code names one web address'], ['a Windows program', 'tiny-native/tiny-notes.exe', 'sync_notes uses the network'], ['a Linux program', 'tiny-linux/tiny-notes', 'sync_notes uses the network'],
+] as const) test(`${kind} is read here too`, async ({ page }) => {
+  const clean = noErrors(page);
+  const out = sent(page);
+  await page.goto('/open');
+  await mapFile(page).setInputFiles({ name: path.split('/').pop()!, mimeType: '', buffer: readFileSync(SAMPLES + path) });
+  await ready(page);
+  await expect(details(page).getByText(said, { exact: false })).toBeVisible();
+  await expect(details(page)).not.toContainText('Upload it for REA');
+  expect(out).toEqual([]);
+  clean();
+});
+
 test('a program that a browser can’t read is handed to the page that sends it', async ({ page }) => {
   await page.route('**/api/uploads', (r) => r.fulfill({ json: { perDay: 3, left: 3, siteKey: null } }));
   await page.goto('/open');
   await mapFile(page).setInputFiles(PROGRAM);
-  await expect(page.getByRole('alert').filter({ hasText: 'A browser can only read Electron apps by itself.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Your browser can’t read this program by itself.' })).toBeVisible();
   await button(page, 'Upload it instead').click();
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await expect(button(page, 'Upload and map it')).toBeEnabled();

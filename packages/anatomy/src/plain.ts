@@ -50,7 +50,7 @@ export function ownerWords(ix: ProjectIndex, p: Part): string | null {
   switch (ix.project.target.appKind) {
     case 'android': return `named like ${p.owner}`;
     case 'native': return 'named like code the compiler adds';
-    case 'dotnet': return 'made by the compiler';
+    case 'dotnet': return p.owner === 'the compiler' ? 'made by the compiler' : `from ${p.owner}`;
     default: return `from ${p.owner}`;
   }
 }

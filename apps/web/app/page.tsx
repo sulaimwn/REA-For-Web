@@ -25,7 +25,7 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and says where in the app it found each thing. Electron apps are read right in your browser, down to the line of code. The rest is read by <a href={REA_REPO_URL}>REA</a>, an open-source analyzer. Your app is never run.</p>
+            <p className="hero__lead">Hand it a desktop program or an Android app. It lays out the parts, shows what talks to what, and says where in the app it found each thing. Desktop programs are read right in your browser, in seconds, and stay on your computer. Android apps are read by <a href={REA_REPO_URL}>REA</a>, an open-source analyzer. Your app is never run.</p>
             <div className="hero__go">
               <a className="btn btn--main" href="/upload">Map your own app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
@@ -94,8 +94,8 @@ export default function HomePage() {
           <section>
             <h2>What happens to your file</h2>
             <ul>
-              <li>An Electron app never leaves your computer. Your browser reads it, and the map is gone when you close the tab, unless you save it.</li>
-              <li>Any other program is uploaded, up to 512 MB, and read inside a sealed container with no network. Nothing in it is ever started.</li>
+              <li>A desktop program never leaves your computer. Your browser reads it, and the map is gone when you close the tab, unless you save it.</li>
+              <li>An Android app is uploaded, up to 512 MB, and read inside a sealed container with no network. Nothing in it is ever started.</li>
               <li>The uploaded file is deleted once it’s been read. Its map stays on the server, and only the browser tab that sent the file can open it, for a day. Someone who uploads the very same file gets the same map.</li>
               <li>Three uploads a day from one network, one app at a time. Large apps can take many minutes.</li>
               <li>Rather upload nothing at all? <a href="/open">One command</a> reads any app on your own computer.</li>

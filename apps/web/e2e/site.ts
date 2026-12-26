@@ -27,6 +27,12 @@ export const onMap = (page: Page, text: string) => page.getByRole('region', { na
 /** Nothing may push the page wider than the screen. */
 export const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
+/** Picks a program for a processor nobody knows. The browser can't read it, and offers to send it. */
+export async function pickForUpload(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
+  await appFile(page).setInputFiles(file);
+  await button(page, 'Upload it instead').click();
+}
+
 /** Fails a test on any script error the page didn't handle. */
 export function noErrors(page: Page): () => void {
   const errors: string[] = [];

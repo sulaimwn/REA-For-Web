@@ -161,10 +161,14 @@ interface NodeBase<K extends string> {
   origin: Origin;
 }
 
-/** The package.json(s) in the artifact. */
+/**
+ * The package.json(s) in the artifact. In a native program, in maps made without REA: a library whose code is inside, by
+ * the marks it leaves.
+ */
 export interface PackageNode extends NodeBase<'package'> {
   name: string;
   version: string | null;
+  /** Empty for a library inside a native program. */
   path: string;
   main: string | null;
 }
@@ -396,6 +400,8 @@ export interface AssemblyNode extends NodeBase<'assembly'> {
   architecture: string | null;
   /** CLR metadata version, e.g. `v4.0.30319`. */
   runtimeVersion: string | null;
+  /** The .NET it was made for, e.g. `.NET 8.0` or `.NET Framework 4.7.2`. Only in maps made without REA. */
+  framework?: string | null;
   ilOnly: boolean | null;
   /** `Type.Method` of the entry point, when it's a method in this assembly. */
   entryPoint: string | null;
@@ -412,6 +418,8 @@ export interface ManagedTypeNode extends NodeBase<'managed-type'> {
   compilerGenerated: boolean;
   /** Field names, from REA `managed-field` nodes (not drawn as nodes of their own). */
   fields: string[];
+  /** The class it builds on, e.g. `System.Windows.Window`. Only in maps made without REA, and only when that's not plain `System.Object`. */
+  extends?: string | null;
 }
 
 /** A method defined in the assembly (REA `managed-method`, plus its `managed-native-implementation` if any). */
@@ -449,6 +457,10 @@ export interface NativeFunctionNode extends NodeBase<'native-function'> {
   name: string;
   /** Studio symbol-name heuristic (`entry`, or a C runtime start symbol); not a verified header entry address. */
   entryPoint: boolean;
+  /** Texts its code names, the ones that say the most first. In a program without names they're the best clue there is. Only in maps made without REA. */
+  texts?: string[];
+  /** Why this is probably where the program's own code starts, when no name says so. Only in maps made without REA. */
+  startsHere?: string;
 }
 
 /**
@@ -619,6 +631,8 @@ export interface EdgeDetails {
   mechanism?: string;
   /** .NET calls: how many call sites the drawn edge stands for. */
   callSites?: number;
+  /** .NET: the event a method was handed to, to be called later: `Click` for `save.Click += Save_Click`. Its `mechanism` has `ldftn`. */
+  event?: string;
   // What a message handler reaches (origin `handler-reach`): ipc-handler --calls--> something outside the app's own code.
   /**
    * What is used of the module, as written after its name: `writeFileSync`, `promises.readFile`, `app.getPath`. Absent
@@ -661,6 +675,8 @@ export interface TargetInfo {
   /** Package name when known, else the artifact's file/directory name. */
   name: string;
   about?: AboutTarget;
+  /** Native programs: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3`. Only in maps made without REA. */
+  madeWith?: string;
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */
   sha256: string;

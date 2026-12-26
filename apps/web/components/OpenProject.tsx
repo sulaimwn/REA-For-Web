@@ -1,6 +1,6 @@
 'use client';
 
-// Maps that stay on the visitor's own computer: one made here from an Electron app, or a file that a command wrote.
+// Maps that stay on the visitor's own computer: one made here from an app, or a file that a command wrote.
 // Either way the file is read here in the browser and goes nowhere.
 import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
@@ -28,17 +28,19 @@ interface Opened {
 interface Problem { message: string; offer: InHand | null }
 interface Work { name: string; share: number | null }
 
-const isApp = (f: File) => /\.(?:asar|exe|dll|apk|elf|so|macho|dylib)$/iu.test(f.name);
+/** Maps are JSON. Programs for Linux and Mac have no ending to know them by, so what's inside decides. */
+const isMap = async (f: File) => (await f.slice(0, 64).text()).trimStart().startsWith('{');
 const nameOf = ({ folder, files, found }: InHand) => folder?.name ?? found?.file.name ?? files.map((f) => f.name).join(' + ');
 
 class NotHere extends ProjectFileError {
   constructor(message: string, readonly offer: InHand | null) { super(message); }
 }
 
-/** A map from what was picked: a finished one, one with the app it was made from, or an Electron app alone. */
+/** A map from what was picked: a finished one, one with the app it was made from, or an app alone. */
 async function mapFrom(given: InHand, how: { signal: AbortSignal; onShare: (share: number) => void }): Promise<Opened> {
   const { folder, files } = given;
-  const map = folder || given.found ? undefined : files.find((f) => !isApp(f));
+  const maps = folder || given.found ? [] : await Promise.all(files.map(isMap));
+  const map = files.find((_, i) => maps[i]);
   if (map) {
     const read = await readProjectFile(map);
     const app = files.find((f) => /\.asar$/iu.test(f.name));
@@ -47,16 +49,16 @@ async function mapFrom(given: InHand, how: { signal: AbortSignal; onShare: (shar
     if (app) return { project: await readHere({ app, project: read }, how), note: opened, app: null };
     return { project: read, note: read.excerpts?.length ? `${opened}. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there` : opened, app: null };
   }
-  const { findInDroppedFolder, identifyUpload, isReadableHere } = await import('../lib/identify-upload');
+  const { findInDroppedFolder, isReadableHere, openUp } = await import('../lib/identify-upload');
   const inside = folder ? await findInDroppedFolder(folder) : null;
-  if (folder && !inside) throw new NotHere(`There’s no Electron app in ${folder.name}, so your browser can’t read it by itself.`, null);
+  if (folder && !inside) throw new NotHere(`No program was found in ${folder.name}. Pick the app’s own file instead.`, null);
   const found: Found = given.found ?? (inside ? { ...inside, prepared: true } : { file: files[0]!, missing: [] });
-  const what = await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity });
+  const { found: what, file, taken } = await openUp(found.file, { unpackedAsarSupported: true, maxBytes: Infinity });
   if (!isReadableHere(what)) {
     const other = what.verdict === 'ok';
-    throw new NotHere(other ? `${what.title === 'Android app' ? 'This is an Android app' : `This is a ${what.title.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase())}`}. A browser can only read Electron apps by itself. Run one of the commands below on it, or upload it.` : `${what.title}. ${what.message}`, other ? { ...given, found, deeper: true } : null);
+    throw new NotHere(other ? `${what.title === 'Android app' ? 'This is an Android app' : `This is a ${what.title.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase())}`}. Your browser can’t read that kind by itself yet. Run the command below on it, or upload it.` : `${what.title}. ${what.message}`, other ? { ...given, found, deeper: true } : null);
   }
-  const app = { ...found, file: what.file ?? found.file };
+  const app: Found = { ...found, file, ...(taken ? { prepared: true } : {}) };
   try {
     const project = await readHere({ app: app.file, folder: found.packed !== undefined }, how);
     const lost = found.missing.length;
@@ -139,7 +141,7 @@ export function OpenProject() {
     return (
       <ProjectBoundary again="Open another file" onReset={close}>
         <Explorer address="private" project={project} title={titleOf(project)} note={note}
-          more={app && (
+          more={app && (project.target.appKind === 'electron' || project.target.appKind === 'javascript') && (
             <div className="about__more">
               <p>Your browser made this map by itself. <a href={REA_REPO_URL}>REA</a> takes a few minutes and goes further: it also reads the packages inside, and how every file loads the others.</p>
               <button type="button" className="btn btn--small" onClick={() => upload({ folder: null, files: [], found: app, deeper: true })}>Upload it for REA to read</button>
@@ -166,11 +168,11 @@ export function OpenProject() {
   return (
     <Page here="open">
       <h1>See your app without uploading it</h1>
-      <p className="page__lead">Drop an Electron app here and your browser reads it by itself, in seconds. For any other program, run one command on your own computer and open the file it writes. Nothing is sent anywhere.</p>
+      <p className="page__lead">Drop a desktop program here and your browser reads it by itself, in seconds. For an Android app or a website, run one command on your own computer and open the file it writes. Nothing is sent anywhere.</p>
       <label className={`drop${over ? ' is-over' : ''}`}>
         <input ref={picker} id="map-file" type="file" multiple onChange={(e) => { void open({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
         <span className="drop__title">Drop an app or its map here</span>
-        <span className="drop__hint">An app.asar, an app’s whole folder, a .studio.json or a .rea.json. Or click to choose a file.</span>
+        <span className="drop__hint">An app’s whole folder is best. Or click to choose a file.</span>
       </label>
       {problem && (
         <div className="notice notice--bad upload__problem" role="alert">
@@ -179,12 +181,17 @@ export function OpenProject() {
         </div>
       )}
 
-      <h2>Electron apps, right here</h2>
-      <p>Discord, Slack, Notion, Obsidian, VS Code and thousands of other desktop programs are made with Electron. Their code sits in a file called <span className="code">app.asar</span>, or in a folder called <span className="code">app</span>, inside the app’s <span className="code">resources</span> folder. The easiest way is to drop the whole folder: the right part is found for you.</p>
-      <p><a href="/upload#where-title">Step-by-step help for finding it</a></p>
+      <h2>What your browser can read</h2>
+      <dl className="reads">
+        <div><dt>Electron apps</dt><dd>Discord, Slack, Notion, Obsidian, VS Code and thousands more. Their code is in a file called <span className="code">app.asar</span>, or a folder called <span className="code">app</span>, inside <span className="code">resources</span>.</dd></div>
+        <div><dt>.NET programs</dt><dd>An <span className="code">.exe</span> or <span className="code">.dll</span>, also ones packed into a single file.</dd></div>
+        <div><dt>Windows, Linux and Mac programs</dt><dd>For Intel, AMD and 64-bit ARM processors. Excel’s 80 MB take about five seconds.</dd></div>
+        <div><dt>Finished maps</dt><dd>The <span className="code">.studio.json</span> that this site saves, and the <span className="code">.rea.json</span> that REA writes.</dd></div>
+      </dl>
+      <p>The easiest way is to drop the app’s whole folder: the right file is found for you. There’s also <a href="/upload#where-title">step-by-step help for finding it</a>.</p>
       <p className="muted">Asking the open map a question is the one thing that can send something: when the map itself has no answer, the page asks you first.</p>
 
-      <h2>Any other app, with one command</h2>
+      <h2>Android apps and websites, with one command</h2>
       <p>This runs REA, the full analyzer, on your own computer. It only reads the app and never starts it.</p>
       <ol className="numbered">
         <li>
@@ -195,7 +202,7 @@ export function OpenProject() {
         </li>
         <li>
           Point it at an app.
-          <CopyLine text={'npm run analyze -w rea-studio -- "path/to/app.exe"'} label="the analyze command" />
+          <CopyLine text={'npm run analyze -w rea-studio -- "path/to/app.apk"'} label="the analyze command" />
         </li>
         <li>It writes <span className="code">app.studio.json</span> in the REA-For-Web folder. Drop that on the green box above.</li>
       </ol>
@@ -203,8 +210,7 @@ export function OpenProject() {
 
       <h2>What the command can read</h2>
       <dl className="reads">
-        <div><dt>Electron and JavaScript apps</dt><dd>An <span className="code">.asar</span> file or an unpacked app folder. Nothing else to install.</dd></div>
-        <div><dt>.NET programs</dt><dd>An <span className="code">.exe</span> or <span className="code">.dll</span>. Nothing else to install.</dd></div>
+        <div><dt>Electron, JavaScript and .NET</dt><dd>An <span className="code">.asar</span> file, an unpacked app folder, an <span className="code">.exe</span> or a <span className="code">.dll</span>. Nothing else to install.</dd></div>
         <div><dt>Native programs</dt><dd>Windows, Linux or Mac. Needs <a href="https://ghidra-sre.org">Ghidra</a> 12.2 and JDK 25, with <span className="code">GHIDRA_INSTALL_DIR</span> set to Ghidra’s folder. Linux and Mac programs can’t be read on Windows.</dd></div>
         <div><dt>Android apps</dt><dd>An <span className="code">.apk</span>. Needs a full JDK 17 or newer and <a href="https://github.com/1013503897/jadx-headless-mcp/releases/tag/v0.8.0">jadx-headless-mcp</a> 0.8.0, with <span className="code">REA_JADX_MCP_JAR</span> set to its JAR file.</dd></div>
         <div><dt>Websites</dt><dd>An <span className="code">https://</span> address. It opens in a fresh, hidden Chrome, so the page does run there.</dd></div>

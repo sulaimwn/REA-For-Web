@@ -6,7 +6,7 @@ travels with every fact from the analyzer to the sentence on the screen.
 ```
 app file ──► REA ──► packages/rea-adapter ──► StudioProject ──► packages/anatomy ──► the map, summary, paths,
              (rea-agents 7.2.0)               facts + evidence   parts, lanes, words      details, Ask and MCP
-Electron app ──► this site's own reader ──────────────┘ (in the visitor's browser, without REA)
+desktop program ──► this site's own readers ──────────┘ (in the visitor's browser, without REA)
 ```
 
 - **`packages/rea-adapter`** is the only code that reads REA's output. REA changes fast; only this changes with it.
@@ -22,21 +22,29 @@ Electron app ──► this site's own reader ───────────�
 | **uploads.reaforweb.com** | A Linux host: the same web app in a container for its upload API, private Redis, a trusted queue worker, and one sealed container per analysis | By hand (`docs/public-disk-uploads.md`) |
 | **Your own computer** | `apps/cli` runs REA and the adapter, and `/open` reads the file | `git pull` |
 
-## Electron apps, in the browser
+## Desktop programs, in the browser
 
-An Electron app needs no server. `/upload` looks at what was dropped, and hands an Electron app on to `/open` in the
-tab's memory (`lib/dropped.ts`). There a worker reads it (`lib/read-here.ts`, `read-here.worker.ts`) and the map appears,
+A desktop program needs no server. `/upload` looks at what was dropped, takes an app out of what it's wrapped in, and
+hands it on to `/open` in the tab's memory (`lib/dropped.ts`). There a worker reads it (`lib/read-here.ts`, `read-here.worker.ts`) and the map appears,
 usually in seconds. Nothing is sent. From the map, a visitor can hand the same app to REA, which goes through the
 upload below.
 
-- **The map is this site's own.** `firstLook` (`@rea-studio/rea-adapter/first-look`) lists the archive's files, finds the
+- **Compiled programs** are read by `lookAtProgram` (`@rea-studio/rea-adapter/look`), as bytes and without Ghidra. `clr.ts`
+  reads a .NET program's tables and the code of its methods. For machine code, `pe-image.ts`, `elf.ts` and `macho.ts` say
+  how a file looks in memory and where its functions are listed, `x86.ts` and `arm64.ts` read instructions, and `follow.ts`
+  goes through the code once to find every function, call and borrowed function. `main.ts` finds where the program's own
+  code starts, `classes.ts` the names of C++ classes, `inside.ts` the libraries that were built in, and `native.ts` makes the
+  map. A program with more than 5,000 functions gets the ones that say the most.
+- **An Electron app's map is this site's own too.** `firstLook` (`@rea-studio/rea-adapter/first-look`) lists the archive's files, finds the
   main process, the pages and the source maps, and leaves the rest to the same reader that fills in REA's maps. Its
   `analysis.engine.package` is `rea-for-web`, and every node and link has a `studio-heuristic` origin: `first-look` for what's
   plain to see in the files, `code-reading` for what the code says.
 - **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and
   wasn't found uses it.
-- **It's the same map.** `tests/first-look.test.ts` holds it against REA's for our sample app: the same messages, handlers,
-  bridge, windows, pages and links. What REA adds are the packages inside and the imports between files.
+- **It's the same map.** `tests/first-look.test.ts` and `tests/look.test.ts` hold these maps against REA's for our sample
+  programs: the same messages, handlers and windows, the same classes, methods and calls, the same functions at the same
+  addresses. For an Electron app, REA adds the packages inside and the imports between files. The instruction reader was
+  checked against objdump on five million instructions.
 - **A worker with a time limit** keeps the page quick, and is all that a file made to be hard to read can take down. Its
   own security policy lets it load its scripts and nothing else, so the browser itself makes sure that nothing it reads
   is sent anywhere (`READER_POLICY` in `next.config.ts`, and `public/_headers` for Cloudflare).

@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { findInDroppedFolder, identifyUpload, pickedFolder } from '../lib/identify-upload.ts';
-import { asar, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
+import { findInDroppedFolder, identifyUpload, isReadableHere, openUp, pickedFolder } from '../lib/identify-upload.ts';
+import { asar, dotnetStarter, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
 const sample = (path) => readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url));
 const bytesOf = async (f) => Buffer.from(await f.arrayBuffer());
@@ -83,7 +83,33 @@ describe('a file with the right one inside', () => {
   });
 });
 
+describe('a program inside a program', () => {
+  const NOTES = sample('tiny-dotnet/TinyNotes.exe');
+  it('is taken out by itself when it can be read here', async () => {
+    const packed = dotnetStarter([{ name: 'System.Private.CoreLib.dll', data: Buffer.alloc(900), kind: 1 }, { name: 'Notes.dll', data: NOTES, kind: 1 }, { name: 'Notes.runtimeconfig.json', data: Buffer.from('{}'), kind: 4 }]);
+    const { found, file: inner, taken } = await openUp(file(packed, 'Notes.exe'));
+    assert.deepEqual([found.id, inner.name, taken, isReadableHere(found)], ['dotnet', 'Notes.dll', true, true]);
+    assert.ok((await bytesOf(inner)).equals(NOTES));
+    const zipped = await openUp(file(zip([['Notes/resources/app.asar', asar({ 'package.json': PACKAGE, 'main.js': 'one' }), true]]), 'Notes.zip'));
+    assert.deepEqual([zipped.found.id, zipped.taken], ['asar', true]);
+  });
+  it('is left alone when its list is damaged', async () => {
+    const packed = dotnetStarter([{ name: 'Notes.dll', data: NOTES, kind: 1 }]);
+    const { found, taken } = await openUp(file(packed.subarray(0, -30), 'Other.exe'));
+    assert.deepEqual([found.id, found.verdict, taken], ['dotnet-single-file', 'stop', false]);
+  });
+});
+
 describe('a dropped folder', () => {
+  it('without Electron in it gives its program, and not the one that removes it', async () => {
+    const program = sample('tiny-native/tiny-notes.exe');
+    const big = Buffer.alloc(200_000);
+    assert.equal((await findInDroppedFolder(folder('Notes', { 'Uninstall.exe': big, 'other.exe': Buffer.concat([program, big]), 'Notes.exe': program, 'readme.txt': 'x' }))).file.name, 'Notes.exe', 'by the folder’s name');
+    assert.equal((await findInDroppedFolder(folder('Some Program', { 'updater.exe': big, bin: { 'small.exe': program, 'big.exe': Buffer.concat([program, big]) } }))).file.name, 'big.exe', 'or else the biggest');
+    assert.equal((await findInDroppedFolder(folder('Notes', { 'Notes.exe': dotnetStarter(), 'Notes.dll': sample('tiny-dotnet/TinyNotes.exe'), 'Newtonsoft.Json.dll': big }))).file.name, 'Notes.dll', 'and the code that a .NET starter starts');
+    assert.equal(await findInDroppedFolder(folder('Pictures', { 'cat.png': 'x' })), null);
+  });
+
   const find = async (root) => { const found = await findInDroppedFolder(root); return found && { ...found, inside: await readAsar(found.file) }; };
 
   it('gives its app.asar, with the files kept beside it put back in', async () => {

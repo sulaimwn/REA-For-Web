@@ -61,8 +61,21 @@ const withExtension = (file: File, allowed: RegExp, extension: string) =>
   allowed.test(file.name) ? file : rename(file, `${file.name}.${extension}`);
 const count = (n: number) => n.toLocaleString('en-US');
 
-/** An Electron app that the visitor's own browser can read: see read-here.ts. */
-export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => id === 'asar' || id === 'asar-unpacked' || id === 'asar-discord-bootstrap';
+/** A kind of app that the visitor's own browser can read: see read-here.ts. */
+export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => /^(?:asar|asar-unpacked|asar-discord-bootstrap|dotnet|updater|windows-program|installer-name|linux-program|macos-program)$/u.test(id);
+
+/** What a picked file comes down to: itself, or an app inside it that can be read here, taken out. */
+export async function openUp(file: File, options: IdentifyOptions = {}): Promise<{ file: File; found: Identified; taken: boolean }> {
+  let found = await identifyUpload(file, options);
+  let taken = false;
+  for (let i = 0; i < 3 && found.verdict === 'fixable' && found.fixes?.length; i++) {
+    const inner = await found.fixes[0]!.run();
+    const next = await identifyUpload(inner, options);
+    if (!isReadableHere(next) && next.verdict !== 'fixable') break;
+    [file, found, taken] = [inner, next, true];
+  }
+  return { file: found.file ?? file, found, taken: taken || (found.file !== undefined && found.file !== file) };
+}
 
 export async function identifyUpload(file: File, options: IdentifyOptions = {}): Promise<Identified> {
   const max = options.maxBytes ?? 512 * MIB;
@@ -140,7 +153,6 @@ async function inspectPe(file: File, head: DataView): Promise<Identified> {
   const nt = await read(file, pe, 4096);
   if (nt.byteLength < 264 || nt.getUint32(0, true) !== 0x4550)
     return { verdict: 'stop', id: 'not-windows-program', title: 'This isn’t a Windows program', message: 'It’s an old DOS program or a damaged file.' };
-  const machine = nt.getUint16(4, true);
   const sectionCount = nt.getUint16(6, true);
   const optionalSize = nt.getUint16(20, true);
   const directories = 24 + (nt.getUint16(24, true) === 0x20b ? 112 : 96);
@@ -177,8 +189,12 @@ async function inspectPe(file: File, head: DataView): Promise<Identified> {
   if (/(?:^|[\\/])(?:StubExecutable|updater_launcher)\.pdb$/iu.test(pdb))
     return { verdict: 'stop', id: 'launcher-stub', title: 'This is only a small launcher', message: 'It starts the real app, which is in the folder next to it whose name starts with app-. Open the newest one, then resources, and pick app.asar.', help: 'windows' };
   if (/(?:^|[\\/])(?:apphost|singlefilehost)\.pdb$/iu.test(pdb)) {
-    if (await isDotnetBundle(file, sections))
-      return { verdict: 'stop', id: 'dotnet-single-file', title: 'This .NET program is packed into one file', message: 'We can’t open that kind yet. If you have its source, publish it without the single-file option and pick the .dll.', help: 'dotnet' };
+    const bundle = await dotnetBundle(file, sections);
+    if (bundle !== null) {
+      const own = await bundledProgram(file, bundle).catch(() => null);
+      return own ? { verdict: 'fixable', id: 'dotnet-single-file', title: 'This .NET program is packed into one file', message: `Its own code is in ${own.name}, among the ${count(own.of)} files inside. We can take it out for you.`, fixes: [{ label: `Use ${own.name}`, run: own.take }] }
+        : { verdict: 'stop', id: 'dotnet-single-file', title: 'This .NET program is packed into one file', message: 'The list of what’s inside can’t be read. If you have its source, publish it without the single-file option and pick the .dll.', help: 'dotnet' };
+    }
     return { verdict: 'stop', id: 'dotnet-apphost', title: 'This .exe only starts the program', message: `The code of this .NET program is in ${stem(file.name)}.dll, in the same folder. Pick that file.`, help: 'dotnet' };
   }
   if (await isInstaller(file, sections, exportName, pdb))
@@ -191,32 +207,54 @@ async function inspectPe(file: File, head: DataView): Promise<Identified> {
       return { verdict: 'warn', id: 'updater', file, title: 'This looks like the app’s updater', message: 'Update.exe downloads new versions; it isn’t the app. For an Electron app, pick resources\\app.asar in the newest app-… folder.', help: 'windows' };
     return { ...plain, id: 'dotnet', title: '.NET program', message: 'We’ll map its types, its methods and the calls between them.' };
   }
-  // x64 programs list their functions in .pdata, 12 bytes each.
-  const pdata = sections.find((s) => s.name === '.pdata');
-  const functions = pdata && machine === 0x8664 ? Math.floor(Math.min(pdata.virtualSize || pdata.rawSize, pdata.rawSize) / 12) : 0;
-  if (functions > LARGE_PROGRAM_FUNCTIONS)
-    return { ...plain, verdict: 'warn', id: 'windows-program-large', title: 'This is a very large program', message: `It has about ${count(functions)} functions. Analysis stops after 30 minutes and may not finish.`, help: 'windows' };
   return plain;
 }
-
-/**
- * Above this many functions, warn that the time limit may be hit. Recorded runs: 906 functions took
- * 194 s and 1,667 took 52-145 s. Nothing larger has been measured: calibrate on the upload server.
- */
-export const LARGE_PROGRAM_FUNCTIONS = 20_000;
 
 /**
  * .NET's host program holds a 32-byte marker, SHA-256 of ".net core bundle". The 8 bytes before it are
  * the bundle's position in the file, or zero when the code is in a separate .dll (Microsoft.NET.HostModel, Bundler.cs).
  */
-async function isDotnetBundle(file: File, sections: { name: string; rawSize: number; raw: number }[]): Promise<boolean> {
+async function dotnetBundle(file: File, sections: { name: string; rawSize: number; raw: number }[]): Promise<number | null> {
   const marker = '\x8b\x12\x02\xb9\x6a\x61\x20\x38\x72\x7b\x93\x02\x14\xd7\xa0\x32\x13\xf5\xb9\xe6\xef\xae\x33\x18\xee\x3b\x2d\xce\x24\xb3\x6a\xae';
   for (const s of sections.filter((x) => x.name === '.data' || x.name === '.rdata')) {
     const v = await read(file, s.raw, Math.min(s.rawSize, 4 * MIB));
     const at = text(v, 0, v.byteLength).indexOf(marker);
-    if (at >= 8) return v.getBigUint64(at - 8, true) !== 0n;
+    if (at >= 8) return Number(v.getBigUint64(at - 8, true)) || null;
   }
-  return false;
+  return null;
+}
+
+/**
+ * The program's own .dll in such a bundle. The list at `at` says which release wrote it, how many files there are, and
+ * for each one where it is, how long, packed to how much (.NET 6 and later), what kind, and its name.
+ */
+async function bundledProgram(file: File, at: number): Promise<{ name: string; of: number; take: () => Promise<File> } | null> {
+  const v = await read(file, at, 4 * MIB);
+  let p = 12;
+  const name = () => {
+    let length = 0;
+    for (let shift = 0; ; shift += 7) { const b = v.getUint8(p++); length |= (b & 0x7f) << shift; if (!(b & 0x80) || shift > 14) break; }
+    p += length;
+    return utf8(v, p - length, length);
+  };
+  const long = () => { p += 8; return Number(v.getBigInt64(p - 8, true)); };
+  const [major, total] = [v.getUint32(0, true), v.getInt32(8, true)];
+  if (major < 1 || major > 20 || total < 1 || total > 20_000) return null;
+  name();
+  if (major >= 2) p += 40; // where two of the files are, and flags
+  const files = Array.from({ length: total }, () => {
+    const [from, size, packed, kind] = [long(), long(), major >= 6 ? long() : 0, v.getUint8(p++)];
+    return { from, size, packed, kind, name: name() };
+  });
+  // The settings file goes by the program's name, and every program has one.
+  const settings = files.find((f) => f.kind === 4)?.name.replace(/\.runtimeconfig\.json$/iu, '.dll');
+  const own = files.find((f) => f.name === settings) ?? files.find((f) => f.name.toLowerCase() === `${stem(file.name).toLowerCase()}.dll`);
+  if (!own || own.from < 0 || own.from + (own.packed || own.size) > file.size) return null;
+  const take = async () => {
+    const piece = file.slice(own.from, own.from + (own.packed || own.size));
+    return rename(own.packed ? await new Response(piece.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : piece, own.name.split('/').pop()!);
+  };
+  return { name: own.name, of: total, take };
 }
 
 async function isInstaller(file: File, sections: { name: string; rawSize: number; raw: number }[], exportName: string, pdb: string): Promise<boolean> {
@@ -401,6 +439,7 @@ export interface Packed { sent: string[]; kept: string[] }
  *    app.asar.unpacked are put back into it.
  * 2. An app that ships as a plain folder (resources/app, or the dropped folder itself), packed into an .asar.
  * 3. A native macOS app: the program in Contents/MacOS.
+ * 4. Any other Windows program: the one that goes by the folder's name, or else the biggest.
  */
 export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDepth = 5): Promise<Found | null> {
   const newestFirst = (a: FileSystemEntry, b: FileSystemEntry) => b.name.localeCompare(a.name, 'en', { numeric: true });
@@ -427,11 +466,33 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, maxDep
     }
     level = next;
   }
-  if (!/\.app$/iu.test(root.name)) return null;
+  if (!/\.app$/iu.test(root.name)) return findProgram(root);
   const programs = await new Promise<FileSystemEntry[]>((resolve) =>
     root.getDirectory('Contents/MacOS', {}, (dir) => { listFolder(dir as FileSystemDirectoryEntry).then(resolve, () => resolve([])); }, () => resolve([])));
   const program = programs.find((e) => e.isFile && e.name === stem(root.name)) ?? programs.find((e) => e.isFile);
   return program ? { file: await openFile(program), missing: [] } : null;
+}
+
+/** Programs that come with another one: they install, update or remove it, or report when it falls over. */
+const HELPER = /^(?:unins\w*|\w*uninstall\w*|setup\w*|install\w*|update\w*|\w*updater|\w*crash\w*|\w*helper|squirrel|elevate|createdump|7z\w*|vc_?redist.*|dxsetup)\.exe$/iu;
+
+async function findProgram(root: FileSystemDirectoryEntry): Promise<Found | null> {
+  let folders = [root];
+  for (let depth = 0; depth < 2 && folders.length; depth++) {
+    const inside = await Promise.all(folders.slice(0, 40).map(async (dir) => ({ dir, entries: await listFolder(dir) })));
+    const programs = await Promise.all(inside.flatMap(({ dir, entries }) => entries.filter((e) => e.isFile && /\.exe$/iu.test(e.name) && !HELPER.test(e.name)).slice(0, 40).map(async (e) => ({ dir, entries, file: await openFile(e) }))));
+    const plain = (name: string) => stem(name).toLowerCase().replace(/[^a-z0-9]/gu, '');
+    const named = (p: (typeof programs)[number]) => Number(plain(p.file.name) === plain(`${root.name}.`) || plain(p.file.name) === plain(`${p.dir.name}.`));
+    const best = programs.sort((a, b) => named(b) - named(a) || b.file.size - a.file.size)[0];
+    if (best) {
+      // .NET's .exe may only start the program. The code is in the .dll beside it.
+      const code = best.entries.find((e) => e.isFile && e.name.toLowerCase() === `${stem(best.file.name).toLowerCase()}.dll`);
+      const isStarter = code !== undefined && (await identifyUpload(best.file)).id === 'dotnet-apphost';
+      return { file: isStarter ? await openFile(code) : best.file, missing: [] };
+    }
+    folders = inside.flatMap(({ entries }) => entries.filter((e) => e.isDirectory) as FileSystemDirectoryEntry[]);
+  }
+  return null;
 }
 
 /** The archive with this file list in front of these bytes. Offsets in `tree` count from the end of the list. */

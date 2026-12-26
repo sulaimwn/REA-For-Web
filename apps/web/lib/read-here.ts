@@ -10,7 +10,7 @@ export interface Job {
   /** Characters of code there's memory for. The reader has a number of its own when this says nothing. */
   room?: number | undefined;
 }
-type Problem = 'other-app' | 'no-code' | 'unreadable';
+type Problem = 'other-app' | 'no-code' | 'other-kind' | 'unreadable';
 export type News = { share: number } | { project: StudioProject } | { problem: Problem };
 
 export class ReadHereError extends Error {
@@ -51,6 +51,7 @@ export function whyNot(e: unknown): string {
   switch (e instanceof ReadHereError ? e.problem : null) {
     case 'other-app': return 'This map wasn’t made from this app. An app that updates itself can change between the two: make the map again, then open both.';
     case 'no-code': return 'There’s no app code in here. Look for the file named app.asar in the app’s resources folder.';
+    case 'other-kind': return 'Your browser can’t read this program by itself. It may be made for an uncommon processor, or hold no code, only pictures and the like.';
     case 'slow': return 'This app takes too long to read in a browser.';
     case 'stopped': return 'Stopped.';
     case 'broken': return 'Your browser couldn’t finish reading this app. It may have run out of memory.';

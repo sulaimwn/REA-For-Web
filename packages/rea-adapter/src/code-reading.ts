@@ -312,7 +312,9 @@ class Merge {
     for (const { specifier, at } of this.read.loads) {
       const file = this.fileId.get(at.file);
       const module = moduleName(specifier);
-      if (!file || told.has(at.file) || module === 'electron' || NODE_MODULES.has(module.split('/')[0]!)) continue;
+      if (!file || told.has(at.file)) continue;
+      // What it does with these is said below, unless it does nothing that could be followed.
+      if ((module === 'electron' || NODE_MODULES.has(module.split('/')[0]!)) && this.read.used.some((u) => u.module === module && u.at.file === at.file)) continue;
       const path = /^\.{0,2}\//u.test(specifier) ? resolveIn(this.scripts, at.file, specifier) : null;
       const target = path !== null ? this.fileId.get(path) : /^[./]/u.test(specifier) ? undefined : this.outside(module, at);
       if (target && target !== file) this.link(file, 'imports', target, at, `The code loads ${specifier}.`, { specifier });

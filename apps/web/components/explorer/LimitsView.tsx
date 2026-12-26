@@ -18,7 +18,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
   return (
     <section className="limits" aria-label="Blind spots">
       <h2>{complete ? `${who} read all of this app that it knows how to read` : `${who} couldn’t read all of this app`}</h2>
-      {ix.reader === 'this site' && <p>This map was made in a browser, without REA. The packages that the app ships with were left out, and so was compiled code.</p>}
+      {ix.reader === 'this site' && <p>This map was made in a browser, without REA.{(ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript') && ' The packages that the app ships with were left out, and so was compiled code.'}</p>}
       <p>{who} reads an app’s files without running them. It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
       {a.filesWithAnalysisIssues > 0 && <p>{ix.reader === 'REA' ? `${capital(count(a.filesWithAnalysisIssues, 'file'))} ${a.filesWithAnalysisIssues === 1 ? 'was' : 'were'} read, but REA ran out of room before it could record how ${a.filesWithAnalysisIssues === 1 ? 'it’s' : 'they’re'} joined to the rest.`
         : `There was no room left to read ${count(a.filesWithAnalysisIssues, 'file')} of its own.`}</p>}

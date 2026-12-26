@@ -72,6 +72,8 @@ export interface MainFunction {
  * gives it away: it calls a dozen small helpers and one function that leads to nearly everything else.
  */
 export function findMain(ix: ProjectIndex, g: CallGraph): MainFunction | null {
+  const worked = g.functions.find((f) => f.startsHere);
+  if (worked) return { fn: worked, sure: false, why: worked.startsHere!, before: [] };
   const named = g.functions.filter((f) => MAIN_NAME.test(f.name));
   // MinGW's `wmain` only forwards to `wWinMain`.
   const inner = named.find((f) => /WinMain/u.test(f.name)) ?? named.find((f) => !/^__main$/u.test(f.name));
@@ -143,7 +145,9 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const describe = (f: Fn): string | null => {
     const uses = directPurposes(g, f.id);
     const telling = uses.filter((u) => u.telling);
-    if (telling.length) return titles(telling);
+    // A function without a name is best known by what it says.
+    const said = isUnnamedFunction(f) ? saysOf(f, telling.length ? 40 : 60) : null;
+    if (telling.length || said) return [telling.length ? titles(telling) : null, said].filter(Boolean).join(', ');
     const calls = g.callees.get(f.id)?.length ?? 0;
     const sure = uses.filter((u) => u.sure);
     return sure.length ? titles(sure.filter((u) => u.words.id !== 'errors' || sure.length === 1), 2) || null : calls ? `calls ${calls}` : null;
@@ -161,6 +165,7 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   }
 
   const others = own.filter((f) => f.id !== main?.fn.id && !entries.includes(f));
+  const classes = classesOf(others);
   if (!big) {
     if (others.length) {
       const card = b.card(code, { id: 'functions', title: capital(count(others.length, 'function')), family: 'code' });
@@ -184,6 +189,10 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
       const reach = new Map(direct.slice(0, 200).map((f) => [f.id, reachOf(g, f.id)]));
       add('from-main', 'Called from main', 'the ones that lead furthest', [...direct].sort((x, y) => (reach.get(y.id) ?? 0) - (reach.get(x.id) ?? 0)).slice(0, ROWS));
     }
+    if (classes.length > 1) {
+      const card = b.card(code, { id: 'classes', title: 'Its classes', note: 'named in the program', family: 'code' });
+      for (const [name, methods] of classes.slice(0, 400)) b.row(card, { id: `class:${name}`, label: name, detail: count(methods.length, 'function'), ids: methods.map((f) => f.id) });
+    }
     const telling = others.filter((f) => directPurposes(g, f.id).some((p) => p.telling));
     add('reaching', 'Reach outside', 'use files, the network and so on', [...telling].sort((x, y) => directPurposes(g, y.id).length - directPurposes(g, x.id).length || calls(y) - calls(x)).slice(0, ROWS));
     add('busiest', 'Busiest', 'call the most other functions', [...others].sort((x, y) => calls(y) - calls(x)).slice(0, ROWS / 2));
@@ -191,6 +200,12 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
     const rest = others.filter((f) => !placed.has(f.id));
     const card = b.card(code, { id: 'other-functions', title: `${rest.length.toLocaleString('en-US')} more`, note: rest.some(isUnnamedFunction) ? 'most lost their names in the release build' : null, family: 'code', quiet: true });
     for (const f of rest) addFunction(card, f);
+  }
+
+  const inside = nodesOf(ix, 'package');
+  if (inside.length) {
+    const card = b.card(code, { id: 'inside', title: inside.length === 1 ? 'A library inside' : 'Libraries inside', note: 'other people’s code, part of the program', family: 'code', quiet: inside.length > 12 });
+    for (const p of inside) b.row(card, { id: p.id, label: p.name, detail: p.version, ids: [p.id] });
   }
 
   const imports = nodesOf(ix, 'native-import');
@@ -244,6 +259,22 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   return { b, paths, summary: nativeSummary(ix, parts, g, main, own, runtime, groups) };
 }
 
+/** Two words at least: `kernel32.dll` says nothing about the function that names it. */
+const hasWords = (text: string) => /\w\S* \S*\w/u.test(text);
+/** The most telling text a function's code names, in quotes and cut to fit. */
+function saysOf(f: Fn, most: number, sentence = false): string | null {
+  const text = f.texts?.find(hasWords) ?? (sentence ? undefined : f.texts?.[0]);
+  if (!text) return null;
+  return `“${text.length <= most ? text : `${text.slice(0, most).replace(/\s+\S*$/u, '')}…`}”`;
+}
+
+/** The program's own classes, where C++ kept their names, with the functions of each. The biggest first. */
+function classesOf(fns: readonly Fn[]): [name: string, Fn[]][] {
+  const by = new Map<string, Fn[]>();
+  for (const f of fns) { const name = /^(.+)::virtual_\d+$/u.exec(f.name)?.[1]; if (name) pushTo(by, name, f); }
+  return [...by].sort((x, y) => y[1].length - x[1].length);
+}
+
 /** Functions in the order a reader meets them: breadth first from the start, then the rest by address. */
 function callOrder(g: CallGraph, from: string | undefined, fns: Fn[]): Fn[] {
   const wanted = new Set(fns.map((f) => f.id));
@@ -259,33 +290,60 @@ function callOrder(g: CallGraph, from: string | undefined, fns: Fn[]): Fn[] {
   return [...order, ...fns.filter((f) => !seen.has(f.id))];
 }
 
-/** Main → a function → what that function touches. */
+/** From main, through the program's own functions, to those that touch something outside: each by the shortest way. */
 function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFunction | null, own: Fn[]): Path[] {
   if (!main) return [];
   const ownIds = new Set(own.map((f) => f.id));
   const out: Path[] = [];
-  for (const f of g.callees.get(main.fn.id) ?? []) {
-    if (!ownIds.has(f.id)) continue;
+  const edge = (from: Fn, to: Fn) => (ix.outgoing.get(from.id) ?? []).find((e) => e.target === to.id);
+  const ways: Fn[][] = [];
+  const seen = new Set([main.fn.id]);
+  let now: Fn[][] = [[main.fn]];
+  for (let depth = 0; depth < 4 && now.length && ways.length < 2_000; depth++) {
+    const next: Fn[][] = [];
+    for (const way of now) for (const f of g.callees.get(way.at(-1)!.id) ?? []) if (ownIds.has(f.id) && !seen.has(f.id)) { seen.add(f.id); next.push([...way, f]); }
+    ways.push(...next);
+    now = next;
+  }
+  for (const way of ways) {
+    const f = way.at(-1)!;
+    // Further away there are thousands. Only those that say or do something are worth the way.
+    if (out.length >= 60) break;
     const touches = directPurposes(g, f.id).filter((p) => p.telling);
     const named = (ix.outgoing.get(f.id) ?? []).map((e) => ({ e, n: ix.byId.get(e.target)! })).filter(({ n }) => n.kind === 'storage' || (n.kind === 'endpoint' && !isUnlikelyEndpoint(n)));
     if (!touches.length && !named.length) continue;
+    const said = isUnnamedFunction(f) ? saysOf(f, 70, true) : null;
     const steps: PathStep[] = [
-      { from: b.at(main.fn.id), at: b.at(f.id), ids: [main.fn.id, f.id], where: null, certainty: 'observed', text: say`${ref(main.fn.name, [main.fn.id])} calls ${ref(f.name, [f.id])}` },
+      ...way.slice(1).map((to, i): PathStep => {
+        const from = way[i]!;
+        const later = edge(from, to)?.details.mechanism === 'address';
+        return { from: b.at(from.id), at: b.at(to.id), ids: [from.id, to.id], where: null, certainty: 'observed', text: say`${ref(from.name, [from.id])} ${later ? 'hands over' : 'calls'} ${ref(to.name, [to.id])}${later ? ', for something to call later' : ''}` };
+      }),
       ...touches.map(({ words, items }): PathStep => ({
         from: b.at(f.id), at: `purpose:${words.id}`, ids: items.map((i) => i.id), where: null, certainty: 'observed',
         text: say`${words.title}: it calls ${list(items.map((i) => ref(i.entryPoint, [i.id])), 3)}`,
       })),
       ...named.map(({ e, n }): PathStep => ({ from: b.at(f.id), at: b.at(n.id), ids: [n.id], where: null, certainty: certaintyOf(e), text: say`It mentions ${ref(n.kind === 'endpoint' ? n.value : (n as NodeOf<'storage'>).name ?? 'a name', [n.id])}` })),
     ];
-    out.push({ id: f.id, title: f.name, code: true, steps });
+    out.push({ id: f.id, title: said ?? f.name, code: said === null, steps });
   }
-  return out.slice(0, 60);
+  return out;
 }
+
+/** Programs that unpack themselves when they start. What can be read of one says little about what it does. */
+const PACKED: Record<string, string> = {
+  UPX: 'It’s packed with UPX, which unpacks the real program when it starts. What this map shows is mostly the unpacker.',
+  PyInstaller: 'It’s a Python program, packed with PyInstaller. What this map shows is the starter. The Python code is packed inside it.',
+};
 
 function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: MainFunction | null, own: Fn[], runtime: Fn[], groups: PurposeGroup<Import>[]): Sentence[] {
   const out: Sentence[] = [];
+  const { about, madeWith } = ix.project.target;
+  if (about?.description && !/^\S+$/u.test(about.description)) out.push(say`In its authors’ words: “${about.description.replace(/\.$/u, '')}”.`);
+  if (madeWith) out.push(PACKED[madeWith] ? [PACKED[madeWith]] : say`It was made with ${madeWith}.`);
   const unnamed = own.filter(isUnnamedFunction).length;
-  const total = g.functions.length;
+  // A map of a huge program holds only some of its functions. How many there are is counted before.
+  const total = Math.max(g.functions.length, ix.project.findings.find((f) => f.category === 'functions')?.count ?? 0);
   if (main) {
     const at = ref(main.fn.name, [main.fn.id]);
     out.push(main.sure ? say`Its own code starts in ${at}.` : say`Its own code probably starts in ${at}. ${main.why}`);
@@ -295,7 +353,7 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
   const added = runtime.length ? `, ${runtime.length === total ? 'all' : `${atLeast}${count(runtime.length, '', '').trim()}`} of them added by the compiler` : '';
   const lost = !unnamed ? '' : unnamed === own.length ? ' None of its own kept their names, which is normal for a release build.'
     : unnamed > own.length / 2 ? ` Most of its own lost their names, which is normal for a release build.` : '';
-  out.push(say`REA found ${count(total, 'function')}${added}.${lost}`);
+  out.push(say`${capital(ix.reader)} found ${count(total, 'function')}${added}.${lost}`);
   // When the authors' names survived, they tell the story best.
   const first = main ? (g.callees.get(main.fn.id) ?? []).filter((f) => own.includes(f) && !isUnnamedFunction(f)) : [];
   let told = 0;
@@ -309,6 +367,15 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
     const doing = named.length ? does.flatMap((d, i) => (i ? [', ', d] : [d])) : list(does, 3);
     out.push(say`${ref(f.name, [f.id])}${does.length ? ' ' : ''}${doing}${mentions}.`);
   }
+  // Without names, what the functions near the start say is the next best thing.
+  if (!told && main) {
+    const said = (g.callees.get(main.fn.id) ?? []).concat(main.fn).filter((f) => isUnnamedFunction(f) && f.texts?.some(hasWords));
+    if (said.length) out.push(say`Texts near its start give away what it does: ${list(said.slice(0, 3).map((f) => ref(saysOf(f, 70)!, [f.id], false)), 3)}.`);
+  }
+  const classes = classesOf(own);
+  if (classes.length > 1) out.push(say`It kept the names of ${count(classes.length, 'class', 'classes')}, such as ${list(classes.slice(0, 4).map(([name, fns]) => ref(name, fns.map((f) => f.id))), 4)}.`);
+  const inside = nodesOf(ix, 'package');
+  if (inside.length) out.push(say`${inside.length === 1 ? 'The code of a library is' : `The code of ${count(inside.length, 'library', 'libraries')} is`} part of it: ${list(inside.map((p) => ref(`${p.name}${p.version && inside.length < 9 ? ` ${p.version}` : ''}`, [p.id])), 4)}.`);
   const borrowed = nodesOf(ix, 'native-import');
   if (borrowed.length) {
     const telling = groups.filter((p) => p.telling);

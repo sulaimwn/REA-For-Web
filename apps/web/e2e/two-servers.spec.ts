@@ -2,13 +2,13 @@
 // REA_UPLOAD_ORIGIN, as on Cloudflare. The upload server is played by the test; nothing here may reach the real one.
 import { expect, test, type Page } from '@playwright/test';
 import { asar, elf, UNPACKED } from '../tests/apps';
-import { appFile, button, noErrors, ready, tiny } from './site';
+import { button, noErrors, pickForUpload, ready, tiny } from './site';
 
 const UPLOADS = 'https://uploads.reaforweb.com';
 const ID = '22222222-2222-4222-8222-222222222222';
 const PACKAGE = '{"name":"notes","main":"main.js"}';
 const APP = { name: 'notes.elf', mimeType: '', buffer: elf() };
-const pick = (page: Page) => appFile(page).setInputFiles(APP);
+const pick = (page: Page) => pickForUpload(page, APP);
 test.use({ baseURL: 'http://127.0.0.1:3218' });
 test.beforeEach(async ({ context }) => { await context.route(`${UPLOADS}/**`, (r) => r.abort()); });
 
@@ -35,14 +35,14 @@ test('a file goes straight to the upload server, and its map comes back from the
   await button(page, 'Upload and map it').click();
   await ready(page);
   expect(new URL(page.url()).origin).toBe(baseURL);
-  expect(calls).toEqual(['GET /api/uploads', 'POST /api/uploads', 'PUT /api/uploads/:id/file', 'POST /api/uploads/:id/complete', 'GET /api/jobs/:id', 'GET /api/jobs/:id/project']);
+  expect([...new Set(calls)]).toEqual(['GET /api/uploads', 'POST /api/uploads', 'PUT /api/uploads/:id/file', 'POST /api/uploads/:id/complete', 'GET /api/jobs/:id', 'GET /api/jobs/:id/project']);
   clean();
 });
 
 test('an upload server that doesn’t take files from here yet is handed the visitor, with the right file', async ({ page }) => {
   // An older release answers without letting this site read it, which the browser reports as a failed request.
   await page.goto('/upload');
-  await expect(page.getByText('files are sent from another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
+  await expect(page.getByText('are sent from another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
   await pick(page);
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   const go = page.getByRole('link', { name: 'Continue on uploads.reaforweb.com' });

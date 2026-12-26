@@ -85,6 +85,37 @@ export function universal(intel: Buffer, arm: Buffer): Buffer {
   return out;
 }
 
+/** .NET's starter: a Windows program that knows its own kind by the path in it, with the files of the real one behind it. */
+export function dotnetStarter(files: { name: string; data: Buffer; kind: number }[] = []): Buffer {
+  const b = Buffer.alloc(0x800);
+  b.write('MZ');
+  b.writeUInt32LE(0x80, 0x3c);
+  b.write('PE\0\0', 0x80, 'latin1');
+  b.writeUInt16LE(0x8664, 0x84);
+  b.writeUInt16LE(1, 0x86);
+  b.writeUInt16LE(240, 0x94);
+  b.writeUInt16LE(0x20b, 0x98);
+  b.writeUInt32LE(16, 0x98 + 108);
+  b.writeUInt32LE(0x1000, 0x98 + 112 + 6 * 8);
+  b.writeUInt32LE(28, 0x98 + 112 + 6 * 8 + 4);
+  b.write('.data', 0x188);
+  [0x400, 0x1000, 0x400, 0x400].forEach((n, i) => b.writeUInt32LE(n, 0x190 + i * 4));
+  b.writeUInt32LE(2, 0x400 + 12);
+  b.writeUInt32LE(80, 0x400 + 16);
+  b.writeUInt32LE(0x480, 0x400 + 24);
+  b.write('RSDS', 0x480);
+  b.write('D:\\a\\_work\\1\\s\\singlefilehost.pdb', 0x480 + 24);
+  if (!files.length) return b;
+  Buffer.from('8b1202b96a612038727b930214d7a03213f5b9e6efae3318ee3b2dce24b36aae', 'hex').copy(b, 0x608);
+  const long = (n: number) => { const l = Buffer.alloc(8); l.writeBigInt64LE(BigInt(n)); return l; };
+  const text = (s: string) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s)]);
+  let at = b.length;
+  const bodies = files.map(({ data }) => deflateRawSync(data));
+  const list = files.map(({ name, data, kind }, i) => { const entry = Buffer.concat([long(at), long(data.length), long(bodies[i]!.length), Buffer.from([kind]), text(name)]); at += bodies[i]!.length; return entry; });
+  b.writeBigInt64LE(BigInt(at), 0x600);
+  return Buffer.concat([b, ...bodies, u32(6), u32(0), u32(files.length), text('bundle-id'), Buffer.alloc(40), ...list]);
+}
+
 interface Folder { [name: string]: string | Buffer | Folder }
 /** A folder as the browser hands it over when it's dropped. */
 export function folder(name: string, tree: Folder): FileSystemDirectoryEntry {
