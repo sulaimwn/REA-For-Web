@@ -21,7 +21,7 @@ import type { AskProps, Marks } from './AskPanel';
 import { CodeContext } from './Code';
 import { EverythingView } from './EverythingView';
 import { FilesView } from './FilesView';
-import { useAgainst } from './useAgainst';
+import { useAgainst, type Version } from './useAgainst';
 import { Finder, type Action } from './Finder';
 import { LimitsView } from './LimitsView';
 import { NoteEditor, Notebook } from './Notebook';
@@ -82,12 +82,14 @@ export interface ExplorerProps {
   address: 'link' | 'private';
   /** The map came as a file, without the app. What it says of itself, nobody here can check. */
   hearsay?: boolean;
+  /** The app this map was made from, on the visitor's own disk. */
+  app?: File | null;
   /** Another version of the app, that came along with it. */
-  other?: StudioProject | null;
+  other?: Version | null;
   /** An older version that lay in the same folder. */
   beside?: Found['older'] | null;
-  /** An example's comparison with an earlier version: which one, and the file that has it. */
-  changes?: { since: string; file: string } | null;
+  /** An example's comparison with an earlier version: which one, the file that has it, and the one with the lines. */
+  changes?: { since: string; file: string; lines: string } | null;
 }
 
 /** The explorer for a loaded project. */
@@ -98,7 +100,7 @@ export function Explorer(props: ExplorerProps) {
 const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
 const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
 
-function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, other = null, beside = null, changes = null }: ExplorerProps) {
+function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, app = null, other = null, beside = null, changes = null }: ExplorerProps) {
   const ix = useMemo(() => indexProject(project), [project]);
   const parts = useMemo(() => buildParts(ix), [ix]);
   const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
@@ -142,7 +144,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   /** An example has no other version than the one that may have come with it. */
   const canCompare = address === 'private' || changes !== null;
   const tab = view.tab === 'changes' && !canCompare ? 'map' : view.tab;
-  const versions = useAgainst(project, { first: other, ready: changes?.file ?? null, wanted: tab === 'changes' });
+  const versions = useAgainst(project, { app, first: other, ready: changes, wanted: tab === 'changes' });
   /** Another app dropped on an open map is held against it. */
   const compare = (name: string, find: () => Promise<InHand>) => { visit({ tab: 'changes', open: false }); versions.read(name, find); };
   const compareWith = (given: InHand) => { if (given.folder || given.found || given.files.length) compare(nameOf(given), async () => given); };

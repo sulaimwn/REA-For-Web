@@ -95,6 +95,12 @@ test('an example says what its last update changed, and leads to the new parts',
   await changes.getByRole('listitem').filter({ hasText: 'New: get-exec-path' }).getByRole('button').click();
   await expect(details(page).getByRole('heading', { name: 'get-exec-path' })).toBeVisible();
   await expect(button(page, 'Compare with another')).toHaveCount(0);
+  const store = changes.getByRole('listitem').filter({ hasText: 'app/src/lib/stores/app-store.ts' });
+  await store.getByRole('button', { name: /^Show lines/ }).click();
+  await expect(store.getByText('1,866 lines added, 97 removed')).toBeVisible();
+  await expect(store.locator('ins').first()).toHaveText(/writeFile/);
+  await store.getByRole('button', { name: /^Hide lines/ }).click();
+  await expect(store.locator('ins')).toHaveCount(0);
   await page.reload();
   await expect(changes.getByRole('heading', { name: 'From 3.5.5 to 3.6.3' })).toBeVisible();
   // One that came alone has nothing to compare with, whatever its address says.

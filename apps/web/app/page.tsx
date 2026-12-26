@@ -1,4 +1,5 @@
 import tiny from '../public/projects/tiny-electron.preview.json';
+import update from '../public/projects/update.json';
 import { REA_REPO_URL, REPO_URL, SiteFooter, SiteHeader } from '../components/site/Chrome';
 import { CopyLine } from '../components/site/CopyLine';
 import { DropAnywhere } from '../components/site/DropAnywhere';
@@ -46,6 +47,29 @@ export default function HomePage() {
           <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app five times over, for{' '}
             {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
+        </section>
+
+        <section className="band" id="updates">
+          <h2>See what an update changed</h2>
+          <p className="band__lead">Drop two versions of an app together, and you’ll see what one has and the other doesn’t: permissions, servers, libraries, messages, settings. Some apps ship what their authors wrote. There it goes down to the line.</p>
+          <div className="update">
+            <div>
+              <table className="changes__table">
+                <caption>{update.title}, from {update.since} to {update.version}</caption>
+                <thead><tr><th scope="col"><span className="sr-only">Kind</span></th><th scope="col">New</th><th scope="col">Gone</th><th scope="col">Changed</th></tr></thead>
+                <tbody>{update.rows.map((r) => <tr key={r.title}><th scope="row">{r.title}</th><Amount n={r.added} side="added" /><Amount n={r.gone} side="gone" /><Amount n={r.changed} side="changed" /></tr>)}</tbody>
+              </table>
+              <p><a className="btn" href={`/explore/${update.slug}?view=changes`}>See the whole update</a></p>
+            </div>
+            <figure className="edits">
+              <pre className="source"><code>{update.hunk.lines.map(({ sign, text }, i, all) => {
+                const Text = sign === '+' ? 'ins' : sign === '-' ? 'del' : 'span';
+                const number = (sign === '-' ? update.hunk.before : update.hunk.after) + all.slice(0, i).filter((l) => l.sign !== (sign === '-' ? '+' : '-')).length;
+                return <span key={i} className={`source__line${sign === '+' ? ' is-new' : sign === '-' ? ' is-gone' : ''}`}><span className="source__number" aria-hidden="true">{number}</span><span className="edits__sign" aria-hidden="true">{sign === '-' ? '−' : sign}</span><Text>{text}{'\n'}</Text></span>;
+              })}</code></pre>
+              <figcaption className="muted small"><span className="code">{update.file}</span>, read from the two installed apps. © GitHub, Inc., MIT license</figcaption>
+            </figure>
+          </div>
         </section>
 
         <section className="band" id="files">
@@ -108,6 +132,8 @@ export default function HomePage() {
     </>
   );
 }
+
+const Amount = ({ n, side }: { n: number; side: 'added' | 'gone' | 'changed' }) => <td className={n ? `num changes__n change--${side}` : 'num'}>{n > 0 && n.toLocaleString('en-US')}</td>;
 
 function Example({ demo, wide }: { demo: DemoEntry; wide: boolean }) {
   return (

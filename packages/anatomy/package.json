@@ -12,6 +12,10 @@
     "./compare": {
       "types": "./dist/compare.d.ts",
       "import": "./dist/compare.js"
+    },
+    "./lines": {
+      "types": "./dist/lines.d.ts",
+      "import": "./dist/lines.js"
     }
   },
   "files": [

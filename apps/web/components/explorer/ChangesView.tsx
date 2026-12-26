@@ -1,6 +1,8 @@
-import { changesText, changeWords, doubtsAbout, tellChanges, type Comparison, type Item, type Release, type Section } from '@rea-studio/anatomy/compare';
-import { useMemo, useRef, useState } from 'react';
+import { changesText, changeWords, doubtsAbout, tellChanges, type Comparison, type Item, type Release, type Section, type TextAt } from '@rea-studio/anatomy/compare';
+import type { Edited, Hunk } from '@rea-studio/anatomy/lines';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { pickedFolder, type InHand } from '../../lib/dropped';
+import type { FindEdits } from '../../lib/read-lines';
 import { Name } from '../Name';
 import { useMore, useSay } from '../Say';
 import type { Against } from './useAgainst';
@@ -26,7 +28,7 @@ interface Props {
 export function ChangesView({ against, over, beside, onOther, onBeside, onSwap, onForget, onPart, isHere }: Props) {
   return (
     <section className="changes" aria-label="What changed">
-      {against.is === 'known' ? <Known comparison={against.comparison} open={against.open} onSwap={onSwap} onForget={onOther && onForget} onPart={onPart} isHere={isHere} />
+      {against.is === 'known' ? <Known comparison={against.comparison} open={against.open} edits={against.edits} onSwap={onSwap} onForget={onOther && onForget} onPart={onPart} isHere={isHere} />
         : against.is === 'coming' ? (
           <>
             <h2>{against.name === null ? 'What changed' : 'Reading the other version'}</h2>
@@ -74,7 +76,7 @@ function Asking({ problem, over, beside, onOther, onBeside }: { problem: string 
 
 const named = (r: Release, other: Release) => (r.version && r.version !== other.version ? r.version : r.name);
 
-function Known({ comparison: c, open, onSwap, onForget, onPart, isHere }: { comparison: Comparison; open: 'before' | 'after'; onForget: (() => void) | null } & Pick<Props, 'onSwap' | 'onPart' | 'isHere'>) {
+function Known({ comparison: c, open, edits, onSwap, onForget, onPart, isHere }: { comparison: Comparison; open: 'before' | 'after'; edits: FindEdits | null; onForget: (() => void) | null } & Pick<Props, 'onSwap' | 'onPart' | 'isHere'>) {
   const say = useSay();
   const [told, doubts] = useMemo(() => [tellChanges(c), doubtsAbout(c)], [c]);
   // Only the parts of the map that's open can be looked at.
@@ -90,7 +92,7 @@ function Known({ comparison: c, open, onSwap, onForget, onPart, isHere }: { comp
         {onForget && <button type="button" className="btn btn--small" onClick={onForget}>Compare with another</button>}
       </div>
       {c.sections.length > 2 && <Overview sections={c.sections} />}
-      {c.sections.map((s) => <Kind key={s.id} section={s} partOf={partOf} onPart={onPart} />)}
+      {c.sections.map((s) => <Kind key={`${s.id} ${c.before.version}`} section={s} partOf={partOf} edits={edits} onPart={onPart} />)}
       {!c.isSame && c.shared > 0 && <p className="muted small changes__rest">{c.shared.toLocaleString('en-US')} more things are in both versions.</p>}
     </>
   );
@@ -123,16 +125,20 @@ function firstOf(rows: readonly Row[]): Row[] {
   return sides.flatMap((s) => { const more = Math.min(left, Math.max(0, s.length - SHOWN.each)); left -= more; return s.slice(0, SHOWN.each + more); });
 }
 const SIGNS = { added: 'New: ', gone: 'Gone: ', changed: 'Changed: ' } as const;
-type Row = { side: keyof typeof SIGNS; item: Item; id: string | null; words: string | null };
+/** `lines`: where the file's text is in each version, when it has some to look at. */
+type Row = { side: keyof typeof SIGNS; item: Item; id: string | null; words: string | null; lines: readonly [before: TextAt | null, after: TextAt | null] | null };
 
-function Kind({ section: { id: kind, title, added, gone, changed }, partOf, onPart }: { section: Section; partOf: (ids: readonly string[], side: 'before' | 'after') => string | null; onPart: (id: string) => void }) {
+function Kind({ section: { id: kind, title, added, gone, changed }, partOf, edits, onPart }: { section: Section; partOf: (ids: readonly string[], side: 'before' | 'after') => string | null; edits: FindEdits | null; onPart: (id: string) => void }) {
   const [all, setAll] = useState(false);
+  /** The files whose lines are shown. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const turn = (label: string) => setOpen((now) => { const next = new Set(now); if (!next.delete(label)) next.add(label); return next; });
   const list = useRef<HTMLUListElement>(null);
   const more = useMore();
   const rows: Row[] = [
-    ...added.map((item): Row => ({ side: 'added', item, id: partOf(item.ids, 'after'), words: item.note })),
-    ...gone.map((item): Row => ({ side: 'gone', item, id: partOf(item.ids, 'before'), words: item.note })),
-    ...changed.map((item): Row => ({ side: 'changed', item, id: partOf(item.ids, 'after') ?? partOf(item.was, 'before'), words: changeWords(item) })),
+    ...added.map((item): Row => ({ side: 'added', item, id: partOf(item.ids, 'after'), words: item.note, lines: item.text ? [null, item.text] : null })),
+    ...gone.map((item): Row => ({ side: 'gone', item, id: partOf(item.ids, 'before'), words: item.note, lines: item.text ? [item.text, null] : null })),
+    ...changed.map((item): Row => ({ side: 'changed', item, id: partOf(item.ids, 'after') ?? partOf(item.was, 'before'), words: changeWords(item), lines: item.text && item.wasText ? [item.wasText, item.text] : null })),
   ];
   const shown = all ? rows : firstOf(rows);
   const counts = [added.length && `${added.length.toLocaleString('en-US')} new`, gone.length && `${gone.length.toLocaleString('en-US')} gone`, changed.length && `${changed.length.toLocaleString('en-US')} changed`].filter(Boolean).join(', ');
@@ -140,18 +146,72 @@ function Kind({ section: { id: kind, title, added, gone, changed }, partOf, onPa
     <div className="changes__kind">
       <h3 id={headingOf(kind)} tabIndex={-1}>{title} <span className="muted num">{counts}</span></h3>
       <ul ref={list}>
-        {shown.map(({ side, item, id, words }, i) => {
+        {shown.map(({ side, item, id, words, lines }) => {
           const name = <span className={item.code ? 'code' : undefined}>{item.code ? <Name>{item.label}</Name> : item.label}</span>;
           return (
-            <li key={`${side} ${i}`} className={`change change--${side}`}>
+            <li key={`${side} ${item.label}`} className={`change change--${side}`}>
               <span className="sr-only">{SIGNS[side]}</span>
               {id ? <button type="button" className="act" onClick={() => onPart(id)}>{name}</button> : name}
               {words && <span className="change__note">{words}</span>}
+              {lines && edits && <button type="button" className="act change__lines" aria-expanded={open.has(item.label)} onClick={() => turn(item.label)}>{open.has(item.label) ? 'Hide lines' : 'Show lines'}<span className="sr-only"> of {item.label}</span></button>}
+              {lines && edits && open.has(item.label) && <Edits before={lines[0]} after={lines[1]} find={edits} />}
             </li>
           );
         })}
       </ul>
       {shown.length < rows.length && <button type="button" className="act small" onClick={(e) => { more(e, `${rows.length - shown.length} more shown`, () => list.current?.querySelector('button')); setAll(true); }}>Show all {rows.length.toLocaleString('en-US')}</button>}
+    </div>
+  );
+}
+
+const LINES = 90;
+
+/** The lines of one file that changed, with a few around them. */
+function Edits({ before, after, find }: { before: TextAt | null; after: TextAt | null; find: FindEdits }) {
+  const [found, setFound] = useState<Edited | 'packed' | Error | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let on = true;
+    find(before, after).then((edited) => { if (on) setFound(edited); }, (e: Error) => { if (on) setFound(e); });
+    return () => { on = false; };
+  }, [before, after, find]);
+  if (!found) return <p className="edits muted small" role="status">One moment…</p>;
+  if (found === 'packed') return <p className="edits muted small">This file is packed into a few endless lines, so there’s nothing to hold side by side.</p>;
+  if (found instanceof Error) return <p className="edits small" role="alert">{found.message}</p>;
+  const total = found.hunks.reduce((n, h) => n + h.lines.length, 0);
+  const n = (count: number, what: string) => `${count.toLocaleString('en-US')} ${what}`;
+  // Up to a point, and never just a few less than all.
+  let left = all || total <= LINES + 20 ? Infinity : LINES;
+  const shown = found.hunks.flatMap((h): Hunk[] => { const lines = h.lines.slice(0, left); left -= lines.length; return lines.length ? [{ ...h, lines }] : []; });
+  return (
+    <div className="edits">
+      <p className="muted small">{found.added + found.gone === 0 ? 'Only the way its lines end is different.' : [found.added && n(found.added, found.added === 1 ? 'line added' : 'lines added'), found.gone && n(found.gone, 'removed')].filter(Boolean).join(', ')}</p>
+      {shown.length > 0 && (
+        <pre className="source"><code>
+          {shown.map((h, k) => {
+            let [a, b] = [h.before, h.after];
+            return (
+              <Fragment key={k}>
+                {k > 0 && <span className="edits__gap" aria-hidden="true">⋯</span>}
+                {h.lines.map(({ sign, text }, i) => {
+                  const number = sign === '-' ? a : b;
+                  if (sign !== '+') a++;
+                  if (sign !== '-') b++;
+                  const Text = sign === '+' ? 'ins' : sign === '-' ? 'del' : 'span';
+                  return (
+                    <span key={i} className={`source__line${sign === '+' ? ' is-new' : sign === '-' ? ' is-gone' : ''}`}>
+                      <span className="source__number" aria-hidden="true">{number}</span><span className="edits__sign" aria-hidden="true">{sign === '-' ? '−' : sign}</span>
+                      <Text style={{ '--in': Math.min(12, /^\s*/u.exec(text)![0].length) } as CSSProperties}>{text}{'\n'}</Text>
+                    </span>
+                  );
+                })}
+              </Fragment>
+            );
+          })}
+        </code></pre>
+      )}
+      {left <= 0 && <button type="button" className="act small" onClick={() => setAll(true)}>Show {n(total - LINES, 'more lines')}</button>}
+      {found.more > 0 && (all || left > 0) && <p className="muted small">There’s more than this page can show of it.</p>}
     </div>
   );
 }

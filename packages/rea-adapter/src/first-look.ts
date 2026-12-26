@@ -29,7 +29,10 @@ const SCRIPT = /<script\b[^>]{0,2000}?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"
 const INSIDE = 'It’s in the app.';
 
 /** Null when there's no code of the app's own in it. */
-export async function firstLook(files: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory' }, how: Reading = {}): Promise<StudioProject | null> {
+export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory' }, how: Reading = {}): Promise<StudioProject | null> {
+  // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
+  const prints = new Map<string, string>();
+  const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
   const all = files.list();
   const own = all.filter((f) => !inPackage(f.path));
   if (!own.some((f) => kindOf(f.path) === 'javascript')) return null;
@@ -93,7 +96,7 @@ export async function firstLook(files: ListedFiles, app: { name: string; sha256:
   const about = await withAbout(bare, files);
   const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about, analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
   const more = await sources(originals, maps);
-  const made = { ...read, nodes: [...read.nodes, ...more.nodes], edges: [...read.edges, ...more.edges] };
+  const made = { ...read, nodes: [...read.nodes.map((n) => { const print = n.kind === 'file' ? prints.get(n.path) : undefined; return print === undefined ? n : { ...n, print }; }), ...more.nodes], edges: [...read.edges, ...more.edges] };
   const ipcSummary = summaryOf(made.nodes);
   return withExcerpts({ ...made, ipcSummary, findings: buildFindings(made.nodes, made.edges, ipcSummary, made.analysis.coverage.status) }, files, {}, originals);
 }

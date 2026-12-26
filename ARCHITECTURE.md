@@ -122,6 +122,8 @@ adapter's number in `storage.ts` whenever the same file would come out different
 - **Two versions side by side** (`compare.ts`, loaded by itself as `@rea-studio/anatomy/compare`). It goes by names that
   last from one version to the next, and leaves out what build tools make up anew. What only one of two maps could have
   told is never called a change: kinds that a map holds just a part of are counted, and maps by different readers say so.
+  `lines.ts` finds the changed lines of a file. In the browser a thread looks them up in the two apps on the visitor's disk
+  (`lib/read-lines.ts`), and an example brings its own.
 - **Every sentence is checked.** `tests/maps.test.ts` draws a map of every committed analysis and checks that nothing is
   drawn twice, points nowhere or reads badly. `tests/known-apps.test.ts` holds our own samples against their source.
 

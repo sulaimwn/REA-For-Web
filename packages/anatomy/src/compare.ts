@@ -8,6 +8,8 @@ import { importPurposes, PURPOSE } from './purposes.js';
 import { table } from './tables.js';
 import { capital, count, isNodeBuiltin, list, plainText, wordFor } from './words.js';
 
+/** Where a file's text is: in the app itself, or in one of its source maps. */
+export interface TextAt { file: string; map?: string }
 export interface Item {
   label: string;
   /** A few words on what it is or does. */
@@ -17,14 +19,17 @@ export interface Item {
   ids: string[];
   /** Worth a sentence of its own when it's new or gone. */
   big?: true;
+  /** For a file: where its text can be read. In the version that `ids` are of. */
+  text?: TextAt;
 }
 export interface Moved extends Item {
   from: string;
   to: string;
   /** For something that looks the same from the outside, `from` and `to` being equal, and isn't: what's different. */
   edited?: string;
-  /** Its nodes in the older map. */
+  /** Its nodes in the older map, and its text there. */
   was: string[];
+  wasText?: TextAt;
 }
 /** A word that many of these have in their names, and the rest of the app mostly doesn't, with how many do. */
 export type Topic = [word: string, n: number];
@@ -156,7 +161,7 @@ const KINDS: readonly Kind[] = [
     for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', 'settings-file': 'setting', registry: 'registry', file: 'file' }, x.storageKind) ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }];
   }),
   kind('sources', 'The original files it was built from', 'original file', 'original files', function* (ix) {
-    for (const s of nodesOf(ix, 'source-file')) if (own(s.path)) yield [s.path, { ...item(s.path, [s.id], s.lines === undefined ? null : number(s.lines, 'line'), true), ...(s.lines === undefined || !s.print ? {} : { state: number(s.lines, 'line'), marks: new Map([['', s.print]]), size: s.lines }) }];
+    for (const s of nodesOf(ix, 'source-file')) if (own(s.path)) yield [s.path, { ...item(s.path, [s.id], s.lines === undefined ? null : number(s.lines, 'line'), true), ...(s.contentAvailable ? { text: { file: s.path, map: s.sourceMapPath } } : {}), ...(s.lines === undefined || !s.print ? {} : { state: number(s.lines, 'line'), marks: new Map([['', s.print]]), size: s.lines }) }];
   }),
   kind('offers', 'What it offers other programs', 'function for other programs', 'functions for other programs', function* (ix) { for (const f of nodesOf(ix, 'native-function')) if (f.exported) yield [f.name, item(f.name, [f.id], null, true)]; }),
   kind('borrowed', 'Borrowed functions', 'borrowed function', 'borrowed functions', function* (ix) {
@@ -188,7 +193,9 @@ const KINDS: readonly Kind[] = [
   }, hasAll('functions', 'native-function')),
   kind('files', 'Files of code', 'file of code', 'files of code', function* (ix) {
     // Pieces of a bundle that only differ in the made-up part of their names are told together. `chunk-bbozeimx.js` could be a word, unless there are many like it.
-    const files = nodesOf(ix, 'file').filter((f) => f.path !== '' && f.fileKind === 'javascript' && own(f.path));
+    // Of the web pages only those that run something: an app may bring along a whole manual.
+    const pages = new Set(nodesOf(ix, 'process').map((p) => p.path));
+    const files = nodesOf(ix, 'file').filter((f) => f.path !== '' && (f.fileKind === 'javascript' || (f.fileKind === 'html' && pages.has(f.path))) && own(f.path));
     const alike = new Map<string, number>();
     const ending = (f: NodeOf<'file'>) => f.path.replace(EIGHT, '$1*');
     for (const f of files) alike.set(ending(f), (alike.get(ending(f)) ?? 0) + 1);
@@ -197,7 +204,10 @@ const KINDS: readonly Kind[] = [
     for (const [key, all] of pieces) {
       const [bytes, isKnown] = [all.reduce((n, f) => n + (f.bytes ?? 0), 0), all.every((f) => f.bytes !== null)];
       const state = `${all.length > 1 ? `${number(all.length, 'file')}, ` : ''}${size(bytes)}`;
-      yield [key, { ...item(key, all.map((f) => f.id), isKnown ? state : null, true), ...(isKnown ? { state, size: bytes } : {}) }];
+      // Two files of the same size can still differ, and two that seem the same size by a few bytes.
+      const one = all.length === 1 ? all[0]! : null;
+      const marks = new Map([...(one?.print ? [['text', one.print] as const] : []), ...(isKnown ? [['bytes', String(bytes)] as const] : [])]);
+      yield [key, { ...item(key, all.map((f) => f.id), isKnown ? state : null, true), marks, ...(isKnown ? { state, size: bytes } : {}), ...(one ? { text: { file: one.path } } : {}) }];
     }
   }),
   kind('made', 'How big it is, and what it was made with', 'number', 'numbers', function* (ix) {
@@ -246,7 +256,7 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
   const sections: Section[] = [];
   const tooMany: string[] = [];
   let [shared, differ] = [0, 0];
-  const plain = ({ label, note, code, ids, big }: Known): Item => ({ label, note, code, ids, ...(big ? { big } : {}) });
+  const plain = ({ label, note, code, ids, big, text }: Known): Item => ({ label, note, code, ids, ...(big ? { big } : {}), ...(text ? { text } : {}) });
   for (const { id, title, noun, of, isWhole = () => true } of KINDS) {
     if (!isWhole(a) || !isWhole(b)) { if (id !== 'packages') tooMany.push(noun[1]); continue; }
     const [old, now, here] = [gather(a, of), gather(b, of), seen && gather(seen, of)];
@@ -257,7 +267,7 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
       const was = old.get(key);
       const isOther = was && ((was.state !== undefined && x.state !== undefined && was.state !== x.state) || [...x.marks ?? []].some(([file, mark]) => (was.marks?.get(file) ?? mark) !== mark));
       const [from, to] = [was?.state ?? '', x.state ?? ''];
-      return isOther ? [{ by: Math.abs((x.size ?? 0) - (was.size ?? 0)), moved: { ...plain(at(key, x)), note: x.note === to ? null : x.note, from, to, ...(from === to ? { edited: to ? `${to}, edited` : 'another version' } : {}), was: was.ids } satisfies Moved }] : [];
+      return isOther ? [{ by: Math.abs((x.size ?? 0) - (was.size ?? 0)), moved: { ...plain(at(key, x)), note: x.note === to ? null : x.note, from, to, ...(from === to ? { edited: to ? `${to}, edited` : 'another version' } : {}), was: was.ids, ...(was.text ? { wasText: was.text } : {}) } satisfies Moved }] : [];
     }).sort((x, y) => y.by - x.by).map(({ moved }) => moved);
     shared += [...now.keys()].filter((key) => old.has(key)).length;
     // Something that only one of the two maps can say at all is no difference between the apps.
@@ -282,7 +292,7 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
 
 /** The same two the other way round: what was new is gone. */
 export function turned(c: Comparison): Comparison {
-  return { ...c, before: c.after, after: c.before, sections: c.sections.map((s) => ({ ...s, added: s.gone, gone: s.added, ...(s.topics ? { topics: { added: s.topics.gone, gone: s.topics.added } } : {}), changed: s.changed.map((x) => ({ ...x, from: x.to, to: x.from, ids: x.was, was: x.ids })) })) };
+  return { ...c, before: c.after, after: c.before, sections: c.sections.map((s) => ({ ...s, added: s.gone, gone: s.added, ...(s.topics ? { topics: { added: s.topics.gone, gone: s.topics.added } } : {}), changed: s.changed.map(({ text, wasText, ...x }) => ({ ...x, from: x.to, to: x.from, ids: x.was, was: x.ids, ...(wasText ? { text: wasText } : {}), ...(text ? { wasText: text } : {}) })) })) };
 }
 
 /** What may make two maps differ although the apps don't. */

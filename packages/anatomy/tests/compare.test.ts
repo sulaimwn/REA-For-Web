@@ -23,7 +23,7 @@ const said = (c: Comparison, id: string) => {
   return s ? { added: s.added.map((x) => x.label), gone: s.gone.map((x) => x.label), changed: s.changed.map((x) => `${x.label}: ${changeWords(x)}`) } : null;
 };
 const message = (channel: string): Made => ({ kind: 'ipc-channel', channel, channelExpression: null, usages: [] });
-const script = (path: string, bytes = 2048): Made => ({ kind: 'file', path, fileKind: 'javascript', bytes, parseStatus: 'complete', analysisIssue: null });
+const script = (path: string, bytes = 2048, print?: string, fileKind = 'javascript'): Made => ({ kind: 'file', path, fileKind, bytes, parseStatus: 'complete', analysisIssue: null, ...(print ? { print } : {}) });
 const source = (path: string, lines?: number, print?: string): Made => ({ kind: 'source-file', path, originalName: path, sourceMapPath: 'main.js.map', contentAvailable: lines !== undefined, ...(lines === undefined ? {} : { lines, print }) });
 const setting = (name: string): Made => ({ kind: 'storage', name, mechanism: 'localStorage', storageKind: 'local-storage', operations: [] });
 const address = (value: string, mechanism = 'call:fetch'): Made => ({ kind: 'endpoint', value, mechanism, assessment: { verdict: 'plausible', heuristic: 'endpoint-shape', basis: '' } });
@@ -55,6 +55,15 @@ describe('two versions of an app', () => {
       app('electron', [source('src/a.ts', 101, 'a2'), source('src/b.ts', 50, 'b2'), source('src/c.ts', 5, 'c2'), source('src/same.ts', 5, 's'), source('src/untold.ts', 9, 'u'), source('src/d.ts', 1, 'd')], { version: '1.0.1' }));
     assert.deepEqual(said(c, 'sources'), { added: ['src/d.ts'], gone: [], changed: ['src/b.ts: 10 lines → 50 lines', 'src/a.ts: 100 lines → 101 lines', 'src/c.ts: 5 lines, edited'] });
     assert.deepEqual(tellChanges(c), ['Of the original files it was built from, 1 is new and 3 were changed.']);
+  });
+
+  it('sees an edit that a file’s size hides, and says where both texts are', () => {
+    const page: Made = { kind: 'process', role: 'renderer', path: 'index.html', declaredPath: 'index.html', mechanism: 'html-script-entrypoint' };
+    const c = compareMaps(app('electron', [script('main.js', 2048, 'a'), script('few.js', 2048), script('same.js', 2048, 's'), page, script('index.html', 900, 'p', 'html'), script('manual/a.html', 900, 'm', 'html'), source('src/a.ts', 3, '1')]),
+      app('electron', [script('main.js', 2048, 'b'), script('few.js', 2050), script('same.js', 2048, 's'), page, script('index.html', 900, 'q', 'html'), script('manual/a.html', 900, 'n', 'html'), source('src/a.ts', 4, '2')], { version: '1.0.1' }));
+    assert.deepEqual(said(c, 'files'), { added: [], gone: [], changed: ['few.js: 2 KB, edited', 'main.js: 2 KB, edited', 'index.html: 1 KB, edited'] });
+    const [file, original] = ['files', 'sources'].map((id) => c.sections.find((s) => s.id === id)!.changed.at(-1)!);
+    assert.deepEqual([file!.wasText, file!.text, original!.wasText, original!.text], [{ file: 'index.html' }, { file: 'index.html' }, { file: 'src/a.ts', map: 'main.js.map' }, { file: 'src/a.ts', map: 'main.js.map' }]);
   });
 
   it('knows a package in a bundle by the files both versions use', () => {

@@ -49,6 +49,14 @@
 .samples { margin-top: 34px; color: var(--ink-2); }
 .samples a { white-space: nowrap; }
 
+.update { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 26px 56px; align-items: start; margin-top: 26px; }
+.update .changes__table { width: 100%; margin: 0 0 20px; }
+.update caption { padding-bottom: 6px; font-size: 19px; font-weight: 700; text-align: left; }
+.update .edits { margin: 0; min-width: 0; }
+.update .source { padding: 14px 0; }
+.update figcaption { margin-top: 8px; }
+@media (max-width: 900px) { .update { grid-template-columns: minmax(0, 1fr); } }
+
 .kinds { width: 100%; margin-top: 26px; border-collapse: collapse; }
 .kinds th, .kinds td { padding: 15px 22px 15px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; line-height: 1.42; }
 .kinds thead th { padding: 0 22px 8px 0; border: 0; font-weight: 600; color: var(--ink-3); }

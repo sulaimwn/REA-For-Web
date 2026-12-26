@@ -90,7 +90,8 @@ Details for a task go under its heading below the table.
 | T088 | **Human request.** .NET programs, Android apps and native programs mapped in the browser too, in seconds and without an upload | claude | done | T087 |
 | T089 | Read more in the browser (Go programs by package, App Bundles, apps in several parts, code of React Native, Flutter and Unity), one way in for apps and maps that also works offline, and fix what a review by seven readers and two verifiers found in the in-browser maps | claude | done | T088 |
 | T090 | Hold two versions of an app side by side: what a new release added, dropped and changed | claude | done | T089 |
-| T091 | Show an update line by line, for the files of an app that are text or whose source maps have the text | claude | in progress | T090 |
+| T091 | Show an update line by line, for the files of an app that are text or whose source maps have the text | claude | done | T090 |
+| T092 | Compare two versions from the command line, to see what a build changed | claude | in progress | T091 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |
