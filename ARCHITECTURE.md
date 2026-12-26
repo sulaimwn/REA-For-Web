@@ -39,7 +39,8 @@ browser, on reaforweb.com                          uploads.reaforweb.com
 
 - **The file is looked at first** (`apps/web/lib/identify-upload.ts`). A visitor gets three uploads a day and most first
   picks are an installer or a launcher, so the page says what a file is, takes the right one out of folders and
-  bundles, and puts files from `app.asar.unpacked` back, all before anything is sent.
+  bundles, and puts files from `app.asar.unpacked` back, all before anything is sent. A folder of source is packed here:
+  only files the analyzer reads go in, never hidden files, keys or a project's tools, and the page lists both sorts.
 - **Nothing is sent twice by accident** (`lib/send-app.ts`). When an answer is lost, the page asks whether the file
   arrived before it sends it again.
 - **Two servers, one site.** The upload host lets `SITE_URL` use its API from a browser (`lib/upload-sharing.ts`). When
@@ -77,6 +78,21 @@ The page draws lanes as ordinary HTML at its natural size, so text stays readabl
 reader gets lists in reading order. Only the wires are SVG (`components/Mat.tsx`). An example's page arrives with its map
 already drawn from a small `.preview.json`; the full project follows.
 
+## The explorer
+
+`components/explorer/Explorer.tsx` holds one `View` (`lib/view.ts`): the tab, the picked part and row, the path or marks on
+the map, and what the panel shows. Everything on the page follows from it.
+
+- **Every step can be taken back.** `useView` puts each view in the browser's history. An example's address carries it,
+  so it can be shared. For someone's own app the address never changes and the browser keeps only a number.
+- **Lines never seem to start where they don't.** One that skips a lane runs through the gaps between that lane's cards
+  (`lib/route.ts`). In words, each line is said where it starts (`lib/leads.ts`): read out loud always, shown where the
+  lanes stack and nothing is drawn.
+- **The keyboard is never lost.** Whatever opens takes the focus and gives it back; a covered page is `inert`. Changes
+  that can't be seen from there are announced (`components/Say.tsx`).
+- **Nothing about someone's own app leaves unasked.** The ready-made questions are all answered on the page. For any
+  other, the first request to a model waits for the visitor's word (`AskPanel.tsx`).
+
 ## Ask
 
 ```
@@ -95,6 +111,8 @@ question ──► can the map answer it exactly? ──► yes: written from th
    Markdown whose links are parts: [notes:save](node:n4) ──► evidence, and marks on the map
 ```
 
+- **Ready-made questions never need a model** (`direct.ts`; a test asks every one of every sample). An answer that retells a
+  path says which, and the map follows it.
 - **Lookups never leave the browser.** Only the conversation does. The free route owns the system prompt and the tool
   list, so it can't be used as a general chatbot, and never sees a whole project or a job token.
 - **Short ids** (`n4`) stand in for 64-digit ones, both ways. Models miscopy long ones (T079). A made-up id is mended only

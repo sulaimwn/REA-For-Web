@@ -1,6 +1,6 @@
 # REA for Web
 
-**See how an app is put together.** Hand it a desktop program or an Android app and get a map of its parts: what talks to what, what it reaches on the computer, and the line of code behind each claim. The app is only read, never run.
+**See how an app is put together.** Hand it a desktop program or an Android app and get a map of its parts: what talks to what, what it reaches on the computer, and where in the app each thing was found. For Electron apps, that's the line of code itself. The app is only read, never run.
 
 **[reaforweb.com](https://reaforweb.com)** · [Upload an app](https://reaforweb.com/upload) · [GitHub Desktop, taken apart](https://reaforweb.com/explore/github-desktop) · [REA, the analyzer](https://github.com/morluto/rea)
 
@@ -15,7 +15,7 @@ The analysis is done by [REA](https://github.com/morluto/rea) by morluto, an ope
 - **Read the app in short.** A few sentences say what starts it, what it's made of, what it can do on the computer and which addresses it names. Every name in them opens its evidence.
 - **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written. For Electron and JavaScript apps, each step shows the app's own line of code.
 - **Look around any part.** What leads to it, what it leads to, what REA recorded about it and where.
-- **Ask.** Common questions are answered straight from the map, at once. Others go to a free open model, or to Claude with your own key. Answers link the parts they're about, so you can check them.
+- **Ask.** Common questions are answered straight from the map, at once. Others go to a free open model, or to Claude with your own key; for an app of your own, only after you've said so. Answers link the parts they're about, so you can check them.
 - **See what's missing.** "What REA couldn't see" lists the parts it couldn't read and why. Not finding something never counts as proof that it isn't there.
 - **Keep it.** Add notes, keep answers, save the map as a file, or take a report with you. All of it stays in your browser.
 
@@ -49,14 +49,14 @@ We also wrote the same small notes app five times over, so you can check every l
 | **Mac programs** | `.macho`, `.dylib` | As for Windows programs, for one kind of processor |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-It has to be the program itself, not its installer. The [upload page](https://reaforweb.com/upload) looks at your file in the browser before anything is sent, says what it is, and explains how to find the right one. Dropping the app's whole folder is easiest: the right file is picked out for you.
+It has to be the program itself, not its installer. The [upload page](https://reaforweb.com/upload) looks at your file in the browser before anything is sent, says what it is, and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you. From a project folder only the files the analyzer reads are sent, and the page lists them first. Hidden files, keys and data stay with you.
 
 ## Your file and your privacy
 
 - It's read inside a sealed container: no network, no privileges, limited time and memory. Nothing in it is ever started.
-- The file is deleted once it's been read. The map stays on the server for a day, and only the browser tab that uploaded it can open it. A link to it doesn't work for anyone else.
+- The file is deleted once it's been read. The map stays on the server, and can hold lines of the app's code. Only the browser tab that uploaded the file can open it, for a day; a link to it doesn't work for anyone else. Someone who uploads the very same file gets the same map.
 - Up to **512 MB** a file, **3 uploads a day** from one network and 25 a day for the whole site. One app is read at a time, so big ones can take many minutes.
-- A question to the free model sends the question, with the facts and lines of code it needs from the app, through this site to Cloudflare. With your own Claude key, questions go straight from your browser to Anthropic. The key stays in your browser.
+- A question the map can't answer needs a model. The free one gets the question, with the names and lines of code it needs from the app, through this site and Cloudflare. With your own Claude key, they go straight from your browser to Anthropic, and the key stays in your browser. For an app of your own, the page asks before the first one is sent.
 
 To keep an app entirely to yourself, analyze it on your own computer.
 
