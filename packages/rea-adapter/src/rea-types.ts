@@ -82,16 +82,37 @@ export interface ReaResult {
     statistics?: Record<string, unknown>;
     limitations?: unknown[];
     /** Only read by heuristics; never copied into StudioProject. */
-    semantic_graph?: { nodes?: ReaSemanticNode[] } | null;
+    semantic_graph?: ReaSemanticGraph | null;
   };
 }
 
-/** The subset of REA `JavaScriptSemanticRelationGraph` nodes that heuristics read. */
+/** The subset of REA `JavaScriptSemanticRelationGraph` that heuristics read. */
+export interface ReaSemanticGraph {
+  nodes?: ReaSemanticNode[];
+  relations?: ReaSemanticRelation[];
+  coverage?: ReaCoverage;
+}
+
 export interface ReaSemanticNode {
   node_id: string;
   kind: string;
-  label?: string;
+  label?: string | null;
+  identity?: {
+    module_path?: string;
+    source_range?: { start?: { line?: number; column?: number }; end?: { line?: number; column?: number } } | null;
+    /** What the node is, e.g. `callable:callable:function:586:602`, `reference:15:read:app` or `binding:scope:program:0:642:binding:app`. */
+    role_key?: string;
+  } | null;
+  /** The innermost function it is written in; null for functions themselves and for code outside any function. */
+  function_node_id?: string | null;
   /** e.g. `{ operation_kind: 'read', property_path: ['notesApi', 'save'] }`. */
   properties?: ReaProps | null;
   evidence?: { location?: ReaLocation } | null;
+}
+
+export interface ReaSemanticRelation {
+  source_node_id: string;
+  target_node_id: string;
+  /** e.g. `reads` (a variable and where it's read), `calls` (a call and the function it runs), `aliases` (a call and the variable that keeps its result). */
+  relation: string;
 }

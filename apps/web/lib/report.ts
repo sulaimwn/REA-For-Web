@@ -1,47 +1,47 @@
-import { citedNodeIds } from '@rea-studio/ask';
+// A report of one app to keep or send: the summary, what was found, what couldn't be read, notes and answers.
+import { displayName, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
+import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
-import { displayName, findingCount, KIND_META, type ProjectIndex } from './project';
+import { CATEGORY, engineWords, foundWords, notFound } from './findings.ts';
+import { groupNotes, plainNote } from './notes.ts';
+import { saveFile } from './save-file.ts';
 
-export function reportSections(ix: ProjectIndex, title: string, records: Records, note: string | null) {
-  const { analysis: a, nodes, edges, target, findings } = ix.project;
-  function describe(id: string) {
+export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string, records: Records, note: string | null) {
+  const { analysis: a, target, findings } = ix.project;
+  const describe = (id: string) => {
     const n = ix.byId.get(id);
-    if (!n) return 'Unavailable node ' + id;
-    const facts = n.evidence.map(e => [e.state, e.confidence + ' confidence', e.location?.file].filter(Boolean).join(' · '));
-    return [displayName(n) + ' · ' + KIND_META[n.kind].label + ' · ' + n.origin.source, id, ...facts].join('\n');
-  }
+    if (!n) return `A part this version of the app doesn’t have (${id})`;
+    const at = whereOf(n.evidence);
+    return [`${displayName(n)}, ${typeName(n).toLowerCase()}${n.origin.source === 'rea' ? '' : ' (this site’s guess)'}`, at && `at ${at}`].filter(Boolean).join('\n');
+  };
+  const plainAnswer = (text: string) => text.replace(/\[([^\]\n]*)\]\(node:[^)\n]*\)/gu, '$1');
   return [
-    ['Project', [title, target.version, target.appKind, a.engine.package + ' ' + a.engine.version,
-      nodes.length + ' nodes · ' + edges.length + ' links', note].filter(Boolean).join('\n')],
-    ['Coverage', [a.coverage.status, a.filesWithAnalysisIssues + ' files with analysis issues',
-      (ix.byKind.get('analysis-gap')?.length ?? 0) + ' analysis gaps',
-      a.coverage.truncated && 'Collection was truncated.',
-      ...a.coverage.limits.map(l => l.name + ': ' + l.value + ' ' + l.unit),
-      ...a.limitations, ...a.omitted.map(value => 'Omitted: ' + value)].filter(Boolean).join('\n')],
-    ['Findings', findings.map(f => [f.category, f.status, findingCount(ix, f), f.coverage + ' coverage',
-      f.unresolvedCount + ' unresolved', ...f.notes].join(' · ')).join('\n')],
-    ['Bookmarks and notes', records.bookmarks.map(b => [describe(b.id), b.note].filter(Boolean).join('\n')).join('\n\n')],
-    ['Saved Ask conversations', records.answers.map(a => [a.question, a.answer, a.footnote,
-      a.truncated && 'Answer was truncated.', !a.toolCalls && 'No project lookups.',
-      ...citedNodeIds(a.answer, ix).map(describe)].filter(Boolean).join('\n\n')).join('\n\n---\n\n')],
+    ['In short', [`${title}${target.version ? ` ${target.version}` : ''}`, ...anatomy.summary.map(plainText), note].filter(Boolean).join('\n\n')],
+    ['Worth a look', anatomy.checks.map((c) => `${c.title}\n${plainText(c.text)}`).join('\n\n')],
+    ['Paths through it', anatomy.paths.slice(0, 40).map((p) => [p.title, ...p.steps.map((s, i) => `  ${i + 1}. ${plainText(s.text)}${s.where ? ` (${s.where})` : ''}`)].join('\n')).join('\n\n')],
+    ['What was found', [...findings.filter((f) => f.status === 'found').map((f) => [`${CATEGORY[f.category]}: ${foundWords(ix, f)}`, f.unresolvedCount && `${f.unresolvedCount} not readable.`, ...f.notes.map(plainNote)].filter(Boolean).join(' ').replace(/(?<=: [\d,]+) (?=\S)/u, '. ')), notFound(ix)].filter(Boolean).join('\n')],
+    ['What REA couldn’t see', [
+      `Coverage: ${a.coverage.status}.`, a.filesWithAnalysisIssues > 0 && `${a.filesWithAnalysisIssues} files lost their links.`, `${nodesOf(ix, 'analysis-gap').length} parts couldn’t be read.`,
+      a.coverage.truncated && 'Collection stopped early at a limit.', ...groupNotes(a.limitations).map((g) => `${g.text}${g.count > 1 ? ` (${g.count - 1} more like this, about other files)` : ''}`),
+    ].filter(Boolean).join('\n')],
+    ['Notes', records.bookmarks.map((b) => [describe(b.id), b.note].filter(Boolean).join('\n')).join('\n\n')],
+    ['Kept answers', records.answers.map((x) => [x.question, plainAnswer(x.answer), x.footnote, x.truncated && 'This answer was cut short.',
+      ...citedNodeIds(x.answer, ix).map(describe)].filter(Boolean).join('\n\n')).join('\n\n---\n\n')],
+    ['About this report', [`Analyzed with ${engineWords(a)}, which reads an app’s files without running them.`, `File fingerprint (SHA-256): ${target.sha256}`, 'Something missing here isn’t proof that the app doesn’t have it.'].join('\n')],
   ] as const;
 }
 
+const slug = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || 'app';
+
 // Treat all project, note and model text as inert content, including Markdown
 // fences and HTML. Only fixed application labels become headings.
-export function downloadReport(sections: ReturnType<typeof reportSections>, format: 'html' | 'md') {
-  const html = format === 'html';
-  const content = html
-    ? '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>REA project report</title>' +
-      '<style>body{max-width:54rem;margin:auto;padding:2rem;color:#172620;font:16px system-ui}h2{border-top:1px solid #ccd5d1;padding-top:1rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 monospace}</style><h1>REA project report</h1>' +
-      sections.map(([name, text]) => '<h2>' + name + '</h2><pre>' +
-        (text || 'None').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</pre>').join('') + '</html>'
-    : '# REA project report\n\n' + sections.map(([name, text]) =>
-        '## ' + name + '\n\n' + (text || 'None').replace(/\r\n?/g, '\n').replace(/^/gm, '    ')).join('\n\n');
-  const url = URL.createObjectURL(new Blob([content], { type: html ? 'text/html' : 'text/markdown' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'rea-report.' + format;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+export function reportText(sections: ReturnType<typeof reportSections>, format: 'html' | 'md'): string {
+  const filled = sections.filter(([, text]) => text);
+  if (format === 'md') return `# App report\n\n${filled.map(([name, text]) => `## ${name}\n\n${text.replace(/\r\n?/gu, '\n').replace(/^/gmu, '    ')}`).join('\n\n')}\n`;
+  const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>App report</title><style>body{max-width:52rem;margin:auto;padding:2.5rem 1.5rem;color:#0f1f19;font:17px/1.55 system-ui,sans-serif}h1{font-size:2.2rem}h2{margin-top:2.4rem;padding-top:1rem;border-top:2px solid #17594a}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}</style><h1>App report</h1>${filled.map(([name, text]) => `<h2>${name}</h2><pre>${safe(text)}</pre>`).join('')}</html>`;
+}
+
+export function downloadReport(sections: ReturnType<typeof reportSections>, format: 'html' | 'md', title: string) {
+  saveFile(new Blob([reportText(sections, format)], { type: format === 'html' ? 'text/html' : 'text/markdown' }), `${slug(title)}-report.${format}`);
 }

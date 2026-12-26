@@ -1,6 +1,7 @@
 // Reads the decoded AndroidManifest.xml that REA's JADX provider returns (`inspect_android_package`
 // → `manifest.text`). The manifest is JADX's decoding of the APK's binary XML; this only lists the
-// declared components. Element and attribute names are fixed by Android, so a small reader suffices.
+// declared components and until when a permission is asked for. Element and attribute names are fixed
+// by Android, so a small reader suffices.
 
 export type AndroidComponentType = 'activity' | 'service' | 'receiver' | 'provider';
 
@@ -15,7 +16,14 @@ export interface ManifestComponent {
   authorities: string | null;
   /** Declares MAIN + LAUNCHER: the app's home-screen entry. */
   launcher: boolean;
+  /** What a caller needs, from the component or the whole application; null for nothing, absent when it isn't one single permission. */
+  permission?: string | null;
+  /** Hosts, schemes and file types from its intent filters. */
+  opens: string[];
 }
+
+/** For one component. A manifest made to be hostile can combine a few hundred schemes and hosts into tens of thousands of addresses. */
+const MAX_OPENS = 200;
 
 const ELEMENT = /<(activity-alias|activity|service|receiver|provider)(?=[\s/>])([^>]*?)(\/>|>([\s\S]*?)<\/\1\s*>)/gu;
 const attr = (attrs: string, name: string): string | null => {
@@ -23,8 +31,60 @@ const attr = (attrs: string, name: string): string | null => {
   return m ? (m[1] as string).replace(/&amp;/gu, '&').replace(/&quot;/gu, '"').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>') : null;
 };
 
+/**
+ * What the `<data>` of a component's intent filters lets it open. Android reads all the `<data>` of one filter together:
+ * its schemes combine with its hosts, and a host without a scheme counts for nothing.
+ */
+function opened(body: string): string[] {
+  const out = new Set<string>();
+  // Cut at each end tag, so that a body full of empty filters is gone through once.
+  for (const upToEnd of body.split(/<\/intent-filter\s*>/u).slice(0, -1)) {
+    const filter = upToEnd.slice(upToEnd.lastIndexOf('<intent-filter'));
+    const data = [...filter.matchAll(/<data(?=[\s/>])([^>]*)>/gu)].map((d) => d[1] as string);
+    const all = (name: string) => [...new Set(data.flatMap((d) => attr(d, name) || []))];
+    const hosts = [...new Set(data.flatMap((d) => {
+      const host = attr(d, 'host');
+      const port = attr(d, 'port');
+      return host ? [port ? `${host}:${port}` : host] : [];
+    }))];
+    const add = (text: string) => out.size < MAX_OPENS && out.add(text);
+    for (const scheme of all('scheme')) {
+      if (hosts.length === 0) add(`${scheme}:`);
+      for (const host of hosts) if (!add(`${scheme}://${host}`)) break;
+    }
+    for (const type of all('mimeType')) add(type);
+  }
+  return [...out];
+}
+
+/** The permission a caller needs, or nothing when a content provider asks for different ones to read and to write. */
+function permissionOf(tag: string, attrs: string, application: string | null): { permission?: string | null } {
+  // An alias has its own access rules, which say nothing about the activity behind it.
+  if (tag === 'activity-alias') return {};
+  // An empty permission on the component switches the application's off.
+  const own = (attr(attrs, 'permission') ?? application) || null;
+  const read = tag === 'provider' ? attr(attrs, 'readPermission') ?? own : own;
+  const write = tag === 'provider' ? attr(attrs, 'writePermission') ?? own : own;
+  return read === write ? { permission: read } : {};
+}
+
+/** The last Android version each permission is asked on. A permission listed without a limit has none, however often it's listed. */
+export function permissionLimits(manifestText: string): Map<string, number | null> {
+  const limits = new Map<string, number | null>();
+  for (const [, attrs = ''] of manifestText.matchAll(/<uses-permission(?:-sdk-\d+)?(?=[\s/>])([^>]*)>/gu)) {
+    const name = attr(attrs, 'name');
+    if (!name) continue;
+    const max = attr(attrs, 'maxSdkVersion');
+    const limit = max !== null && /^\d{1,6}$/u.test(max) ? Number(max) : null;
+    const known = limits.get(name);
+    limits.set(name, known === undefined ? limit : known === null || limit === null ? null : Math.max(known, limit));
+  }
+  return limits;
+}
+
 export function manifestComponents(manifestText: string, packageName: string): ManifestComponent[] {
-  const components: ManifestComponent[] = [];
+  const components = new Map<string, ManifestComponent>();
+  const application = attr(/<application\b([^>]*)>/u.exec(manifestText)?.[1] ?? '', 'permission');
   for (const m of manifestText.matchAll(ELEMENT)) {
     const tag = m[1] as string;
     const attrs = m[2] as string;
@@ -43,16 +103,21 @@ export function manifestComponents(manifestText: string, packageName: string): M
       intentActions,
       authorities: attr(attrs, 'authorities'),
       launcher: intentActions.includes('android.intent.action.MAIN') && categories.includes('android.intent.category.LAUNCHER'),
+      ...permissionOf(tag, attrs, application),
+      opens: opened(body),
     };
     // An <activity-alias> is another entry into its target activity (often the launcher): merge it in.
-    const same = components.find((c) => c.className === className && c.componentType === component.componentType);
+    const key = `${component.componentType} ${className}`;
+    const same = components.get(key);
     if (same) {
       same.launcher ||= component.launcher;
       same.exported = same.exported === true || component.exported === true ? true : same.exported ?? component.exported;
       same.intentActions = [...new Set([...same.intentActions, ...component.intentActions])];
-    } else components.push(component);
+      same.opens = [...new Set([...same.opens, ...component.opens])].slice(0, MAX_OPENS);
+      if (component.permission !== undefined) same.permission = component.permission;
+    } else components.set(key, component);
   }
-  return components;
+  return [...components.values()];
 }
 
 interface PackageResult {

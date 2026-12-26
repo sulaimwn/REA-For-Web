@@ -86,13 +86,15 @@ export async function processUpload(
       cache &&
       cache.metadata.uploadsha256 === r.sha256 &&
       /^[a-f0-9]{64}$/u.test(cache.metadata.projectid ?? '')
-    )
+    ) {
+      await config.store.renew(key, r.keep === true);
       return {
         projectId: cache.metadata.projectid!,
         resultKey: key,
         uploadSha256: r.sha256,
         cacheHit: true,
       };
+    }
     const artifact = await analyze({
       targetPath: target,
       // Shared cache entries contain artifact facts, never an uploader's label.
@@ -122,6 +124,7 @@ export async function processUpload(
     await config.store.put(key, compressed, {
       projectid: artifact.projectId,
       uploadsha256: r.sha256,
+      ...(r.keep ? { keep: 'yes' } : {}),
     });
     return {
       projectId: artifact.projectId,

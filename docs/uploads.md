@@ -7,12 +7,14 @@ calls the existing Docker sandbox and stores only compressed StudioProject JSON.
 The uploaded target is never executed. Storage and Redis credentials never enter
 the analysis container or browser.
 
-The form separates file preparation from transfer. Its upload percentage and
-byte count come from browser transfer events; 100% still waits for the server's
-successful response. The job page then shows queue and analysis stages with
-REA's progress text. Analysis has no invented completion percentage.
-The homepage and upload page read service availability at request time. Without
-the configured service, the upload page offers local analysis instead of a form.
+The form looks at a file in the browser first (T082): it says what the file is, picks
+the right one out of a dropped folder or bundle, and turns down installers and
+launchers before they cost an upload. Its upload bar comes from browser transfer
+events; 100% still waits for the server's successful response. The job page then
+shows the place in line and what the analysis is doing, in words of its own chosen by
+REA's phase. It shows a bar only where the analyzer counts, never an invented one.
+The upload page reads where uploads go at request time. Without the configured
+service it offers local analysis instead of a form.
 
 ## Try it locally
 
@@ -59,6 +61,8 @@ an existing account to get around the check.
 
 ## API
 
+- GET /api/uploads → `{perDay, left, siteKey}`: what this network may still upload.
+  Asking uses nothing up. `perDay` and `left` are null where nobody counts.
 - POST /api/uploads, JSON `{name, bytes, sha256}` → `{jobId, jobToken, uploadUrl,
   headers, expiresAt}`. Names must end in .asar, .exe, .dll, .apk, .elf, .so, .macho or .dylib (case-insensitive).
   Request/response fields are unchanged; unknown request fields are discarded.
@@ -71,9 +75,16 @@ an existing account to get around the check.
   have the configured Origin; R2 mode additionally requires X-REA-Access-Key.
 - GET /api/jobs/:id with that bearer token → awaiting-upload / queued / running /
   succeeded / failed, the authorized job's optional uploadName, REA progress
-  text, and projectId/cacheHit on success.
+  text, and projectId/cacheHit on success. A queued job has `ahead`, the number of
+  apps read before it. A failed one has an `errorCode` (`FailureCode` in
+  `packages/pipeline/src/contracts.ts`); `server` stands for anything that's the
+  service's own fault, and internal codes never leave it.
 - GET /api/jobs/:id/project with that token streams compressed StudioProject
   JSON (Content-Encoding: gzip); ordinary fetch transparently decompresses it.
+
+With PIPELINE_PUBLIC_UPLOADS=1 these also answer the main site's pages (`SITE_URL`)
+from a browser, with CORS headers for exactly that origin and no credentials
+(`apps/web/lib/upload-sharing.ts`). Every other origin is refused.
 
 Job access expires after 24 hours. Tokens are kept in sessionStorage, never in
 URLs. A result URL can be reloaded in its uploading tab; opening it in a different
@@ -89,8 +100,8 @@ job before the analyzer runs, then cleans raw data and local staging as usual.
 ## Cache identity and retention
 
 The uploaded file SHA-256 is separate from REA's subject/project id. Cache keys
-include schema 0.1.0, REA 7.2.0, adapter/cache revision 11 and the analysis file kind
-(T063; REA 6.4.0 revisions 2–7 and REA 6.5.0 revision 8 stay readable). Increment the cache revision
+include schema 0.1.0, REA 7.2.0, adapter/cache revision 12 and the analysis file kind
+(T081; results from earlier revisions stay readable to the jobs that made them). Increment the cache revision
 when adapter semantics or analysis settings change. Cache reuse happens only
 after the worker has downloaded and verified a fresh upload with the same hash.
 This proves possession before exposing a cached result.

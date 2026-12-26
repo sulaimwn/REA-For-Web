@@ -77,8 +77,11 @@ Administrator rollout, after independent review:
 The upload host/Cloudflare destination stays the same, so no new DNS or frontend
 origin change is needed. Migration changes deployment storage only. Retained
 results live on this one VPS; visitors can re-upload after a loss. Existing raw
-deletion/expiry remain. Retained results are not purged automatically: when the
-volume is full, new admission stops.
+deletion/expiry remain. A finished map is deleted about a day after someone last asked for it, because it
+holds lines of the app's code; the queue service sweeps once an hour. Maps prepared with
+`npm run cache:seed` stay. Ones prepared by a release before this rule don't carry its mark
+and go with the first sweep: prepare them again after updating. When the volume is full,
+new admission stops.
 
 Rollback: disable public admission, restore the previous private env/release and
 base Compose without the local overlay, and restart the private R2 service. Preserve

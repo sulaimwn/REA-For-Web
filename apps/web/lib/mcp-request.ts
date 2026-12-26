@@ -1,6 +1,8 @@
 // Bound public MCP input before the SDK parses JSON. Public demos permit any
 // syntactically valid HTTP(S) Origin; opaque/malformed origins are rejected.
 export const MAX_MCP_REQUEST_BYTES = 64 * 1024;
+/** Lookups in one request. Each can take a while on a big app, and they run one after another. */
+export const MAX_MCP_CALLS = 10;
 
 export class McpRequestError extends Error {
   readonly status: number;
@@ -43,5 +45,8 @@ export async function boundedMcpRequest(request: Request): Promise<Request> {
   const body = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
+  let calls: unknown;
+  try { calls = JSON.parse(new TextDecoder().decode(body)); } catch { /* the SDK answers this in the protocol's own words */ }
+  if (Array.isArray(calls) && calls.length > MAX_MCP_CALLS) throw new McpRequestError(`Send at most ${MAX_MCP_CALLS} calls in one request.`, 413);
   return new Request(request, { body });
 }

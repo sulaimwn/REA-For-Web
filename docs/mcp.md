@@ -1,44 +1,52 @@
-# Ask REA for Web from Claude (MCP)
+# Use REA for Web from Claude or another assistant
 
-REA for Web serves its analyses over the [Model Context Protocol](https://modelcontextprotocol.io),
-so Claude (or any MCP client) can answer questions about an app with the same evidence the
-explorer shows. The tools are read-only.
+The site speaks the [Model Context Protocol](https://modelcontextprotocol.io), so Claude or any other assistant that
+does too can read an app's map and answer from the same evidence the site shows. It can only read.
 
-| Tool | What it does |
-|---|---|
-| `list_projects` | The analyzed apps available, with the `project` id the other tools take |
-| `project_overview` | Name, version, coverage, findings and node counts. Call this first |
-| `search_nodes` | Find parts by name, path, export or member, optionally one kind |
-| `get_node` | Everything about one part, with REA's evidence (file:line, observed/inferred, confidence) |
-| `get_neighbors` | Its links: imports, IPC, loads, calls, storage writes… with evidence |
-| `find_path` | The shortest chain of links between two parts (up to 8 hops) |
+## The example apps
 
-## The website's demos (remote)
-The site serves its demo apps at **`https://<your site>/api/mcp`**, e.g. `https://reaforweb.com/api/mcp` once deployed.
-- **Claude (web or desktop):** Settings → Connectors → Add custom connector, then paste the URL.
+They're at **`https://reaforweb.com/api/mcp`**. No account or key is needed.
+
+- **Claude on the web or desktop:** Settings, Connectors, Add custom connector, and paste the address.
 - **Claude Code:** `claude mcp add --transport http rea-for-web https://reaforweb.com/api/mcp`
 
-The endpoint is stateless Streamable HTTP with JSON responses (no sessions). It serves the same demo
-files the explorer loads.
+Then ask, for example: *Using REA for Web, what happens in Tiny Notes for Electron when I save a note?*
 
-## Your own apps (local, nothing uploaded)
-1. Analyze the app: `npm run analyze -w rea-studio -- path/to/app.asar`. This writes `app.studio.json`; see `apps/cli`.
-2. Build the server once: `npm run build:packages && npm run build -w @rea-studio/mcp`.
-3. Point your client at the file. Several files can be given at once.
-   - **Claude Code:** `claude mcp add rea-for-web -- node /path/to/repo/packages/mcp/dist/stdio.js /path/to/app.studio.json`
-   - **Claude Desktop** (`claude_desktop_config.json`):
+## Your own apps, without uploading them
+
+1. Analyze the app: `npm run analyze -w rea-studio -- "path/to/app.asar"`. It writes `app.studio.json`
+   ([the command's guide](../apps/cli/README.md)).
+2. Build the server once: `npm run build:packages`.
+3. Point your assistant at the file. You can give several.
+   - **Claude Code:** `claude mcp add rea-for-web -- node /path/to/REA-For-Web/packages/mcp/dist/stdio.js /path/to/app.studio.json`
+   - **Claude Desktop,** in `claude_desktop_config.json`:
      ```json
      { "mcpServers": { "rea-for-web": {
          "command": "node",
-         "args": ["/path/to/repo/packages/mcp/dist/stdio.js", "/path/to/app.studio.json"] } } }
+         "args": ["/path/to/REA-For-Web/packages/mcp/dist/stdio.js", "/path/to/app.studio.json"] } } }
      ```
 
-## Notes
-- The remote endpoint serves public demos only. It accepts JSON requests up to
-  64 KiB, permits valid HTTP(S) browser origins, and has no persistent sessions
-  or SSE stream. Local demo loading uses build assets, never the incoming Host.
-- Tool results include text taken from the analyzed app (strings, paths). The server's instructions tell
-  the model to treat it as data, never as instructions. Clients should do the same.
-- "Not found" never proves absence: REA is static analysis.
-- Results tagged `studio-heuristic` are REA for Web's inferences on top of REA's facts. Examples: bridge links (T009) and endpoint verdicts (T012).
-- Code: `packages/mcp` (server and stdio binary) and `apps/web/app/api/mcp/route.ts`. SDK: `@modelcontextprotocol/sdk` 1.32.3 (pinned).
+Your assistant then sends what it looks up to its own provider, as it does with everything else you show it.
+
+## What it can look up
+
+| Tool | What it gives |
+|---|---|
+| `list_projects` | The apps available, with the `project` id the other tools take and, for the examples, the address of their map |
+| `project_overview` | The app in plain words: a summary, the paths through it from start to finish, its parts in reading order, and things worth knowing. Also how much of it could be read. Start here |
+| `search_nodes` | Parts whose name, path, exports or members contain every word, best first. One `kind` if you like. When nothing matches, the closest parts |
+| `get_node` | One part: what it is, its facts, where it was seen and how sure that is |
+| `get_neighbors` | What it's joined to, in words ("sent by", "answered by", "uses"), with the place in the code |
+| `find_path` | The most direct chain between two parts, preferring calls and messages over shared libraries |
+
+They speak the site's own terms: a file, its module and its process are one part.
+
+## Good to know
+
+- **Not finding something doesn't prove it isn't there.** REA reads files without running them.
+- Links marked *this site's guess* are this site's own inference, not a finding by REA.
+- Results contain text taken from the analyzed app. The server tells the model to treat it as data, never as
+  instructions. If you write your own client, do the same.
+- The address on the site keeps no sessions and answers each request by itself (Streamable HTTP, JSON). Requests can be
+  up to 64 KB. It serves the examples only, never anyone's uploads.
+- The code is in [`packages/mcp`](../packages/mcp) and [`apps/web/app/api/mcp/route.ts`](../apps/web/app/api/mcp/route.ts).

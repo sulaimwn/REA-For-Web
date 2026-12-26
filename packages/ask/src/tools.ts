@@ -1,299 +1,293 @@
-// The tools the model uses to answer questions about one StudioProject.
-// Read-only, deterministic, and size-capped. Results are JSON strings.
+// The lookups a model uses to answer questions about one app. Read-only, deterministic and size-capped.
+// They speak in the page's own terms: a file, its module and its process are one part, and links read "sends",
+// "answered by" or "used by", as they do on the map.
 import type Anthropic from '@anthropic-ai/sdk';
-import { NODE_KINDS, type StudioEdge, type StudioNode } from '@rea-studio/schema';
-import { evidenceRef, nodeName, nodeRef, searchableText, type ProjectGraph } from './graph.js';
+import {
+  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, TYPE_MEANING, whereOf,
+  type Anatomy, type FindCode, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
+} from '@rea-studio/anatomy';
+import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
+import { APP_WORDS, askBrief, ShortIds, type AboutApp } from './brief.js';
+import { searchableText } from './graph.js';
 
-const LIST_CAP = 40;
-const MAX_PATH_HOPS = 8;
+export { citedNodeIds } from './answer.js';
+export { APP_WORDS } from './brief.js';
+export { nodeName, searchableText } from './graph.js';
 
-const obj = (properties: Record<string, unknown>, required: string[]) => ({
-  type: 'object' as const,
-  properties,
-  required,
-  additionalProperties: false,
-});
+/** One app, indexed once for every question about it. */
+export interface AppIndex {
+  ix: ProjectIndex;
+  parts: PartIndex;
+  anatomy: Anatomy;
+  about: AboutApp;
+  /** The app's own code at a place, when the analysis kept it. */
+  code: FindCode;
+}
 
+/** An app that's already indexed for the page, ready for questions. */
+export function askable(ix: ProjectIndex, parts: PartIndex, anatomy: Anatomy, title: string): AppIndex {
+  const { target, analysis: a } = ix.project;
+  const lost = a.filesWithAnalysisIssues;
+  const partly = a.coverage.status === 'complete' && !a.coverage.truncated ? null
+    : `The analysis is incomplete${lost ? `: for ${lost.toLocaleString('en-US')} files it couldn’t record what they’re joined to` : ''}. Missing facts don’t mean the app lacks something.`;
+  // An app's package name can be short and odd (`desktop`), so a model gets both names when they differ.
+  const named = title.toLowerCase() === target.name.toLowerCase() ? title : `${title} (called ${target.name} in its own files)`;
+  const code = codeIn(ix.project);
+  return { ix, parts, anatomy, code, about: { title: named, version: target.version, what: APP_WORDS[target.appKind], partly, code } };
+}
+
+/** Await `prepareAnatomy(project.target.appKind)` first. */
+export function indexApp(project: StudioProject, title = project.target.name): AppIndex {
+  const ix = indexProject(project);
+  const parts = buildParts(ix);
+  return askable(ix, parts, buildAnatomy(project, ix, parts), title);
+}
+
+/** Short ids for one conversation, which also know the app's part names. */
+export function idsFor(app: AppIndex): ShortIds {
+  let byName: Map<string, string | null> | null = null;
+  return new ShortIds((id) => app.ix.byId.has(id), (name) => {
+    if (!byName) {
+      byName = new Map();
+      for (const p of app.parts.parts) byName.set(p.name, byName.has(p.name) ? null : p.id);
+    }
+    return byName.get(name) ?? null;
+  });
+}
+
+const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object' as const, properties, required, additionalProperties: false });
+
+/**
+ * Names and inputs stay as they were before T083: the upload site runs its own copy of this page and asks its
+ * questions through this site, so its lookups must keep working.
+ */
 export const ASK_TOOLS: Anthropic.Beta.BetaTool[] = [
   {
     name: 'project_overview',
-    description:
-      'Summary of the analyzed app: name, version, coverage, the main parts with their node ids and how they link, findings per category (found / not-found, counts, unresolved counts, notes), IPC summary and node counts by kind. Call this first.',
+    description: 'The app in plain words: a summary, the paths through it from start to finish, its parts in reading order, and things worth knowing. Every name is a link with its id. Read this first.',
     input_schema: obj({}, []),
     strict: true,
   },
   {
     name: 'search_nodes',
-    description:
-      'Find nodes whose name, path, label, exports or members contain every word of the query (case-insensitive). Optionally restrict to one node kind. Returns up to 25 matches with ids. An empty query with a kind lists that kind. When nothing matches, `closest` lists what the app does have.',
-    input_schema: obj(
-      {
-        query: { type: 'string', description: 'Words to match, e.g. "clipboard" or "settings store".' },
-        kind: { type: 'string', enum: [...NODE_KINDS, 'any'], description: 'Node kind to restrict to, or "any".' },
-      },
-      ['query', 'kind'],
-    ),
+    description: 'Find parts whose name, path, exports or members contain the words of the query (case-insensitive). Optionally restrict to one kind. Returns up to 25 matches with ids, best first. An empty query with a kind lists that kind.',
+    input_schema: obj({
+      query: { type: 'string', description: 'Words to match, e.g. "clipboard" or "settings store".' },
+      kind: { type: 'string', enum: [...NODE_KINDS, 'any'], description: 'Kind to restrict to, or "any".' },
+    }, ['query', 'kind']),
     strict: true,
   },
   {
     name: 'get_node',
-    description: 'All facts about one node: its kind-specific fields, origin (REA or studio heuristic), evidence (file:line, observed/inferred, confidence, limitations) and link counts.',
-    input_schema: obj({ id: { type: 'string', description: 'Node id from another tool result.' } }, ['id']),
+    description: 'Everything recorded about one part: what it is, its facts, where it was seen (file:line) and how sure the analysis is.',
+    input_schema: obj({ id: { type: 'string', description: 'Id from another result.' } }, ['id']),
     strict: true,
   },
   {
     name: 'get_neighbors',
-    description:
-      'Links from and/or to a node: relation, direction, the other node, and the link evidence. Use to follow imports, IPC (sends/invokes/handles), loads, storage writes, etc.',
-    input_schema: obj(
-      {
-        id: { type: 'string', description: 'Node id.' },
-        direction: { type: 'string', enum: ['out', 'in', 'both'], description: 'Which links to list.' },
-      },
-      ['id', 'direction'],
-    ),
+    description: 'What a part is joined to: which parts lead to it and which it leads to, with the relation in words and where it was seen. Use it to follow messages, calls, imports and stored data.',
+    input_schema: obj({
+      id: { type: 'string', description: 'Part id.' },
+      direction: { type: 'string', enum: ['out', 'in', 'both'], description: '"out" for what it leads to, "in" for what leads to it.' },
+    }, ['id', 'direction']),
     strict: true,
   },
   {
     name: 'find_path',
-    description:
-      'Shortest chain of links between two nodes (either direction, up to 8 hops, ignoring the artifact root that contains every file). Use to trace a feature end to end, e.g. renderer file → bridge → IPC channel → handler.',
-    input_schema: obj(
-      {
-        from_id: { type: 'string', description: 'Start node id.' },
-        to_id: { type: 'string', description: 'End node id.' },
-      },
-      ['from_id', 'to_id'],
-    ),
+    description: 'The most direct chain between two parts, preferring calls and messages over shared imports. Use it to trace a feature end to end.',
+    input_schema: obj({
+      from_id: { type: 'string', description: 'Start part id.' },
+      to_id: { type: 'string', description: 'End part id.' },
+    }, ['from_id', 'to_id']),
     strict: true,
   },
 ];
 
-function cap<T>(items: T[], limit = LIST_CAP) {
-  return items.length > limit ? { items: items.slice(0, limit), omitted: items.length - limit } : { items };
-}
-
-const REPORTED_SEPARATELY = new Set(['id', 'label', 'evidence', 'origin']);
-
-/** Kind-specific node fields; id, label, evidence and origin are reported separately. */
-function facts(n: StudioNode, appKind: string): Record<string, unknown> {
-  const result = Object.fromEntries(
-    Object.entries(n)
-      .filter(([k]) => !REPORTED_SEPARATELY.has(k))
-      .map(([k, v]) => [k, Array.isArray(v) && v.length > LIST_CAP ? [...v.slice(0, LIST_CAP), `… ${v.length - LIST_CAP} more`] : v]),
-  );
-  if (n.kind === 'managed-type') result['classificationNote'] = 'compilerGenerated is a Studio name-pattern heuristic; false does not prove a type was not compiler-generated.';
-  if (n.kind === 'native-function') result['classificationNote'] = 'entryPoint is a Studio symbol-name heuristic, not a verified executable entry address.';
-  if (n.kind === 'managed-method' && appKind === 'android') result['classificationNote'] = 'entryPoint is a Studio heuristic for onCreate on the manifest launcher activity; it does not prove runtime execution.';
-  return result;
-}
-
-function edgeView(g: ProjectGraph, e: StudioEdge, from: string) {
-  const outgoing = e.source === from;
-  const other = g.byId.get(outgoing ? e.target : e.source);
-  return {
-    relation: e.relation,
-    direction: outgoing ? 'out' : 'in',
-    other: other ? nodeRef(other) : null,
-    origin: e.origin.source === 'rea' ? 'rea' : `studio-heuristic:${e.origin.heuristic}`,
-    evidence: evidenceRef(e.evidence),
-    ...(Object.keys(e.details).length ? { details: e.details } : {}),
-  };
-}
-
-function rootId(g: ProjectGraph): string | undefined {
-  return g.project.nodes.find((n) => n.kind === 'file' && n.path === '' || n.kind === 'assembly')?.id;
-}
-
-function overview(g: ProjectGraph) {
-  const p = g.project;
-  const key = keyParts(g);
-  const counts: Record<string, number> = {};
-  for (const n of p.nodes) counts[n.kind] = (counts[n.kind] ?? 0) + 1;
-  return {
-    app: p.target,
-    keyParts: key.parts,
-    keyLinks: key.links,
-    analysis: {
-      engine: `${p.analysis.engine.package}@${p.analysis.engine.version}`,
-      coverage: p.analysis.coverage.status,
-      filesWithAnalysisIssues: p.analysis.filesWithAnalysisIssues,
-      omitted: p.analysis.omitted,
-    },
-    findings: p.findings.map((f) => ({ category: f.category, status: f.status, count: f.count, unresolved: f.unresolvedCount, notes: f.notes })),
-    ipcSummary: p.ipcSummary,
-    nodeCounts: counts,
-    edgeCount: p.edges.length,
-  };
-}
-
-/** Kinds that say what an app is made of, in the order a reader would meet them. */
-const KEY_KINDS: StudioNode['kind'][] = [
-  'android-component', 'android-permission', 'process', 'window', 'bridge-api', 'ipc-channel', 'endpoint', 'storage', 'worker',
-  'native-addon', 'managed-type', 'native-function', 'native-import', 'external-module',
-];
-const KEY_PARTS_PER_KIND = 4;
-/** Permission names are short, and questions about them usually need the whole list. */
-const KEY_PERMISSIONS = 16;
-const KEY_LINKS = 12;
-const MAX_KEY_NAME = 120;
-
-const isUnlikely = (n: StudioNode) => n.kind === 'endpoint' && n.assessment?.verdict === 'unlikely';
-const shortName = (n: StudioNode) => { const name = nodeName(n); return name.length > MAX_KEY_NAME ? `${name.slice(0, MAX_KEY_NAME)}…` : name; };
-
-/** The most connected parts of each main kind, with ids, so an answer can cite them without searching first. */
-function keyParts(g: ProjectGraph) {
-  const degree = (n: StudioNode) => (g.outgoing.get(n.id)?.length ?? 0) + (g.incoming.get(n.id)?.length ?? 0);
-  const entry = (n: StudioNode) => ('entryPoint' in n && n.entryPoint === true ? 1 : 0);
-  // Channels and keys whose names REA couldn't resolve say little, so they go last.
-  const resolved = (n: StudioNode) => ((n.kind === 'ipc-channel' && n.channel === null) || (n.kind === 'storage' && n.name === null) ? 0 : 1);
-  const parts: Record<string, { id: string; name: string }[]> = {};
-  const chosen = new Map<string, StudioNode>();
-  for (const kind of KEY_KINDS) {
-    const names = new Set<string>();
-    const nodes = g.project.nodes.filter((n) => n.kind === kind && !isUnlikely(n))
-      .sort((a, b) => entry(b) - entry(a) || resolved(b) - resolved(a) || degree(b) - degree(a))
-      .filter((n) => !names.has(nodeName(n)) && names.add(nodeName(n))).slice(0, kind === 'android-permission' ? KEY_PERMISSIONS : KEY_PARTS_PER_KIND);
-    if (nodes.length === 0) continue;
-    parts[kind] = nodes.map((n) => ({ id: n.id, name: shortName(n) }));
-    for (const n of nodes) chosen.set(n.id, n);
+/** What the app's code says at the first of these places that was kept. */
+function codeAt(app: AppIndex, evidence: Evidence[], lines: number, max: number): string | null {
+  for (const e of evidence) {
+    const found = e.location?.kind === 'source-range' ? app.code(e.location, { lines }) : null;
+    if (found) return codeText(found).slice(0, max);
   }
-  const links = new Set<string>();
-  for (const e of g.project.edges) {
-    if (links.size >= KEY_LINKS) break;
-    const from = chosen.get(e.source);
-    const to = chosen.get(e.target);
-    if (from && to && from !== to) links.add(`${shortName(from)} ${e.relation} ${shortName(to)}`);
-  }
-  return { parts, links: [...links] };
+  return null;
 }
 
-const CLOSEST = 10;
-/** After an empty search: nodes sharing any word, then the most useful nodes of the requested kind. */
-function closest(g: ProjectGraph, words: string[], kind: string) {
-  const ranked = g.project.nodes
-    .filter((n) => n.kind !== 'analysis-gap' && !isUnlikely(n))
-    .map((n) => {
-      const text = searchableText(n);
-      return { n, shared: words.filter((w) => w.length > 2 && text.includes(w)).length, sameKind: n.kind === kind };
-    })
-    .filter((r) => r.shared > 0 || r.sameKind)
-    .sort((a, b) => Number(b.sameKind) - Number(a.sameKind) || b.shared - a.shared);
-  return ranked.slice(0, CLOSEST).map(({ n }) => ({ ...nodeRef(n), name: shortName(n) }));
-}
+const LIST_CAP = 40;
+const NAME_CAP = 120;
+const nameOf = (p: Part) => (p.name.length > NAME_CAP ? `${p.name.slice(0, NAME_CAP)}…` : p.name);
+const partRef = (p: Part, ids: IdCodec) => ({
+  id: ids.short(p.id), name: nameOf(p), type: p.type, ...(p.where ? { where: p.where } : {}), ...(p.owner ? { from: p.owner } : {}), ...(isUnlikelyEndpoint(p.nodes[0]!) ? { unlikelyAddress: true } : {}),
+});
+const exact = (evidence: Evidence[]) => {
+  const at = whereOf(evidence);
+  return at && /:\d+$/u.test(at) ? at : null;
+};
 
-function search(g: ProjectGraph, query: string, kind: string) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+/** Far more than anyone needs to name a part, and little enough to look through a big app quickly. */
+const LONGEST_QUERY = 200;
+
+function search(app: AppIndex, query: string, kind: string, ids: IdCodec) {
+  if (query.length > LONGEST_QUERY) return { error: `Search for a few words, at most ${LONGEST_QUERY} characters.` };
+  const words = [...new Set(query.toLowerCase().split(/\s+/u).filter(Boolean))];
   if (words.length === 0 && kind === 'any') return { error: 'Empty query.' };
+  const pool = app.parts.parts.filter((p) => p.id !== app.parts.rootId && (kind === 'any' || p.nodes.some((n) => n.kind === kind)));
   const q = query.trim().toLowerCase();
-  const hits: { n: StudioNode; score: number }[] = [];
-  for (const n of g.project.nodes) {
-    if (kind !== 'any' && n.kind !== kind) continue;
-    const text = searchableText(n);
-    if (!words.every((w) => text.includes(w))) continue;
-    const name = nodeName(n).toLowerCase();
-    // Real-looking endpoints rank normally; candidates judged unlikely (T012) and gaps rank last.
-    const noise = n.kind === 'endpoint' ? (n.assessment?.verdict === 'plausible' ? 0 : 8) : n.kind === 'analysis-gap' ? 5 : 0;
-    const score = (name === q ? 0 : name.includes(q) ? 1 : 2) * 10 + noise;
-    hits.push({ n, score });
-  }
-  hits.sort((a, b) => a.score - b.score || nodeName(a.n).length - nodeName(b.n).length);
-  if (hits.length === 0) {
-    const near = closest(g, words, kind);
-    return {
-      total: 0, matches: [],
-      note: near.length ? 'No node contains all of those words. That does not mean the app lacks it. Do not repeat this search; check `closest` instead.'
-        : 'No match. That does not mean the app lacks it.',
-      closest: near,
-    };
-  }
-  return { total: hits.length, matches: hits.slice(0, 25).map(({ n }) => {
-    const evidence = n.evidence.find(e => e.location);
-    return { ...nodeRef(n), ...(isUnlikely(n) ? { unlikelyEndpoint: true } : {}), ...(evidence ? { at: evidenceRef(evidence).at } : {}) };
-  }) };
-}
-
-function getNode(g: ProjectGraph, id: string) {
-  const n = g.byId.get(id);
-  if (!n) return { error: `No node with id ${id}.` };
+  const scored = pool.map((p) => {
+    const text = `${p.name} ${p.type} ${p.nodes.map(searchableText).join(' ')}`.toLowerCase();
+    const name = p.name.toLowerCase();
+    return { p, found: words.filter((w) => text.includes(w)).length, near: name === q ? 0 : name.includes(q) ? 1 : 2 };
+  });
+  const order = (a: (typeof scored)[number], b: (typeof scored)[number]) => a.near - b.near || partRank(a.p) - partRank(b.p) || a.p.name.length - b.p.name.length;
+  const all = scored.filter((s) => s.found === words.length).sort(order);
+  if (all.length) return { total: all.length, matches: all.slice(0, 25).map(({ p }) => ({ ...partRef(p, ids), ...(exact(evidenceOf(p)) ? { at: exact(evidenceOf(p)) } : {}) })) };
+  // Rather than nothing: parts that share some of the words, then the usual parts of that kind.
+  const some = scored.filter((s) => s.found > 0).sort((a, b) => b.found - a.found || order(a, b)).slice(0, 10);
+  const closest = (some.length ? some : kind === 'any' ? [] : scored.sort(order).slice(0, 10)).map(({ p }) => partRef(p, ids));
   return {
-    ...nodeRef(n),
-    origin: n.origin.source === 'rea' ? 'rea' : `studio-heuristic:${n.origin.heuristic}`,
-    facts: facts(n, g.project.target.appKind),
-    evidence: cap(n.evidence.map(evidenceRef), 10),
-    links: { out: g.outgoing.get(id)?.length ?? 0, in: g.incoming.get(id)?.length ?? 0 },
+    total: 0, matches: [],
+    note: closest.length ? 'Nothing matches all of those words, which doesn’t mean the app lacks it. Look at `closest` instead of searching again.' : 'No match, which doesn’t mean the app lacks it.',
+    closest,
   };
 }
 
-function neighbors(g: ProjectGraph, id: string, direction: string) {
-  if (!g.byId.has(id)) return { error: `No node with id ${id}.` };
-  const edges = [
-    ...(direction !== 'in' ? g.outgoing.get(id) ?? [] : []),
-    ...(direction !== 'out' ? g.incoming.get(id) ?? [] : []),
-  ];
-  // Put meaningful links before bulk containment and noisy endpoint calls.
-  const weight = (e: StudioEdge) => (e.relation === 'contains' ? 2 : e.relation === 'calls' && e.origin.source === 'rea' ? 1 : 0);
-  edges.sort((a, b) => weight(a) - weight(b));
-  return { node: nodeRef(g.byId.get(id) as StudioNode), links: cap(edges.map((e) => edgeView(g, e, id))) };
+const evidenceOf = (p: Part) => p.nodes.flatMap((n) => n.evidence);
+const NOT_FACTS = new Set(['id', 'kind', 'label', 'evidence', 'origin']);
+function facts(n: StudioNode): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(n)
+    .filter(([k, v]) => !NOT_FACTS.has(k) && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0))
+    .map(([k, v]) => [k, Array.isArray(v) && v.length > LIST_CAP ? [...v.slice(0, LIST_CAP), `… ${v.length - LIST_CAP} more`] : v]));
 }
 
-function findPath(g: ProjectGraph, from: string, to: string) {
-  if (!g.byId.has(from)) return { error: `No node with id ${from}.` };
-  if (!g.byId.has(to)) return { error: `No node with id ${to}.` };
-  const root = rootId(g);
-  const prev = new Map<string, { node: string; edge: StudioEdge }>();
-  const seen = new Set([from]);
-  let frontier = [from];
-  for (let hop = 0; hop < MAX_PATH_HOPS && frontier.length && !seen.has(to); hop++) {
-    const next: string[] = [];
-    for (const id of frontier) {
-      for (const e of [...(g.outgoing.get(id) ?? []), ...(g.incoming.get(id) ?? [])]) {
-        if (e.source === root || e.target === root) continue;
-        const other = e.source === id ? e.target : e.source;
-        if (seen.has(other)) continue;
-        seen.add(other);
-        prev.set(other, { node: id, edge: e });
-        next.push(other);
-      }
+function read(app: AppIndex, p: Part, ids: IdCodec) {
+  const evidence = evidenceOf(p);
+  const caveats = [...new Set(evidence.flatMap((e) => e.limitations))];
+  const guess = p.nodes.find((n) => n.origin.source !== 'rea')?.origin;
+  const purpose = p.nodes.map((n) => purposeOf(app.ix, n)).find((x) => x !== null);
+  return {
+    ...partRef(p, ids),
+    ...(TYPE_MEANING[p.type] ? { meaning: TYPE_MEANING[p.type] } : {}),
+    ...(purpose ? { purpose } : {}),
+    ...(guess?.source === 'studio-heuristic' ? { guess: `This site’s own inference, not a finding by REA: ${guess.basis}` } : {}),
+    facts: Object.assign({}, ...[...p.nodes].reverse().map(facts)) as Record<string, unknown>,
+    seen: evidence.slice(0, 8).map((e, i) => {
+      // A file's own record covers all of it, and its first lines say little.
+      const code = i < 4 && !p.nodes.some((n) => n.kind === 'file' || n.kind === 'module') ? codeAt(app, [e], 10, 700) : null;
+      return { at: whereOf([e]), state: e.state, confidence: e.confidence, ...(code ? { code } : {}) };
+    }),
+    ...(evidence.length > 8 ? { seenElsewhere: evidence.length - 8 } : {}),
+    ...(caveats.length ? { caveats: caveats.slice(0, 4) } : {}),
+    links: { leadsHere: app.parts.incoming.get(p.id)?.length ?? 0, leadsTo: app.parts.outgoing.get(p.id)?.length ?? 0 },
+  };
+}
+
+const isInside = (l: PartLink) => l.verb === 'contains' || l.verb === 'has';
+/** Bookkeeping links come after ones that say what the app does. */
+const linkWeight = (l: PartLink) => (isInside(l) ? 2 : /source map/u.test(l.verb) ? 1 : 0);
+
+function joined(app: AppIndex, p: Part, direction: string, ids: IdCodec) {
+  const links = [
+    ...(direction !== 'in' ? (app.parts.outgoing.get(p.id) ?? []).map((l) => ({ l, end: l.to, words: l.verb })) : []),
+    ...(direction !== 'out' ? (app.parts.incoming.get(p.id) ?? []).map((l) => ({ l, end: l.from, words: l.passive })) : []),
+  ].sort((a, b) => linkWeight(a.l) - linkWeight(b.l) || partRank(app.parts.partOf.get(a.end)!) - partRank(app.parts.partOf.get(b.end)!));
+  const caveats = [...new Set(links.slice(0, LIST_CAP).flatMap(({ l }) => l.edges.flatMap((e) => e.evidence.limitations)))];
+  return {
+    part: partRef(p, ids),
+    links: links.slice(0, LIST_CAP).map(({ l, end, words }, i) => {
+      const evidence = l.edges.map((e) => e.evidence);
+      const at = exact(evidence);
+      const code = i < 12 && !isInside(l) ? codeAt(app, evidence, 2, 240) : null;
+      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(code ? { code } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) };
+    }),
+    ...(links.length > LIST_CAP ? { omitted: links.length - LIST_CAP } : {}),
+    ...(caveats.length ? { caveats: caveats.slice(0, 3).map((c) => c.slice(0, 200)) } : {}),
+  };
+}
+
+const MAX_HOPS = 8;
+/** Two files that both import `fs` aren't connected by it, so a path never passes through shared things like that. */
+const isShared = (p: Part) => p.nodes.every((n) => n.kind === 'external-module' || n.kind === 'package' || n.kind === 'source-map' || n.kind === 'native-import' || n.kind === 'external-member');
+const hopCost = (l: PartLink) => (linkWeight(l) ? 4 : l.verb === 'uses' || l.verb === 'refers to' ? 1.5 : 1);
+
+function pathBetween(app: AppIndex, from: Part, to: Part, ids: IdCodec) {
+  // Dijkstra. The frontier is sorted into buckets by cost, in steps of a tenth, which every hop cost is made of.
+  const best = new Map<string, { cost: number; hops: number; via: { part: string; link: PartLink } | null }>([[from.id, { cost: 0, hops: 0, via: null }]]);
+  const buckets: string[][] = [[from.id]];
+  const done = new Set<string>();
+  search: for (let step = 0; step < buckets.length; step++) for (let i = 0; i < (buckets[step]?.length ?? 0); i++) {
+    const at = buckets[step]![i]!;
+    // A part can wait in several buckets; the cheapest one comes first.
+    if (done.has(at)) continue;
+    done.add(at);
+    if (at === to.id) break search;
+    const here = best.get(at)!;
+    if (here.hops >= MAX_HOPS || (at !== from.id && isShared(app.parts.partOf.get(at)!))) continue;
+    for (const l of [...(app.parts.outgoing.get(at) ?? []), ...(app.parts.incoming.get(at) ?? [])]) {
+      const next = l.from === at ? l.to : l.from;
+      if (next === app.parts.rootId) continue;
+      // Up into a folder or program and down again: two things in one place, which doesn't join them.
+      if (isInside(l) && l.from === at && here.via && isInside(here.via.link) && here.via.link.to === here.via.part) continue;
+      // Going against a link is allowed, but a path along the arrows reads better.
+      const cost = here.cost + hopCost(l) + (l.from === at ? 0 : 0.6);
+      const known = best.get(next);
+      if (known && known.cost <= cost) continue;
+      best.set(next, { cost, hops: here.hops + 1, via: { part: at, link: l } });
+      (buckets[Math.round(cost * 10)] ??= []).push(next);
     }
-    frontier = next;
   }
-  if (!seen.has(to)) return { found: false, note: `No chain of ${MAX_PATH_HOPS} or fewer links found. That does not prove there is none; REA may not have resolved it.` };
-  const steps = [];
-  for (let at = to; at !== from; ) {
-    const step = prev.get(at);
-    if (!step) break;
-    steps.unshift({ from: nodeRef(g.byId.get(step.node) as StudioNode), ...edgeView(g, step.edge, step.node) });
-    at = step.node;
+  if (!best.has(to.id)) return { found: false, note: `No chain of ${MAX_HOPS} or fewer links found. That doesn’t prove there is none; the analysis may not have resolved it.` };
+  const steps: object[] = [];
+  for (let id = to.id; id !== from.id;) {
+    const via = best.get(id)!.via!;
+    const forward = via.link.from === via.part;
+    const at = exact(via.link.edges.map((e) => e.evidence));
+    steps.unshift({ from: partRef(app.parts.partOf.get(via.part)!, ids), relation: forward ? via.link.verb : via.link.passive, to: partRef(app.parts.partOf.get(id)!, ids), ...(at ? { at } : {}), ...(via.link.certainty === 'observed' ? {} : { certainty: via.link.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) });
+    id = via.part;
   }
   return { found: true, hops: steps.length, steps };
 }
 
-/** Runs one tool call. Unknown tools and bad input produce `{ error }` instead of throwing. */
-export function runAskTool(g: ProjectGraph, name: string, input: unknown): string {
-  const args = (input ?? {}) as Record<string, unknown>;
+/** What was looked at and what couldn't be read, for clients that show it as data. */
+export function coverageOf(app: AppIndex) {
+  const a = app.ix.project.analysis;
+  return {
+    engine: `${a.engine.package}@${a.engine.version}`, coverage: a.coverage.status, filesWithMissingLinks: a.filesWithAnalysisIssues, unreadParts: app.ix.byKind.get('analysis-gap')?.length ?? 0,
+    found: Object.fromEntries(app.ix.project.findings.map((f) => [f.category, f.status === 'found' ? f.count : 'none found'])),
+  };
+}
+
+const MAX_RESULT = 32_000;
+
+/** Runs one lookup. Unknown names and bad input give `{ error }` instead of throwing. */
+export function runLookup(app: AppIndex, name: string, input: unknown, ids: IdCodec): string {
+  const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const str = (k: string) => (typeof args[k] === 'string' ? (args[k] as string) : '');
+  const part = (k: string): Part | { error: string } => app.parts.partOf.get(ids.full(str(k)) ?? '') ?? { error: `Nothing has the id ${str(k).slice(0, 80) || '(none given)'}. Use an id from another result.` };
   let result: unknown;
   switch (name) {
     case 'project_overview':
-      result = overview(g);
-      break;
+      return askBrief(app.anatomy, app.about, ids, '', 12_000);
     case 'search_nodes':
-      result = search(g, str('query'), str('kind') || 'any');
+      result = search(app, str('query'), str('kind') || 'any', ids);
       break;
-    case 'get_node':
-      result = getNode(g, str('id'));
+    case 'get_node': {
+      const p = part('id');
+      result = 'error' in p ? p : read(app, p, ids);
       break;
-    case 'get_neighbors':
-      result = neighbors(g, str('id'), str('direction') || 'both');
+    }
+    case 'get_neighbors': {
+      const p = part('id');
+      result = 'error' in p ? p : joined(app, p, str('direction') || 'both', ids);
       break;
-    case 'find_path':
-      result = findPath(g, str('from_id'), str('to_id'));
+    }
+    case 'find_path': {
+      const [a, z] = [part('from_id'), part('to_id')];
+      result = 'error' in a ? a : 'error' in z ? z : pathBetween(app, a, z, ids);
       break;
+    }
     default:
       result = { error: `Unknown tool ${name}.` };
   }
   const json = JSON.stringify(result);
-  if (json.length > 32_000) return JSON.stringify({ error: 'This result is too large. Search for a more specific node or inspect fewer links.', truncated: true });
-  return json;
+  return json.length > MAX_RESULT ? JSON.stringify({ error: 'This result is too large. Search for a more specific part, or look at fewer links.', truncated: true }) : json;
 }
+

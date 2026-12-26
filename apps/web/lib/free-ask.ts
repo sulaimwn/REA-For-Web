@@ -4,14 +4,16 @@
 // per-visitor rate limit, and Workers AI's daily allocation on the Workers Free plan. Paid plans can bill.
 import {
   FREE_ASK_LIMITS, FREE_ASK_MODEL, FREE_ASK_SYSTEM_PROMPT, freeAskTools, wireBytes,
-  type FreeChatResponse, type FreeMessage,
+  type FreeChatResponse, type FreeMessage, type FreeToolCall,
 } from '@rea-studio/ask/free';
 import { FREE_ASK_SERVICE_ORIGIN, remoteFreeAskOrigin } from './free-ask-transport.ts';
+import { networkOf } from './network.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
 /** Model calls per visitor per minute and per day, counted in this isolate (best effort across the edge). */
 const PER_MINUTE = 12;
-const PER_DAY = 120;
+/** One visitor's share: the whole site gets only a few hundred calls out of a day's free allowance. */
+const PER_DAY = 40;
 
 export interface FreeAskEnv {
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
@@ -24,19 +26,22 @@ const json = (status: number, body: unknown) =>
 const fail = (status: number, error: string, message: string) => json(status, { error, message });
 
 const counters = new Map<string, { minute: number; minuteCount: number; day: number; dayCount: number }>();
-/** In-isolate limiter; exported for tests. */
-export function allowFreeAsk(key: string, now = Date.now()): boolean {
+/** In-isolate limiter: which limit is reached, or null when the question may go ahead. Exported for tests. */
+export function freeAskLimit(key: string, now = Date.now()): 'minute' | 'day' | null {
   const minute = Math.floor(now / 60_000);
   const day = Math.floor(now / 86_400_000);
   const c = counters.get(key) ?? { minute, minuteCount: 0, day, dayCount: 0 };
   if (c.minute !== minute) { c.minute = minute; c.minuteCount = 0; }
   if (c.day !== day) { c.day = day; c.dayCount = 0; }
-  if (c.minuteCount >= PER_MINUTE || c.dayCount >= PER_DAY) return false;
+  if (c.dayCount >= PER_DAY) return 'day';
+  if (c.minuteCount >= PER_MINUTE) return 'minute';
   c.minuteCount++;
   c.dayCount++;
+  // Whoever asked longest ago is forgotten first, so a crowd can't wipe everyone's count at once.
+  counters.delete(key);
   counters.set(key, c);
-  if (counters.size > 10_000) counters.clear(); // bound memory; a reset only loosens the limit briefly
-  return true;
+  if (counters.size > 10_000) for (const old of [...counters.keys()].slice(0, 1_000)) counters.delete(old);
+  return null;
 }
 
 async function boundedText(request: Request): Promise<string | null> {
@@ -84,18 +89,35 @@ export function parseFreeAskBody(value: unknown): { messages: FreeMessage[]; fin
   return { messages: clean, final: body.final === true };
 }
 
-/** Workers AI's function-calling reply → `{ response, tool_calls }` (arguments as objects). */
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const parsed = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
+
+// Unknown names pass through (bounded): the browser answers them with an "Unknown tool" result.
+function toolCall(value: unknown): FreeToolCall[] {
+  const c = object(value) && object(value['function']) ? value['function'] : value;
+  if (!object(c) || typeof c['name'] !== 'string' || !c['name'] || c['name'].length > 64) return [];
+  const raw = c['arguments'] ?? c['parameters'];
+  const args = typeof raw === 'string' ? parsed(raw) : raw;
+  return [{ name: c['name'], arguments: object(args) ? args : {} }];
+}
+
+/**
+ * A Workers AI reply → `{ response, tool_calls, cut }`. Llama 3.3 answers with `response` and `tool_calls`, newer
+ * models with OpenAI's `choices`, and either may write a lookup out as plain text instead of calling it.
+ */
 export function normalizeFreeReply(raw: unknown): FreeChatResponse {
-  const r = (raw ?? {}) as { response?: unknown; tool_calls?: unknown };
-  // Unknown names pass through (bounded): the browser answers them with an "Unknown tool" result.
-  const toolCalls = (Array.isArray(r.tool_calls) ? r.tool_calls : []).slice(0, 3).flatMap((c: unknown) => {
-    const { name, arguments: args } = (c ?? {}) as { name?: unknown; arguments?: unknown };
-    if (typeof name !== 'string' || name.length === 0 || name.length > 64) return [];
-    let parsed: unknown = args;
-    if (typeof args === 'string') { try { parsed = JSON.parse(args); } catch { parsed = {}; } }
-    return [{ name, arguments: parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {} }];
-  });
-  return { response: typeof r.response === 'string' ? r.response : '', tool_calls: toolCalls };
+  const r = object(raw) ? raw : {};
+  const choice = Array.isArray(r['choices']) ? r['choices'][0] : null;
+  const message = object(choice) && object(choice['message']) ? choice['message'] : r;
+  const content = message['content'] ?? message['response'];
+  const response = typeof content === 'string' ? content : object(content) ? JSON.stringify(content) : '';
+  const usage = object(r['usage']) ? r['usage'] : {};
+  const cut = (object(choice) && choice['finish_reason'] === 'length') || Number(usage['completion_tokens'] ?? 0) >= FREE_ASK_LIMITS.maxAnswerTokens;
+  const listed = (Array.isArray(message['tool_calls']) ? message['tool_calls'] : []).slice(0, 3).flatMap(toolCall);
+  if (listed.length) return { response, tool_calls: listed, cut };
+  // Only a reply that is nothing but a call to one of our lookups counts. An answer that quotes JSON stays an answer.
+  const written = toolCall(parsed(response.trim().replace(/^```(?:json)?\s*|\s*```$/gu, '').replace(/^<\|python_tag\|>/u, '')));
+  return written.length && freeAskTools().some((t) => t.name === written[0]!.name) ? { response: '', tool_calls: written, cut } : { response, tool_calls: [], cut };
 }
 
 /**
@@ -153,11 +175,13 @@ async function answerFreeAsk(request: Request, env: FreeAskEnv): Promise<Respons
   const parsed = parseFreeAskBody(value);
   if (typeof parsed === 'string') return fail(400, 'bad_request', parsed);
 
-  const visitor = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  const visitor = networkOf(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (env.ASK_FREE_LIMITER && !(await env.ASK_FREE_LIMITER.limit({ key: `ask-free:${visitor}` })).success) {
     return fail(429, 'rate_limited', 'Too many free questions at once. Wait a minute, or use your own Claude key.');
   }
-  if (!allowFreeAsk(visitor)) return fail(429, 'rate_limited', 'You’ve reached the free question limit for now. Wait a minute, or use your own Claude key.');
+  const limit = freeAskLimit(visitor);
+  if (limit === 'day') return fail(429, 'rate_limited', `Your network has asked its ${PER_DAY} free questions for today. There are more after midnight UTC, or you can use your own Claude key.`);
+  if (limit) return fail(429, 'rate_limited', 'Too many free questions at once. Wait a minute, or use your own Claude key.');
 
   try {
     const raw = await env.AI.run(FREE_ASK_MODEL, {
@@ -165,6 +189,8 @@ async function answerFreeAsk(request: Request, env: FreeAskEnv): Promise<Respons
       ...(parsed.final ? {} : { tools: freeAskTools() }),
       max_tokens: FREE_ASK_LIMITS.maxAnswerTokens,
     });
+    // What a question costs, so the limits above can follow real use. Never what was asked.
+    if (object(raw) && object(raw['usage'])) console.log(JSON.stringify({ event: 'free-ask', usage: raw['usage'] }));
     return json(200, normalizeFreeReply(raw));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

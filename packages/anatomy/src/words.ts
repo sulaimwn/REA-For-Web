@@ -1,0 +1,187 @@
+// Plain words for REA's vocabulary: what a part is, and how two parts relate.
+import type { StudioEdge, StudioNode } from '@rea-studio/schema';
+import type { Phrase, Ref, Sentence } from './types.js';
+
+export const ref = (text: string, ids: readonly string[], code = true): Ref => ({ text, ids: [...ids], code });
+
+/** Builds a sentence: say`It starts in ${ref(…)} and opens ${2} windows.` */
+export function say(strings: TemplateStringsArray, ...values: (Phrase | Sentence | number | null)[]): Sentence {
+  const out: Sentence = [];
+  const add = (p: Phrase) => {
+    if (p === '') return;
+    const last = out.length - 1;
+    if (typeof p === 'string' && typeof out[last] === 'string') out[last] = (out[last] as string) + p;
+    else out.push(p);
+  };
+  strings.forEach((s, i) => {
+    add(s);
+    const v = values[i];
+    if (v === undefined || v === null) return;
+    if (Array.isArray(v)) v.forEach(add);
+    else add(typeof v === 'number' ? v.toLocaleString('en-US') : v);
+  });
+  return out;
+}
+
+/** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
+export function list(items: readonly (Phrase | Sentence)[], max = 4): Sentence {
+  const shown = items.length > max + 1 ? items.slice(0, max) : items;
+  const rest = items.length - shown.length;
+  const out: Sentence = [];
+  shown.forEach((item, i) => {
+    if (i > 0) out.push(rest === 0 && i === shown.length - 1 ? ' and ' : ', ');
+    if (Array.isArray(item)) out.push(...item);
+    else out.push(item);
+  });
+  if (rest > 0) out.push(` and ${rest.toLocaleString('en-US')} more`);
+  return out;
+}
+
+const SMALL = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+/** `one window`, `12 windows`. */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${SMALL[n] ?? n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+}
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export const plainText = (s: Sentence): string => s.map((p) => (typeof p === 'string' ? p : p.text)).join('');
+
+/** What a node is, in a word or two. */
+export function typeName(n: StudioNode): string {
+  switch (n.kind) {
+    case 'process':
+      return { main: 'Main process', preload: 'Preload script', renderer: 'Page', utility: 'Helper process' }[n.role];
+    case 'window': return 'Window';
+    case 'bridge-api': return n.world === 'android-webview' ? 'WebView bridge' : 'Bridge';
+    case 'ipc-channel': return 'Message';
+    case 'ipc-handler': return 'Message handler';
+    case 'native-addon': return 'Native add-on';
+    case 'endpoint': return n.endpointKind === 'route' ? 'Route' : 'Web address';
+    case 'storage':
+      return ({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' } as Record<string, string>)[n.storageKind] ?? 'Saved data';
+    case 'worker': return 'Worker';
+    case 'link-scheme': return 'App link';
+    case 'package': return 'Package';
+    case 'file': return n.path === '' ? 'App' : n.fileKind === 'html' ? 'Page file' : 'File';
+    case 'module': return n.bundler ? 'Bundled module' : 'File';
+    case 'external-module': return isNodeBuiltin(n.specifier) ? 'Node.js module' : 'Imported module';
+    case 'bundle-chunk': return 'Bundle part';
+    case 'source-file': return 'Original source file';
+    case 'source-map': return 'Source map';
+    case 'assembly': return '.NET program';
+    case 'managed-type': return 'Class';
+    case 'managed-method': return n.pinvoke ? 'Native method' : 'Method';
+    case 'native-import': return 'System function';
+    case 'external-member': return 'Library method';
+    case 'native-function': return 'Function';
+    case 'android-component':
+      return { activity: 'Screen', service: 'Service', receiver: 'Receiver', provider: 'Data provider' }[n.componentType];
+    case 'android-permission': return 'Permission';
+    case 'analysis-gap': return 'Unread part';
+  }
+}
+
+/** One sentence that explains a type to someone who has never met it. */
+export const TYPE_MEANING: Record<string, string> = {
+  'Main process': 'The program that starts the app. It opens windows and can use files, the network and the rest of the computer.',
+  Page: 'A web page the app shows in a window.',
+  'Helper process': 'A separate program the app starts for itself, for work it wants to keep apart from the rest.',
+  'App link': 'A kind of address of its own, such as notes://, that the app registers. A click on one can open the app, or load something inside it.',
+  'Preload script': 'Runs before a page loads and decides which app functions the page may call.',
+  Window: 'A window the app opens.',
+  Bridge: 'Functions a preload script hands to the page, so the page can ask the app to do things.',
+  'WebView bridge': 'App methods that web pages inside the app can call from JavaScript.',
+  Message: 'A named message between a page and the main process.',
+  'Message handler': 'The code that runs when a message arrives.',
+  'Native add-on': 'Compiled code shipped with the app and loaded from JavaScript.',
+  'Web address': 'An address in the code. The code mentions it; that doesn’t show a request was made.',
+  Route: 'A path in the code that looks like part of a web address.',
+  'Saved setting': 'A value kept in the page’s local storage.',
+  Database: 'A database file the app opens.',
+  'Preferences file': 'Settings the app keeps on the device.',
+  'File on disk': 'A file name found in the program.',
+  'Registry key': 'A place in the Windows registry named in the program.',
+  'Saved data': 'Something the app stores.',
+  Worker: 'Code that runs in the background on its own thread.',
+  Package: 'A package inside the app.',
+  App: 'The app as a whole.',
+  File: 'A file shipped with the app.',
+  'Page file': 'An HTML file shipped with the app.',
+  'Bundled module': 'A module found inside a bundle.',
+  'Node.js module': 'Part of Node.js, the runtime the app’s own code uses to reach the computer.',
+  'Imported module': 'Something the code imports that isn’t a file in this app.',
+  'Bundle part': 'One piece of a bundle made by a tool such as webpack or esbuild.',
+  'Original source file': 'A source file named in a source map. The app ships a bundled version of it.',
+  'Source map': 'Connects bundled code to the source files it came from.',
+  '.NET program': 'The program file, compiled to .NET code.',
+  Class: 'A class defined in the program.',
+  Method: 'A method defined in the program.',
+  'Native method': 'A .NET method that hands its work to a native library.',
+  'System function': 'A function the program borrows from the operating system or a shared library.',
+  'Library method': 'A method from .NET or another library that the program calls.',
+  Function: 'A function in the program, found by reading its machine code.',
+  Screen: 'An activity: one screen of the app.',
+  Service: 'Runs without a screen of its own.',
+  Receiver: 'Wakes up when the system or another app announces something.',
+  'Data provider': 'Hands out the app’s data to other parts of the app, or to other apps.',
+  Permission: 'Something the app asks Android to allow.',
+  'Unread part': 'REA couldn’t read this, so anything inside it is missing here.',
+};
+
+const NODE_BUILTINS = new Set([
+  'assert', 'async_hooks', 'buffer', 'child_process', 'cluster', 'console', 'constants', 'crypto', 'dgram', 'diagnostics_channel', 'dns',
+  'domain', 'events', 'fs', 'http', 'http2', 'https', 'inspector', 'module', 'net', 'os', 'path', 'perf_hooks', 'process', 'punycode',
+  'querystring', 'readline', 'repl', 'sea', 'sqlite', 'stream', 'string_decoder', 'sys', 'test', 'timers', 'tls', 'trace_events', 'tty', 'url',
+  'util', 'v8', 'vm', 'wasi', 'worker_threads', 'zlib',
+]);
+/** Node.js has these only with `node:` in front. Without it they're packages, which npm has too. */
+const ONLY_PREFIXED = new Set(['sea', 'sqlite', 'test']);
+/** `node:fs/promises` → `fs`. */
+export const builtinName = (specifier: string) => specifier.replace(/^node:/u, '').split('/')[0] ?? '';
+export const isNodeBuiltin = (specifier: string) => specifier !== '' && NODE_BUILTINS.has(builtinName(specifier)) && (specifier.startsWith('node:') || !ONLY_PREFIXED.has(builtinName(specifier)));
+
+/** How a link reads in both directions, e.g. `['sends', 'sent by']`. */
+export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): [verb: string, passive: string] {
+  if (to.kind === 'link-scheme') return ['registers', 'registered by'];
+  switch (e.relation) {
+    case 'contains':
+      return from.kind === 'managed-type' || from.kind === 'android-component' || from.kind === 'assembly' ? ['has', 'part of'] : ['contains', 'inside'];
+    case 'imports':
+      return to.kind === 'native-import' ? ['hands over to', 'declared by'] : ['uses', 'used by'];
+    case 'exposes':
+      return to.kind === 'bridge-api' ? ['sets up', 'set up by'] : ['mentions', 'mentioned by'];
+    case 'loads':
+      if (to.kind === 'process' && to.role === 'utility') return ['starts', 'started by'];
+      if (to.kind === 'worker') return ['starts', 'started by'];
+      if (to.kind === 'process' && to.role === 'renderer') return ['opens', 'opened by'];
+      if (to.kind === 'file' && from.kind === 'process') return ['runs', 'run by'];
+      if (to.kind === 'file' && from.kind === 'managed-method') return ['shows', 'shown by'];
+      return ['loads', 'loaded by'];
+    case 'maps_to':
+      return to.kind === 'source-map' ? ['has the source map', 'source map of'] : ['is', 'is'];
+    case 'invokes':
+      if (to.kind === 'ipc-channel') return ['sends', 'sent by'];
+      if (to.kind === 'android-component') return ['opens', 'opened by'];
+      return ['reaches', 'reached from'];
+    case 'sends':
+      return to.kind === 'ipc-channel' ? ['sends', 'sent by'] : ['reaches', 'reached from'];
+    case 'handles':
+      // Listening for a message from the app isn't answering it.
+      return from.kind === 'bridge-api' || (from.kind === 'ipc-handler' && from.side === 'renderer') ? ['listens for', 'heard by'] : ['answers', 'answered by'];
+    case 'calls':
+      // What a message handler's code reaches, which may be several functions away.
+      if (from.kind === 'ipc-handler') return to.kind === 'endpoint' ? ['mentions', 'mentioned by'] : ['uses', 'used by'];
+      return to.kind === 'endpoint' ? ['mentions', 'mentioned by'] : ['calls', 'called by'];
+    case 'persists_to': {
+      // REA reports reading, writing and deleting alike; the call it saw tells them apart.
+      const call = e.details.mechanism ?? '';
+      if (from.kind === 'native-function' || from.kind === 'managed-method') return to.kind === 'storage' && (to.storageKind === 'file' || to.storageKind === 'registry') ? ['mentions', 'mentioned by'] : ['opens', 'opened by'];
+      if (/\bsetItem$|\.set$/u.test(call)) return ['writes', 'written by'];
+      if (/\bgetItem$|\.get$/u.test(call)) return ['reads', 'read by'];
+      if (/\b(?:removeItem|clear)$/u.test(call)) return ['deletes', 'deleted by'];
+      return ['uses', 'used by'];
+    }
+    case 'references':
+      return ['refers to', 'referred to by'];
+  }
+}

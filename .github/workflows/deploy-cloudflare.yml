@@ -1,12 +1,20 @@
 name: Deploy website to Cloudflare
 
-# Builds the Next.js site with @opennextjs/cloudflare on Linux and deploys it to
-# Cloudflare Workers. Without the two secrets below it only builds, so pushes keep
-# working before Cloudflare is set up. Setup: docs/deploy-cloudflare.md.
+# Every push to main is checked, built with @opennextjs/cloudflare on Linux, deployed to Cloudflare Workers, and then
+# looked at from outside. Each step is its own job, so a red one says what went wrong.
+# Without the two secrets below it only builds, so pushes keep working before Cloudflare is set up.
+# Setup: docs/deploy-cloudflare.md.
 on:
   push:
     branches: [main]
+    # Nothing on the site comes from these. A push that changes anything else too still deploys.
+    paths-ignore: ['**/*.md', 'docs/**', 'notes/**']
   workflow_dispatch:
+    inputs:
+      skip_browser:
+        description: 'Emergency only: deploy without the browser tests'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,10 +24,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Types and tests that must pass before the website deploys.
+  # Types and unit tests of every workspace.
   verify:
-    runs-on: windows-2025
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,46 +38,27 @@ jobs:
           cache: npm
       - name: Install workspace dependencies without package scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build shared packages
-        run: npm run build:packages
-      - name: Check types
+      - name: Build shared packages and check types
         run: npm run typecheck
+      # The CLI's capture with a real Chrome has its own workflow (cli.yml).
       - name: Test all workspaces except live browser capture
         env:
           REA_SKIP_BROWSER_CAPTURE: '1'
         run: npm test --workspaces --if-present
 
-  # The CLI's real browser capture, on Windows with Chrome's sandbox enabled. The website
-  # doesn't use this code, so a failure here marks the run red without blocking the deploy.
-  cli-capture:
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '24.22.1'
-          cache: npm
-      - name: Install workspace dependencies without package scripts
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build shared packages
-        run: npm run build:packages
-      - name: Install the lockfile-matched Chrome for Testing for CLI website capture
-        run: |
-          npx playwright install --no-shell chromium
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $chrome = node -p "require('playwright').chromium.executablePath()"
-          if (-not (Test-Path -LiteralPath $chrome -PathType Leaf)) { throw 'Chrome for Testing is missing' }
-          "CHROME_PATH=$chrome" >> $env:GITHUB_ENV
-      - name: Test the CLI, including website capture
-        run: npm test --workspace=rea-studio
+  # The site in a real browser. Runs beside `verify`, so a deploy doesn't wait twice.
+  browser:
+    if: ${{ !inputs.skip_browser }}
+    uses: ./.github/workflows/web.yml
 
   deploy:
-    needs: verify
+    needs: [verify, browser]
+    # Started by hand on another branch, this runs the checks and deploys nothing.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.verify.result == 'success' && (needs.browser.result == 'success' || inputs.skip_browser) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      deployed: ${{ steps.creds.outputs.ready }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,3 +91,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx opennextjs-cloudflare deploy
+
+  # Red here means the new version is live and something on it is wrong. To go back: npx wrangler rollback.
+  live:
+    needs: deploy
+    # The address is this repository's own site; a copy that deploys somewhere else has nothing to check here.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.deploy.outputs.deployed == 'true' && github.repository == 'sulaimwn/REA-For-Web' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.22.1'
+      - name: Check the live site
+        run: node scripts/check-live.mjs https://reaforweb.com

@@ -9,6 +9,7 @@
 // to what the whole-app project already has so nothing is duplicated. Both runs retain REA
 // evidence; relative path matches added by Studio are separately labeled inferences.
 import type { IpcChannelNode, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
+import { javascriptAppKind } from './app-kind.js';
 import { buildFindings } from './findings.js';
 
 /** One file's own REA run, adapted with this package (see adaptReaResult). */
@@ -38,6 +39,12 @@ function siteKey(n: StudioNode): string {
   const at = !loc ? '' : loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}:${loc.start.column}` : loc.file;
   return `${n.kind}|${n.label}|${at}`;
 }
+
+/**
+ * Two links with the same key say the same thing. What a handler reaches is told per function (`fs.writeFileSync` and
+ * `fs.readFileSync` are two links to `fs`), so the function is part of the key.
+ */
+const edgeKey = (source: string, target: string, e: Pick<StudioEdge, 'relation' | 'details'>) => JSON.stringify([source, target, e.relation, e.details.member ?? null]);
 
 const literalChannel = (n: StudioNode): n is IpcChannelNode & { channel: string } =>
   n.kind === 'ipc-channel' && n.resolution === 'literal' && n.channel !== null;
@@ -75,7 +82,7 @@ export function recoverDroppedRelationships(base: StudioProject, runs: IsolatedR
   const channelByName = new Map<string, IpcChannelNode>();
   for (const n of project.nodes) if (literalChannel(n)) channelByName.set(n.channel, n);
   const bySite = new Map(project.nodes.map((n) => [siteKey(n), n]));
-  const edgeKeys = new Set(project.edges.map((e) => `${e.source}|${e.target}|${e.relation}`));
+  const edgeKeys = new Set(project.edges.map((e) => edgeKey(e.source, e.target, e)));
   const edgeIds = new Set(project.edges.map((e) => e.id));
 
   for (const run of runs) {
@@ -91,7 +98,11 @@ export function recoverDroppedRelationships(base: StudioProject, runs: IsolatedR
       continue;
     }
     const isoOut = new Map<string, StudioEdge[]>();
-    for (const e of run.project.edges) isoOut.set(e.source, [...(isoOut.get(e.source) ?? []), e]);
+    for (const e of run.project.edges) {
+      const known = isoOut.get(e.source);
+      if (known) known.push(e);
+      else isoOut.set(e.source, [e]);
+    }
 
     // Map an isolated-run node to the project, importing it if it's new.
     const mapped = new Map<string, string>([[isoFile.id, baseFile.id]]);
@@ -106,7 +117,7 @@ export function recoverDroppedRelationships(base: StudioProject, runs: IsolatedR
         report.mergedNodes++;
         existing.evidence.push(...n.evidence.filter((ev) => !existing.evidence.some((t) => JSON.stringify(t) === JSON.stringify(ev))));
         if (existing.kind === 'ipc-channel' && n.kind === 'ipc-channel') {
-          for (const u of n.usages) if (!existing.usages.some((t) => t.side === u.side && t.operation === u.operation)) existing.usages.push(u);
+          for (const u of n.usages) if (!existing.usages.some((t) => t.side === u.side && t.operation === u.operation && t.variant === u.variant)) existing.usages.push(u);
         }
       } else {
         target = structuredClone(n);
@@ -134,7 +145,7 @@ export function recoverDroppedRelationships(base: StudioProject, runs: IsolatedR
         if (source.id === isoFile.id && target.kind === 'external-module' && isRelative(target.specifier) && target.resolution !== 'external') {
           const local = resolveInApp(run.path, target.specifier, fileByPath);
           if (local) {
-            const inferredKey = `${baseFile.id}|${local.id}|imports`;
+            const inferredKey = edgeKey(baseFile.id, local.id, { relation: 'imports', details: {} });
             if (!edgeKeys.has(inferredKey)) {
               const id = `isolated-relative-import:${baseFile.id}:${local.id}`;
               project.edges.push({
@@ -156,7 +167,7 @@ export function recoverDroppedRelationships(base: StudioProject, runs: IsolatedR
         }
         const s = map(source);
         const t = map(target);
-        const key = `${s}|${t}|${e.relation}`;
+        const key = edgeKey(s, t, e);
         if (!edgeKeys.has(key)) {
           let edgeId = e.id;
           for (let i = 2; edgeIds.has(edgeId); i++) edgeId = `${e.id}#${i}`;
@@ -178,6 +189,8 @@ export function recoverDroppedRelationships(base: StudioProject, runs: IsolatedR
   }
 
   if (report.recoveredFiles.length > 0) {
+    // The first sign of Electron can be in what came back.
+    if (project.target.appKind === 'javascript') project.target.appKind = javascriptAppKind(project.target.format, project.nodes);
     const a = project.analysis;
     a.filesWithAnalysisIssues = project.nodes.filter((n) => n.kind === 'file' && n.analysisIssue !== null).length;
     a.limitations = [

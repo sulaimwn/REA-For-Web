@@ -1,30 +1,8 @@
-// Read-only index and compact summaries over a StudioProject, for the Ask tools.
-import type { Evidence, StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
+// Names and searchable text for nodes, in REA's terms. The page and the lookups use the anatomy's plainer names;
+// these add what people may type instead: full paths, libraries, classes and members.
+import type { StudioNode } from '@rea-studio/schema';
 
-export interface ProjectGraph {
-  project: StudioProject;
-  byId: Map<string, StudioNode>;
-  outgoing: Map<string, StudioEdge[]>;
-  incoming: Map<string, StudioEdge[]>;
-}
-
-function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V) {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
-
-export function indexGraph(project: StudioProject): ProjectGraph {
-  const outgoing = new Map<string, StudioEdge[]>();
-  const incoming = new Map<string, StudioEdge[]>();
-  for (const e of project.edges) {
-    pushTo(outgoing, e.source, e);
-    pushTo(incoming, e.target, e);
-  }
-  return { project, byId: new Map(project.nodes.map((n) => [n.id, n])), outgoing, incoming };
-}
-
-/** A short human name for a node (REA labels can be internal, e.g. `BrowserWindow@6:14-13:4`). */
+/** A node's full name, e.g. `user32.dll!MessageBoxW` or `main handle(notes:save)`. */
 export function nodeName(n: StudioNode): string {
   switch (n.kind) {
     case 'ipc-channel':
@@ -41,6 +19,8 @@ export function nodeName(n: StudioNode): string {
       return n.name ?? `${n.storageKind} (key not resolved)`;
     case 'worker':
       return n.resolvedPath ?? n.expression ?? 'worker';
+    case 'link-scheme':
+      return n.scheme ? `${n.scheme}://` : `link scheme (${n.schemeExpression ?? '?'})`;
     case 'file':
       return n.path === '' ? 'artifact root' : n.path;
     case 'endpoint':
@@ -67,7 +47,7 @@ export function nodeName(n: StudioNode): string {
     case 'native-import':
       return n.library ? `${n.library}!${n.entryPoint}` : n.entryPoint;
     case 'external-member':
-      return `${n.name}(${n.parameterTypes.join(', ')})`;
+      return `${n.declaringType ? `${n.declaringType}.` : ''}${n.name}(${n.parameterTypes.join(', ')})`;
     case 'native-function':
       return `${n.name} @ ${n.address}`;
     case 'android-component':
@@ -77,32 +57,16 @@ export function nodeName(n: StudioNode): string {
   }
 }
 
-/** Text that search matches against. */
+/** Text that search matches against, in lower case. */
 export function searchableText(n: StudioNode): string {
   const parts: string[] = [n.kind, nodeName(n), n.label];
   if ('path' in n && typeof n.path === 'string') parts.push(n.path);
   if (n.kind === 'module') parts.push(...n.exportNames);
-  if (n.kind === 'bridge-api') {
-    for (const member of n.members) parts.push(member, nodeName(n) + '.' + member);
-  }
+  if (n.kind === 'bridge-api') for (const member of n.members) parts.push(member, `${nodeName(n)}.${member}`);
   if (n.kind === 'endpoint' || n.kind === 'storage') parts.push(n.mechanism);
   if (n.kind === 'managed-type') parts.push(...n.fields);
-  if (n.kind === 'native-import') parts.push(n.library, n.entryPoint, n.managedName ?? '');
-  if (n.kind === 'android-component') parts.push(n.className, ...n.intentActions);
+  if (n.kind === 'native-import') parts.push(n.managedName ?? '');
+  if (n.kind === 'android-component') parts.push(n.className, ...n.intentActions, ...(n.opens ?? []));
+  if (n.kind === 'native-addon') parts.push(...(n.requestedMembers ?? []));
   return parts.join(' ').toLowerCase();
-}
-
-export function nodeRef(n: StudioNode) {
-  return { id: n.id, kind: n.kind, name: nodeName(n) };
-}
-
-export function evidenceRef(e: Evidence) {
-  const loc = e.location;
-  return {
-    state: e.state,
-    confidence: e.confidence,
-    at: !loc ? null : loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}:${loc.start.column}` : loc.file,
-    extractor: e.extractor,
-    ...(e.limitations.length ? { limitations: e.limitations } : {}),
-  };
 }

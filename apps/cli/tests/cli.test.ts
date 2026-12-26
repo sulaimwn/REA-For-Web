@@ -173,7 +173,7 @@ describe('rea-studio analyze', () => {
 
 describe('rea-studio analyze <website> (T021)', () => {
   const chrome = findChrome();
-  // The deploy workflow runs this in its own job, so a browser problem can't block the website.
+  // It has a workflow of its own (cli.yml), so a browser problem can't block the website.
   const skip = process.env['REA_SKIP_BROWSER_CAPTURE'] === '1' ? 'REA_SKIP_BROWSER_CAPTURE is set' : chrome ? false : 'Chrome is not installed';
   it('captures a page served locally and maps its scripts and requests', { skip }, async () => {
     // A tiny site on 127.0.0.1: one inline script and one external script that calls fetch().
@@ -203,5 +203,19 @@ describe('rea-studio analyze <website> (T021)', () => {
     } finally {
       server.close();
     }
+  });
+
+  it('says why a page couldn’t load, leaving no output file', { skip }, async () => {
+    // A port that was just released, so nothing listens on it.
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((r) => server.close(r));
+    const out = join(work, 'unreachable.studio.json');
+    const r = await runAsync('analyze', `http://127.0.0.1:${port}/`, '--out', out);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /couldn't load http.*ERR_CONNECTION_REFUSED/);
+    assert.doesNotMatch(r.stderr, /    at /, 'no stack trace');
+    assert.throws(() => readFileSync(out));
   });
 });

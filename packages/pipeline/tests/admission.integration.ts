@@ -55,8 +55,7 @@ test('concurrent tickets across web instances cannot overfill the pending capaci
   for (const value of attempts.filter(value => value.status === 'rejected')) assert.ok(busy(value.reason));
   assert.equal(await control.redis.zcard(pending), MAX_PENDING_UPLOADS);
   const budget = `${control.config.prefix}:admission:${Math.floor(Date.now() / 86400000)}`;
-  assert.equal(await control.redis.get(budget), String(MAX_PENDING_UPLOADS));
-  assert.ok(await control.redis.ttl(budget) > 0);
+  assert.equal(await control.redis.get(budget), null, 'tickets without a file cost everyone else nothing');
   // Body-less tickets expire without consuming slots forever.
   await control.redis.zadd(pending, 0, (attempts.find(value => value.status === 'fulfilled')! as PromiseFulfilledResult<Awaited<ReturnType<UploadControl['create']>>>).value.jobId);
   await control.create(request);
@@ -91,6 +90,9 @@ test('queue admission counts waiting jobs, rejects expired-lease bypass and keep
   await receive(control, store, ticket);
   await Promise.all([control.complete(ticket.jobId, ticket.jobToken), control.complete(ticket.jobId, ticket.jobToken)]);
   assert.equal(await control.queue.getJobCountByTypes('wait'), 1);
+  const budget = `${control.config.prefix}:admission:${Math.floor(Date.now() / 86400000)}`;
+  assert.equal(await control.redis.get(budget), '1', 'a file that arrived counts once, however often it is said to have');
+  assert.ok(await control.redis.ttl(budget) > 0);
   assert.equal(await control.redis.zscore(pending, ticket.jobId), null);
   const late = await control.create(request);
   await receive(control, store, late);
@@ -156,6 +158,15 @@ test('hosted public ceilings cover visitor, owner, daily and monthly admissions'
   await control.redis.set(day, 0);
   await control.redis.set(month, 500);
   await assert.rejects(control.create(request, undefined, true), /monthly upload/u);
+  await control.redis.set(month, 0);
+  const last = await control.create(request, undefined, true);
+  await receive(control, control.config.store as LocalStore, last);
+  await control.redis.set(day, 25);
+  await assert.rejects(control.complete(last.jobId, last.jobToken), /daily upload/u, 'the last place went to someone else meanwhile');
+  await control.redis.set(day, 0);
+  await control.complete(last.jobId, last.jobToken);
+  assert.equal(await control.redis.get(month), '1');
+  await control.redis.set(day, 0);
   assert.equal(await control.redis.get(day), '0', 'denied monthly admission must not burn daily capacity');
 });
 

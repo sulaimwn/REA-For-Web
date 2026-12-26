@@ -34,27 +34,66 @@ export interface Browser {
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The fields used from one entry of DevTools' /json/list. */
+interface DevToolsTarget {
+  id: string;
+  type: string;
+  webSocketDebuggerUrl: string;
+}
+
+/** Sends the page to `url` over DevTools and waits for it to load. Returns Chrome's error, or null if it loaded. */
+function navigate(debuggerUrl: string, url: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(debuggerUrl);
+    const timer = setTimeout(() => finish(() => reject(new Error(`Chrome didn't load ${url} within 30 seconds.`))), 30_000);
+    const finish = (settle: () => void) => { clearTimeout(timer); settle(); socket.close(); };
+    socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Page.navigate', params: { url } }));
+    socket.onmessage = ({ data }) => {
+      const reply = JSON.parse(String(data)) as { id?: number; result?: { errorText?: string }; error?: { message: string } };
+      if (reply.id === 1) finish(() => resolve(reply.error?.message ?? reply.result?.errorText ?? null));
+    };
+    socket.onerror = socket.onclose = () => finish(() => reject(new Error('Chrome closed its debugging connection.')));
+  });
+}
+
+/** Asks a Chrome to close, and waits until it has. */
+async function quit(endpoint: string): Promise<void> {
+  const answer = await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(3000) });
+  const { webSocketDebuggerUrl } = await answer.json() as { webSocketDebuggerUrl: string };
+  await new Promise<void>((resolve, reject) => {
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    const timer = setTimeout(() => reject(new Error('Chrome did not shut down.')), 20_000);
+    socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+    socket.onclose = () => { clearTimeout(timer); resolve(); };
+  });
+}
+
 /** Opens `url` in a headless Chrome and waits for the page to load and settle. */
 export async function openPage(chrome: string, url: string, settleMs = 3000): Promise<Browser> {
   const profile = await mkdtemp(join(tmpdir(), 'rea-studio-chrome-'));
   const child: ChildProcess = spawn(chrome, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-sync',
     '--disable-extensions', '--disable-background-networking', '--remote-debugging-address=127.0.0.1',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, url,
+    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: 'ignore', windowsHide: true });
   let startupError: Error | undefined;
   let closed = false;
+  // Started by an administrator, Chrome on Windows starts itself again without those rights and ends the first
+  // process. That's better than keeping them, so from there on the second one is found and closed by its port.
+  let handedOver = false;
+  let endpoint: string | undefined;
   const exited = new Promise<void>((resolve) => {
     child.once('error', (error) => { startupError = error; closed = true; resolve(); });
-    child.once('close', () => { closed = true; resolve(); });
+    child.once('close', (code) => { if (code === 0) handedOver = true; else closed = true; resolve(); });
   });
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> => closing ??= (async () => {
-    if (!closed) child.kill();
+    if (handedOver && endpoint) await quit(endpoint);
+    else if (!closed) child.kill();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([exited, new Promise<void>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Chrome did not shut down.')), 5000);
+        timer = setTimeout(() => reject(new Error('Chrome did not shut down.')), 20_000); // a busy machine can need more than 5
       })]);
     } finally { if (timer) clearTimeout(timer); }
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -68,20 +107,27 @@ export async function openPage(chrome: string, url: string, settleMs = 3000): Pr
       port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split(/\r?\n/u)[0] || undefined;
       if (!port) await pause(100);
     }
-    if (!port || !/^\d+$/u.test(port)) throw new Error('Chrome did not open a debugging port.');
-    const endpoint = `http://127.0.0.1:${port}`;
-    let targetId: string | undefined;
-    for (let i = 0; i < 150 && !targetId; i++) {
+    if (!port || !/^\d+$/u.test(port)) throw new Error(handedOver ? 'Chrome exited before opening its debugging port.' : 'Chrome did not open a debugging port.');
+    endpoint = `http://127.0.0.1:${port}`;
+    let page: DevToolsTarget | undefined;
+    for (let i = 0; i < 150 && !page; i++) {
       if (closed) throw new Error('Chrome exited before loading the page.');
-      const pages = (await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => [])) as { id: string; type: string; url: string }[];
-      targetId = pages.find((p) => p.type === 'page' && /^https?:/u.test(p.url))?.id;
-      if (!targetId) await pause(200);
+      const targets = (await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).catch(() => [])) as DevToolsTarget[];
+      page = targets.find((t) => t.type === 'page');
+      if (!page) await pause(200);
     }
-    if (!targetId) throw new Error(`Chrome didn't load ${url}.`);
+    if (!page) throw new Error('Chrome did not open a page.');
+    // Navigate here instead of on the command line. /json/list shows an address even while it is loading or after
+    // it failed, and REA then rejects the empty page as "target_not_allowed".
+    let failure = await navigate(page.webSocketDebuggerUrl, url);
+    // Chrome drops a navigation when its network service restarts. That happens at startup on Windows if Chrome was
+    // unzipped, not installed (Chrome for Testing): its folder lacks a permission the network sandbox needs.
+    for (let i = 0; i < 2 && failure === 'net::ERR_ABORTED'; i++) failure = await navigate(page.webSocketDebuggerUrl, url);
+    if (failure) throw new Error(`Chrome couldn't load ${url} (${failure}).`);
     await pause(settleMs); // let the page load its scripts
-    return { endpoint, targetId, close };
+    return { endpoint, targetId: page.id, close };
   } catch (error) {
-    await close();
+    await close().catch(() => {}); // the first error is the one to report
     throw error;
   }
 }

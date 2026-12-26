@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
+import { withAppCode } from '@rea-studio/rea-adapter/app-files';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
@@ -125,6 +126,12 @@ function parseArgs(argv: string[]): Options {
   const name = basename(abs, isDir ? '' : extname(abs)) || 'app';
   const kind: TargetKind = program ?? (MANAGED_EXTENSIONS.has(ext) ? 'managed' : ext === '.apk' ? 'android' : 'javascript');
   return { target: abs, kind, out: resolve(cwd, out ?? `${name}.studio.json`), maxHeapMb, recover };
+}
+
+/** In .NET Core and later, `Name.exe` is a small native starter for `Name.dll`. The settings file tells them from other pairs. */
+function startedLibrary(program: string): string | null {
+  const stem = program.slice(0, -extname(program).length);
+  return /^\.exe$/iu.test(extname(program)) && existsSync(`${stem}.dll`) && existsSync(`${stem}.runtimeconfig.json`) ? `${stem}.dll` : null;
 }
 
 function reaInstall(): { script: string; version: string } {
@@ -285,13 +292,14 @@ async function main() {
       // Websites: the page loads in Chrome like a normal visit; REA captures and statically analyzes its scripts.
       const chrome = findChrome();
       if (!chrome) throw new CliError('Website analysis needs Google Chrome or Chromium. Install it, or set CHROME_PATH.');
-      const browser = await openPage(chrome, opts.target);
+      const browser = await openPage(chrome, opts.target).catch((error: Error) => { throw new CliError(error.message); });
       try {
         const raw = join(work, 'web-bundle.json');
         await runRea(rea.script, ['analyze-web-bundle', browser.endpoint, browser.targetId, '--observation-ms', '3000'], raw);
         ({ project } = await adaptReaFile(raw, adapterOptions));
       } finally {
-        await browser.close();
+        // A cleanup problem must not discard a finished analysis or hide why one failed.
+        await browser.close().catch((error: Error) => process.stderr.write(`Chrome cleanup failed: ${error.message}\n`));
       }
     } else if (opts.kind === 'managed') {
       // .NET: three read-only metadata inspections, then REA's projection of them into a graph.
@@ -302,7 +310,10 @@ async function main() {
         projection: join(work, 'managed-graph.json'),
       };
       await runRea(rea.script, ['inspect-managed-artifact', opts.target], files.artifact);
-      if (!(await isManagedArtifactFile(files.artifact, MAX_REA_OUTPUT_BYTES)) && ghidraConfigured()) {
+      const managed = await isManagedArtifactFile(files.artifact, MAX_REA_OUTPUT_BYTES);
+      const starts = managed ? null : startedLibrary(opts.target);
+      if (starts) throw new CliError(`${basename(opts.target)} only starts the program. Its code is in ${basename(starts)}, next to it. Run this again with that file:\n  ${starts}`);
+      if (!managed && ghidraConfigured()) {
         // A native program: REA's Ghidra provider maps its functions, imports, calls and strings.
         process.stderr.write('  native program: analyzing with Ghidra through REA\n');
         const bundle = join(work, 'native-bundle.json');
@@ -352,6 +363,7 @@ async function main() {
         project = r.project;
         if (r.recovered + r.failed > 0) recovery = r;
       }
+      project = await withAppCode(project, opts.target);
     }
     await destination.writeFile(JSON.stringify(project));
     complete = true;

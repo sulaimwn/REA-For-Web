@@ -25,6 +25,7 @@ process.stdout.write('Upload analysis worker ready.\n');
 const sweep = () =>
   Promise.all([
     config.store.expireUploads(),
+    config.store.expireResults(),
     expireStaging(config.workRoot),
   ]).catch(() => process.stderr.write('Upload expiry cleanup failed.\n'));
 await sweep();

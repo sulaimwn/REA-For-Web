@@ -3,14 +3,27 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./rea-file": {
+      "types": "./dist/rea-file.d.ts",
+      "import": "./dist/rea-file.js"
+    },
     "./file": {
       "types": "./dist/file.d.ts",
       "import": "./dist/file.js"
+    },
+    "./excerpts": {
+      "types": "./dist/excerpts.d.ts",
+      "import": "./dist/excerpts.js"
+    },
+    "./app-files": {
+      "types": "./dist/app-files.d.ts",
+      "import": "./dist/app-files.js"
     },
     "./native-session": {
       "types": "./dist/native-session.d.ts",

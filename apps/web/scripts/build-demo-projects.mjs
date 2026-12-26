@@ -1,127 +1,135 @@
-// Builds static StudioProject JSON for the demo from the committed REA fixtures.
-// Output: apps/web/public/projects/<slug>.json and index.json (gitignored; rebuilt
-// before dev/build). Requires @rea-studio/rea-adapter to be built first.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { toStudioProject } from '@rea-studio/rea-adapter';
-import { publishTourFile } from './tour-data.mjs';
+// Builds the example apps from the committed REA fixtures: the full project for the explorer, a small preview
+// that lets its page draw the map before the project loads, and a manifest with a thumbnail and summary for each.
+// Output: apps/web/public/projects/ (gitignored; rebuilt before dev, build and typecheck).
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
+import { recoverDroppedRelationships, toStudioProject } from '@rea-studio/rea-adapter';
+import { openApp } from '@rea-studio/rea-adapter/app-files';
+import { withExcerpts } from '@rea-studio/rea-adapter/excerpts';
+import { thumbOf } from '../lib/preview.ts';
 
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
 const out = new URL('../public/projects/', import.meta.url);
 
+/** The app the landing page follows a message through. */
+const ON_LANDING = 'tiny-electron';
+
+/**
+ * In the order the site lists them: well-known apps first, then our own small ones with answer keys.
+ * `app`: the app itself, where it's in this repository, so its map can show its code.
+ * `what`: what the app is, for people who have never heard of it. `source`: its folder in this repository.
+ */
+const OURS = 'A small notes app that we wrote ourselves, to check this site’s maps against.';
 const DEMOS = [
   {
-    slug: 'github-desktop',
-    title: 'GitHub Desktop',
-    file: 'github-desktop-3.6.5.trimmed.rea-6.4.0.json',
-    blurb: 'A real, webpack-bundled Electron app (open source, MIT).',
+    slug: 'github-desktop', title: 'GitHub Desktop', file: 'github-desktop-3.6.5.trimmed.rea-6.4.0.json',
+    what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
+    blurb: 'A Git client. It ships 10 compiled add-ons, from password storage to the Windows registry, and its page uses Node.js directly.',
+    // REA drops links when a whole big app shares one result budget. These two files were also analyzed alone,
+    // as the upload worker does, so their links can be put back (T008).
+    isolated: [
+      { path: 'main.js', file: 'github-desktop-3.6.5.isolated.main.js.rea-6.4.0.json' },
+      { path: 'crash.js', file: 'github-desktop-3.6.5.isolated.crash.js.rea-6.4.0.json' },
+    ],
   },
   {
-    slug: 'vscode-core',
-    title: 'VS Code (core)',
-    file: 'vscode-core-1.141.0.trimmed.rea-6.4.0.json',
-    blurb: 'VS Code 1.141’s main process and preload scripts: windows, contextBridge APIs, named IPC channels.',
-    note: 'Core subset: out/main.js, out/mainImpl.js and three preload scripts (VS Code ships no source maps)',
+    slug: 'vscode-core', title: 'VS Code', file: 'vscode-core-1.141.0.trimmed.rea-6.4.0.json',
+    what: 'Microsoft’s code editor. This is the part of it that starts first.',
+    blurb: 'The part of the editor that starts first, and the 17 named messages that run its built-in browser.',
+    note: 'Core of the app only: its main process and three preload scripts',
   },
   {
-    slug: 'tiny-electron',
-    title: 'Tiny Electron sample',
-    file: 'tiny-electron.asar.rea-7.2.0.json',
-    blurb: 'A 7-file hand-written app with a known answer key.',
+    slug: 'jq', title: 'jq for Windows', file: 'jq-1.8.2-windows.rea-6.4.0.json', targetName: 'jq.exe',
+    what: 'A command-line tool that picks apart and rearranges JSON, a text format for data.',
+    blurb: 'A command-line tool with every function name stripped out. The map still finds where its own code starts.',
   },
   {
-    slug: 'reaforweb-site',
-    title: 'This website',
-    file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
-    blurb: 'REA for Web’s own landing page, captured in a headless browser: its scripts, the frameworks they use and endpoint candidates.',
-    note: 'Captured from a development build on localhost, so the scripts are unminified dev chunks',
+    slug: 'binary-eye', title: 'Binary Eye', file: 'binaryeye-1.75.5.rea-6.4.0.json',
+    what: 'A barcode and QR code scanner for Android.',
+    blurb: 'An Android barcode scanner with 13 screens, and what other apps can ask it to do.',
+    note: 'Most of its classes have scrambled names and are left out of this map',
   },
   {
-    slug: 'tiny-dotnet',
-    title: 'Tiny .NET sample',
-    file: 'tiny-dotnet.rea-7.2.0.json',
-    blurb: 'A hand-written C# program: types, methods, its call graph and three calls into native code.',
+    slug: 'caprine', title: 'Caprine', file: 'caprine-2.61.0.trimmed.rea-6.4.0.json',
+    what: 'An unofficial desktop app for Facebook Messenger.',
+    blurb: 'A Messenger client: a little of its own code, standing on 15 packages.',
+    note: 'The files of the packages it uses are left out',
   },
   {
-    slug: 'tiny-native',
-    title: 'Tiny Windows .exe',
-    file: 'tiny-native.rea-7.2.0.json',
-    blurb: 'A hand-written C program read with Ghidra: its functions, the Windows APIs each one calls, a URL, a file and a registry key.',
+    slug: 'jq-macos', title: 'jq for macOS', file: 'jq-1.8.2-macos.rea-6.4.0.json', targetName: 'jq',
+    what: 'A command-line tool that picks apart and rearranges JSON, a text format for data. This is its Mac version.',
+    blurb: 'The same release built for the Mac: 1,537 functions, and the system calls they lean on.',
   },
+  { slug: 'tiny-electron', title: 'Tiny Notes for Electron', file: 'tiny-electron.asar.rea-7.2.0.json', app: 'tiny-electron.asar', what: OURS, source: 'tiny-electron', blurb: 'Seven files we wrote ourselves, so every line on its map can be checked.' },
+  { slug: 'tiny-android', title: 'Tiny Notes for Android', file: 'tiny-android.rea-7.2.0.json', what: OURS, source: 'tiny-android', blurb: 'A screen, a service, a receiver and a provider, with a web page inside.' },
+  { slug: 'tiny-dotnet', title: 'Tiny Notes for .NET', file: 'tiny-dotnet.rea-7.2.0.json', what: OURS, source: 'tiny-dotnet', blurb: 'A small C# program with three calls into native code.' },
+  { slug: 'tiny-native', title: 'Tiny Notes for Windows', file: 'tiny-native.rea-7.2.0.json', what: OURS, source: 'tiny-native', blurb: 'A small C program: a file, a registry key and a web address.' },
+  { slug: 'tiny-linux', title: 'Tiny Notes for Linux', file: 'tiny-linux.rea-7.2.0.json', what: OURS, source: 'tiny-linux', blurb: 'The same idea in C for Linux: two files and a web address.' },
   {
-    slug: 'tiny-linux',
-    title: 'Tiny Linux program',
-    file: 'tiny-linux.rea-7.2.0.json',
-    blurb: 'The same idea as a Linux ELF, read with Ghidra: its functions, the C library calls each one makes, a URL and two files.',
-  },
-  {
-    slug: 'tiny-android',
-    title: 'Tiny Android app',
-    file: 'tiny-android.rea-7.2.0.json',
-    blurb: 'A hand-written APK read with JADX: its activity, service, receiver and provider, permissions, and the WebView’s JavaScript bridge.',
-  },
-  // Real-world samples (T031): small open-source apps; sources and checksums in fixtures/sample-apps/real-world.md.
-  {
-    slug: 'caprine',
-    title: 'Caprine (Electron)',
-    file: 'caprine-2.61.0.trimmed.rea-6.4.0.json',
-    blurb: 'An open-source Messenger desktop app: its main, preload and renderer processes, the window and the IPC channels between them.',
-    note: 'Trimmed sample: dependency files under node_modules are left out',
-  },
-  {
-    slug: 'jq',
-    title: 'jq (Windows .exe)',
-    file: 'jq-1.8.2-windows.rea-6.4.0.json',
-    targetName: 'jq.exe',
-    blurb: 'The popular JSON command-line tool, read with Ghidra: about 900 functions and the Windows APIs they call. Release builds are stripped, so most functions have Ghidra’s generic names.',
-  },
-  {
-    slug: 'jq-macos',
-    title: 'jq (macOS)',
-    file: 'jq-1.8.2-macos.rea-6.4.0.json',
-    targetName: 'jq',
-    blurb: 'The same jq release built for macOS (a single-architecture x86_64 Mach-O), read with Ghidra: about 1,500 functions and the libSystem calls they make. Its map starts at jq’s own main.',
-  },
-  {
-    slug: 'binary-eye',
-    title: 'Binary Eye (Android)',
-    file: 'binaryeye-1.75.5.rea-6.4.0.json',
-    blurb: 'An open-source barcode scanner from F-Droid, read with JADX: its 18 components, 11 permissions and readable classes. Most classes appear under defpackage and are left out of this map.',
+    slug: 'reaforweb-site', title: 'reaforweb.com', file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
+    what: 'The first version of the site you’re on.',
+    blurb: 'The first version of this site, captured in a browser: its scripts and the libraries in them.', note: 'The first version of this site, captured in October 2026 from a development build, so its scripts aren’t minified',
   },
 ];
 
-/**
- * Copies committed guided tours (apps/web/tours/<slug>.json, from scripts/generate-tours.mjs)
- * next to the project, but only if they were generated for this exact project: tour answers
- * link node ids, which change when the fixture or adapter output changes.
- */
-function publishTours(slug, project) {
-  return publishTourFile(slug, project, new URL(`../tours/${slug}.json`, import.meta.url), new URL(`${slug}.tours.json`, out));
+const versionOf = (file) => {
+  const version = /\.rea-(\d+\.\d+\.\d+)\.json$/u.exec(file)?.[1];
+  if (!version) throw new Error(`Missing REA version in fixture name: ${file}`);
+  return version;
+};
+const load = (file, extra = {}) => {
+  const raw = JSON.parse(readFileSync(new URL(file, samples), 'utf8'));
+  return { raw, project: toStudioProject(raw, { reaVersion: versionOf(file), ...extra }) };
+};
+
+const PREVIEW_ROWS = 8;
+/** The project with the code behind it, read from the same file REA read. */
+async function withCode(project, app) {
+  const files = await openApp(fileURLToPath(new URL(`../../../fixtures/sample-apps/${app}`, import.meta.url)));
+  try { return await withExcerpts(project, files); } finally { await files.close(); }
 }
 
+/** The map without its long tails: folded cards keep their heading, the rest their first rows. */
+function previewLanes(lanes) {
+  return lanes.map((lane) => ({ ...lane, cards: lane.cards.map((card) => {
+    const keep = card.quiet && card.rows.length > 2 ? 0 : card.rows.length <= PREVIEW_ROWS ? PREVIEW_ROWS : PREVIEW_ROWS - 1;
+    return { ...card, ids: card.ids.slice(0, 1), rows: card.rows.slice(0, keep).map((r) => ({ ...r, ids: r.ids.slice(0, 1) })), more: Math.max(0, card.rows.length - keep) };
+  }) }));
+}
+
+rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const index = DEMOS.map(({ slug, title, file, blurb, note, targetName }) => {
-  const reaVersion = /\.rea-(\d+\.\d+\.\d+)\.json$/u.exec(file)?.[1];
-  if (!reaVersion) throw new Error(`Missing REA version in fixture name: ${file}`);
-  const raw = JSON.parse(readFileSync(new URL(file, samples), 'utf8'));
-  const project = toStudioProject(raw, { reaVersion, ...(targetName ? { targetName } : {}) });
+const index = [];
+for (const { slug, title, file, what, source = null, blurb, note, targetName, app, isolated = [] } of DEMOS) {
+  const { raw, project: whole } = load(file, targetName ? { targetName } : {});
+  const joined = isolated.length ? recoverDroppedRelationships(whole, isolated.map((run) => ({ path: run.path, project: load(run.file).project }))).project : whole;
+  const project = app ? await withCode(joined, app) : joined;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
+
+  await prepareAnatomy(project.target.appKind);
+  const anatomy = buildAnatomy(project);
+  const lanes = previewLanes(anatomy.lanes);
+  const drawn = new Set(lanes.flatMap((l) => l.cards.flatMap((c) => [c.id, ...c.rows.map((r) => r.id)])));
+  const cardOf = new Map(anatomy.lanes.flatMap((l) => l.cards.flatMap((c) => c.rows.map((r) => [r.id, c.id]))));
+  // Lines to rows the preview leaves out go to the card's 'N more' row, as they do on the full map.
+  const end = (id) => (drawn.has(id) || !cardOf.has(id) ? id : `more:${cardOf.get(id)}`);
+  const wires = [...new Map(anatomy.wires.map((w) => ({ ...w, from: end(w.from), to: end(w.to) })).filter((w) => w.from !== w.to)
+    .map((w) => [`${w.from}|${w.to}`, { ...w, id: `${w.from}|${w.to}`, through: w.through.filter((id) => drawn.has(id)) }])).values()];
+  const code = codeIn(project);
+  const paths = slug !== ON_LANDING ? [] : anatomy.paths.map((p) => ({ ...p, steps: p.steps.map(({ range, ...step }) => ({ ...step, ...(code(range) ? { code: code(range, { lines: 1 }) } : {}) })) }));
+  const preview = { appKind: anatomy.appKind, title, version: project.target.version, lanes, wires, paths, summary: anatomy.summary };
+  writeFileSync(new URL(`${slug}.preview.json`, out), JSON.stringify(preview));
+
   const trim = raw._fixture_trim?.graph;
-  const tours = publishTours(slug, project);
-  return {
-    slug,
-    title,
-    blurb,
-    name: project.target.name,
-    version: project.target.version,
-    appKind: project.target.appKind,
-    nodes: project.nodes.length,
-    edges: project.edges.length,
-    coverage: project.analysis.coverage.status,
-    sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `Trimmed fixture: ${trim.nodes_kept} of ${trim.nodes_original} REA nodes kept` : null]
-      .filter(Boolean)
-      .join('. ') || null,
-    tours,
-  };
-});
-writeFileSync(new URL('index.json', out), JSON.stringify(index, null, 2));
-console.log(`demo projects: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);
+  index.push({
+    slug, title, what, source, blurb,
+    name: project.target.name, version: project.target.version, appKind: project.target.appKind,
+    nodes: project.nodes.length, edges: project.edges.length, coverage: project.analysis.coverage.status,
+    sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items REA found` : null].filter(Boolean).join('. ') || null,
+    summary: anatomy.summary.slice(0, 3).map(plainText).join(' '),
+    thumb: thumbOf(lanes, wires),
+  });
+}
+writeFileSync(new URL('index.json', out), JSON.stringify(index));
+console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);

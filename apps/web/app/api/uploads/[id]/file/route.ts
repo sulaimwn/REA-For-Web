@@ -1,11 +1,8 @@
 import { Readable } from 'node:stream';
 import { LocalStore, HostedLocalStore } from '@rea-studio/pipeline/server';
-import {
-  PipelineError,
-  uploadError,
-  uploads,
-} from '../../../../../lib/uploads-server';
+import { authorizeOrigin, PipelineError, preflight, shared, uploadError, uploads } from '../../../../../lib/uploads-server';
 export const runtime = 'nodejs';
+export { preflight as OPTIONS };
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -14,8 +11,7 @@ export async function PUT(
     const c = uploads();
     if (!(c.config.store instanceof LocalStore))
       throw new PipelineError(404, 'Local upload endpoint is disabled.');
-    if (request.headers.get('Origin') !== c.config.origin)
-      throw new PipelineError(403, 'Upload request origin is not allowed.');
+    authorizeOrigin(request);
     const { id } = await params,
       r = await c.record(id);
     if (await c.queue.getJob(id))
@@ -42,8 +38,8 @@ export async function PUT(
     } finally {
       if (hosted) await c.finishTransfer(id, failed);
     }
-    return new Response(null, { status: 204 });
+    return shared(request, new Response(null, { status: 204 }));
   } catch (error) {
-    return uploadError(error);
+    return shared(request, uploadError(error));
   }
 }

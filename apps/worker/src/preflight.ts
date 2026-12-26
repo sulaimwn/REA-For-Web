@@ -116,8 +116,8 @@ async function inspectAsar(target: string, budget: Budget, depth: number) {
       const item = stack.pop()!;
       budget.entry(item.depth);
       const entry = item.entry;
-      if (!record(entry) || "link" in entry || entry.unpacked === true) {
-        throw new WorkerError("invalid_input", "ASAR links and external unpacked entries are unsupported.");
+      if (!record(entry) || "link" in entry) {
+        throw new WorkerError("invalid_input", "ASAR links are unsupported.");
       }
       if ("files" in entry) {
         if (!record(entry.files)) throw new WorkerError("invalid_input", "Invalid ASAR directory.");
@@ -132,6 +132,12 @@ async function inspectAsar(target: string, budget: Budget, depth: number) {
             throw new WorkerError("input_limit_exceeded", "Too many ASAR entries.");
           }
           stack.push({ entry: child, depth: item.depth + 1 });
+        }
+      } else if (entry.unpacked === true) {
+        // Most Electron apps keep compiled add-ons beside the archive, in app.asar.unpacked. Those bytes weren't
+        // uploaded, so there's nothing to read or bound: REA lists the file as unavailable and the map as partial.
+        if (!Number.isSafeInteger(entry.size) || (entry.size as number) < 0) {
+          throw new WorkerError("invalid_input", "Invalid ASAR file record.");
         }
       } else {
         if (typeof entry.size !== "number" || typeof entry.offset !== "string" || !/^\d+$/u.test(entry.offset)) {

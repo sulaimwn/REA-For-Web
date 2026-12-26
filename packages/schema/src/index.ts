@@ -5,7 +5,8 @@
 // is listed by REA's own CLI schema; nothing is invented. Unknown future values
 // from REA must be mapped to the closest "unknown"/"other" member by the adapter.
 //
-// v0.1 deliberately omits REA's semantic (function-level dataflow) graph.
+// v0.1 deliberately omits REA's semantic (function-level dataflow) graph. What a message
+// handler reaches is read out of it and kept as edges (see EdgeDetails.member and .via).
 
 export const STUDIO_SCHEMA_VERSION = '0.1.0';
 
@@ -94,6 +95,9 @@ export const JAVASCRIPT_FINDING_CATEGORIES = [
 
 /** Finding categories of a .NET program (REA managed static analysis, T021), in display order. */
 export const DOTNET_FINDING_CATEGORIES = ['types', 'methods', 'native-imports', 'external-apis'] as const;
+
+/** Listed too, after the ones above, when REA read the program's strings (REA 6.7 and later). */
+export const DOTNET_STRING_FINDING_CATEGORIES = ['endpoints', 'storage'] as const;
 
 /** Finding categories of a native program (REA with Ghidra, T021), in display order. */
 export const NATIVE_FINDING_CATEGORIES = ['functions', 'native-imports', 'endpoints', 'storage'] as const;
@@ -212,13 +216,14 @@ export interface BundleChunkNode extends NodeBase<'bundle-chunk'> {
   moduleCount: number;
 }
 
-/** An Electron process entrypoint (REA `electron-main` / `electron-renderer` / `electron-preload`). */
+/** An Electron process entrypoint (REA `electron-main` / `electron-renderer` / `electron-preload` / `electron-utility`). */
 export interface ProcessNode extends NodeBase<'process'> {
-  role: 'main' | 'renderer' | 'preload';
-  /** File the process starts from, relative to the artifact root. */
+  /** `utility`: a helper process the main process starts with `utilityProcess.fork`. */
+  role: 'main' | 'renderer' | 'preload' | 'utility';
+  /** File the process starts from, relative to the artifact root. When REA couldn't tell which file, the path or expression as written. */
   path: string;
   declaredPath: string;
-  /** e.g. `package.json:main`, `html-script-entrypoint`, `BrowserWindow:webPreferences.preload`. */
+  /** e.g. `package.json:main`, `html-script-entrypoint`, `BrowserWindow:webPreferences.preload`, `call:utilityProcess.fork`. */
   mechanism: string;
 }
 
@@ -248,6 +253,12 @@ export interface BridgeApiNode extends NodeBase<'bridge-api'> {
 export type IpcSide = 'main' | 'renderer';
 /** Seen: send, send-sync, invoke, on, handle. */
 export type IpcOperation = 'send' | 'send-sync' | 'invoke' | 'on' | 'handle';
+/**
+ * The call the code makes when `operation` only names its nearest relative: `once` is an `on` that runs one time,
+ * `handle-once` a `handle` that answers one time, `post-message` a `send` that can pass ports along. `send-to-host` is
+ * a `send` too, but to the page that embeds this one, never to the main process.
+ */
+export type IpcVariant = 'once' | 'handle-once' | 'post-message' | 'send-to-host';
 export type ChannelResolution = 'literal' | 'dynamic';
 
 /** An IPC channel (REA `ipc-channel`). `channel` is null when its name is a runtime value. */
@@ -256,13 +267,14 @@ export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
   /** Source text of the channel argument when dynamic, e.g. `e`. */
   channelExpression: string | null;
   resolution: ChannelResolution;
-  usages: { side: IpcSide; operation: IpcOperation }[];
+  usages: { side: IpcSide; operation: IpcOperation; variant?: IpcVariant }[];
 }
 
 /** An `ipcMain.handle/on` or `ipcRenderer.on` registration (REA `ipc-handler`). */
 export interface IpcHandlerNode extends NodeBase<'ipc-handler'> {
   side: IpcSide;
   operation: IpcOperation;
+  variant?: IpcVariant;
   channel: string | null;
   channelExpression: string | null;
   /** Seen: `inline-function`, `identifier`. */
@@ -273,6 +285,8 @@ export interface IpcHandlerNode extends NodeBase<'ipc-handler'> {
 export interface NativeAddonNode extends NodeBase<'native-addon'> {
   path: string;
   bytes: number | null;
+  /** Functions the app's JavaScript takes from it by name (REA `native-export`). Not read from the add-on itself. */
+  requestedMembers?: string[];
 }
 
 /**
@@ -301,18 +315,44 @@ export interface EndpointAssessment {
   basis: string;
 }
 
-/** A persisted key (REA `storage`). */
+/** A persisted key (REA `storage`), or a file name or registry path found among a program's strings. */
 export interface StorageNode extends NodeBase<'storage'> {
-  /** Seen: `local-storage`. */
+  /** Seen: `local-storage`, `sqlite`, `shared-preferences`, `file`, `registry`. */
   storageKind: string;
   name: string | null;
   mechanism: string;
 }
 
-/** A `new Worker(...)` site (REA `worker`). */
+/**
+ * A `new Worker(...)` site (REA `worker`) or a service worker a page registers (REA `service-worker`).
+ * The `loads` edge to it says which: `details.linkKind` is `worker` or `service-worker`.
+ */
 export interface WorkerNode extends NodeBase<'worker'> {
   expression: string | null;
   resolvedPath: string | null;
+}
+
+/** Why the code names a link scheme, in REA's words. */
+export type LinkSchemeRole =
+  /** `app.setAsDefaultProtocolClient`: the computer opens this app for such links. */
+  | 'os-default-client'
+  /** `protocol.handle` and its older relatives: the app serves these addresses to its own pages. */
+  | 'handler'
+  /** The app steps in for an existing scheme such as `https`. */
+  | 'interceptor'
+  /** `protocol.registerSchemesAsPrivileged`: the app gives the scheme extra rights in its pages. */
+  | 'privileged-scheme';
+
+/**
+ * A kind of link the app registers for itself, such as `notes://` (REA `url-scheme`). REA sees the call in the code;
+ * whether it runs, and whether the system goes along with it, isn't known.
+ */
+export interface LinkSchemeNode extends NodeBase<'link-scheme'> {
+  /** The name in front of `://`, e.g. `notes`. Empty when the code works it out while running; see `schemeExpression`. */
+  scheme: string;
+  /** Source text of the scheme when it isn't written out, e.g. `SCHEME`. */
+  schemeExpression?: string | null;
+  roles?: LinkSchemeRole[];
 }
 
 // ---------------------------------------------------------------------------
@@ -388,10 +428,16 @@ export interface NativeFunctionNode extends NodeBase<'native-function'> {
 
 /**
  * A member outside the assembly that its code calls (a CIL `call`/`callvirt`/`newobj`
- * target from REA `inspect_managed_members.call_edges`). REA 6.4.0 doesn't resolve the
- * declaring type, so only the member name and signature are known.
+ * target from REA `inspect_managed_members.call_edges`). Members of different types are
+ * different nodes, even with the same name and signature. For Android, a network function
+ * a method uses, with the type as part of `name`.
  */
 export interface ExternalMemberNode extends NodeBase<'external-member'> {
+  /**
+   * .NET: the type the member belongs to, e.g. `System.IO.File`, in REA's words. Generic types end in a backtick and
+   * their number of type arguments. Null when REA couldn't tell; absent before REA 6.7, which gave only names.
+   */
+  declaringType?: string | null;
   name: string;
   parameterTypes: string[];
   returnType: string | null;
@@ -414,12 +460,25 @@ export interface AndroidComponentNode extends NodeBase<'android-component'> {
   authorities: string | null;
   /** The home-screen entry (MAIN + LAUNCHER). */
   launcher: boolean;
+  /**
+   * The permission another app needs to use this component, from `android:permission` on it or on the whole application.
+   * Null when the manifest asks for none. Absent when that isn't known, or when a content provider asks for different
+   * permissions to read and to write.
+   */
+  permission?: string | null;
+  /**
+   * What the component says it opens, from the `<data>` in its intent filters: hosts (`https://markusfisch.de`), schemes
+   * without a host (`tel:`) and file types (`image/*`). Paths are left out.
+   */
+  opens?: string[];
 }
 
 /** A permission the app requests (`<uses-permission>`). */
 export interface AndroidPermissionNode extends NodeBase<'android-permission'> {
   /** e.g. `android.permission.INTERNET`. */
   name: string;
+  /** The last Android version (API level) the app asks on, from `android:maxSdkVersion`; null when it asks on every version. */
+  maxSdkVersion?: number | null;
 }
 
 /** Part of the artifact REA could not analyze (REA `unknown`). Shown so gaps are visible. */
@@ -446,6 +505,7 @@ export type StudioNode =
   | EndpointNode
   | StorageNode
   | WorkerNode
+  | LinkSchemeNode
   | AssemblyNode
   | ManagedTypeNode
   | ManagedMethodNode
@@ -475,6 +535,7 @@ export const NODE_KINDS = [
   'endpoint',
   'storage',
   'worker',
+  'link-scheme',
   'assembly',
   'managed-type',
   'managed-method',
@@ -526,12 +587,26 @@ export interface EdgeDetails {
   channelResolution?: ChannelResolution;
   side?: IpcSide;
   operation?: IpcOperation;
+  variant?: IpcVariant;
   /** How REA paired sender and handler, e.g. `unique-exact-literal-channel`. */
   pairingBasis?: string;
   // calls / persists_to / loads. For .NET calls: the CIL opcode (`call`, `callvirt`, `newobj`).
   mechanism?: string;
   /** .NET calls: how many call sites the drawn edge stands for. */
   callSites?: number;
+  // What a message handler reaches (origin `handler-reach`): ipc-handler --calls--> something outside the app's own code.
+  /**
+   * What is used of the module, as written after its name: `writeFileSync`, `promises.readFile`, `app.getPath`. Absent
+   * when it's the module itself. For something a call gave back, only what is used of that: `kill` after
+   * `const child = spawn(file)`. The module has no `kill`; the link's `basis` names the call.
+   */
+  member?: string;
+  /**
+   * The app's own functions on the way from the handler, in calling order, each with the place it is written. Empty
+   * when the handler's own code does it. A handler registered by name (`ipcMain.handle('save', saveNote)`) starts with
+   * that function; one written in place isn't listed.
+   */
+  via?: { name: string | null; file: string; line: number }[];
 }
 
 export interface StudioEdge {
@@ -561,7 +636,9 @@ export interface TargetInfo {
    */
   format: 'asar' | 'directory' | 'pe' | 'elf' | 'macho' | 'apk' | 'url';
   /**
-   * `electron` when REA found any Electron process (main, preload or renderer); otherwise `javascript`.
+   * `electron` when something in it only makes sense in Electron: the app's code imports `electron`, opens a window, sets
+   * up a bridge, uses messages or has a preload script, or it's an .asar archive with a page or start file. Otherwise
+   * `javascript`: a `main` in package.json or an HTML page is common to Node programs and websites too.
    * `dotnet` for managed PE/CLI programs; `native` for machine-code programs; `android` for an
    * APK; `web` for a website (T021).
    */
@@ -605,6 +682,21 @@ export interface IpcSummary {
   unpairedLiteralRendererTransmissions: number;
 }
 
+/**
+ * A piece of the app's own code, kept so that a claim can be checked on the spot. Exact text from a file the app ships,
+ * with every line end as `\n`. The app's code is untrusted: show it as text, and never run it.
+ */
+export interface CodeExcerpt {
+  file: string;
+  /** Where `text` starts, counted the way evidence is: lines from 1, columns from 0. */
+  line: number;
+  /** Above 0 only in lines too long to keep whole, as in minified code. */
+  column: number;
+  text: string;
+  /** The last line goes on in the file. */
+  cut?: true;
+}
+
 export interface StudioProject {
   schemaVersion: typeof STUDIO_SCHEMA_VERSION;
   /** Equals target.sha256. */
@@ -615,4 +707,6 @@ export interface StudioProject {
   ipcSummary: IpcSummary;
   nodes: StudioNode[];
   edges: StudioEdge[];
+  /** Code behind the evidence, sorted by place. Absent when the app's files weren't at hand, or aren't text. */
+  excerpts?: CodeExcerpt[];
 }

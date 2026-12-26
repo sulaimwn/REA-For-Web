@@ -14,18 +14,20 @@ import {
   type StudioProject,
   type TargetInfo,
 } from '@rea-studio/schema';
+import { javascriptAppKind } from './app-kind.js';
 import { ReaOutputError } from './errors.js';
 import { toEvidence } from './evidence.js';
 import { buildFindings } from './findings.js';
+import { handlerReachEdges, HANDLER_REACH } from './handler-reach.js';
 import { adaptManagedBundle, isManagedBundle } from './managed.js';
 import { adaptWebBundle, isWebBundle } from './web.js';
 import { adaptNativeBundle, isNativeBundle } from './native.js';
 import { adaptAndroidBundle, isAndroidBundle } from './android.js';
 import { assessEndpoints, linkBridgeMemberReads, BRIDGE_MEMBER_READ } from './heuristics.js';
-import { convertNode } from './nodes.js';
+import { convertNode, toIpcCall } from './nodes.js';
 import { callPathEdges, isCallPathStep } from './call-paths.js';
 import type { ReaCoverage, ReaEdge, ReaNode, ReaProps, ReaResult } from './rea-types.js';
-import { num, str } from './read.js';
+import { num, str, strings } from './read.js';
 
 export const SUPPORTED_OPERATION = 'analyze_javascript_application';
 
@@ -60,6 +62,8 @@ export interface AdapterReport {
   droppedExportShapeNodes: number;
   /** REA nodes merged into a shared `external-module` node. */
   mergedExternalModuleNodes: number;
+  /** `native-export` nodes left out; what they name is listed on the native add-on (`requestedMembers`). */
+  foldedNativeExports?: number;
   /** Edges dropped because an endpoint was a dropped node. */
   droppedEdgesToDroppedNodes: number;
   /** Edges dropped because REA used a relation this schema doesn't know. */
@@ -117,14 +121,15 @@ function edgeDetails(p: ReaProps): EdgeDetails {
   if (has('channel')) d.channel = str(p, 'channel');
   if (has('channel_expression')) d.channelExpression = str(p, 'channel_expression');
   const res = str(p, 'resolution');
-  if (res === 'literal' || res === 'dynamic') d.channelResolution = res;
+  // On a link scheme it says whether the scheme's name is written out, and the node has that.
+  if ((res === 'literal' || res === 'dynamic') && !has('scheme')) d.channelResolution = res;
   const side = str(p, 'side');
   if (side === 'main' || side === 'renderer') d.side = side;
-  const op = str(p, 'operation');
-  if (op === 'send' || op === 'send-sync' || op === 'invoke' || op === 'on' || op === 'handle') d.operation = op;
+  Object.assign(d, toIpcCall(str(p, 'operation')));
   const pairing = str(p, 'pairing_basis');
   if (pairing !== null) d.pairingBasis = pairing;
-  const mechanism = str(p, 'mechanism');
+  const api = has('scheme') ? str(p, 'api') : null;
+  const mechanism = str(p, 'mechanism') ?? (api === null ? null : `call:${str(p, 'role') === 'os-default-client' ? 'app' : 'protocol'}.${api}`);
   if (mechanism !== null) d.mechanism = mechanism;
   return d;
 }
@@ -236,7 +241,8 @@ export function adaptReaResult(raw: unknown, options: AdapterOptions): { project
     const c = convertNode(reaNode);
     if (c.type === 'dropped') {
       dropped.add(reaNode.node_id);
-      report.droppedExportShapeNodes++;
+      if (c.reason === 'native-export') report.foldedNativeExports = (report.foldedNativeExports ?? 0) + 1;
+      else report.droppedExportShapeNodes++;
       continue;
     }
     if (c.type === 'unrecognized') {
@@ -286,6 +292,10 @@ export function adaptReaResult(raw: unknown, options: AdapterOptions): { project
     // The steps' own links are summarized by the bridge → channel edges added below.
     if (callPathStepIds.has(e.source_node_id) || callPathStepIds.has(e.target_node_id)) continue;
     if (dropped.has(e.source_node_id) || dropped.has(e.target_node_id)) {
+      if (e.relation === 'exposes' && reaKind.get(e.target_node_id) === 'native-export') {
+        const addon = studioById.get(idMap.get(e.source_node_id) ?? '');
+        if (addon?.kind === 'native-addon') addon.requestedMembers = [...new Set([...(addon.requestedMembers ?? []), ...strings(e.properties, 'requested_members')])].sort();
+      }
       report.droppedEdgesToDroppedNodes++;
       continue;
     }
@@ -328,6 +338,9 @@ export function adaptReaResult(raw: unknown, options: AdapterOptions): { project
   report.heuristicEdges[BRIDGE_MEMBER_READ] = bridgeReads.length;
   // Verdicts on REA's endpoint candidates; the candidates themselves are kept unchanged.
   report.endpointVerdicts = assessEndpoints(nodes);
+  const reached = handlerReachEdges(r, nodes, (id) => idMap.get(id));
+  for (const e of reached) edges.push(e);
+  report.heuristicEdges[HANDLER_REACH] = reached.length;
 
   // --- project
   const rootPackage = nodes.find((n) => n.kind === 'package' && n.path === 'package.json');
@@ -337,8 +350,7 @@ export function adaptReaResult(raw: unknown, options: AdapterOptions): { project
     version: rootPackage?.kind === 'package' ? rootPackage.version : null,
     sha256: (raw.subject.identity ?? raw.subject.digest)?.sha256 ?? '', // presence checked in assertReaResult
     format: format === 'asar' ? 'asar' : 'directory',
-    // Any Electron process counts: an archive can hold only the renderer half (e.g. Obsidian's obsidian.asar).
-    appKind: nodes.some((n) => n.kind === 'process') ? 'electron' : 'javascript',
+    appKind: javascriptAppKind(format === 'asar' ? 'asar' : 'directory', nodes),
   };
 
   const stats = r.statistics ?? {};

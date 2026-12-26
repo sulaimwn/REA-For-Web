@@ -1,296 +1,149 @@
-# REA for Web  reaforweb.com
+# REA for Web
 
-**Upload an app. Explore how it works. Ask questions with evidence.**
+**See how an app is put together.** Hand it a desktop program or an Android app and get a map of its parts: what talks to what, what it reaches on the computer, and where in the app each thing was found. For Electron apps, that's the line of code itself. The app is only read, never run.
 
-[Open the website](https://reaforweb.com) · [Upload an app](https://uploads.reaforweb.com/upload) · [Try a demo](https://reaforweb.com/explore/tiny-electron) · [Upstream REA](https://github.com/morluto/rea)
+**[reaforweb.com](https://reaforweb.com)** · [Upload an app](https://reaforweb.com/upload) · [GitHub Desktop, taken apart](https://reaforweb.com/explore/github-desktop) · [REA, the analyzer](https://github.com/morluto/rea)
 
-REA for Web turns application files into an interactive map you can explore in
-your browser. Follow an Electron app's IPC messages, inspect an Android app's
-components, or trace a native program's function calls. Select a node to see
-where a finding came from, then ask a question about the connections.
+![A map of a small notes app: its page, the bridge, three messages, the main process and what it reaches, with one message followed from end to end](docs/screenshots/follow.png)
 
-Built on [morluto/rea](https://github.com/morluto/rea), the reverse-engineering
-engine behind the analysis. The analyzer runs **REA 7.2.0**.
+*A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step shows the line of code it was read from, and the style of the lines on the map says how sure each step is.*
 
-![Tiny Electron in REA 7.2.0 showing the notesApi bridge, IPC channels and Inspector](docs/screenshots/electron-evidence.jpg)
+The analysis is done by [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. It runs **REA 7.2.0**.
 
-*The Tiny Electron demo with the preload bridge selected. The Inspector separates
-observed evidence from inferred connections and Studio heuristics.*
+## What you can do
 
-## Try it
+- **Read the app in short.** A few sentences say what starts it, what it's made of, what it can do on the computer and which addresses it names. Every name in them opens its evidence.
+- **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written. For Electron and JavaScript apps, each step shows the app's own line of code.
+- **Look around any part.** What leads to it, what it leads to, what REA recorded about it and where.
+- **Ask.** Common questions are answered straight from the map, at once. Others go to a free open model, or to Claude with your own key; for an app of your own, only after you've said so. Answers link the parts they're about, so you can check them.
+- **See what's missing.** "What REA couldn't see" lists the parts it couldn't read and why. Not finding something never counts as proof that it isn't there.
+- **Keep it.** Add notes, keep answers, save the map as a file, or take a report with you. All of it stays in your browser.
 
-1. **[Upload an application file](https://uploads.reaforweb.com/upload).** No account or access key required. Choose a supported file below and wait for its analysis.
-2. **Explore the map.** Search for a component, click to inspect its evidence, or double-click to follow its connections.
-3. **Open Ask.** Ask how a feature works and follow the answer's citations back into the graph.
+Press **Ctrl K** (**⌘ K** on a Mac) to jump to any part by name. The address bar always holds what you're looking at, so any view of an example can be shared as a link.
 
-Prefer to look around first? Try [GitHub Desktop](https://reaforweb.com/explore/github-desktop),
-[VS Code's core](https://reaforweb.com/explore/vscode-core),
-[Caprine](https://reaforweb.com/explore/caprine),
-[jq for Windows](https://reaforweb.com/explore/jq),
-[jq for macOS](https://reaforweb.com/explore/jq-macos), or
-[Binary Eye for Android](https://reaforweb.com/explore/binary-eye).
-These are pre-analyzed samples; some intentionally cover a subset of the app.
-Their explorer headers retain the REA version used to collect them.
+### Reading the lines
 
-## Explore a map
+| | |
+|---|---|
+| Solid | REA saw it in the code. |
+| Dashed | REA worked it out from what it saw. |
+| Dotted | This site's own guess. REA didn't report it. |
+| Yellow | A message between a page and the app, or the path you're following. |
+| Hatched | Something REA couldn't read. |
 
-Open [Tiny Electron](https://reaforweb.com/explore/tiny-electron), press **Ctrl+K**
-(**⌘K** on Mac) and type `notesApi`. Use ↑ and ↓ to choose the bridge, then
-press Enter to see its neighbors. Esc closes the palette. You can also open
-**Commands** to switch to Ask or Inspector.
+## Look at an example first
 
-![Dark mode command palette showing nodes that match notes](docs/screenshots/commands.jpg)
+[GitHub Desktop](https://reaforweb.com/explore/github-desktop), [VS Code](https://reaforweb.com/explore/vscode-core), [jq for Windows](https://reaforweb.com/explore/jq), [jq for macOS](https://reaforweb.com/explore/jq-macos), [Binary Eye](https://reaforweb.com/explore/binary-eye) for Android and [Caprine](https://reaforweb.com/explore/caprine). Some are cut down to their core, and say so.
 
-- **Back and Forward** revisit selections, neighborhoods and cited groups.
-  Demo links preserve these views across reloads. Local file previews keep
-  navigation in memory and leave the address bar unchanged.
-- **Filters** narrow the nodes in the current graph by kind, evidence state and
-  confidence. Filters stay active as you move between neighborhoods. If a
-  filter hides the focused node, choose **Clear filters**. Search and Inspector
-  still cover the full project.
-- **Resize** either side panel on wide screens by dragging its divider or
-  focusing it and pressing ← or →. Double-click or press Enter to reset.
-  Your browser remembers panel widths when local storage is available.
-- **Uploads** accept a single dropped file or a file chosen in the picker.
-  Elapsed time is shown during transfer and analysis. If a status check loses
-  its connection, use **Retry status check** in the same tab to resume polling.
+We also wrote the same small notes app five times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native) and [Linux](https://reaforweb.com/explore/tiny-linux). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps).
 
-## Save and export your work
+## What it can read
 
-- **Overview** shows counts for the entire project, coverage by category,
-  collection limits and unresolved findings. The graph may draw a smaller subset.
-  Select a linked category to inspect its first mapped node.
-- **Inspector** lets you bookmark a node and attach a note. In **Ask**, choose
-  **Save conversation** to keep a question, answer and its citations.
-- **Saved** reopens bookmarks and cited groups. Choose **Remember project** in
-  Overview to add a name to the 12 most recently remembered projects. Local
-  files must be selected again. Clearing the list leaves notes and answers intact.
-- **Export report** in Overview downloads Markdown or standalone HTML with
-  the findings, coverage, bookmarks, notes and saved answers. Review the
-  contents for private details before sharing.
-
-Demo and local preview saves use browser storage on this device. Uploaded
-project saves stay in the original tab's session. No app files, project JSON,
-job tokens or API key settings are included in workspace saves or exports.
-Anyone using the same browser profile may see saved notes and answers.
-
-## Supported targets
-
-| Target | Public upload | What you can explore |
+| Kind of app | File | What the map shows |
 | --- | --- | --- |
-| **Electron / JavaScript** | `.asar` | Main, preload and renderer processes; windows; bridge APIs; IPC channels and handlers; imports; source-map files where available. |
-| **.NET** | `.exe`, `.dll` | Assemblies, types, methods, calls and native interop declarations. |
-| **Native Windows** | `.exe`, `.dll` | Functions, call relationships, imports and referenced strings, using Ghidra. |
-| **Android** | `.apk` | Manifest components, permissions, collected classes and methods, references, and labeled heuristics for bridges, storage and endpoints, using JADX. |
-| **Linux** | `.elf`, `.so` | Native functions, calls, imports and referenced strings, using Ghidra. |
-| **macOS** | `.macho`, `.dylib` | Single-architecture Mach-O functions, calls and imports, using Ghidra. Full real-world verification currently covers x86_64 jq. |
-| **Websites** | Local CLI only: `https://…` | Captured page scripts, framework/bundler fingerprints, routes and endpoint candidates. |
+| **Electron and JavaScript** | `.asar`, or the app's folder | Windows and pages, the preload bridge, messages and the code that answers them, what that code does, packages and native add-ons |
+| **.NET** | `.exe`, `.dll` | Classes and methods, the .NET and native functions they call, and the addresses and files they name |
+| **Windows programs** | `.exe`, `.dll` | Where its own code starts, its functions, the system functions it borrows grouped by use, and the files, addresses and registry keys it names |
+| **Android** | `.apk` | What can start it, screens and background parts, stored data and addresses, and every permission in plain words |
+| **Linux programs** | `.elf`, `.so` | As for Windows programs |
+| **Mac programs** | `.macho`, `.dylib` | As for Windows programs, for one kind of processor |
+| **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-Upload the application's program file, rather than a generic installer or archive.
-For Electron, this is usually `resources/app.asar` inside an installed or extracted
-app. Rename extensionless Linux programs to `.elf`, and thin macOS programs to
-`.macho`; the analyzer also checks the actual file format.
+It has to be the program itself, not its installer. The [upload page](https://reaforweb.com/upload) looks at your file in the browser before anything is sent, says what it is, and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you. From a project folder only the files the analyzer reads are sent, and the page lists them first. Hidden files, keys and data stay with you.
 
-Universal macOS binaries, whole `.app` bundles, `.ipa`, `.dmg` and generic `.zip`
-uploads are not supported. The local CLI additionally accepts extracted
-Electron/JavaScript directories. Program files are analyzed statically, without
-executing them; local website capture loads the requested page in a fresh Chrome
-profile.
+## Your file and your privacy
 
-## Follow the evidence
+- It's read inside a sealed container: no network, no privileges, limited time and memory. Nothing in it is ever started.
+- The file is deleted once it's been read. The map stays on the server, and can hold lines of the app's code. Only the browser tab that uploaded the file can open it, for a day; a link to it doesn't work for anyone else. Someone who uploads the very same file gets the same map.
+- Up to **512 MB** a file, **3 uploads a day** from one network and 25 a day for the whole site. One app is read at a time, so big ones can take many minutes.
+- A question the map can't answer needs a model. The free one gets the question, with the names and lines of code it needs from the app, through this site and Cloudflare. With your own Claude key, they go straight from your browser to Anthropic, and the key stays in your browser. For an app of your own, the page asks before the first one is sent.
 
-- **Connected views:** search by name, evidence file or exact node ID. Combine words such as `save channel preload`, filter by kind, or press Enter to open the first match. Large result lists and findings have page controls.
-- **Inspectable findings:** nodes and links carry locations, observed/inferred state, categorical confidence and analysis limitations.
-- **Source-map recovery:** browse original source files when an app ships source maps, separately from its shipped files and bundled modules.
-- **Visible gaps:** partial coverage and unresolved facts stay visible. “Not found” does not establish absence.
-- **Labeled heuristics:** Studio's additional bridge links and endpoint assessments are distinguished from REA's findings. Unlikely endpoint candidates are hidden by default but remain available.
+To keep an app entirely to yourself, analyze it on your own computer.
 
-## Ask questions about the map
+## On your own computer
 
-Ask searches the current analysis, reads evidence and follows relationships before
-answering. Click a citation to open the Inspector, then switch back to Ask to
-continue reading. **Check sources** lists the map's own names and available
-locations for cited nodes. Missing nodes are marked inline. A link confirms
-that the node exists, but you still need to check the claim against its evidence.
+You need [Node.js](https://nodejs.org) 24 (24.22.1 or newer) or 26 (26.12.1 or newer). In the 22 line, 22.23.4 or newer also works. For an Electron app, REA's own command is enough:
 
-For example, on Tiny Electron:
+```sh
+npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain
+```
 
-> What happens when the renderer calls `window.notesApi.save`? Trace the bridge,
-> IPC channel and main-process handler.
+Drop the file it writes on [reaforweb.com/open](https://reaforweb.com/open), together with `app.asar` if you want to see the app's code on the map too. Your browser reads both, and nothing is uploaded.
 
-![A real Claude answer tracing notesApi.save through the preload bridge and notes:save channel to its main-process handler, with clickable evidence citations and the matching graph](docs/screenshots/ask-save-flow.jpg)
-
-*An earlier REA 6.5.0 upload with a real Ask response and five cited nodes. The answer
-identifies inferred links and explicitly leaves uninspected behavior unresolved.*
-
-- **Free Ask:** Llama 3.3 70B for demos, uploaded apps and local previews, with usage limits and no API key required. Inference runs on the site's Cloudflare service; the map's tools run in your browser.
-- **Use Claude:** optionally supply your own Anthropic API key in Ask. Requests go directly from your browser to Anthropic. The UI shows token usage and an estimated API cost; API billing is separate from a Claude chat subscription. Keys are kept in the browser session unless you choose “Remember on this device,” and can be removed with “Forget key.”
-- **Use an MCP client:** connect to `https://reaforweb.com/api/mcp` for the public demos, or run the local MCP server over your own project files. See the [MCP guide](docs/mcp.md).
-
-Free Ask can answer a specific Electron IPC question directly in the browser
-when the graph uniquely links the named channel or bridge member to handler
-evidence. These answers are labeled **Local IPC evidence**. Other questions
-send the question and relevant analysis context to the selected provider.
-Use the citations and Inspector to verify model answers.
-
-## Upload limits and privacy
-
-Public uploads accept files up to **512 MiB**. Initial admission limits are
-**3 uploads per network per UTC day**, **25 site-wide per day** and **500 per
-UTC month**. Limits count issued upload tickets, including attempts that later
-fail. Queue capacity and disk-space guards
-can temporarily pause admission. Analyses run one at a time, and large apps
-can take many minutes. The job page shows queue and analyzer progress.
-
-Uploaded programs are processed in containers with no network, a non-root user,
-a read-only root filesystem, and CPU, memory, time and output limits. Raw uploads
-are removed after processing, with expiry cleanup for abandoned uploads. Results
-are stored privately on the analysis server and accessed with a token held in
-your browser session. Copying a private job URL alone does not share its result
-with someone else; losing that session can also lose access.
-
-For files you want to keep on your own machine, use local analysis below. The
-`.studio.json` viewer reads the project file in your browser; choosing Ask still
-sends the relevant analysis context to its provider.
-
-## Analyze locally
-
-Use **Node.js 22.23.4+ (22.x), 24.22.1+ (24.x), or 26.12.1+**, and **npm 10+**.
-From a terminal:
+For any other app, and to get more out of very large Electron apps, use this project's tool:
 
 ```sh
 git clone https://github.com/sulaimwn/REA-For-Web.git
 cd REA-For-Web
 npm ci --ignore-scripts
-
-npm run analyze --workspace=rea-studio -- "path/to/app.asar" --out my-app.studio.json
+npm run analyze -w rea-studio -- "path/to/app.exe"
 ```
 
-Open [reaforweb.com/open](https://reaforweb.com/open) and drop in
-`my-app.studio.json`. The analysis and project-file loading happen on your
-machine. To use a local viewer too, run `npm run dev` and open
-[localhost:3000/open](http://localhost:3000/open).
+It writes a `.studio.json` file for the same page. .NET apps need nothing else. For the rest:
 
-Electron and .NET analysis use the bundled REA package. Other local targets need
-additional tools:
-
-| Target | Local requirement |
+| Kind of app | Also needs |
 | --- | --- |
-| Native Windows | Ghidra 12.2 and JDK 25; set `GHIDRA_INSTALL_DIR`. |
-| Linux / macOS programs | Ghidra 12.2 and JDK 25 on Linux or macOS; set `GHIDRA_INSTALL_DIR`. |
-| Android | JADX headless MCP 0.8.0 JAR and a full JDK 17+ (not a JRE); set `REA_JADX_MCP_JAR`. |
-| Website URL | An installed Chrome browser; the CLI creates a temporary profile. |
+| Windows programs | [Ghidra](https://ghidra-sre.org) 12.2 and JDK 25, with `GHIDRA_INSTALL_DIR` set |
+| Linux and Mac programs | The same, on a Linux or Mac computer |
+| Android | [jadx-headless-mcp](https://github.com/1013503897/jadx-headless-mcp/releases/tag/v0.8.0) 0.8.0 and a full JDK 17 or newer, with `REA_JADX_MCP_JAR` set to its JAR file |
+| Websites | Chrome. The page does run there, in a fresh profile |
 
-Local analysis runs with your user account's permissions. For containerized
-analysis, use the Docker upload stack described below. See the [CLI](apps/cli/README.md)
-and [target/provider notes](docs/targets.md) for options and setup details.
+More in the [command's guide](apps/cli/README.md) and the [notes on each kind of app](docs/targets.md).
 
-## Run and develop
+## Use it from Claude
 
-After installing dependencies from the repository root:
+The examples can be read by any assistant that speaks MCP, at `https://reaforweb.com/api/mcp`. In Claude Code:
 
 ```sh
-npm run dev                         # web app: http://localhost:3000
+claude mcp add --transport http rea-for-web https://reaforweb.com/api/mcp
+```
+
+The [MCP guide](docs/mcp.md) also covers apps you analyzed yourself.
+
+## Work on it
+
+```sh
+npm run dev                             # the site, at http://localhost:3000
+npm run dev:uploads                     # the site with uploads, at http://localhost:3104 (needs Docker)
 npm run typecheck
 npm test --workspaces --if-present
-npm run build
-npm start                           # serve the production build
+npm run build && npm run test:browser -w @rea-studio/web
 ```
 
-After `npm run build`, run the browser checks from the repository root.
-Playwright starts its own production server on loopback port 3217. The tests
-use the demo fixtures and simulate Ask and upload requests.
-
-```sh
-npx playwright install chromium
-npm run test:browser -w @rea-studio/web
-```
-
-After deploying the website, run `npm run test:live -w @rea-studio/web` to
-check the real Tiny Electron demo, answer text and clickable citations against
-the sample. This uses the public site and never uploads a file.
-
-The web app rebuilds its demo projects from committed fixtures before development
-and production builds. After editing a shared package while the dev server is
-running, refresh its output with `npm run build:packages`.
-
-To run **uploads, Redis and the sandbox worker** locally, start Docker and run:
-
-```sh
-npm run dev:uploads
-```
-
-Open [localhost:3104/upload](http://localhost:3104/upload). The first run builds
-both analysis images, including Ghidra and JADX, and can take a while. Native
-Linux hosts require the documented service-account setup. See the
-[upload setup and integration checks](docs/uploads.md).
-
-## How it works
+The browser tests use the production build and play the upload server and the models themselves, so nothing leaves your computer. Add `PW_CHANNEL=chrome` to use the Chrome you have. After changing a shared package while `npm run dev` runs, run `npm run build:packages`.
 
 ```text
-Application file → private upload → queue → sandboxed REA analysis
-                                                    ↓
-                                              REA evidence
-                                                    ↓
-                                                adapter
-                                                    ↓
-                                             StudioProject
-                                                    ↓
-                                            explorer + Ask
+app file ─► upload server ─► queue ─► sealed container with REA ─► adapter ─► StudioProject
+                                                                                   │
+     your own computer: npm run analyze ───────────────────────────► adapter ─► StudioProject
+                                                                                   ▼
+                                                            anatomy ─► map, summary, paths, Ask, MCP
 ```
 
-The main website runs on Cloudflare Workers. Public file uploads are handled by
-a separate Linux service with private disk storage and a Docker analysis worker.
-Local CLI output enters the same explorer through `/open`.
-
-| Location | Responsibility |
+| Folder | What it does |
 | --- | --- |
-| [`apps/web`](apps/web) | Next.js / React explorer, React Flow graph, upload UI and Ask panel. |
-| [`apps/worker`](apps/worker/README.md) | Sandboxed REA runner and queue consumer. |
-| [`apps/cli`](apps/cli) | Local analysis to `.studio.json`. |
-| [`packages/schema`](packages/schema/src/index.ts) | Shared `StudioProject` types. |
-| [`packages/rea-adapter`](packages/rea-adapter) | Converts raw REA output into the explorer's evidence model. |
-| [`packages/pipeline`](packages/pipeline) | Upload admission, private storage, queueing and cache. |
-| [`packages/ask`](packages/ask) | Graph lookup tools and model orchestration. |
-| [`packages/mcp`](packages/mcp) | Read-only MCP access to analyzed projects. |
+| [`packages/schema`](packages/schema/src/index.ts) | `StudioProject`: what was found, with evidence for each thing |
+| [`packages/rea-adapter`](packages/rea-adapter) | Turns REA's output into a `StudioProject`. Nothing else reads REA's output |
+| [`packages/anatomy`](packages/anatomy) | Retells a `StudioProject` the way a person would explain the app: parts, lanes, paths, sentences |
+| [`packages/ask`](packages/ask) | Answers questions about it: from the map, with a free model, or with Claude |
+| [`packages/mcp`](packages/mcp) | The same lookups for other assistants |
+| [`packages/pipeline`](packages/pipeline) | Uploads: limits, private storage, the queue and the cache |
+| [`apps/web`](apps/web) | The site (Next.js, on Cloudflare Workers) |
+| [`apps/worker`](apps/worker/README.md) | Runs REA on an upload inside a container |
+| [`apps/cli`](apps/cli) | Runs REA on your own computer |
 
-Only the adapter consumes raw REA output. The website, worker result and Ask
-tools share the normalized project format. See [architecture](ARCHITECTURE.md),
-[fixtures and coverage](fixtures/README.md), [Cloudflare deployment](docs/deploy-cloudflare.md)
-and [public upload hosting](docs/public-disk-uploads.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) explains the design. For hosting it yourself, see [the site](docs/deploy-cloudflare.md) and [the upload server](docs/public-disk-uploads.md). Agents working on this repository start with [AGENTS.md](AGENTS.md).
 
-## Current limitations
+## What it can't do
 
-Analysis coverage depends on the target. Dynamic IPC names, obfuscation, stripped
-symbols and missing source maps can leave parts unresolved. Collection budgets
-and timeouts can produce partial maps; per-file recovery improves large
-JavaScript maps within those budgets. Native views show collected functions and
-relationships, rather than a complete recovered source codebase. The graph is
-not a complete runtime dataflow model.
+A map shows what can be read in the files. Names that are put together while the app runs, scrambled code, code that's downloaded later and anything on a server stay out of sight. Large apps can hit REA's limits, and then the map says which parts are incomplete. Functions in release builds of native programs have usually lost their names; the map describes those by the system functions they call.
 
-REA 7.2.0 supports more capabilities than this website currently exposes.
-Upstream support for a format or tool does not automatically make it available
-through public uploads. The supported-target table above describes this project.
+Found something wrong or missing? [Open an issue](https://github.com/sulaimwn/REA-For-Web/issues), with the kind of app, the REA version shown under the map, and a public file that shows it if you can. Please leave out private data.
 
-## Contributing
+## Credits
 
-Bug reports and improvements are welcome in
-[GitHub issues](https://github.com/sulaimwn/REA-For-Web/issues). For analysis bugs,
-include the target format, displayed engine version, last progress/error message
-and a reproducible public sample where possible. Keep credentials and private
-application data out of reports. Agent contributors should read [AGENTS.md](AGENTS.md).
+[REA](https://github.com/morluto/rea) by morluto does the analysis. This is a separate project built on top of it.
 
-## Credits and license
+The examples are made from [GitHub Desktop](https://github.com/desktop/desktop), [Code - OSS](https://github.com/microsoft/vscode), [Caprine](https://github.com/sindresorhus/caprine), [jq](https://github.com/jqlang/jq) and [Binary Eye](https://github.com/markusfisch/BinaryEye). Releases, sources and licenses are [listed here](fixtures/sample-apps/real-world.md). The site is set in Sofia Sans and Iosevka, both under the Open Font License.
 
-[REA by morluto](https://github.com/morluto/rea) powers the analysis. REA for Web
-is an independent browser interface and upload service built on top of it.
-
-Public demo data includes [GitHub Desktop](https://github.com/desktop/desktop),
-[Code - OSS / VS Code core](https://github.com/microsoft/vscode),
-[Caprine](https://github.com/sindresorhus/caprine), [jq](https://github.com/jqlang/jq)
-and [Binary Eye](https://github.com/markusfisch/BinaryEye), alongside small
-hand-written samples with answer keys. See [sample sources and licenses](fixtures/sample-apps/real-world.md)
-for releases, provenance and coverage.
-
-This repository is licensed under [MIT](LICENSE). Upstream tools and analyzed
-applications retain their own licenses.
+[MIT licensed](LICENSE). The analyzed apps and tools keep their own licenses.

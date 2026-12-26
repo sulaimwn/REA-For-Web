@@ -21,6 +21,11 @@
 		}
 		import upload_backend
 	}
+	# This host only takes uploads and shows their maps, from one process. What anyone may call lives on the main site.
+	@elsewhere path /api/mcp /api/mcp/* /api/ask/* /_next/image
+	handle @elsewhere {
+		respond 404
+	}
 	handle {
 		request_body {
 			max_size 1MB

@@ -1,0 +1,158 @@
+/*
+ * REA for Web, design notes (T082)
+ *
+ * The site takes apps apart and lays the pieces out so you can see how they fit. So the map is a cutting
+ * mat: a green work surface with printed guide lines, and the app's parts set out on it as paper labels,
+ * joined by wires. It looks the same in light and dark because it's an object, not a panel.
+ *
+ * - The mat is the only loud thing. Everything around it is quiet: white or near-black, ink, one green.
+ * - Yellow means a message travelling between parts, and nothing else on the page is yellow except the
+ *   mat's own print and the highlighter on whatever you picked.
+ * - Solid line: REA saw it in the code. Dashed: REA worked it out. Dotted: this site's own guess.
+ * - Hatching means "couldn't be read". It never means danger.
+ * - Sofia Sans is drawn like the lettering on technical drawings. Iosevka sets names and paths: it's
+ *   narrow, so long ones fit, and it keeps 0/O and 1/l/I apart.
+ * - Words say what a thing is ("Message", "Screen"), not what REA calls it.
+ */
+
+:root {
+  --sans: 'Sofia Sans Variable', system-ui, sans-serif;
+  --code: 'Iosevka', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --paper: #ffffff;
+  --wash: #f1f6f3;
+  --line: #d9e4de;
+  --line-2: #aebfb6;
+  --field: #7b9086;
+  --ink: #0f1f19;
+  --ink-2: #3d5249;
+  --ink-3: #5a6f65;
+  --link: #0a6850;
+  --button: #17594a;
+  --button-hover: #104437;
+  --button-ink: #ffffff;
+  --warn: #83480a;
+  --warn-wash: #fdf3e1;
+  --bad: #a92a1f;
+  --bad-wash: #fceeec;
+
+  --mat: #17594a;
+  --mat-edge: #0f4337;
+  --print: #f5efb2;
+  --print-2: #cde3d8;
+  --grid: 245 239 178;
+  --card: #ffffff;
+  --card-ink: #0f1f19;
+  --card-ink-2: #4b6057;
+  --card-line: #e2ebe6;
+  --wire: #9fd2c0;
+  --message: #ffdf4f;
+  --mark: #fff0a3;
+
+  --radius: 4px;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --paper: #111715;
+  --wash: #1a2320;
+  --line: #2a3631;
+  --line-2: #4a5b54;
+  --field: #6b8078;
+  --ink: #e9f0ec;
+  --ink-2: #b7c6bf;
+  --ink-3: #91a39b;
+  --link: #86d3b9;
+  --button: #f5efb2;
+  --button-hover: #fff9c9;
+  --button-ink: #14231d;
+  --warn: #f0b468;
+  --warn-wash: #2c2417;
+  --bad: #f3968b;
+  --bad-wash: #331f1c;
+
+  --mat: #16493d;
+  --mat-edge: #0c2f27;
+  --card: #eff4f1;
+  --card-line: #d5e0da;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 72px; }
+/* On small screens the bar has two rows and there's one more at the bottom; whatever the keyboard reaches stays clear of both */
+@media (max-width: 1200px) { html { scroll-padding-bottom: 76px; } }
+@media (max-width: 700px) { html { scroll-padding-top: 104px; } }
+@media (max-height: 500px) { html { scroll-padding-top: 12px; } }
+body { margin: 0; min-height: 100dvh; background: var(--paper); color: var(--ink); font: 400 17px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.12; font-weight: 750; letter-spacing: -0.012em; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+dl, dd { margin: 0; }
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+code, kbd, pre, .code { font-family: var(--code); font-size: 0.94em; font-feature-settings: 'calt' 0; }
+kbd { padding: 1px 6px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; background: var(--wash); white-space: nowrap; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2.5px solid var(--link); outline-offset: 2px; border-radius: 2px; }
+::selection { background: var(--mark); color: #14231d; }
+[hidden] { display: none !important; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 50; padding: 10px 14px; background: var(--button); color: var(--button-ink); border-radius: var(--radius); }
+.skip:focus { top: 10px; }
+.muted { color: var(--ink-3); }
+.small { font-size: 15px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Buttons and links that act */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 7px 16px;
+  border: 1.5px solid var(--line-2); border-radius: var(--radius); background: var(--paper); color: var(--ink);
+  font-weight: 650; font-size: 16px; line-height: 1.25; text-decoration: none; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--ink-3); background: var(--wash); }
+.btn:disabled { opacity: 0.55; }
+.btn--main { background: var(--button); border-color: var(--button); color: var(--button-ink); }
+.btn--main:hover:not(:disabled) { background: var(--button-hover); border-color: var(--button-hover); }
+.btn--small { min-height: 34px; padding: 4px 11px; font-size: 15px; }
+.act { padding: 0; border: 0; background: none; color: var(--link); text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.act:hover { text-decoration-thickness: 2px; }
+
+.field {
+  width: 100%; min-height: 40px; padding: 8px 12px; border: 1.5px solid var(--field); border-radius: var(--radius); background: var(--paper);
+}
+.field::placeholder { color: var(--ink-3); opacity: 1; }
+.field:focus { outline: 2.5px solid var(--link); outline-offset: -1px; }
+textarea.field { display: block; resize: vertical; }
+select.field { padding-right: 6px; }
+
+.notice { padding: 11px 14px; border-radius: var(--radius); background: var(--warn-wash); border-left: 4px solid var(--warn); }
+.notice--bad { background: var(--bad-wash); border-color: var(--bad); }
+
+/* Shapes for what kind of thing a part is: told apart by outline as well as colour */
+.shape { flex: none; width: 10px; height: 10px; background: var(--shape); }
+.shape--runtime { --shape: #2b62b8; border-radius: 2px; }
+.shape--boundary { --shape: #c07a00; transform: rotate(45deg) scale(0.88); }
+.shape--system { --shape: #1c7d66; border-radius: 50%; }
+.shape--code { --shape: transparent; border: 1.75px solid #6b7f75; border-radius: 2px; }
+.shape--gap { --shape: repeating-linear-gradient(135deg, #7a8d84 0 1.5px, transparent 1.5px 4px); border: 1px solid #7a8d84; }
+:root[data-theme='dark'] :not(.mat *) > .shape--runtime { --shape: #86b1f2; }
+:root[data-theme='dark'] :not(.mat *) > .shape--boundary { --shape: #ecb355; }
+:root[data-theme='dark'] :not(.mat *) > .shape--system { --shape: #6cc7ac; }
+
+/* Line samples: how sure a link is */
+.sample { display: inline-block; flex: none; width: 26px; height: 0; border-top: 2px solid currentColor; vertical-align: middle; }
+.sample--inferred { border-top-style: dashed; }
+.sample--heuristic { border-top-style: dotted; border-top-width: 3px; }
+
+@media (forced-colors: active) {
+  [aria-pressed='true'], .shape { forced-color-adjust: none; }
+  .btn[aria-pressed='true'] { background: Highlight; color: HighlightText; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

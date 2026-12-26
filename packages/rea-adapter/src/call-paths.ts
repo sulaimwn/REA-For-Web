@@ -3,21 +3,25 @@
 // terminal) sharing one `path_id`, linked by contains/maps_to/calls edges. StudioProject has no
 // expression kind, so instead of drawing the steps each path becomes one REA edge from the bridge
 // API to its IPC channel, e.g. `window.notesApi --invokes--> notes:save` (T061).
-import type { IpcChannelNode, IpcOperation, Relation, StudioEdge, StudioNode } from '@rea-studio/schema';
+import type { Evidence, IpcChannelNode, IpcOperation, IpcVariant, Relation, StudioEdge, StudioNode } from '@rea-studio/schema';
 import { toEvidence } from './evidence.js';
+import { toIpcCall } from './nodes.js';
 import type { ReaNode, ReaObservation } from './rea-types.js';
 import { str } from './read.js';
 
 export const isCallPathStep = (n: ReaNode) =>
   n.kind === 'javascript-expression' && n.identity?.namespace === 'electron-call-path-step';
 
-/** The IPC call a path ends in: `electron.ipcRenderer.invoke` and friends. */
-function terminalOperation(terminal: string | null): { relation: Relation; operation: IpcOperation } | null {
-  if (terminal === null) return null;
-  if (terminal === 'electron.ipcRenderer.invoke') return { relation: 'invokes', operation: 'invoke' };
-  if (terminal === 'electron.ipcRenderer.sendSync') return { relation: 'sends', operation: 'send-sync' };
-  if (terminal === 'electron.ipcRenderer.send') return { relation: 'sends', operation: 'send' };
-  return null;
+const RENDERER_CALLS: ReadonlyMap<string, string> = new Map([
+  ['invoke', 'invoke'], ['send', 'send'], ['sendSync', 'send-sync'], ['postMessage', 'post-message'], ['sendToHost', 'send-to-host'],
+  ['on', 'on'], ['addListener', 'on'], ['once', 'once'],
+]);
+
+/** The IPC call a path ends in: `electron.ipcRenderer.invoke` and friends. A bridge function can also listen for a message. */
+function terminalCall(terminal: string | null): { relation: Relation; operation: IpcOperation; variant?: IpcVariant } | null {
+  const method = /^electron\.ipcRenderer\.(\w+)$/u.exec(terminal ?? '')?.[1];
+  const call = toIpcCall(RENDERER_CALLS.get(method ?? '') ?? null);
+  return call && { ...call, relation: call.operation === 'invoke' ? 'invokes' : call.operation === 'on' ? 'handles' : 'sends' };
 }
 
 function artifact(n: ReaNode, o: ReaObservation): string | null {
@@ -26,12 +30,23 @@ function artifact(n: ReaNode, o: ReaObservation): string | null {
     && n.identity?.artifact_sha256 === sha ? sha : null;
 }
 
-/** Exposure steps and bridge observations share the exact exposure source range. */
-function exposureLocation(o: ReaObservation): string | null {
-  const location = toEvidence(o.evidence).location;
+/**
+ * The exact source range as a key. Two facts about one call share it: an exposure step and its bridge, a path's last
+ * step and its message.
+ */
+function placeOf({ location }: Pick<Evidence, 'location'>): string | null {
   return location?.kind === 'source-range'
     ? JSON.stringify([location.file, location.start, location.end]) : null;
 }
+
+function add<V>(map: Map<string, Set<V>>, key: string, value: V) {
+  const known = map.get(key);
+  if (known) known.add(value);
+  else map.set(key, new Set([value]));
+}
+
+/** The one thing a key stands for; nothing when there are several to choose from. */
+const only = <V>(found: ReadonlySet<V> | undefined): V | undefined => (found?.size === 1 ? [...found][0] : undefined);
 
 /**
  * One edge per traced bridge-member path whose bridge API and literal channel are both in the
@@ -39,9 +54,15 @@ function exposureLocation(o: ReaObservation): string | null {
  */
 export function callPathEdges(steps: readonly ReaNode[], nodes: readonly StudioNode[], rawNodes: readonly ReaNode[]): { edges: StudioEdge[]; unlinked: number } {
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const channels = new Map<string, IpcChannelNode[]>();
+  // One name can have several channel nodes: when a `require` anywhere in the app can't be followed, REA keeps the
+  // sending and the answering side apart. The place of the call says which one a path ends in; the name alone is
+  // enough only when there is a single node.
+  const channels = new Map<string, Set<IpcChannelNode>>();
+  const channelsAt = new Map<string, Set<IpcChannelNode>>();
   for (const n of nodes) {
-    if (n.kind === 'ipc-channel' && n.channel !== null) channels.set(n.channel, [...(channels.get(n.channel) ?? []), n]);
+    if (n.kind !== 'ipc-channel' || n.channel === null) continue;
+    add(channels, n.channel, n);
+    for (const e of n.evidence) add(channelsAt, JSON.stringify([n.channel, placeOf(e)]), n);
   }
   const bridges = new Map<string, Set<string>>();
   for (const n of rawNodes) {
@@ -49,12 +70,9 @@ export function callPathEdges(steps: readonly ReaNode[], nodes: readonly StudioN
     for (const o of n.observations ?? []) {
       const sha = artifact(n, o);
       const api = str(o.properties, 'api_key');
-      const location = exposureLocation(o);
+      const location = placeOf(toEvidence(o.evidence));
       if (sha === null || api === null || location === null) continue;
-      const key = JSON.stringify([sha, api, location]);
-      const ids = bridges.get(key) ?? new Set<string>();
-      ids.add(n.node_id);
-      bridges.set(key, ids);
+      add(bridges, JSON.stringify([sha, api, location]), n.node_id);
     }
   }
   const exposures = new Map<string, Set<string>>();
@@ -63,12 +81,9 @@ export function callPathEdges(steps: readonly ReaNode[], nodes: readonly StudioN
       const p = o.properties ?? {};
       const sha = artifact(step, o);
       const pathId = str(p, 'path_id');
-      const location = exposureLocation(o);
+      const location = placeOf(toEvidence(o.evidence));
       if (str(p, 'step_kind') !== 'exposure' || sha === null || pathId === null || location === null) continue;
-      const key = `${sha}:${pathId}`;
-      const locations = exposures.get(key) ?? new Set<string>();
-      locations.add(location);
-      exposures.set(key, locations);
+      add(exposures, `${sha}:${pathId}`, location);
     }
   }
   const edges = new Map<string, StudioEdge>();
@@ -83,16 +98,18 @@ export function callPathEdges(steps: readonly ReaNode[], nodes: readonly StudioN
       const locations = pathKey === null ? undefined : exposures.get(pathKey);
       const entryPath = Array.isArray(p['entry_path']) && p['entry_path'].every((s): s is string => typeof s === 'string') ? p['entry_path'] : [];
       const channel = str(p, 'channel');
-      const call = terminalOperation(str(p, 'terminal'));
+      const call = terminalCall(str(p, 'terminal'));
+      const evidence = toEvidence(o.evidence);
       // API names can repeat in different preloads/worlds. Match REA's artifact
       // and exposure range, and retain uncertainty if more than one bridge fits.
       const matches = new Set<string>();
       for (const location of locations ?? []) {
         for (const id of bridges.get(JSON.stringify([sha, entryPath[0], location])) ?? []) matches.add(id);
       }
-      const bridge = matches.size === 1 ? byId.get([...matches][0]!) : undefined;
-      const targets = channel === null ? undefined : channels.get(channel);
-      const target = targets?.length === 1 ? targets[0] : undefined;
+      const bridge = byId.get(only(matches) ?? '');
+      const here = placeOf(evidence);
+      const target = channel === null ? undefined
+        : (here === null ? undefined : only(channelsAt.get(JSON.stringify([channel, here])))) ?? only(channels.get(channel));
       if (pathKey === null || entryPath.length < 2 || str(p, 'entry_kind') !== 'bridge-member'
         || !call || bridge?.kind !== 'bridge-api' || !target) {
         unlinked++;
@@ -105,13 +122,14 @@ export function callPathEdges(steps: readonly ReaNode[], nodes: readonly StudioN
         target: target.id,
         relation: call.relation,
         // REA marks these paths as candidates: its evidence state (inferred) carries that.
-        evidence: toEvidence(o.evidence),
+        evidence,
         origin: { source: 'rea' },
         details: {
           channel,
           channelResolution: 'literal',
           side: 'renderer',
           operation: call.operation,
+          ...(call.variant ? { variant: call.variant } : {}),
           pairingBasis: `electron-call-path ${entryPath.join('.')} (${str(p, 'resolution') ?? 'unknown'})`,
         },
       });

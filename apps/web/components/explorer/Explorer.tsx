@@ -1,0 +1,442 @@
+'use client';
+
+import { buildAnatomy, buildAround, buildParts, codeIn, count, idCodec, indexProject, type Anatomy, type AppKind, type Card, type Lane, type Part, type Row } from '@rea-studio/anatomy';
+import type { StudioProject } from '@rea-studio/schema';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { spots } from '../../lib/trace';
+import { MAX_CITES, searchFromView, START, type Side, type Tab, type View } from '../../lib/view';
+import { anchorSelector, Mat } from '../Mat';
+import { Announcer, useSay } from '../Say';
+import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
+import { tabId, Tabs } from '../Tabs';
+import { ThemeSwitch } from '../ThemeSwitch';
+import { useNarrow, useStacked, useView } from '../useView';
+import { useWorkspace } from '../useWorkspace';
+import { AboutApp, AppIntro, Steps } from './AboutApp';
+import type { AskProps, Marks } from './AskPanel';
+import { CodeContext } from './Code';
+import { EverythingView } from './EverythingView';
+import { FilesView } from './FilesView';
+import { Finder, type Action } from './Finder';
+import { LimitsView } from './LimitsView';
+import { NoteEditor, Notebook } from './Notebook';
+import { GroupDetails, PartDetails } from './PartDetails';
+import { RefContext, type Refs } from './RefLink';
+
+export const APP_KIND: Record<AppKind, string> = {
+  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app',
+};
+
+interface HeadProps {
+  title: string;
+  version: string | null;
+  appKind: AppKind;
+  tools?: ReactNode;
+}
+
+export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
+  return (
+    <header className="bar">
+      <Mark />
+      <div className="bar__app">
+        <h1 tabIndex={-1}>{title}</h1>
+        <p>{[version, APP_KIND[appKind]].filter(Boolean).join(', ')}</p>
+      </div>
+      <div className="bar__tools">
+        {tools}
+        <ThemeSwitch />
+      </div>
+    </header>
+  );
+}
+
+const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'What REA couldn’t see']];
+/** An example with messages to follow, for apps that have none. */
+const WITH_PATHS = { title: 'Tiny Notes for Electron', href: '/explore/tiny-electron' };
+
+export interface ExplorerProps {
+  project: StudioProject;
+  title: string;
+  /** What the app is, in a sentence, for one of the site's own examples. */
+  what?: string | null;
+  /** Where its source code can be read, for the examples we wrote ourselves. */
+  source?: string | null;
+  /** What's different about this copy of the app, e.g. that a demo was trimmed. */
+  note?: string | null;
+  /** Extra controls for the top bar. */
+  actions?: ReactNode;
+  /**
+   * `link`: the address carries the view and can be shared. `private`: someone's own app, whose part names shouldn't
+   * end up in the address bar, the browser's history or a server's log.
+   */
+  address: 'link' | 'private';
+}
+
+/** The explorer for a loaded project. */
+export function Explorer(props: ExplorerProps) {
+  return <Announcer><Exploring {...props} /></Announcer>;
+}
+
+const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
+const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
+
+function Exploring({ project, title, what = null, source = null, note = null, actions, address }: ExplorerProps) {
+  const ix = useMemo(() => indexProject(project), [project]);
+  const parts = useMemo(() => buildParts(ix), [ix]);
+  const anatomy = useMemo(() => buildAnatomy(project, ix, parts), [project, ix, parts]);
+  const code = useMemo(() => codeIn(project), [project]);
+  const { view, visit } = useView(ix, address);
+  const { side } = view;
+  const narrow = useNarrow();
+  const stacked = useStacked();
+  /** The panel is open over the page, which can't be reached until it's closed. */
+  const covered = narrow && view.open;
+  const workspace = useWorkspace(project.id, title, true);
+  const say = useSay();
+  const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
+  const [everAsked, setEverAsked] = useState(false);
+  const { panel: askPanel, load: loadAsk } = useAskPanel();
+  const panel = useRef<HTMLDivElement>(null);
+  const aside = useRef<HTMLElement>(null);
+
+  const part = view.part ? parts.partOf.get(view.part) ?? null : null;
+  const aroundPart = view.around ? parts.partOf.get(view.around) ?? null : null;
+  const around = useMemo(() => (aroundPart ? buildAround(ix, parts, aroundPart) : null), [aroundPart, ix, parts]);
+  const lanes = around?.lanes ?? anatomy.lanes;
+  const places = around?.places ?? anatomy.places;
+  const drawn = useMemo(() => placesOf(lanes), [lanes]);
+  const following = anatomy.paths.find((p) => p.id === view.path) ?? null;
+  const placed = (id: string) => places.get(id) ?? parts.partOf.get(id)?.nodes.map((n) => places.get(n.id)).find((a) => a !== undefined);
+  const cited = useMemo(() => {
+    if (!view.cites.length) return null;
+    return { anchors: [...new Set(view.cites.map(placed).filter((a): a is string => a !== undefined))], missing: view.cites.filter((id) => placed(id) === undefined).map((id) => parts.partOf.get(id)!) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view.cites, places, parts]);
+  // The place someone picked, as long as it's one of this part's: an old link may name another.
+  const isAt = view.at !== null && part !== null && (drawn.get(view.at)?.ids ?? []).some((id) => part.nodes.some((n) => n.id === id));
+  const picked = part ? (isAt ? view.at : placed(part.id) ?? null) : null;
+  /** Everything a picked row stands for, when that's more than one part. */
+  const group = useMemo(() => {
+    const row = isAt ? drawn.get(view.at!) : undefined;
+    const found = row ? [...new Set(row.ids.map((id) => parts.partOf.get(id)).filter((p): p is Part => p !== undefined))] : [];
+    return row && found.length > 1 ? { row, found } : null;
+  }, [isAt, drawn, view.at, parts]);
+
+  // Focus. Pressing something can remove it or cover it, and then the keyboard has to be put somewhere that makes
+  // sense: on what was opened, or back where it came from.
+  const next = useRef<(() => Element | null | undefined) | null>(null);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const focusOn = useCallback((find: () => Element | null | undefined) => { next.current = find; bump(); }, []);
+  useEffect(() => {
+    const find = next.current;
+    next.current = null;
+    const el = find?.();
+    if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+  });
+  // The question box may still be on its way when someone goes to it.
+  const toTheBox = useRef(false);
+  const theBox = () => {
+    const box = document.getElementById('ask-question');
+    toTheBox.current = box === null;
+    return box;
+  };
+  useEffect(() => { if (askPanel && toTheBox.current) theBox()?.focus({ preventScroll: true }); }, [askPanel]);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const theMap = () => document.getElementById('view');
+  const theOpened = () => panel.current?.querySelector('[data-focus]') ?? panel.current;
+
+  /** Shows the panel. A keyboard goes along with it, and so does everyone on a small screen; a mouse leaves the focus alone. */
+  const reveal = useCallback((keyboard: boolean, find: () => Element | null | undefined = theOpened) => {
+    panel.current?.scrollTo({ top: 0 });
+    const inside = panel.current?.contains(document.activeElement) ?? false;
+    if (!inside && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) cameFrom.current = document.activeElement;
+    if (inside || keyboard || narrow) focusOn(find);
+  }, [narrow, focusOn]);
+  const goBack = useCallback(() => {
+    const from = cameFrom.current;
+    focusOn(() => (from?.isConnected && !from.closest('[inert], [hidden]') ? from : theMap()));
+  }, [focusOn]);
+  /** Closing isn't a step of its own: Back goes to before the panel was opened. */
+  const shut = useCallback(() => {
+    visit({ open: false }, true);
+    goBack();
+  }, [visit, goBack]);
+
+  /** What's marked was chosen somewhere else than on the map, so the map has to move to it. */
+  const bring = useRef(true);
+  const openPart = useCallback((id: string, keyboard = false) => {
+    bring.current = true;
+    visit((v) => ({ part: id, at: null, path: null, cites: v.cites.includes(id) ? v.cites : [], side: 'about', open: narrow, ...(v.around ? { around: id } : {}) }));
+    if (!narrow) say(`Details of ${parts.partOf.get(id)?.name ?? 'this part'} are in the panel.`);
+    reveal(keyboard);
+  }, [visit, reveal, narrow, parts, say]);
+  const pick = useCallback((ids: string[], anchor: string, keyboard: boolean) => {
+    const id = ids[0]!;
+    bring.current = false;
+    // On the whole-app map, picking the picked thing again puts it down, unless the panel has to open for it.
+    // Around a part, picking walks to it.
+    visit((v) => (v.around ? { part: id, at: null, around: id, ...NOTHING_MARKED, side: 'about', open: narrow }
+      : !narrow && v.part === id && picked === anchor && v.side === 'about' ? { part: null, at: null, ...NOTHING_MARKED }
+        : { part: id, at: anchor === places.get(id) ? null : anchor, ...NOTHING_MARKED, side: 'about', open: narrow }));
+    const again = !narrow && !view.around && view.part === id && picked === anchor && side === 'about';
+    if (again) return;
+    if (!narrow && !keyboard) say(`Details of ${parts.partOf.get(id)?.name ?? 'this part'} are in the panel.`);
+    reveal(keyboard);
+  }, [visit, reveal, narrow, picked, places, view.around, view.part, side, parts, say]);
+  // A name stands for one part, which opens, or for several, which the map marks together.
+  const refs = useMemo<Refs>(() => {
+    const ids = idCodec(ix);
+    const isOne = (at: string[]) => new Set(at.map((id) => parts.partOf.get(id)?.id)).size === 1;
+    const several = (at: string[]): Partial<View> => ({ tab: 'map', around: null, part: null, at: null, path: null, cites: at.slice(0, MAX_CITES) });
+    return {
+      open: (at) => { if (isOne(at)) openPart(at[0]!); else { bring.current = true; visit({ ...several(at), open: false }); showMap(); } },
+      href: (at) => (address === 'private' ? '#explorer-main' : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ix, parts, openPart, visit, address, narrow]);
+  /** On small screens the panel covers the map. Anything that changes the map has to bring it back into view. */
+  const showMap = () => {
+    if (!narrow) return;
+    focusOn(theMap);
+    theMap()?.scrollIntoView({ block: 'start' });
+  };
+
+  // Marks. An answer puts its parts on the map by itself only where nobody has looked at anything else since asking.
+  const now = useRef(view);
+  now.current = view;
+  const whenAsked = useRef<View | null>(null);
+  const [answered, setAnswered] = useState<string[] | null>(null);
+  const start = useCallback(() => {
+    if (answered && answered === now.current.cites) visit({ cites: [] }, true);
+    setAnswered(null);
+    whenAsked.current = { ...now.current, ...(answered === now.current.cites ? { cites: [] } : {}) };
+  }, [visit, answered]);
+  const mark = useCallback(({ cites, path }: Marks, arrived = false) => {
+    if (arrived) {
+      const was = whenAsked.current;
+      const v = now.current;
+      if (!was || v.tab !== 'map' || v.around || v.part !== was.part || v.path !== was.path || v.cites.join() !== was.cites.join()) return;
+      visit({ cites, path }, true);
+    } else {
+      bring.current = true;
+      visit({ tab: 'map', around: null, part: null, at: null, cites, path, ...(cites.length || path ? { open: false } : {}) });
+      if (cites.length || path) showMap();
+    }
+    setAnswered(cites.length ? cites : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visit, narrow]);
+  const ask = (text: string) => {
+    visit({ side: 'ask', open: narrow });
+    setEverAsked(true);
+    setAsked((q) => ({ text, n: (q?.n ?? 0) + 1 }));
+    reveal(true, theBox);
+  };
+  const turnTo = (s: Side) => {
+    visit({ side: s });
+    if (s === 'ask') setEverAsked(true);
+    panel.current?.scrollTo({ top: 0 });
+  };
+  /** `typing`: from the keyboard, so a question can be typed at once. On a phone that would bring up its keyboard. */
+  const openSide = (s: Side, typing = false) => {
+    if (s === 'ask') setEverAsked(true);
+    visit({ side: s, open: narrow });
+    reveal(true, s === 'ask' && typing ? theBox : undefined);
+  };
+  if (side === 'ask' && !everAsked) setEverAsked(true);
+
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (covered) shut();
+      else if (aside.current?.contains(document.activeElement)) goBack();
+    };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, [covered, shut, goBack]);
+
+  // A map can be several screens tall. What was just found, followed or marked is brought into view, unless some of it
+  // is there already.
+  const marked = cited?.anchors ?? (following ? spots(following) : picked ? [picked] : []);
+  const markedKey = marked.join(' ');
+  useEffect(() => {
+    if (!marked.length || !bring.current || covered || view.tab !== 'map') return;
+    bring.current = false;
+    // On a small screen a followed path is told right above the map, which is where it starts.
+    if (narrow && following) return;
+    const found = marked.map((id) => theMap()?.querySelector(anchorSelector(id))).filter((el) => el !== null && el !== undefined);
+    const inSight = (el: Element) => { const r = el.getBoundingClientRect(); return r.top > 60 && r.bottom < window.innerHeight - (narrow ? 70 : 0); };
+    if (!found.length || found.some(inSight)) return;
+    const top = found.reduce((a, b) => (b.getBoundingClientRect().top < a.getBoundingClientRect().top ? b : a));
+    top.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markedKey, covered, view.tab, narrow]);
+
+  // Someone's own map takes the place of the page they were waiting on. Its name is the first thing to hear.
+  useEffect(() => {
+    if (address === 'private') document.querySelector<HTMLElement>('.bar__app h1')?.focus({ preventScroll: true });
+  }, [address]);
+
+  const copy = useCopy();
+  const tools: Action[] = [
+    { name: 'Show the whole map', run: () => { visit({ tab: 'map', around: null, part: null, at: null, ...NOTHING_MARKED }); focusOn(theMap); } },
+    { name: 'List everything found', run: () => { visit({ tab: 'parts' }); focusOn(theMap); } },
+    { name: 'Browse files', run: () => { visit({ tab: 'files' }); focusOn(theMap); } },
+    { name: 'What REA couldn’t see', run: () => { visit({ tab: 'limits' }); focusOn(theMap); } },
+    { name: 'Ask a question', run: () => openSide('ask', true) },
+    { name: 'Notes and report', run: () => openSide('notes') },
+    ...(part ? [{ name: `Show what’s around ${part.name}`, run: () => { visit({ tab: 'map', around: part.id, at: null, ...NOTHING_MARKED }); focusOn(theMap); } }] : []),
+  ];
+  const follow = (path: string | null) => {
+    bring.current = true;
+    visit({ tab: 'map', around: null, part: null, at: null, cites: [], path, ...(path ? { open: false } : {}) });
+    if (path) showMap();
+  };
+  /** A button over the map that's gone once it's pressed. */
+  const undo = (change: Partial<View>) => { visit(change); focusOn(theMap); };
+  const close = () => {
+    const from = picked;
+    visit({ part: null, at: null, around: null, open: false });
+    focusOn(() => (from && theMap()?.querySelector(anchorSelector(from))) || theMap());
+  };
+  const kept = workspace.records.bookmarks.length + workspace.records.answers.length;
+  const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
+
+  const steps = narrow && following && !around && !cited && <section className="map-steps" aria-label={`Following ${following.title}`}><Steps path={following} /></section>;
+
+  return (
+    <RefContext.Provider value={refs}><CodeContext.Provider value={code}>
+    <div className="explorer">
+      <a className="skip" href="#explorer-main">Skip to the map</a>
+      <ExplorerHead title={title} version={project.target.version} appKind={project.target.appKind} tools={<>
+        <Finder ix={ix} parts={parts} actions={tools} onPart={(id) => openPart(id, true)} />
+        {address === 'link' && <button type="button" className="btn btn--small bar__share" onClick={() => copy.run(location.href, () => say('Link copied'))}>{copy.done ? 'Link copied' : 'Copy link'}</button>}
+        {actions}
+      </>} />
+      <div className="explorer__body">
+        <main id="explorer-main" className="explorer__main" inert={covered}>
+          <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onMore={() => openSide('about')} /></div>
+          <Tabs name="Views" panel="view" at={view.tab} onGo={(tab) => visit({ tab })}
+            tabs={TABS.map(([id, label]) => [id, id === 'limits' && partial ? <>{label} <span className="tabs__flag" title="REA could only read part of this app">partly read</span></> : label] as const)} />
+          <div id="view" role="tabpanel" aria-labelledby={tabId('view', view.tab)} tabIndex={-1}>
+            {view.tab === 'map' && (
+              <>
+                {around ? (
+                  <p className="map-line"><button type="button" className="act" onClick={() => undo({ around: null })}>Whole app</button> <span aria-hidden="true">/</span> Around <span className="code">{around.part.name}</span></p>
+                ) : cited ? (
+                  <p className="map-line">{answered === view.cites ? 'Showing what the answer cites.' : `Showing ${count(new Set(view.cites.map((id) => parts.partOf.get(id)?.id)).size, 'part')} together.`} <button type="button" className="act" onClick={() => undo({ cites: [] })}>Show everything again</button></p>
+                ) : following ? (
+                  <p className="map-line">Following <span className={following.code ? 'code' : 'map-line__path'}>{following.title}</span>. <button type="button" className="act" onClick={() => undo({ path: null })}>Stop</button></p>
+                ) : null}
+                <div className="mapped">
+                  {stacked && steps}
+                  <Mat key={around ? `around:${around.part.id}` : 'whole'} name={around ? `What’s around ${around.part.name}` : `Map of ${title}`} lanes={lanes} wires={around?.wires ?? anatomy.wires}
+                    paths={around ? [] : anatomy.paths} picked={around ? null : picked} following={around ? null : following} cited={cited?.anchors ?? null} onPick={pick} />
+                  {!stacked && steps}
+                  <Legend kind={project.target.appKind} />
+                </div>
+                {cited && cited.missing.length > 0 && (
+                  <p className="map-line map-line--after">Not drawn on this map: {cited.missing.slice(0, 12).map((p, i) => <span key={p.id}>{i > 0 && ', '}<button type="button" className="act code" onClick={(e) => openPart(p.id, e.detail === 0)}>{p.name}</button></span>)}{cited.missing.length > 12 && ` and ${cited.missing.length - 12} more`}.</p>
+                )}
+              </>
+            )}
+            {view.tab === 'parts' && <EverythingView ix={ix} parts={parts} picked={view.part} onPart={openPart} />}
+            {view.tab === 'files' && <FilesView ix={ix} picked={new Set(part?.nodes.map((n) => n.id))} onPart={openPart} />}
+            {view.tab === 'limits' && <LimitsView ix={ix} note={note} onPart={openPart} />}
+          </div>
+          <p className="credits">
+            {note && <>{note}. </>}
+            {source && <>To check this map, <a href={source}>read the app’s source code</a>. </>}
+            Read by <a href={REA_REPO_URL}>REA</a>{/^\d+(?:\.\d+)*$/u.test(project.analysis.engine.version) && ` ${project.analysis.engine.version}`}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>. You can <a href="/upload">upload an app of your own</a>.
+          </p>
+        </main>
+
+        <aside ref={aside} className={`panel${view.open ? ' is-open' : ''}`} aria-label="Details">
+          <div className="panel__tabs">
+            <Tabs name="Details, questions and notes" panel="panel" at={side} onGo={turnTo}
+              tabs={[['about', part ? 'Details' : 'About'], ['ask', 'Ask'], ['notes', kept ? <>Notes <span className="muted num">{kept}</span></> : 'Notes']]} />
+            <button type="button" className="btn btn--small panel__shut" onClick={shut}>Close</button>
+          </div>
+          <div className="panel__body" id="panel" role="tabpanel" aria-labelledby={tabId('panel', side)} tabIndex={-1} ref={panel}>
+            {side === 'about' && (group ? <GroupDetails key={view.at} row={group.row} found={group.found} onPart={openPart} onClose={close} /> : part ? (
+              <PartDetails key={`${part.id} ${picked}`} part={part} ix={ix} parts={parts} anatomy={anatomy} appKind={project.target.appKind} anchor={picked} around={aroundPart === part} onPart={openPart}
+                onAround={(on) => { visit({ tab: 'map', around: on ? part.id : null, at: null, ...NOTHING_MARKED, open: false }); showMap(); }} onClose={close}
+                note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
+            ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} />)}
+            {everAsked && (
+              <div hidden={side !== 'ask'}>
+                {!askPanel ? <p className="muted">One moment…</p> : askPanel === 'failed' ? (
+                  <div className="notice" role="alert"><p>The part of this page that answers questions didn’t load. The site may have been updated since you opened it.</p><button type="button" className="act" onClick={loadAsk}>Try again</button></div>
+                ) : <askPanel.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked}
+                  marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && view.tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
+              </div>
+            )}
+            {side === 'notes' && <Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={(cites) => mark({ cites: cites.slice(0, MAX_CITES), path: null })} />}
+          </div>
+        </aside>
+        <div className="dock" inert={covered}>
+          <button type="button" className="btn btn--main" onClick={() => openSide('ask')}>Ask</button>
+          <button type="button" className="btn" onClick={() => openSide('about')}>{part ? 'Details' : 'About'}</button>
+          <button type="button" className="btn" onClick={() => openSide('notes')}>Notes</button>
+        </div>
+      </div>
+    </div>
+    </CodeContext.Provider></RefContext.Provider>
+  );
+}
+
+/** Answering questions takes a good part of this page's code, so it comes once the map is drawn. */
+function useAskPanel() {
+  const [panel, setPanel] = useState<{ View: ComponentType<AskProps> } | 'failed' | null>(null);
+  const load = useCallback(() => {
+    setPanel((p) => (p === 'failed' ? null : p));
+    import('./AskPanel').then(({ AskPanel }) => setPanel({ View: AskPanel }), () => setPanel('failed'));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 400);
+    return () => clearTimeout(t);
+  }, [load]);
+  return { panel, load };
+}
+
+export function Legend({ kind }: { kind: AppKind }) {
+  return (
+    <ul className="legend" aria-label="How to read the map">
+      <li className="legend__line"><span className="sample" /> Seen in the code</li>
+      <li className="legend__line"><span className="sample sample--inferred" /> Worked out by REA</li>
+      <li className="legend__line"><span className="sample sample--heuristic" /> This site’s own guess</li>
+      {kind === 'electron' && <li className="legend__line"><span className="sample legend__message" /> Yellow: a message between page and app</li>}
+      <li><span className="shape shape--gap" /> Hatched: couldn’t be read</li>
+    </ul>
+  );
+}
+
+function useCopy() {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 2500);
+    return () => clearTimeout(t);
+  }, [done]);
+  return { done, run: (text: string, then: () => void) => void navigator.clipboard?.writeText(text).then(() => { setDone(true); then(); }, () => undefined) };
+}
+
+/** The first look, drawn from data built ahead of time, while the full project loads. */
+export function Preview({ anatomy, title, what = null, version, children }: { anatomy: Pick<Anatomy, 'appKind' | 'lanes' | 'wires' | 'summary'>; title: string; what?: string | null; version: string | null; children?: ReactNode }) {
+  const told = { ...anatomy, checks: [], paths: [], questions: [] };
+  return (
+    <div className="explorer" aria-busy="true">
+      <ExplorerHead title={title} version={version} appKind={anatomy.appKind} />
+      <div className="explorer__body">
+        <main className="explorer__main">
+          <div className="explorer__intro"><AppIntro title={title} what={what} anatomy={told} following={null} /></div>
+          <div className="tabs" aria-hidden="true">{TABS.map(([id, label]) => <span key={id} className="tabs__tab" aria-selected={id === 'map'}>{label}</span>)}</div>
+          <div className="mapped"><Mat name={`Map of ${title}`} lanes={anatomy.lanes} wires={anatomy.wires} /></div>
+          {children}
+        </main>
+        <aside className="panel" aria-label="Details">
+          <div className="panel__body"><AboutApp title={title} what={what} anatomy={told} following={null} /></div>
+        </aside>
+      </div>
+    </div>
+  );
+}

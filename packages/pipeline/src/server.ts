@@ -7,7 +7,7 @@ import {
 import { Redis } from 'ioredis';
 import { Queue } from 'bullmq';
 import { S3Client } from '@aws-sdk/client-s3';
-import { reserveAdmission } from './admission.js';
+import { reserveAdmission, uploadCeilings, uploadsLeft } from './admission.js';
 import { HostedLocalStore } from './hosted-storage.js';
 import type { PublicChallenge } from './turnstile.js';
 export { HostedLocalStore } from './hosted-storage.js';
@@ -24,6 +24,8 @@ import {
   type UploadRequest,
   type UploadTicket,
   type JobStatus,
+  type UploadLimits,
+  type FailureCode,
 } from './contracts.js';
 export { PipelineError, LocalStore };
 
@@ -31,6 +33,8 @@ export type UploadRecord = UploadRequest & {
   id: string;
   tokenHash: string;
   createdAt: number;
+  /** Prepared by the operator: its map isn't deleted when nobody asks for it. */
+  keep?: true;
 };
 export type JobResult = {
   projectId: string;
@@ -54,6 +58,24 @@ export type PipelineConfig = {
   publicUploads?: boolean;
   publicChallenge?: PublicChallenge;
 };
+/** What a failed job says. The page picks its own words by code; the text is for clients that only show `error`. */
+const FAILURES: Partial<Record<FailureCode, string>> = {
+  timeout: 'This app exceeded the analysis time limit. Its upload has been removed; upload it again to retry.',
+  progress_unavailable: 'Analysis lost its queue connection. Its upload has been removed; upload it again to retry.',
+  storage_unavailable: 'Analysis lost its storage connection. Its upload has been removed; upload it again to retry.',
+  input_limit_exceeded: 'This app is larger than this server accepts: too many files, or too large once unpacked. It wasn’t analyzed, and its upload has been removed.',
+  out_of_memory: 'This app needed more memory than one analysis is allowed. Its upload has been removed.',
+  output_limit_exceeded: 'This app’s map came out larger than the result limit. Its upload has been removed.',
+  invalid_input: 'This file couldn’t be read. It may be damaged, or a different kind of file than its name says.',
+  analysis_failed: 'The analyzer couldn’t finish this app.',
+  upload_expired: 'This upload waited too long to be analyzed and was removed. Upload it again.',
+};
+function failure(reason: string | undefined): { error: string; errorCode: FailureCode } {
+  const code = /^Analysis failed \(([a-z_]+)\)\.$/u.exec(reason ?? '')?.[1] as FailureCode | undefined;
+  const error = code && Object.hasOwn(FAILURES, code) ? FAILURES[code] : undefined;
+  // Anything else is this service's own trouble: its sandbox, a restart, a failed cleanup.
+  return error ? { error, errorCode: code! } : { error: 'The analysis stopped because of a problem on the server.', errorCode: 'server' };
+}
 function required(env: NodeJS.ProcessEnv, name: string) {
   const value = env[name];
   if (!value)
@@ -205,6 +227,18 @@ export class UploadControl {
       throw new PipelineError(404, 'Job not found or expired.');
     return r;
   }
+  /** What a visitor may still upload. Fails like `create` does when the service can't take uploads at all. */
+  async limits(identity?: string): Promise<UploadLimits> {
+    await this.ready();
+    const hosted = this.config.hostedLocal === true;
+    const counted = identity ? await uploadsLeft(this.redis, this.config.prefix, identity, hosted) : null;
+    return {
+      perDay: counted && uploadCeilings(hosted).networkDay,
+      left: counted && counted.left,
+      ...(counted ? { by: counted.by } : {}),
+      siteKey: this.config.publicChallenge?.siteKey ?? null,
+    };
+  }
   async create(value: unknown, identity?: string, owner = false): Promise<UploadTicket> {
     const request = validateUpload(value);
     if (this.config.visitorSecret && !identity && !owner)
@@ -219,6 +253,7 @@ export class UploadControl {
       id,
       tokenHash: digest(token),
       createdAt: Date.now(),
+      ...(owner ? { keep: true as const } : {}),
     };
     await this.redis.set(
       this.key(id),
@@ -253,7 +288,7 @@ export class UploadControl {
       throw new PipelineError(400, 'Upload size does not match.');
     // Expired ticket leases must reacquire capacity before queueing. Keep this
     // reservation if a queue command times out: it can still arrive later.
-    await reserveAdmission(this.redis, this.queue, this.config.prefix, id, 'complete');
+    await reserveAdmission(this.redis, this.queue, this.config.prefix, id, 'complete', undefined, this.config.hostedLocal);
     // Job id makes repeated completion requests idempotent. One global analysis
     // slot makes cache publication/reuse deterministic across worker processes.
     await this.queue.setGlobalConcurrency(1);
@@ -317,30 +352,21 @@ return 1
         status: 'failed',
         uploadName: record.name,
         ...(progress ? { progress } : {}),
-        ...(job.failedReason === 'Analysis failed (timeout).'
-          ? {
-              errorCode: 'timeout' as const,
-              error:
-                'This app exceeded the analysis time limit. Its upload has been removed; upload it again to retry.',
-            }
-          : job.failedReason === 'Analysis failed (progress_unavailable).'
-            ? { error: 'Analysis lost its queue connection. Its upload has been removed; upload it again to retry.' }
-            : job.failedReason === 'Analysis failed (storage_unavailable).'
-              ? { error: 'Analysis lost its storage connection. Its upload has been removed; upload it again to retry.' }
-            : job.failedReason === 'Analysis failed (input_limit_exceeded).'
-              ? { error: 'This app is larger than this server accepts: too many files, or too large once unpacked. It wasn’t analyzed, and its upload has been removed.' }
-            : job.failedReason === 'Analysis failed (out_of_memory).'
-              ? { error: 'This app needed more memory than one analysis is allowed. Its upload has been removed.' }
-            : job.failedReason === 'Analysis failed (output_limit_exceeded).'
-              ? { error: 'This app’s map came out larger than the result limit. Its upload has been removed.' }
-            : { error: job.failedReason }),
+        ...failure(job.failedReason),
       };
-    return {
-      jobId: id,
-      status: state === 'active' ? 'running' : 'queued',
-      uploadName: record.name,
-      ...(progress ? { progress } : {}),
-    };
+    if (state === 'active') return { jobId: id, status: 'running', uploadName: record.name, ...(progress ? { progress } : {}) };
+    const ahead = await this.ahead(id);
+    return { jobId: id, status: 'queued', uploadName: record.name, ...(ahead === undefined ? {} : { ahead }) };
+  }
+  /** New jobs join at the head of the waiting list and are taken from its tail. Only a count leaves here. */
+  private async ahead(id: string): Promise<number | undefined> {
+    try {
+      const waiting = this.queue.toKey('wait');
+      const [at, length, active] = await Promise.all([this.redis.lpos(waiting, id), this.redis.llen(waiting), this.queue.getActiveCount()]);
+      return at === null ? undefined : length - 1 - at + active;
+    } catch {
+      return undefined; // it's a nicety; the status itself is known
+    }
   }
   async project(id: string, token: string) {
     await this.authorize(id, token);

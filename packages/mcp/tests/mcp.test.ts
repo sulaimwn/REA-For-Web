@@ -34,7 +34,10 @@ describe('REA for Web MCP server', () => {
   it('advertises read-only tools, each Ask tool taking a project id', async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name), ['list_projects', 'project_overview', 'search_nodes', 'get_node', 'get_neighbors', 'find_path']);
-    for (const t of tools) assert.equal(t.annotations?.readOnlyHint, true, t.name);
+    for (const t of tools) {
+      assert.equal(t.annotations?.readOnlyHint, true, t.name);
+      assert.ok(t.title, t.name);
+    }
     for (const t of tools.slice(1)) assert.ok((t.inputSchema.required ?? []).includes('project'), t.name);
     assert.match(client.getInstructions() ?? '', /list_projects/);
     assert.equal(client.getServerVersion()?.name, 'rea-for-web');
@@ -45,15 +48,17 @@ describe('REA for Web MCP server', () => {
     assert.deepEqual(list.projects.map((p) => p.id), ['tiny-electron']);
     assert.equal(list.projects[0]?.nodes, tiny.nodes.length);
 
-    const overview = JSON.parse(textOf(await client.callTool({ name: 'project_overview', arguments: { project: 'tiny-electron' } }))) as { app: { name: string } };
-    assert.equal(overview.app.name, 'tiny-electron');
+    const overview = textOf(await client.callTool({ name: 'project_overview', arguments: { project: 'tiny-electron' } }));
+    assert.match(overview, /^tiny-electron .* is a desktop app\.[^]*It’s made with Electron/u);
+    assert.match(overview, /PATHS THROUGH THE APP/);
+    assert.match(overview, /"coverage":"complete"/);
 
     const search = JSON.parse(textOf(await client.callTool({ name: 'search_nodes', arguments: { project: 'tiny-electron', query: 'notes:save', kind: 'ipc-channel' } }))) as { matches: { id: string; name: string }[] };
     assert.equal(search.matches[0]?.name, 'notes:save');
 
-    const node = JSON.parse(textOf(await client.callTool({ name: 'get_node', arguments: { project: 'tiny-electron', id: search.matches[0]?.id } }))) as { kind: string; evidence: { items: unknown[] } };
-    assert.equal(node.kind, 'ipc-channel');
-    assert.ok(node.evidence.items.length > 0);
+    const node = JSON.parse(textOf(await client.callTool({ name: 'get_node', arguments: { project: 'tiny-electron', id: search.matches[0]?.id } }))) as { type: string; seen: { at: string }[] };
+    assert.equal(node.type, 'Message');
+    assert.match(node.seen[0]?.at ?? '', /^src\/.+:\d+$/);
   });
 
   it('reports unknown projects and tools as tool errors, not protocol failures', async () => {

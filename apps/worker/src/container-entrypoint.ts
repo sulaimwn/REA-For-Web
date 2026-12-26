@@ -9,6 +9,7 @@ import {
 } from "@rea-studio/rea-adapter/file";
 import { collectNativeBundle, ghidraConfigured } from "@rea-studio/rea-adapter/native-session";
 import { collectAndroidBundle, jadxConfigured } from "@rea-studio/rea-adapter/android-session";
+import { withAppCode } from "@rea-studio/rea-adapter/app-files";
 import { ByteLimit } from "./command.js";
 import { PROGRAM_KINDS, TARGET_KINDS, preflightTarget, type TargetKind } from "./preflight.js";
 import { REA_VERSION, WorkerError, resolveLimits, type AnalysisLimits } from "./limits.js";
@@ -62,7 +63,8 @@ async function analyzeJavaScript(targetPath: string, kind: TargetKind, temp: str
     retainedTimeoutEvidence: code === 0 ? 'allow' : 'require',
   });
   await rm(rawPath);
-  return result;
+  progress("code", "Looking up the code behind what was found");
+  return { ...result, project: await withAppCode(result.project, targetPath) };
 }
 
 /** A Windows program: .NET metadata when REA finds a managed assembly, otherwise Ghidra (native image only). */

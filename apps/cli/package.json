@@ -13,7 +13,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
-    "preanalyze": "npm run build --workspace=@rea-studio/schema && npm run build --workspace=@rea-studio/rea-adapter && tsc -p tsconfig.json",
+    "preanalyze": "node check-node.mjs && npm run build --workspace=@rea-studio/schema && npm run build --workspace=@rea-studio/rea-adapter && tsc -p tsconfig.json",
     "analyze": "node dist/cli.js analyze",
     "test": "npm run preanalyze && tsc -p tsconfig.tests.json && node --test dist-tests/tests/*.test.js"
   },
