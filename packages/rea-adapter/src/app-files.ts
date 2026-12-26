@@ -3,6 +3,7 @@ import { lstat, open, readdir, realpath, type FileHandle } from 'node:fs/promise
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { StudioProject } from '@rea-studio/schema';
+import type { FoundApp } from './app-folder.js';
 import { asarFiles, MAX_FILE_BYTES, withExcerpts, type AppFiles, type Listed, type ListedFiles } from './excerpts.js';
 import type { Source } from './look/zip.js';
 
@@ -105,13 +106,13 @@ const THREAD = { memoryMb: 1_536, ms: 180_000 };
 const PER_MB = 11_000;
 
 /**
- * The project with the code of the app at `path`. A map is whole without it, so trouble reading the app only leaves it
+ * The project with the code of the app at `path`. `home`: the folder it's installed in, as `findAppIn` found it. A map is whole without it, so trouble reading the app only leaves it
  * out. Uploads are hostile: a file made to use up all memory or time ends the thread that reads it, and nothing else.
  */
-export async function withAppCode(project: StudioProject, path: string, limits: Partial<typeof THREAD> = {}): Promise<StudioProject> {
+export async function withAppCode(project: StudioProject, path: string, limits: Partial<typeof THREAD> = {}, home: FoundApp['home'] = null): Promise<StudioProject> {
   const { memoryMb, ms } = { ...THREAD, ...limits };
   const read = await new Promise<StudioProject | null>((done) => {
-    const thread = new Worker(new URL('./code-thread.js', import.meta.url), { workerData: { project, path, room: memoryMb * PER_MB }, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
+    const thread = new Worker(new URL('./code-thread.js', import.meta.url), { workerData: { project, path, room: memoryMb * PER_MB, home }, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
     const timer = setTimeout(() => { void thread.terminate(); }, ms);
     thread.once('message', done);
     thread.once('error', () => done(null));

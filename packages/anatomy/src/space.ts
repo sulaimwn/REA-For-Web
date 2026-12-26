@@ -47,14 +47,42 @@ function placeOf(path: string, id: Share['id']): string {
   return (folders.find((f) => !PLAIN.test(f)) ?? parts.at(-1) ?? path).replace(/-\d+$/u, '');
 }
 
-/** Null when the map doesn't have a list of all files, or it says nothing of what the app takes up. */
-export function spaceOf({ target, contents, around }: Pick<StudioProject, 'target' | 'contents' | 'around'>): Space | null {
-  const isAndroid = target.appKind === 'android';
-  if (!contents || (!isAndroid && target.appKind !== 'electron')) return null;
+type Listed = Pick<StudioProject, 'target' | 'contents' | 'around'>;
+/** Which of the files next to an app's code are Electron's own. */
+function electronsIn({ target, around }: Listed): (path: string) => boolean {
   // Where every release has a folder of its own, Electron's files are in there, and only its program lies above.
   const release = (around ?? []).map((f) => /^([^/]+\/)icudtl\.dat$/u.exec(f.path)?.[1]).find((x) => x !== undefined) ?? '';
   const inside = (path: string) => (release && path.startsWith(release) ? path.slice(release.length) : path);
   const engine = target.runsOn?.path ?? (around ?? []).filter((f) => !f.path.includes('/') && f.bytes > LEAST_ENGINE && !/\.(?!exe$)[a-z]\w*$/iu.test(f.path)).sort((a, b) => b.bytes - a.bytes)[0]?.path;
+  return (path) => path === engine || ENGINE.test(inside(path));
+}
+
+export interface Growth { from: number; to: number; /** What the difference is mostly made of. */ most: { name: string; bytes: number; isNew: boolean } | null }
+/** What became of the size of a whole folder, or of an Android app. Null when one of the two isn't known as a whole. */
+export function growthOf(before: Listed, after: Listed): Growth | null {
+  const placesOf = (p: Listed) => {
+    if (!p.contents || (p.target.appKind !== 'android' && !p.around?.length)) return null;
+    const isEngine = electronsIn(p);
+    const places = new Map<string, number>();
+    const add = (path: string, bytes: number, isBeside: boolean) => { const name = isBeside && isEngine(path) ? 'Electron itself' : placeOf(path, /(?:^|\/)node_modules\//u.test(path) ? 'packages' : 'rest'); places.set(name, (places.get(name) ?? 0) + bytes); };
+    for (const f of p.contents) add(f.path, f.bytes, false);
+    for (const f of p.around ?? []) add(f.path, f.bytes, true);
+    return places;
+  };
+  const [old, now] = [placesOf(before), placesOf(after)];
+  if (!old || !now) return null;
+  const sum = (places: ReadonlyMap<string, number>) => [...places.values()].reduce((n, b) => n + b, 0);
+  const [from, to] = [sum(old), sum(now)];
+  const by = [...new Set([...old.keys(), ...now.keys()])].map((name) => ({ name, bytes: ((now.get(name) ?? 0) - (old.get(name) ?? 0)) * Math.sign(to - from || 1), isNew: !old.has(name) })).sort((a, b) => b.bytes - a.bytes)[0];
+  return { from, to, most: by && by.bytes > Math.abs(to - from) / 2 ? by : null };
+}
+
+/** Null when the map doesn't have a list of all files, or it says nothing of what the app takes up. */
+export function spaceOf(project: Listed): Space | null {
+  const { target, contents, around } = project;
+  const isAndroid = target.appKind === 'android';
+  if (!contents || (!isAndroid && target.appKind !== 'electron')) return null;
+  const isEngine = electronsIn(project);
   const shares = new Map<Share['id'], { bytes: number; files: number; places: Map<string, number> }>();
   const add = (f: Shipped, id: Share['id']) => {
     const s = shares.get(id) ?? { bytes: 0, files: 0, places: new Map<string, number>() };
@@ -66,7 +94,7 @@ export function spaceOf({ target, contents, around }: Pick<StudioProject, 'targe
   const kindOf = (path: string) => (isAndroid ? ANDROID : KINDS).find(([, is]) => is.test(path))?.[0] ?? 'rest';
   for (const f of contents) add(f, !isAndroid && /(?:^|\/)node_modules\//u.test(f.path) ? 'packages' : kindOf(f.path));
   // Next to the app's own code, a script is as likely somebody else's.
-  for (const f of around ?? []) add(f, f.path === engine || ENGINE.test(inside(f.path)) ? 'engine' : /(?:^|\/)node_modules\//u.test(f.path) ? 'packages' : kindOf(f.path));
+  for (const f of around ?? []) add(f, isEngine(f.path) ? 'engine' : /(?:^|\/)node_modules\//u.test(f.path) ? 'packages' : kindOf(f.path));
   const bytes = [...shares.values()].reduce((n, s) => n + s.bytes, 0);
   if (!bytes) return null;
   const rest = shares.get('rest') ?? { bytes: 0, files: 0, places: new Map<string, number>() };

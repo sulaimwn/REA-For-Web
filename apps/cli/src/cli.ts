@@ -13,6 +13,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
 import { withAppCode } from '@rea-studio/rea-adapter/app-files';
+import { findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
@@ -23,7 +24,8 @@ import { pipeBoundedOutput } from './output.js';
 
 const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>] [--no-recover]
 
-  <app>            An extracted Electron/JS app directory, an .asar file,
+  <app>            The folder that an Electron app is installed in, an
+                   extracted Electron/JS app directory, an .asar file,
                    a Windows program (.exe or .dll: .NET, or native with
                    GHIDRA_INSTALL_DIR set), a Linux (ELF) or macOS
                    (Mach-O, single architecture) program (with
@@ -357,6 +359,15 @@ async function main() {
       })));
       ({ project } = await adaptReaFile(bundle, adapterOptions));
     } else {
+      // The folder that an app is installed in has its code further down, and more that belongs to it.
+      let home: FoundApp['home'] = null;
+      if (statSync(opts.target).isDirectory() && !existsSync(join(opts.target, 'package.json'))) {
+        const found = await findAppIn(opts.target).catch((e: unknown) => { throw e instanceof SeveralApps ? new CliError(e.message) : e; });
+        if (!found) throw new CliError(`No app was found in ${opts.target}. Give its app.asar, or the folder with its package.json.`);
+        process.stderr.write(`  found ${found.path}\n`);
+        opts.target = found.path;
+        home = found.home;
+      }
       const raw = join(work, 'rea-output.json');
       const command = ['analyze-javascript-application', opts.target];
       if (opts.maxHeapMb) command.push('--max-heap-mb', opts.maxHeapMb);
@@ -367,7 +378,7 @@ async function main() {
         project = r.project;
         if (r.recovered + r.failed > 0) recovery = r;
       }
-      project = await withAppCode(project, opts.target);
+      project = await withAppCode(project, opts.target, {}, home);
     }
     await destination.writeFile(JSON.stringify(project));
     complete = true;

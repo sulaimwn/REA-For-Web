@@ -9,8 +9,9 @@ import { importKey } from './package-uses.js';
 import { importPurposes, PURPOSE } from './purposes.js';
 import { ELECTRON_REACH, NODE_REACH, TELLING_REACH } from './reach.js';
 import { madeUp } from './scrambled.js';
-import { sizeText as size, spaceOf } from './space.js';
+import { growthOf, sizeText as size, spaceOf, type Growth } from './space.js';
 import { table } from './tables.js';
+import { readableName } from './text.js';
 import { capital, count, isNodeBuiltin, list, plainText, wordFor } from './words.js';
 
 /** Where a file's text is: in the app itself, or in one of its source maps. */
@@ -76,6 +77,8 @@ export interface Comparison {
   oneSided?: 'before' | 'after';
   /** Its functions had names in the other version, and have none in this one. */
   stripped?: 'before' | 'after';
+  /** What became of its size, when both are known as a whole and it's worth a word. */
+  grew?: Growth;
   /** What whoever made this comparison has to say about it. */
   note?: string;
 }
@@ -427,6 +430,8 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
     const topics = WORDY.has(id) ? { added: topicsOf(added, [...old.values()]), gone: topicsOf(gone, [...now.values()]) } : null;
     if (added.length || gone.length || changed.length) sections.push({ id, title, added, gone, changed, ...(topics?.added.length || topics?.gone.length ? { topics } : {}) });
   }
+  const growth = growthOf(a.project, b.project);
+  const isWorthAWord = growth !== null && Math.abs(growth.to - growth.from) > Math.max(5 * 1_048_576, growth.from / 10);
   const blind = { before: [...lostA].filter((path) => !isUntouched(path)).length, after: [...lostB].filter((path) => !isUntouched(path)).length };
   const [x, y] = [a.project.target, b.project.target];
   const stem = (name: string) => name.toLowerCase().replace(/\.(?:exe|dll|apk|apks|xapk|apkm|aab|asar|elf|macho|so)$/u, '').replace(/[\s._-]*v?\d[\w.-]*$/u, '');
@@ -437,14 +442,14 @@ export function compareMaps(before: StudioProject, after: StudioProject, shown?:
     name: titleOf(ix.project), version: ix.project.target.version, reader: ix.reader, made: ix.project.analysis.engine.version, isPart: ix.project.analysis.coverage.status !== 'complete' && tooMany.length === 0 && (ix.reader === 'REA' || unread(ix).size === 0),
   });
   return {
-    before: release(a), after: release(b), isSame: x.sha256 === y.sha256 && !sections.length, ...(x.sha256 === y.sha256 && sections.length ? { isSameCode: true as const } : {}), ...(unsure ? { unsure } : {}), ...(blind.before || blind.after ? { blind } : {}), ...(oneSided ? { oneSided } : {}), ...(stripped ? { stripped } : {}), isOneApp: x.appKind === y.appKind && isNamedTheSame,
+    before: release(a), after: release(b), isSame: x.sha256 === y.sha256 && !sections.length, ...(x.sha256 === y.sha256 && sections.length ? { isSameCode: true as const } : {}), ...(unsure ? { unsure } : {}), ...(blind.before || blind.after ? { blind } : {}), ...(oneSided ? { oneSided } : {}), ...(stripped ? { stripped } : {}), ...(isWorthAWord ? { grew: growth } : {}), isOneApp: x.appKind === y.appKind && isNamedTheSame,
     isCut: [a, b].some((ix) => { const types = nodesOf(ix, 'managed-type').filter((t) => !t.compilerGenerated); const isMadeUp = madeUp(types.map((t) => t.name)); return types.some((t) => t.renamed || isMadeUp(t.name)); }), tooMany, sections, shared,
   };
 }
 
 /** The same two the other way round: what was new is gone. */
 export function turned(c: Comparison): Comparison {
-  return { ...c, before: c.after, after: c.before, sections: c.sections.map((s) => ({ ...s, added: s.gone, gone: s.added, ...(s.topics ? { topics: { added: s.topics.gone, gone: s.topics.added } } : {}), changed: s.changed.map(({ text, wasText, gains, loses, ...x }) => ({ ...x, from: x.to, to: x.from, ids: x.was, was: x.ids, ...(loses ? { gains: loses } : {}), ...(gains ? { loses: gains } : {}), ...(wasText ? { text: wasText } : {}), ...(text ? { wasText: text } : {}) })) })) };
+  return { ...c, before: c.after, after: c.before, ...(c.grew ? { grew: { from: c.grew.to, to: c.grew.from, most: c.grew.most && { ...c.grew.most, isNew: false } } } : {}), sections: c.sections.map((s) => ({ ...s, added: s.gone, gone: s.added, ...(s.topics ? { topics: { added: s.topics.gone, gone: s.topics.added } } : {}), changed: s.changed.map(({ text, wasText, gains, loses, ...x }) => ({ ...x, from: x.to, to: x.from, ids: x.was, was: x.ids, ...(loses ? { gains: loses } : {}), ...(gains ? { loses: gains } : {}), ...(wasText ? { text: wasText } : {}), ...(text ? { wasText: text } : {}) })) })) };
 }
 
 /** What may make two maps differ although the apps don't. */
@@ -478,7 +483,7 @@ function topicsOf(items: readonly Item[], others: readonly Item[]): Topic[] {
 }
 
 /** What stands out, in sentences: what it can do now that it couldn't, and what its authors worked on. */
-export function tellChanges({ sections, isSame, isSameCode, before, after, tooMany, stripped }: Comparison): string[] {
+export function tellChanges({ sections, isSame, isSameCode, before, after, tooMany, stripped, grew }: Comparison): string[] {
   if (isSame) return ['Nothing can have changed: this is the very same file.'];
   if (!sections.length) return ['The two files differ, but nothing that’s compared here does.'];
   if (sections.every((s) => s.id === 'made')) return [tooMany.length || stripped ? 'Of what could be compared, nothing is new or gone. Its size or its numbers changed.' : 'Nothing that goes by a name is new or gone. Only its size or its numbers changed.'];
@@ -504,6 +509,7 @@ export function tellChanges({ sections, isSame, isSameCode, before, after, tooMa
   }
   const wordy = sections.find((s) => s.topics?.added.length);
   if (wordy) out.push(`Names say what the new ${wordy.id === 'sources' ? 'ones' : KINDS.find((k) => k.id === wordy.id)!.noun[1]} are about: ${plainText(list(wordy.topics!.added.map(([word, n], i) => `${n.toLocaleString('en-US')} have “${word}”${i ? '' : ' in them'}`)))}.`);
+  if (grew) out.push(`It ${grew.to > grew.from ? 'grew' : 'shrank'} from ${size(grew.from)} to ${size(grew.to)}.${grew.most ? ` Most of that is ${readableName(grew.most.name)}${grew.most.isNew ? ', which is new' : ''}: ${size(grew.most.bytes)}.` : ''}`);
   return out;
 }
 

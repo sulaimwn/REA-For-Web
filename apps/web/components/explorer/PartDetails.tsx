@@ -82,8 +82,8 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
       <h2 className="part__name code" tabIndex={-1} data-focus=""><Name>{topic ? `${part.name}.${topic.slice(0, -1)}` : own.length ? `${part.name}.${member}()` : part.name}</Name></h2>
       {part.where && <p className="part__where code"><Name>{part.where}</Name></p>}
       {(meaning || purpose) && <p className="part__meaning">{[meaning, purpose].filter(Boolean).join(' ')}</p>}
-      {guess?.source === 'studio-heuristic' && (guess.heuristic === 'code-reading'
-        ? <p className="part__meaning">{guess.basis} <span className="muted">This site read that in the app’s code. REA didn’t list it.</span></p>
+      {guess?.source === 'studio-heuristic' && (guess.heuristic === 'code-reading' || guess.heuristic === 'first-look'
+        ? <p className="part__meaning">{guess.basis} <span className="muted">This site read that in the app’s {guess.heuristic === 'first-look' ? 'files' : 'code'}. REA didn’t list it.</span></p>
         : <p className="notice small">This is this site’s own guess{ix.reader === 'REA' && ', not something REA reported'}. {guess.basis}</p>)}
       <div className="part__actions">
         {(into.length > 0 || out.length > 0) && (

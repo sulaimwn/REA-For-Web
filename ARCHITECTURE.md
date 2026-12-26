@@ -85,6 +85,9 @@ browser, on reaforweb.com                          uploads.reaforweb.com
   picks are an installer or a launcher, so the page says what a file is, takes the right one out of folders and
   bundles, and puts files from `app.asar.unpacked` back, all before anything is sent. A folder of source is packed here:
   only files the analyzer reads go in, never hidden files, settings, data or a project's tools, and the page lists both sorts.
+- **An app is found in a folder by one set of rules** (`packages/rea-adapter/src/app-finder.ts`), whether the folder was dropped on the
+  page (`apps/web/lib/app-in-folder.ts`) or given to a command (`app-folder.ts`). What lies around the code counts as the
+  app's only where Electron's own files lie too: in any other folder those are somebody's private files.
 - **Nothing is sent twice by accident** (`lib/send-app.ts`). When an answer is lost, the page asks whether the file
   arrived before it sends it again.
 - **Two servers, one site.** The upload host lets `SITE_URL` use its API from a browser (`lib/upload-sharing.ts`). When
@@ -126,7 +129,8 @@ adapter's number in `storage.ts` whenever the same file would come out different
   space only. `unfoldAll` lays out a whole file, so that two builds of a packed script can be held side by side too.
 - **Two versions side by side** (`compare.ts`, loaded by itself as `@rea-studio/anatomy/compare`). It goes by names that
   last from one version to the next, and leaves out what build tools make up anew. What only one of two maps could have
-  told is never called a change: kinds that a map holds just a part of are counted, and maps by different readers say so.
+  told is never called a change: kinds that a map holds just a part of are counted, maps by different readers say so, and what
+  stands in a script that the other map had no room for is left out. The page and `rea-studio compare` share all of it.
   `lines.ts` finds the changed lines of a file, and `laid.ts` those of a packed one: by what the code says, and not by the
   short names that a packer deals out anew, nor by the order it puts modules in. In the browser a thread looks them up in the two apps on the visitor's disk
   (`lib/read-lines.ts`), and an example brings its own.
@@ -144,6 +148,10 @@ the map, and what the panel shows. Everything on the page follows from it.
 
 - **Every step can be taken back.** `useView` puts each view in the browser's history. An example's address carries it,
   so it can be shared. For someone's own app the address never changes and the browser keeps only a number.
+- **Several maps, one tab** (`components/useMaps.ts`). The map of an app and those of its files each have a place in the history.
+  What was compared, asked and unfolded belongs to the map and not to the page that shows it (`useKept.ts`), so it's there
+  again when Back leads to it. Links to a place on the same page go through `Jumps.tsx`: the browser's own jumps make a step
+  that Next doesn't know, and going back to one of those loads the page anew, without the map.
 - **Lines never seem to start where they don't.** One that skips a lane runs through the gaps between that lane's cards
   (`lib/route.ts`). In words, each line is said where it starts (`lib/leads.ts`): read out loud always, shown where the
   lanes stack and nothing is drawn.

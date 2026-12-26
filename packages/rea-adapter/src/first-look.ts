@@ -29,6 +29,9 @@ const SCRIPT = /<script\b[^>]{0,2000}?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"
 /** The code has a package of its own, and this one only says how files next to it are written: `{ "type": "module" }`. */
 const INSIDE = 'It’s in the app.';
 
+/** A native add-on, by its name and size alone. */
+export const addonIn = (f: { path: string; bytes: number }): StudioNode => ({ id: `addon:${f.path}`, kind: 'native-addon', label: f.path, path: f.path, bytes: f.bytes, evidence: [seenIn(f.path)], origin: origin(INSIDE) });
+
 /** Null when there's no code of the app's own in it. */
 export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Reading = {}): Promise<StudioProject | null> {
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
@@ -50,7 +53,7 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
     nodes.push({ id: `file:${f.path}`, kind: 'file', label: f.path, path: f.path, fileKind: kindOf(f.path), bytes: f.bytes, parseStatus: null, analysisIssue: null, evidence: [seenIn(f.path)], origin: origin(INSIDE) });
     link('app', 'contains', `file:${f.path}`, f.path, INSIDE);
   }
-  for (const f of all) if (/\.node$/iu.test(f.path)) nodes.push({ id: `addon:${f.path}`, kind: 'native-addon', label: f.path, path: f.path, bytes: f.bytes, evidence: [seenIn(f.path)], origin: origin(INSIDE) });
+  for (const f of all) if (/\.node$/iu.test(f.path)) nodes.push(addonIn(f));
   const paths = new Set(listed.map((f) => f.path));
   const maps = own.filter((f) => /\.[cm]?js\.map$/iu.test(f.path));
   for (const f of maps) {

@@ -291,6 +291,12 @@ describe('two versions of an app', () => {
     const folder = (version: string, engine: number, helper: number) => app('electron', [], { version, contents: [{ path: 'main.js', bytes: 9_437_184 }], around: [{ path: 'Notes.exe', bytes: engine * 1_048_576 }, { path: 'helper.dll', bytes: helper * 1_048_576 }] });
     const c = compareMaps(folder('1', 180, 20), folder('2', 200, 20));
     assert.deepEqual(said(c, 'made'), { added: [], gone: [], changed: ['Its whole folder: 209 MB → 229 MB', 'Electron itself: 180 MB → 200 MB'] });
+    // A tenth more is worth a word, and what most of that is.
+    assert.deepEqual(tellChanges(c).filter((t) => /grew|shrank/u.test(t)), []);
+    const big = folder('2', 180, 20);
+    const more = compareMaps(folder('1', 180, 20), { ...big, contents: [...big.contents!, { path: 'copilot/copilot.exe', bytes: 60 * 1_048_576 }] });
+    assert.ok(tellChanges(more).includes('It grew from 209 MB to 269 MB. Most of that is copilot, which is new: 60.0 MB.'), tellChanges(more).join('\n'));
+    assert.ok(tellChanges(turned(more)).includes('It shrank from 269 MB to 209 MB. Most of that is copilot: 60.0 MB.'));
     const { around: _, ...alone } = folder('2', 200, 20);
     assert.equal(said(compareMaps(folder('1', 180, 20), alone), 'made'), null);
   });

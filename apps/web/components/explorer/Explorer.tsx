@@ -406,7 +406,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   };
   const version = /^\d+(?:\.\d+)*$/u.test(project.analysis.engine.version) ? ` ${project.analysis.engine.version}` : '';
   /** Some of it REA had no room for, or couldn't name, and this site read. */
-  const alsoOurs = useMemo(() => project.nodes.some((n) => n.origin.source === 'studio-heuristic' && n.origin.heuristic === 'code-reading'), [project]);
+  const alsoOurs = useMemo(() => project.nodes.some((n) => n.origin.source === 'studio-heuristic' && /^(?:code-reading|first-look)$/u.test(n.origin.heuristic)), [project]);
   const kept = workspace.records.bookmarks.length + workspace.records.answers.length;
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
