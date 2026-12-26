@@ -89,7 +89,8 @@ test('an example says what its last update changed, and leads to the new parts',
   await expect(page).toHaveURL(/view=changes/);
   const changes = page.getByRole('region', { name: 'What changed' });
   await expect(changes.getByRole('heading', { name: 'From 3.5.5 to 3.6.3' })).toBeVisible();
-  await expect(changes.getByText('39 are new, 151 were changed and 4 are gone', { exact: false })).toBeVisible();
+  await expect(changes.getByText('38 are new, 152 were changed and 3 are gone', { exact: false })).toBeVisible();
+  await expect(changes.getByText('It grew from 462 MB to 719 MB.', { exact: false })).toBeVisible();
   // The table leads to each list, and the list to the map's parts.
   await changes.getByRole('row', { name: /^Messages between page and app/ }).getByRole('button').click();
   await expect(changes.getByRole('heading', { name: /^Messages between page and app/ })).toBeFocused();

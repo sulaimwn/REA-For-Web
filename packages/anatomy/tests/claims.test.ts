@@ -112,9 +112,9 @@ describe('Electron apps', () => {
     const file: Made = { id: 'fs', kind: 'external-module', specifier: 'node:fs', category: 'node-builtin', resolution: 'builtin' };
     const channel = (name: string): Made => ({ id: name, kind: 'ipc-channel', channel: name, channelExpression: null, resolution: 'literal', usages: [{ side: 'renderer', operation: 'send' }] });
     const handler = (name: string): Made => ({ id: `h:${name}`, kind: 'ipc-handler', side: 'main', operation: 'on', channel: name, channelExpression: null, handlerKind: 'inline-function' });
-    const step = (name: string) => ({ name, evidence: evidence() });
+    const step = (name: string) => ({ name, file: 'main.js', line: 1 });
     const a = await app('electron', [...main, file, channel('loaded'), channel('save'), handler('loaded'), handler('save')], [link('h:loaded', 'handles', 'loaded'), link('h:save', 'handles', 'save'),
-      link('h:loaded', 'calls', 'fs', { member: 'rmSync', via: [step('init'), step('tidy')] } as StudioEdge['details']), link('h:save', 'calls', 'fs', { member: 'writeFileSync' })]);
+      link('h:loaded', 'calls', 'fs', { member: 'rmSync', via: [step('init'), step('tidy')] }), link('h:save', 'calls', 'fs', { member: 'writeFileSync' })]);
     assert.match(words(a), /^save writes a file and loaded leads to code that deletes files\.$/mu);
   });
 

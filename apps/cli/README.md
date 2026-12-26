@@ -13,8 +13,8 @@ what it found, so the map can show them. It needs Node.js 24
 
 ```sh
 # from the repository root
-npm run analyze -w rea-studio -- path/to/app          # extracted Electron app directory
-npm run analyze -w rea-studio -- path/to/app.asar     # or an .asar archive
+npm run analyze -w rea-studio -- path/to/MyApp        # the folder an Electron app is installed in, or its unpacked code
+npm run analyze -w rea-studio -- path/to/app.asar     # or only its code, an .asar archive
 npm run analyze -w rea-studio -- path/to/Program.exe  # or a .NET program (.exe or .dll)
 npm run analyze -w rea-studio -- path/to/app.apk      # Android, with JADX configured
 npm run analyze -w rea-studio -- https://example.com # capture a website in fresh Chrome
@@ -31,6 +31,8 @@ programs also use Ghidra and require a Linux or macOS host. Android APKs need
 a full JDK 17+ (including the compiler, not a JRE) and the JADX headless MCP
 0.8.0 JAR at `REA_JADX_MCP_JAR`; website URLs need
 Chrome (optionally at `CHROME_PATH`). See the [target/provider notes](../../docs/targets.md).
+From the folder that an app is installed in, REA gets the app's own code. The map also lists everything else in
+there: its native modules, the other programs, and which release of Electron runs it.
 Then open [the site's /open page](https://reaforweb.com/open) (locally: `npm run dev`, then
 http://localhost:3000/open) and drop the file in. Your browser reads it; it
 isn't sent anywhere.
