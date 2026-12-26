@@ -5,7 +5,7 @@ import { table } from './tables.js';
 import { list, plainText } from './words.js';
 
 export type Purpose =
-  | 'files' | 'network' | 'data' | 'registry' | 'processes' | 'ui' | 'devices' | 'crypto' | 'security' | 'system' | 'console' | 'time'
+  | 'files' | 'network' | 'data' | 'registry' | 'processes' | 'sharing' | 'ui' | 'devices' | 'crypto' | 'security' | 'system' | 'console' | 'time'
   | 'components' | 'logging' | 'loading' | 'threads' | 'memory' | 'text' | 'math' | 'errors' | 'basics' | 'startup' | 'other';
 
 export interface PurposeWords {
@@ -26,6 +26,7 @@ export const PURPOSES: readonly PurposeWords[] = [
   { id: 'data', title: 'Databases', noun: 'databases', does: 'uses a database', everyday: false },
   { id: 'registry', title: 'Windows registry', noun: 'the Windows registry', does: 'reads or writes the registry', everyday: false },
   { id: 'processes', title: 'Other programs', noun: 'other programs', does: 'starts or controls other programs', everyday: false },
+  { id: 'sharing', title: 'Between programs', noun: 'passing data between programs', does: 'passes data to other programs', everyday: false },
   { id: 'ui', title: 'On-screen windows', noun: 'on-screen windows', does: 'shows windows or draws', everyday: false },
   { id: 'devices', title: 'Sound and devices', noun: 'sound and devices', does: 'uses devices or sound', everyday: false },
   { id: 'crypto', title: 'Encryption', noun: 'encryption', does: 'encrypts, hashes or makes random keys', everyday: false },
@@ -78,7 +79,14 @@ export const everydayNote = (groups: readonly PurposeGroup<unknown>[]): string =
 };
 
 /** Items grouped by purpose, most telling first. What the compiler added is left out. */
-export interface PurposeGroup<T> { words: PurposeWords; items: T[]; telling: boolean }
+export interface PurposeGroup<T> {
+  words: PurposeWords;
+  items: T[];
+  /** At least one of them proves it. The rest may only fit, like `CloseHandle` for files. */
+  sure: boolean;
+  /** Sure, and worth telling: not what nearly every program does. */
+  telling: boolean;
+}
 export function groupByPurpose<T>(items: readonly T[], purposeOf: (item: T) => NamePurpose | undefined): PurposeGroup<T>[] {
   const by = new Map<Purpose, { items: T[]; strong: boolean }>();
   for (const item of items) {
@@ -91,6 +99,6 @@ export function groupByPurpose<T>(items: readonly T[], purposeOf: (item: T) => N
   }
   return PURPOSES.flatMap((words) => {
     const g = by.get(words.id);
-    return g ? [{ words, items: g.items, telling: g.strong && !words.everyday }] : [];
+    return g ? [{ words, items: g.items, sure: g.strong, telling: g.strong && !words.everyday }] : [];
   });
 }

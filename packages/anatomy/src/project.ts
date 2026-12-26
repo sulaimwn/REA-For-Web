@@ -108,9 +108,9 @@ export function workerFile(n: NodeOf<'worker'>): string | null {
 export function displayName(n: StudioNode): string {
   switch (n.kind) {
     case 'ipc-channel':
-      return n.channel ?? `${n.channelExpression ?? '?'} (set while running)`;
+      return n.channel ?? `${n.channelExpression ?? '?'} (name not read)`;
     case 'ipc-handler':
-      return n.channel ?? `${n.channelExpression ?? '?'} (set while running)`;
+      return n.channel ?? `${n.channelExpression ?? '?'} (name not read)`;
     case 'window':
       return `Window in ${basename(n.sourcePath)}`;
     case 'process':
@@ -122,7 +122,7 @@ export function displayName(n: StudioNode): string {
     case 'worker':
       return n.resolvedPath ? basename(n.resolvedPath) : workerFile(n) ?? n.expression ?? 'worker';
     case 'link-scheme':
-      return n.scheme ? `${n.scheme}://` : `${n.schemeExpression ?? '?'} (set while running)`;
+      return n.scheme ? `${n.scheme}://` : `${n.schemeExpression ?? '?'} (name not read)`;
     case 'file':
       // A website's root is its page; show the URL (T021).
       return n.path === '' ? (/^https?:\/\//u.test(n.label) ? n.label : 'the whole app') : basename(n.path);

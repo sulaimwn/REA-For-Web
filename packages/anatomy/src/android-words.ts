@@ -27,7 +27,7 @@ const PERMISSIONS: Record<string, PermissionMeaning> = {
   INTERNET: P('internet'), ACCESS_NETWORK_STATE: P('see network status'), CHANGE_NETWORK_STATE: P('change network settings'), ACCESS_WIFI_STATE: P('see Wi-Fi details'), CHANGE_WIFI_STATE: P('change Wi-Fi'), CHANGE_WIFI_MULTICAST_STATE: P('Wi-Fi multicast'),
   BLUETOOTH: P('Bluetooth (older phones)'), BLUETOOTH_ADMIN: P('Bluetooth set-up (older phones)'), NFC: P('NFC'), TRANSMIT_IR: P('infrared'),
   VIBRATE: P('vibrate'), WAKE_LOCK: P('keep the phone awake'), RECEIVE_BOOT_COMPLETED: P('start with the phone'), USE_EXACT_ALARM: P('exact alarms'), SET_ALARM: P('set an alarm'),
-  FOREGROUND_SERVICE: P('keep working while visible'), REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: P('ask to skip battery saving'), MODIFY_AUDIO_SETTINGS: P('change sound settings'),
+  FOREGROUND_SERVICE: P('keep working while showing a notification'), REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: P('ask to skip battery saving'), MODIFY_AUDIO_SETTINGS: P('change sound settings'),
   USE_BIOMETRIC: P('fingerprint or face unlock'), USE_FINGERPRINT: P('fingerprint unlock'), USE_FULL_SCREEN_INTENT: P('full-screen alerts'), QUERY_ALL_PACKAGES: P('see all installed apps'),
   GET_TASKS: P('see running apps'), KILL_BACKGROUND_PROCESSES: P('stop other apps’ background work'), EXPAND_STATUS_BAR: P('open the status bar'), DISABLE_KEYGUARD: P('skip the lock screen'), SET_WALLPAPER: P('set the wallpaper'),
   BROADCAST_STICKY: P('sticky broadcasts'), DOWNLOAD_WITHOUT_NOTIFICATION: P('download silently'), READ_SYNC_SETTINGS: P('read sync settings'), WRITE_SYNC_SETTINGS: P('change sync settings'), MANAGE_ACCOUNTS: P('manage accounts'), AUTHENTICATE_ACCOUNTS: P('act as an account provider'), USE_CREDENTIALS: P('use account sign-ins'),
@@ -37,16 +37,21 @@ const PERMISSIONS: Record<string, PermissionMeaning> = {
 const OTHERS: [RegExp, PermissionMeaning][] = [
   [/\.AD_ID$/u, P('the advertising ID')], [/\.vending\.BILLING$/u, P('in-app purchases')], [/c2dm\.permission\.RECEIVE$/u, P('push messages')], [/BIND_GET_INSTALL_REFERRER_SERVICE$/u, P('where the app was installed from')],
   [/ACCESS_ADSERVICES_/u, P('Android’s ad services')], [/\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION$/u, P('internal: keeps its messages private')], [/\.CHECK_LICENSE$/u, P('Google Play licence check')],
-  [/FOREGROUND_SERVICE_/u, P('keep working while visible')], [/launcher\.permission\.|BADGE|badge/u, P('home screen icon badges')], [/\.permission\.C2D_MESSAGE$/u, P('internal: its own push messages')],
+  [/FOREGROUND_SERVICE_/u, P('one more reason to keep working in the background')], [/launcher\.permission\.|BADGE|badge/u, P('home screen icon badges')], [/\.permission\.C2D_MESSAGE$/u, P('internal: its own push messages')],
 ];
 
+const HEALTH = /^android\.permission\.health\.(READ|WRITE)_(\w+)$/u;
+
+/** Null for a permission this site doesn't know, such as another app's own. */
 export function permissionMeaning(name: string): PermissionMeaning | null {
   const short = name.replace(/^android\.permission\./u, '');
   const mine = Object.hasOwn(PERMISSIONS, short) ? PERMISSIONS[short]! : name.startsWith('com.android.launcher.permission.INSTALL_SHORTCUT') ? PERMISSIONS['INSTALL_SHORTCUT']! : OTHERS.find(([p]) => p.test(name))?.[1] ?? null;
   // How it's granted comes from Android's own list; the short label from ours, where there is one.
   const listed = table('android').ANDROID_PERMISSIONS.get(name);
-  if (!listed) return mine;
-  return { label: mine?.label ?? listed.to, sensitive: listed.grant === 'asks' || listed.grant === 'settings', reserved: listed.grant === 'system' };
+  // Android asks about every kind of health data. New kinds arrive with every version.
+  const health = HEALTH.exec(name);
+  if (!listed) return mine ?? (health ? P(`${health[1] === 'READ' ? 'read' : 'add'} health data: ${health[2]!.toLowerCase().replaceAll('_', ' ')}`, true) : null);
+  return { label: name.includes('FOREGROUND_SERVICE_') ? listed.to : mine?.label ?? listed.to, sensitive: listed.grant === 'asks' || listed.grant === 'settings', reserved: listed.grant === 'system' };
 }
 
 const VERSIONS: Record<number, string> = {

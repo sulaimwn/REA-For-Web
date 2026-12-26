@@ -69,28 +69,32 @@ export const IMPORT_NAMES: readonly (ImportRule & { test: readonly string[] })[]
     GetFileAttributes GetFileAttributesEx SetFileAttributes GetFileSize GetFileSizeEx GetFileTime SetFileTime GetFileInformationByHandle GetFileInformationByHandleEx SetFileInformationByHandle
     GetFinalPathNameByHandle SetEndOfFile SetFilePointer SetFilePointerEx SetFileValidData LockFile LockFileEx UnlockFile UnlockFileEx OpenFileById ReOpenFile GetFileInformationByName NeedCurrentDirectoryForExePath
     FindFirstFile FindFirstFileEx FindNextFile FindClose FindFirstChangeNotification FindNextChangeNotification FindCloseChangeNotification ReadDirectoryChanges ReadDirectoryChangesEx FindFirstStream FindNextStream
-    CreateDirectory CreateDirectoryEx RemoveDirectory GetCurrentDirectory SetCurrentDirectory GetTempPath GetTempPath2 GetTempFileName GetFullPathName GetLongPathName GetShortPathName SearchPath
+    CreateDirectory CreateDirectoryEx RemoveDirectory SetCurrentDirectory GetTempFileName GetLongPathName GetShortPathName SearchPath
     GetDriveType GetLogicalDrives GetLogicalDriveStrings GetDiskFreeSpace GetDiskFreeSpaceEx GetVolumeInformation GetVolumeInformationByHandle GetVolumePathName GetVolumePathNamesForVolumeName
     GetVolumeNameForVolumeMountPoint SetVolumeMountPoint DeleteVolumeMountPoint FindFirstVolume FindNextVolume FindVolumeClose QueryDosDevice DefineDosDevice GetCompressedFileSize AreFileApisANSI SetFileApisToOEM
-    CreateHardLink CreateSymbolicLink EncryptFile DecryptFile CreateFileMapping CreateFileMappingNuma CreateFileMappingFromApp OpenFileMapping MapViewOfFile MapViewOfFileEx MapViewOfFile3 UnmapViewOfFile UnmapViewOfFileEx FlushViewOfFile
-    SHGetFolderPath SHGetFolderPathAndSubDir SHGetKnownFolderPath SHGetKnownFolderIDList SHGetKnownFolderItem SHGetSpecialFolderPath SHGetSpecialFolderLocation SHGetPathFromIDList SHGetPathFromIDListEx SHFileOperation SHCreateDirectory SHCreateDirectoryEx
+    CreateHardLink CreateSymbolicLink EncryptFile DecryptFile SHFileOperation SHCreateDirectory SHCreateDirectoryEx
     SHCreateItemFromParsingName SHCreateItemFromIDList SHParseDisplayName SHGetFileInfo SHEmptyRecycleBin SHOpenFolderAndSelectItems SHCreateStreamOnFile SHCreateStreamOnFileEx SHGetFolderLocation SHSetKnownFolderPath SHGetDiskFreeSpaceEx
-    GetWindowsDirectory GetSystemDirectory GetSystemWindowsDirectory GetSystemWow64Directory GetUserProfileDirectory GetAllUsersProfileDirectory GetProfilesDirectory
     GetFileVersionInfo GetFileVersionInfoEx GetFileVersionInfoSize GetFileVersionInfoSizeEx VerQueryValue
     GetPrivateProfileString GetPrivateProfileInt GetPrivateProfileSection GetPrivateProfileSectionNames WritePrivateProfileString WritePrivateProfileSection GetProfileString GetProfileInt WriteProfileString
     NtCreateFile NtOpenFile NtReadFile NtWriteFile NtDeleteFile NtQueryDirectoryFile NtQueryInformationFile NtSetInformationFile NtQueryVolumeInformationFile NtQueryAttributesFile NtQueryFullAttributesFile NtFlushBuffersFile NtLockFile NtFsControlFile
-    NtCreateSection NtMapViewOfSection NtUnmapViewOfSection RtlDosPathNameToNtPathName_U RtlDosPathNameToNtPathName_U_WithStatus RtlDosPathNameToRelativeNtPathName_U RtlDoesFileExists_U RtlGetFullPathName_U
+    RtlDoesFileExists_U
     fopen wfopen freopen wfreopen fsopen wfsopen fopencookie open wopen openat creat wcreat sopen wsopen sopen_dispatch wsopen_dispatch stat fstat lstat fstatat wstat statx __xstat __fxstat __lxstat __fxstatat __xmknod access waccess faccessat faccessat2 eaccess euidaccess
     chmod wchmod fchmod fchmodat lchmod chown fchown lchown fchownat chflags fchflags utime futime wutime utimes futimes lutimes futimesat utimensat futimens unlink wunlink unlinkat remove wremove rename wrename renameat renameat2 renamex_np renameatx_np
     link linkat symlink symlinkat readlink readlinkat realpath canonicalize_file_name resolvepath mkdir wmkdir mkdirat rmdir wrmdir mknod mknodat mkfifo mkfifoat opendir fdopendir readdir readdir_r closedir rewinddir seekdir telldir dirfd scandir scandirat alphasort versionsort getdents getdirentries
     nftw ftw fts_open fts_read fts_children fts_set fts_close fts64_open fts64_read fts64_close glob globfree getcwd wgetcwd getdcwd wgetdcwd getwd get_current_dir_name chdir wchdir fchdir getdrive chdrive chroot pivot_root
     tmpfile tmpfile_s tmpnam wtmpnam tempnam wtempnam mktemp wmktemp mkstemp mkstemps mkostemp mkostemps mkdtemp umask umask_s getmaxstdio setmaxstdio truncate ftruncate chsize fallocate posix_fallocate posix_fadvise readahead flock lockf locking sync syncfs sync_file_range
     copy_file_range sendfile splice tee copyfile fcopyfile clonefile clonefileat fclonefileat getattrlist setattrlist fgetattrlist fsetattrlist getattrlistat mount umount umount2 statfs fstatfs statvfs fstatvfs getmntinfo getfsstat getmntent getmntent_r setmntent endmntent quotactl
-    getxattr lgetxattr fgetxattr setxattr lsetxattr fsetxattr listxattr llistxattr flistxattr removexattr lremovexattr fremovexattr pathconf fpathconf basename dirname splitpath wsplitpath makepath wmakepath fullpath wfullpath searchenv wsearchenv
+    getxattr lgetxattr fgetxattr setxattr lsetxattr fsetxattr listxattr llistxattr flistxattr removexattr lremovexattr fremovexattr pathconf fpathconf fullpath wfullpath searchenv wsearchenv
     findfirst wfindfirst findnext wfindnext findclose inotify_init inotify_init1 inotify_add_watch inotify_rm_watch fanotify_init fanotify_mark
     cygwin_conv_path cygwin_create_path __cygwin_conv_path wcwd`) },
-  // Work on something already open, which can be a file, a pipe, a socket or the console.
+  // Take a path apart, without looking at the disk.
+  { purpose: 'text', test: w('basename dirname splitpath wsplitpath makepath wmakepath') },
+  // Say where a folder is, or work on something already open: a file, a pipe, a socket, the console or shared memory.
   { purpose: 'files', weak: true, test: w(`
+    GetCurrentDirectory GetTempPath GetTempPath2 GetFullPathName GetWindowsDirectory GetSystemDirectory GetSystemWindowsDirectory GetSystemWow64Directory GetUserProfileDirectory GetAllUsersProfileDirectory GetProfilesDirectory
+    SHGetFolderPath SHGetFolderPathAndSubDir SHGetKnownFolderPath SHGetKnownFolderIDList SHGetKnownFolderItem SHGetSpecialFolderPath SHGetSpecialFolderLocation SHGetPathFromIDList SHGetPathFromIDListEx
+    RtlDosPathNameToNtPathName_U RtlDosPathNameToNtPathName_U_WithStatus RtlDosPathNameToRelativeNtPathName_U RtlGetFullPathName_U
+    CreateFileMapping CreateFileMappingNuma CreateFileMappingFromApp OpenFileMapping MapViewOfFile MapViewOfFileEx MapViewOfFile3 UnmapViewOfFile UnmapViewOfFileEx FlushViewOfFile NtCreateSection NtMapViewOfSection NtUnmapViewOfSection
     ReadFile WriteFile CloseHandle GetFileType FlushFileBuffers DuplicateHandle GetHandleInformation SetHandleInformation CompareObjectHandles GetOverlappedResult GetOverlappedResultEx CancelIo CancelIoEx CancelSynchronousIo NtClose NtDuplicateObject
     CreateIoCompletionPort GetQueuedCompletionStatus GetQueuedCompletionStatusEx PostQueuedCompletionStatus SetFileCompletionNotificationModes SetFileIoOverlappedRange BindIoCompletionCallback
     fdopen wfdopen fclose fcloseall fread fwrite fgets fputs fgetc fputc getc putc getw putw ungetc fgetwc fputwc fgetws fputws getwc putwc ungetwc fwide fseek fseeko fseeki64 ftell ftello ftelli64 rewind fgetpos fsetpos feof ferror clearerr fflush flushall fpurge __fpurge __fpending setvbuf setbuf setbuffer setlinebuf
@@ -109,23 +113,31 @@ export const IMPORT_NAMES: readonly (ImportRule & { test: readonly string[] })[]
   { purpose: 'network', test: w(`ConnectEx DisconnectEx AcceptEx GetAcceptExSockaddrs TransmitFile TransmitPackets 
     socket socketpair bind listen accept accept4 connect send sendto sendmsg sendmmsg recv recvfrom recvmsg recvmmsg shutdown closesocket ioctlsocket setsockopt getsockopt getsockname getpeername
     getaddrinfo GetAddrInfo GetAddrInfoEx FreeAddrInfoEx FreeAddrInfo freeaddrinfo getnameinfo GetNameInfo gai_strerror gai_error gethostbyname gethostbyname2 gethostbyname_r gethostbyaddr gethostbyaddr_r gethostent getservbyname getservbyname_r getservbyport getservent setservent endservent getpeereid getprotobyname getprotobynumber getnetbyname h_errno __h_errno_location herror hstrerror
-    inet_addr inet_ntoa inet_aton inet_ntop inet_pton inet_network InetPton InetNtop htons htonl ntohs ntohl getifaddrs freeifaddrs if_nametoindex if_indextoname if_nameindex if_freenameindex __WSAFDIsSet AcceptEx GetAcceptExSockaddrs TransmitFile
+    getifaddrs freeifaddrs if_nametoindex if_indextoname if_nameindex if_freenameindex
     res_init res_query res_search res_ninit res_nquery __res_init __res_query __res_search __res_state dn_expand __dn_expand __dn_skipname ns_initparse ns_parserr rcmd rexec bindresvport
     URLDownloadToFile URLDownloadToCacheFile URLOpenBlockingStream URLOpenStream ObtainUserAgentString GetUrlCacheEntryInfo DeleteUrlCacheEntry
     GetAdaptersInfo GetAdaptersAddresses GetNetworkParams GetIfTable GetIfTable2 GetIfEntry GetIfEntry2 GetInterfaceInfo GetIpAddrTable GetIpForwardTable GetIpNetTable GetBestInterface GetBestInterfaceEx GetBestRoute GetBestRoute2 GetTcpTable GetTcpTable2 GetExtendedTcpTable GetUdpTable GetExtendedUdpTable SetTcpEntry NotifyAddrChange NotifyIpInterfaceChange NotifyRouteChange CancelMibChangeNotify2 FreeMibTable GetNumberOfInterfaces SendARP IcmpCreateFile IcmpSendEcho IcmpSendEcho2 IcmpCloseHandle Icmp6CreateFile
     NetShareEnum NetUseAdd NetUseDel NetUseEnum NetServerEnum NetServerGetInfo NetSessionEnum NetWkstaGetInfo DsGetDcName NetGetDCName
     getdomainname sethostname __b64_ntop __b64_pton`) },
-  // Wait for sockets, pipes, files or timers alike.
-  { purpose: 'network', weak: true, test: w('select pselect poll ppoll epoll_create epoll_create1 epoll_ctl epoll_wait epoll_pwait kqueue kevent kevent64 __fdelt_chk __fdelt_warn eventfd eventfd_read eventfd_write') },
+  // Turn addresses and numbers into another form, or wait for sockets, pipes, files or timers alike. File formats use the first kind too.
+  { purpose: 'network', weak: true, test: w('inet_addr inet_ntoa inet_aton inet_ntop inet_pton inet_network InetPton InetNtop htons htonl ntohs ntohl __WSAFDIsSet select pselect poll ppoll epoll_create epoll_create1 epoll_ctl epoll_wait epoll_pwait kqueue kevent kevent64 __fdelt_chk __fdelt_warn eventfd eventfd_read eventfd_write') },
 
   // --- windows & dialogs (most are found by library: USER32, GDI32, ...)
   { purpose: 'ui', test: w(`
     MessageBox MessageBoxEx MessageBoxIndirect MessageBoxTimeout MessageBeep CreateWindow CreateWindowEx DefWindowProc CallWindowProc ShowWindow UpdateWindow DestroyWindow RegisterClass RegisterClassEx UnregisterClass GetMessage PeekMessage DispatchMessage TranslateMessage TranslateAccelerator PostMessage SendMessage SendMessageTimeout SendNotifyMessage PostQuitMessage PostThreadMessage RegisterWindowMessage MsgWaitForMultipleObjects MsgWaitForMultipleObjectsEx
-    DialogBoxParam DialogBoxIndirectParam CreateDialogParam EndDialog GetDlgItem GetDlgItemText SetDlgItemText LoadIcon LoadImage LoadCursor LoadBitmap LoadMenu LoadAccelerators LoadString SetWindowText GetWindowText SetWindowLong SetWindowLongPtr GetWindowLong GetWindowLongPtr SetWindowPos MoveWindow GetWindowRect GetClientRect GetSystemMetrics SystemParametersInfo SetTimer KillTimer
+    DialogBoxParam DialogBoxIndirectParam CreateDialogParam EndDialog GetDlgItem GetDlgItemText SetDlgItemText LoadIcon LoadImage LoadCursor LoadBitmap LoadMenu LoadAccelerators SetWindowText GetWindowText SetWindowLong SetWindowLongPtr GetWindowLong GetWindowLongPtr SetWindowPos MoveWindow GetWindowRect GetClientRect GetSystemMetrics SystemParametersInfo SetTimer KillTimer
     SetForegroundWindow GetForegroundWindow FindWindow FindWindowEx EnumWindows IsWindow EnableWindow SetFocus GetFocus GetDC GetDCEx GetWindowDC ReleaseDC BeginPaint EndPaint InvalidateRect BitBlt StretchBlt CreateCompatibleDC CreateCompatibleBitmap DeleteObject DeleteDC SelectObject CreateFont CreateFontIndirect TextOut DrawText GetDeviceCaps
     OpenClipboard CloseClipboard GetClipboardData SetClipboardData EmptyClipboard IsClipboardFormatAvailable RegisterClipboardFormat AddClipboardFormatListener SetClipboardViewer GetAsyncKeyState GetKeyState GetKeyboardState SetWindowsHookEx UnhookWindowsHookEx CallNextHookEx RegisterHotKey RegisterRawInputDevices GetRawInputData SendInput keybd_event mouse_event GetCursorPos SetCursorPos SetCapture ReleaseCapture TrackPopupMenu AppendMenu CreatePopupMenu
     GetOpenFileName GetSaveFileName ChooseColor ChooseFont PrintDlg PrintDlgEx CommDlgExtendedError SHBrowseForFolder Shell_NotifyIcon DragAcceptFiles DragQueryFile DragFinish ExtractIcon ExtractIconEx SHAppBarMessage ShellAbout SetCurrentProcessExplicitAppUserModelID TaskDialog TaskDialogIndirect InitCommonControls InitCommonControlsEx
     GetUserObjectInformation GetProcessWindowStation GetThreadDesktop OpenDesktop OpenInputDesktop SwitchDesktop CreateDesktop GetWindowThreadProcessId PathToRegion SetProcessDPIAware SetProcessDpiAwareness SetProcessDpiAwarenessContext GetDpiForWindow GetDpiForMonitor NSApplicationMain NSBeep NSRunAlertPanel UIApplicationMain initscr endwin newterm cbreak nocbreak noecho echo keypad nodelay wgetch mvprintw waddstr waddnstr wrefresh wclear werase wmove start_color init_pair use_default_colors curs_set newwin delwin newpad prefresh stdscr`) },
+
+  // The program's own texts, whether it shows them in a window or prints them.
+  { purpose: 'text', test: w('LoadString') },
+
+  // --- between programs
+  { purpose: 'sharing', test: w(`
+    CreateNamedPipe ConnectNamedPipe DisconnectNamedPipe WaitNamedPipe CallNamedPipe TransactNamedPipe SetNamedPipeHandleState GetNamedPipeHandleState GetNamedPipeInfo GetNamedPipeClientProcessId GetNamedPipeServerProcessId ImpersonateNamedPipeClient
+    shmget shmat shmdt shmctl msgget msgsnd msgrcv msgctl mq_open mq_send mq_receive mq_close mq_unlink shm_open shm_unlink`) },
 
   // --- other programs
   { purpose: 'processes', test: w(`
@@ -133,12 +145,11 @@ export const IMPORT_NAMES: readonly (ImportRule & { test: readonly string[] })[]
     CreateToolhelp32Snapshot Process32First Process32Next Thread32First Thread32Next Module32First Module32Next Heap32ListFirst EnumProcesses EnumProcessModules EnumProcessModulesEx GetModuleBaseName GetModuleFileNameEx QueryFullProcessImageName GetProcessImageFileName
     ReadProcessMemory WriteProcessMemory CreateRemoteThread CreateRemoteThreadEx NtCreateThreadEx NtReadVirtualMemory NtWriteVirtualMemory VirtualAllocEx VirtualFreeEx VirtualProtectEx VirtualQueryEx NtUnmapViewOfSectionEx
     CreateJobObject OpenJobObject AssignProcessToJobObject SetInformationJobObject QueryInformationJobObject TerminateJobObject IsProcessInJob InitializeProcThreadAttributeList UpdateProcThreadAttribute DeleteProcThreadAttributeList
-    CreateNamedPipe ConnectNamedPipe DisconnectNamedPipe WaitNamedPipe CallNamedPipe TransactNamedPipe SetNamedPipeHandleState GetNamedPipeHandleState GetNamedPipeInfo GetNamedPipeClientProcessId GetNamedPipeServerProcessId ImpersonateNamedPipeClient
     OpenSCManager CreateService OpenService StartService ControlService ControlServiceEx DeleteService QueryServiceStatus QueryServiceStatusEx QueryServiceConfig QueryServiceConfig2 ChangeServiceConfig ChangeServiceConfig2 RegisterServiceCtrlHandler RegisterServiceCtrlHandlerEx SetServiceStatus StartServiceCtrlDispatcher CloseServiceHandle EnumServicesStatus EnumServicesStatusEx EnumDependentServices NotifyServiceStatusChange SetServiceObjectSecurity QueryServiceObjectSecurity
     ExitWindowsEx InitiateSystemShutdown InitiateSystemShutdownEx InitiateShutdown LockWorkStation AttachThreadInput WaitForInputIdle GetShellWindow
     fork vfork forkpty __register_atfork pthread_atfork execl execlp execle execv execve execvp execvpe execvP execveat fexecve posix_spawn posix_spawnp system wsystem popen wpopen pclose spawnl spawnle spawnlp spawnlpe spawnv spawnve spawnvp spawnvpe wspawnl wspawnle wspawnlp wspawnv wspawnve wspawnvp wspawnvpe wexecl wexecv wexecvp cwait
     wait waitpid wait3 wait4 waitid kill killpg ptrace clone unshare setns process_vm_readv process_vm_writev proc_pidinfo proc_pidpath proc_name proc_listpids proc_listallpids task_for_pid
-    shmget shmat shmdt shmctl msgget msgsnd msgrcv msgctl mq_open mq_send mq_receive mq_close mq_unlink shm_open shm_unlink launch_activate_socket SMJobBless SMAppService`) },
+    launch_activate_socket SMJobBless SMAppService`) },
 
   // Ask about a process, very often their own; threads libraries and start-up code do this too.
   { purpose: 'processes', weak: true, test: w(`

@@ -87,7 +87,14 @@ export class MapBuilder {
       }
       return kept;
     };
-    return bundle(bundle([...this.raw.values()], 'to'), 'from');
+    // Drawn on top of each other, two dashed lines would look like one solid one.
+    const out = new Map<string, Wire>();
+    for (const w of bundle(bundle([...this.raw.values()], 'to'), 'from')) {
+      const back = out.get(`${w.to}|${w.from}`);
+      if (back?.kind === w.kind) Object.assign(back, { both: true, certainty: strongest([back.certainty, w.certainty]), through: [...new Set([...back.through, ...w.through])] });
+      else out.set(w.id, w);
+    }
+    return [...out.values()];
   }
 
   /** Reorders rows so lines between neighbouring lanes cross less: rows follow the order of what they link to. */

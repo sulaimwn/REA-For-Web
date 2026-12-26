@@ -49,13 +49,16 @@ function filePath(n: StudioNode): string | null {
 }
 
 /**
- * Names that compilers, the C runtime and its start-up code put in every program. They say nothing
- * about this one. Leading underscores vary by platform, so they're optional.
+ * Names that compilers, the C runtime and its start-up code put in every program. They say nothing about this one.
+ * Leading underscores vary by platform. They're optional only where the rest is a name nobody else would pick:
+ * `report_error` or `tls_connect` is the program's own, `__report_error` and `__dyn_tls_init` aren't.
  */
 const RUNTIME_FUNCTION = new RegExp([
-  '^_*(mingw|w64_mingw|pei386|gcc|gnu|dyn_tls|tls|libc_csu|scrt|security|GSHandler|acrt|vcrt|report_)',
-  '^_*(ValidateImageBase|FindPESection\\w*|GetPEImageBase|IsNonwritableInCurrentImage|matherr|setargv|wsetargv|fpreset|onexit|atexit|at_quick_exit|amsg_exit|lock|unlock|initterm(_e)?|p__\\w+|iob_func|tlregdtor|tmainCRTStartup|do_global_\\w+|main|cexit|c_exit|configure_\\w+|initialize_\\w+|get_initial_\\w+|raise_securityfailure|C_specific_handler|except_handler\\w*|chkstk\\w*|alloca_probe\\w*)$',
-  '^(pre_c_init|pre_cpp_init|mark_section_writable|frame_dummy|register_tm_clones|deregister_tm_clones|tls_callback_\\d+|entry|_start|_init|_fini|start|atexit|my_lconv_init|duplicate_ppstrings|check_managed_app|mainCRTStartup|WinMainCRTStartup|wmainCRTStartup|wWinMainCRTStartup|DllMainCRTStartup|_DllMainCRTStartup|DllEntryPoint)$',
+  '^_*(mingw_|w64_mingw|pei386|libc_csu|scrt_|GSHandler|acrt_|vcrt_|do_global_)',
+  '^_+(gcc_|gnu_|dyn_tls|tls_|security_|report_|configure_|initialize_|lock$|unlock$)',
+  '^__main$',
+  '^_*(ValidateImageBase|FindPESection\\w*|GetPEImageBase|IsNonwritableInCurrentImage|matherr|setargv|wsetargv|fpreset|onexit|atexit|at_quick_exit|amsg_exit|initterm(_e)?|p__\\w+|iob_func|tlregdtor|tmainCRTStartup|cexit|c_exit|get_initial_\\w+_environment|raise_securityfailure|C_specific_handler|except_handler\\w*|chkstk\\w*|alloca_probe\\w*)$',
+  '^(pre_c_init|pre_cpp_init|mark_section_writable|frame_dummy|register_tm_clones|deregister_tm_clones|tls_callback_\\d+|entry|_start|_init|_fini|atexit|my_lconv_init|duplicate_ppstrings|check_managed_app|mainCRTStartup|WinMainCRTStartup|wmainCRTStartup|wWinMainCRTStartup|DllMainCRTStartup|_DllMainCRTStartup|DllEntryPoint)$',
 ].join('|'), 'u');
 export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name);
 

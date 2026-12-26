@@ -1,0 +1,147 @@
+// What the map may not say: small made-up apps that once got a sentence their code doesn't support.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { Evidence, StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
+import { plainText, type Anatomy } from '../src/index.js';
+import { draw, project } from './apps.js';
+
+const evidence = (file = 'main.js', line = 1): Evidence => ({ state: 'observed', confidence: 'exact', authority: 'test', extractor: 'test', limitations: [], location: { kind: 'source-range', file, start: { line, column: 0 }, end: { line, column: 9 } } });
+type Made = { id: string; kind: StudioNode['kind'] } & Record<string, unknown>;
+const link = (source: string, relation: StudioEdge['relation'], target: string, details: StudioEdge['details'] = {}): StudioEdge => ({ id: `${source} ${relation} ${target}`, source, target, relation, details, origin: { source: 'rea' }, evidence: evidence() });
+
+/** An app with only these parts in it. */
+async function app(kind: StudioProject['target']['appKind'], nodes: Made[], edges: StudioEdge[] = []): Promise<Anatomy> {
+  const base = project('tiny-electron.asar.rea-7.2.0.json');
+  const made = nodes.map((n) => ({ label: n.id, origin: { source: 'rea' }, evidence: [evidence((n['at'] as string | undefined) ?? 'main.js')], ...n }) as unknown as StudioNode);
+  return (await draw({ ...base, target: { ...base.target, appKind: kind, format: kind === 'native' ? 'pe' : base.target.format }, nodes: made, edges })).anatomy;
+}
+const words = (a: Anatomy) => a.summary.map(plainText).join('\n');
+const card = (a: Anatomy, title: string) => a.lanes.flatMap((l) => l.cards).find((c) => c.title === title)?.rows.map((r) => r.label) ?? null;
+const checks = (a: Anatomy) => a.checks.map((c) => `${c.title}: ${plainText(c.text)}`).join('\n');
+
+describe('native programs', () => {
+  const fn = (name: string, entryPoint = false): Made => ({ id: name, kind: 'native-function', name, address: name, entryPoint });
+  const imported = (name: string, library = 'KERNEL32.DLL'): Made => ({ id: `${library}!${name}`, kind: 'native-import', library, entryPoint: name, managedName: null, callingConvention: null, charSet: null });
+  const calls = (from: string, ...to: string[]) => to.map((t) => link(from, 'calls', t));
+
+  it('keeps functions of its own that only sound like the compiler’s', async () => {
+    const a = await app('native', [fn('entry', true), fn('main'), fn('tls_send_request'), fn('initialize_database'), fn('report_error'), fn('__report_gsfailure'), fn('__main'), imported('send', 'WS2_32.DLL'), imported('CreateFileW')], [
+      ...calls('entry', 'main', '__report_gsfailure', '__main'), ...calls('main', 'tls_send_request', 'initialize_database', 'report_error'), ...calls('tls_send_request', 'WS2_32.DLL!send'), ...calls('initialize_database', 'KERNEL32.DLL!CreateFileW')]);
+    assert.deepEqual(card(a, 'Three functions'), ['initialize_database', 'report_error', 'tls_send_request']);
+    assert.match(words(a), /^REA found seven functions, three of them added by the compiler\.$/mu);
+    assert.match(words(a), /^tls_send_request uses the network\.$/mu);
+  });
+
+  it('doesn’t take one harmless call for a purpose', async () => {
+    const a = await app('native', [fn('entry', true), fn('main'), fn('read_width'), fn('usage'), fn('program_name'), fn('finish'), imported('ntohl', 'WS2_32.DLL'), imported('LoadStringW', 'USER32.DLL'), imported('_splitpath', 'MSVCRT.DLL'), imported('CloseHandle')], [
+      ...calls('entry', 'main'), ...calls('main', 'read_width', 'usage', 'program_name', 'finish'), ...calls('read_width', 'WS2_32.DLL!ntohl'), ...calls('usage', 'USER32.DLL!LoadStringW'), ...calls('program_name', 'MSVCRT.DLL!_splitpath'), ...calls('finish', 'KERNEL32.DLL!CloseHandle')]);
+    assert.doesNotMatch(words(a), /uses the network|reads or writes files|shows windows/u);
+    assert.deepEqual(a.paths, []);
+  });
+
+  it('says which libraries aren’t the system’s', async () => {
+    const a = await app('native', [fn('main', true), imported('curl_easy_init', 'libcurl.dll'), imported('CreateFileW'), imported('SetProcessDpiAwareness', 'SHCORE.dll')], calls('main', 'libcurl.dll!curl_easy_init', 'KERNEL32.DLL!CreateFileW', 'SHCORE.dll!SetProcessDpiAwareness'));
+    assert.match(words(a), /^It borrows three functions, including .* One comes from files that aren’t part of the system: libcurl\.dll\.$/mu);
+    assert.match(checks(a), /^Part of it is in other files: It borrows functions from libcurl\.dll, which isn’t part of the system\. REA hasn’t read that file here\.$/mu);
+  });
+});
+
+describe('.NET programs', () => {
+  const type = (name: string): Made => ({ id: name, kind: 'managed-type', fullName: name, namespace: '', name, fields: [], compilerGenerated: false });
+  const method = (owner: string, name: string, entryPoint = false): Made => ({ id: `${owner}.${name}`, kind: 'managed-method', declaringType: owner, name, ilSize: 1, pinvoke: false, entryPoint });
+  const member = (declaringType: string, name: string): Made => ({ id: `${declaringType}::${name}`, kind: 'external-member', declaringType, name, parameterTypes: ['string'], returnType: 'string' });
+  const one = (owner: string, declaringType: string, name: string) => ({ nodes: [type(owner), method(owner, 'Run'), member(declaringType, name)], edges: [link(owner, 'contains', `${owner}.Run`), link(`${owner}.Run`, 'calls', `${declaringType}::${name}`)] });
+
+  it('doesn’t take one harmless call for a purpose', async () => {
+    const parts = [one('TitleMaker', 'System.IO.Path', 'GetFileNameWithoutExtension'), one('MemoryLog', 'System.Diagnostics.Process', 'GetCurrentProcess'), one('HtmlText', 'System.Net.WebUtility', 'HtmlEncode'), one('Runner', 'System.Diagnostics.Process', 'Start')];
+    const a = await app('dotnet', [type('Program'), method('Program', 'Main', true), ...parts.flatMap((p) => p.nodes)], [link('Program', 'contains', 'Program.Main'), ...parts.flatMap((p) => p.edges)]);
+    assert.doesNotMatch(words(a), /(?:TitleMaker|HtmlText) (?:reads|uses)|MemoryLog starts/u);
+    assert.match(words(a), /^Runner starts or controls other programs/mu);
+  });
+
+  it('knows Windows’s own libraries', async () => {
+    const native = (library: string): Made => ({ id: library, kind: 'native-import', library, entryPoint: 'F', managedName: 'F', callingConvention: null, charSet: null });
+    const a = await app('dotnet', [type('Program'), method('Program', 'Main', true), ...['shcore.dll', 'wlanapi.dll', 'msimg32', 'cabinet.dll', 'mine.dll'].map(native)]);
+    assert.match(checks(a), /^Part of it is in other files: It calls F in mine\.dll\. REA hasn’t read that file here\.$/mu);
+  });
+});
+
+describe('Electron apps', () => {
+  const main: Made[] = [{ id: 'p', kind: 'process', role: 'main', path: 'main.js', declaredPath: 'main.js', mechanism: 'package.json:main' }, { id: 'f', kind: 'file', path: 'main.js', fileKind: 'javascript', bytes: 1, parseStatus: 'complete', analysisIssue: null }];
+  const window = (id: string, sourcePath: string, webPreferences: object[] = []): Made => ({ id, kind: 'window', sourcePath, preloadPath: null, webPreferences, at: sourcePath });
+
+  it('keeps what’s inside a package apart from the app’s own', async () => {
+    const inside = 'node_modules/ask-box/lib/index.js';
+    const a = await app('electron', [...main, window('w', inside, [{ name: 'nodeIntegration', status: 'literal', value: true, expression: null }, { name: 'contextIsolation', status: 'literal', value: false, expression: null }]),
+      { id: 'db', kind: 'storage', storageKind: 'sqlite', name: 'cache.db', mechanism: 'call:new Database', at: inside }, { id: 'e', kind: 'endpoint', endpointKind: 'network', value: 'https://ask.example/api', mechanism: 'call:fetch', at: inside }]);
+    assert.equal(words(a), 'It starts in main.js.');
+    assert.deepEqual(a.lanes.flatMap((l) => l.cards).filter((c) => c.title === 'Inside packages').flatMap((c) => c.rows.map((r) => [r.label, r.detail])), [['window in index.js', 'ask-box'], ['ask.example/api', 'ask-box'], ['cache.db', 'ask-box']]);
+    assert.match(checks(a), /The window opened at index\.js:1 in the package ask-box turns on nodeIntegration/u);
+  });
+
+  it('counts places that open windows, not windows, and shows only the pages they load', async () => {
+    const page = (path: string, mechanism: string): Made => ({ id: path, kind: 'process', role: 'renderer', path, declaredPath: path, mechanism });
+    const a = await app('electron', [...main, window('w', 'main.js'), page('index.html', 'call:win.loadFile'), page('runner.html', 'html-script-entrypoint'), page('template.html', 'html-script-entrypoint')]);
+    assert.match(words(a), /^It starts in main\.js and opens a window, showing index\.html\.\nIt also has two pages: runner\.html and template\.html\.$/mu);
+    const many = await app('electron', [...main, window('w', 'main.js'), window('v', 'main.js'), window('u', 'main.js')]);
+    assert.match(words(many), /^It starts in main\.js and opens windows from three places in its code\.$/mu);
+  });
+
+  it('doesn’t say a function that listens can send anything, or that every message is answered when one isn’t', async () => {
+    const channel = (id: string, name: string | null, operation = 'invoke'): Made => ({ id, kind: 'ipc-channel', channel: name, channelExpression: name ? null : 'n', resolution: name ? 'literal' : 'dynamic', usages: [{ side: 'renderer', operation }] });
+    const api = { id: 'api', kind: 'bridge-api', apiKey: 'news', world: 'main', members: ['on'], unknownMemberCount: 0, at: 'preload.js' } as const;
+    const listens = await app('electron', [...main, api, channel('any', null, 'on')], [link('api', 'handles', 'any', { operation: 'on', side: 'renderer' })]);
+    assert.doesNotMatch(checks(listens), /may send any message/u);
+    const sends = await app('electron', [...main, api, channel('any', null)], [link('api', 'invokes', 'any', { operation: 'invoke', side: 'renderer' })]);
+    assert.match(checks(sends), /may send any message/u);
+    const handler: Made = { id: 'h', kind: 'ipc-handler', side: 'main', operation: 'handle', channel: 'save', channelExpression: null, handlerKind: 'inline-function' };
+    const two = await app('electron', [...main, { ...api, members: ['save', 'saveAll'] }, channel('save', 'save'), channel('wipe', 'wipe'), handler], [link('h', 'handles', 'save')]);
+    assert.match(words(two), /Two named messages cross/u);
+    assert.doesNotMatch(words(two), /answers each one/u);
+  });
+
+  it('keeps a bridge only the preload script can see to itself', async () => {
+    const a = await app('electron', [...main, { id: 'api', kind: 'bridge-api', apiKey: 'secret', world: 'isolated', members: ['x'], unknownMemberCount: 0, at: 'preload.js' }]);
+    assert.doesNotMatch(words(a), /window\.secret/u);
+  });
+});
+
+describe('Android apps', () => {
+  const part = (className: string, rest: object): Made => ({ id: className, kind: 'android-component', componentType: 'activity', className, exported: false, intentActions: [], authorities: null, launcher: false, permission: null, ...rest });
+  const pkg: Made = { id: 'pkg', kind: 'package', name: 'com.example.app', version: '1', path: 'AndroidManifest.xml', main: null };
+  const permission = (name: string): Made => ({ id: name, kind: 'android-permission', name, maxSdkVersion: null });
+
+  it('knows who can start what', async () => {
+    const a = await app('android', [pkg, part('com.example.app.Share', { exported: true, intentActions: ['android.intent.action.SEND', 'android.intent.action.VIEW'], opens: ['text/*', 'https://example.com'] }),
+      part('com.example.app.Alarm', { componentType: 'receiver', intentActions: ['com.example.app.REFRESH'] }), part('com.example.app.Clock', { componentType: 'service', exported: true, intentActions: ['android.service.dreams.DreamService'], permission: 'android.permission.BIND_DREAM_SERVICE' })]);
+    const apps = a.lanes[0]!.cards.find((c) => c.title === 'Other apps')!.rows;
+    assert.deepEqual(apps.map((r) => [r.label, r.detail]), [['share something', 'text/*'], ['open a link or file', 'example.com']]);
+    assert.ok(a.lanes[0]!.cards.some((c) => c.title === 'The app itself'));
+    assert.match(words(a), /Other apps can open one part of it directly, including Share/u);
+    assert.ok(!a.paths.some((p) => /REFRESH/u.test(p.title)), 'the system doesn’t send the app’s own signals');
+  });
+
+  it('follows only what happens by itself, and says where else it can go', async () => {
+    const method = (owner: string, name: string): Made => ({ id: `${owner}.${name}`, kind: 'managed-method', declaringType: owner, name, ilSize: null, pinvoke: false, entryPoint: false });
+    const nodes = [pkg, part('com.example.app.Start', { launcher: true, exported: true, intentActions: ['android.intent.action.MAIN'] }), part('com.example.app.Home', {}), part('com.example.app.Settings', {}), method('com.example.app.Start', 'onCreate'), method('com.example.app.Home', 'onOptionsItemSelected')];
+    const a = await app('android', nodes, [link('com.example.app.Start', 'contains', 'com.example.app.Start.onCreate'), link('com.example.app.Home', 'contains', 'com.example.app.Home.onOptionsItemSelected'),
+      link('com.example.app.Start.onCreate', 'invokes', 'com.example.app.Home'), link('com.example.app.Home.onOptionsItemSelected', 'invokes', 'com.example.app.Settings')]);
+    assert.deepEqual(a.paths[0]!.steps.map((s) => plainText(s.text)), ['Tapping the icon opens Start', 'Start opens Home', 'From there it can open Settings']);
+  });
+
+  it('doesn’t say that permissions it doesn’t know are granted without asking', async () => {
+    const a = await app('android', [pkg, ...['android.permission.INTERNET', 'android.permission.health.READ_BLOOD_PRESSURE', 'com.termux.permission.RUN_COMMAND', 'android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_LOCATION', 'com.example.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'].map(permission)]);
+    assert.deepEqual(card(a, 'Asks the user first'), ['read health data: blood pressure']);
+    assert.deepEqual(card(a, 'Not known to this site'), ['com.termux.permission.RUN_COMMAND']);
+    const granted = card(a, 'Granted on install')!;
+    assert.equal(new Set(granted).size, 3);
+    assert.match(words(a), /^It asks for five permissions/mu);
+  });
+
+  it('leaves addresses the app opens itself for out of the warning, and never hides an open part behind a library’s name', async () => {
+    const address = (value: string): Made => ({ id: value, kind: 'endpoint', endpointKind: 'network', value, mechanism: 'string-literal', at: 'classes.dex' });
+    const a = await app('android', [pkg, part('com.google.android.gms.update.UploadService', { componentType: 'service', exported: true }), part('com.example.app.Open', { exported: true, opens: ['http://known.example'] }), address('http://known.example/x'), address('http://other.example/x')]);
+    assert.match(checks(a), /^Addresses without encryption: http:\/\/other\.example\/x starts with http/mu);
+    assert.match(checks(a), /Parts any app can open: .*UploadService/u);
+  });
+});

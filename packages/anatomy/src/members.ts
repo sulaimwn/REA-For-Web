@@ -68,6 +68,8 @@ const ROWS: Row[] = [
   [/^electron$/u, /^(?:desktopCapturer)\./u, 'captures the screen', 1],
   [/^electron$/u, /^globalShortcut\./u, 'sets a shortcut that works everywhere', 2],
   [/^electron$/u, /^session\./u, 'changes cookies or web settings', 3],
+  [/^electron$/u, /^systemPreferences\.askForMediaAccess/u, 'asks to use the camera or microphone', 1],
+  [/^electron$/u, /^systemPreferences\.set/u, 'changes a system setting', 2],
   [/^electron$/u, /^systemPreferences\./u, 'reads system settings', 4],
   [/^electron$/u, /^powerSaveBlocker\./u, 'keeps the computer awake', 3],
 ];

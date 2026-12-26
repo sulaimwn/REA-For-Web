@@ -5,16 +5,18 @@ import { packageUses } from './electron.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes } from './purposes.js';
+import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Check, Part, Sentence } from './types.js';
 import { capital, count, list, ref, say } from './words.js';
 
 const setting = (w: NodeOf<'window'>, name: string) => w.webPreferences.find((p) => p.name === name)?.value;
 
-function windowChecks(ix: ProjectIndex): Check[] {
+function windowChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const out: Check[] = [];
   for (const w of nodesOf(ix, 'window')) {
-    const at = ref(`${basename(w.sourcePath)}${lineOf(w.evidence) ?? ''}`, [w.id]);
+    const owner = parts.partOf.get(w.id)!.owner;
+    const at = say`${ref(`${basename(w.sourcePath)}${lineOf(w.evidence) ?? ''}`, [w.id])}${owner ? ` in the package ${owner}` : ''}`;
     const add = (name: string, title: string, text: Sentence) => out.push({ id: `${name}:${w.id}`, title, text, ids: [w.id] });
     const node = setting(w, 'nodeIntegration');
     const isolation = setting(w, 'contextIsolation');
@@ -47,17 +49,15 @@ function electronChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const carriers = [...table('node').IPC_LIBRARIES].flatMap((name) => { const u = uses.get(name); return u ? [{ name, ...u }] : []; });
   if (carriers.length) out.push({ id: 'ipc-library', title: 'Some messages aren’t on this map', ids: carriers.flatMap((c) => c.by.map((p) => p.id)), text: say`Its own messages go through ${list(carriers.map((c) => ref(c.name, c.ids)), 2)}. REA can’t follow that package, so their names are missing here.` });
   for (const api of nodesOf(ix, 'bridge-api')) {
-    const open = (ix.outgoing.get(api.id) ?? []).map((e) => ix.byId.get(e.target)).find((n) => n?.kind === 'ipc-channel' && n.channel === null);
+    const open = (ix.outgoing.get(api.id) ?? []).filter((e) => e.relation === 'sends' || e.relation === 'invokes').map((e) => ix.byId.get(e.target)).find((n) => n?.kind === 'ipc-channel' && n.channel === null);
     if (open && parts.partOf.get(api.id)!.owner === null) out.push({ id: `open-bridge:${api.id}`, title: 'A bridge function may send any message', ids: [api.id, open.id], text: say`${ref(`window.${api.apiKey ?? '?'}`, [api.id])} has a function that sends a ${ref('message whose name isn’t fixed', [open.id], false)}. It’s worth checking that it only accepts names it knows.` });
   }
   const links = nodesOf(ix, 'link-scheme').filter((l) => l.scheme !== '' && l.roles?.includes('os-default-client') && parts.partOf.get(l.id)!.owner === null);
   if (links.length) out.push({ id: 'links', title: 'A link can open it', ids: links.map((l) => l.id), text: say`It registers itself for links that start with ${list(links.map((l) => ref(displayName(l), [l.id])), 3)}. Any website can offer such a link, so whatever comes after that part is input from outside.` });
   const sources = nodesOf(ix, 'source-file').filter((s) => s.contentAvailable && parts.partOf.get(s.id)!.owner === null);
-  if (sources.length > 5) out.push({ id: 'sources', title: 'Its original source code is inside', ids: sources.slice(0, 200).map((s) => s.id), text: say`The app ships source maps that hold the code of ${ref(count(sources.length, 'file'), sources.slice(0, 200).map((s) => s.id), false)} as its authors wrote it.` });
+  if (sources.length > 5) out.push({ id: 'sources', title: 'Its original source code is inside', ids: sources.slice(0, 200).map((s) => s.id), text: say`The app ships source maps that hold the code of ${ref(sources.length > 40 ? 'many of its files' : count(sources.length, 'file'), sources.slice(0, 200).map((s) => s.id), false)} as its authors wrote it.` });
   return out;
 }
-
-const SYSTEM_DLL = /^(?:kernel32|kernelbase|user32|gdi32|advapi32|shell32|shlwapi|ole32|oleaut32|comctl32|comdlg32|ntdll|ws2_32|wininet|winhttp|crypt32|bcrypt|ncrypt|secur32|psapi|dwmapi|uxtheme|version|winmm|setupapi|cfgmgr32|iphlpapi|netapi32|userenv|wtsapi32|dbghelp|imm32|msvcrt|ucrtbase|vcruntime\w*|msi|powrprof|propsys|rpcrt4|wintrust|winspool\.drv|hid|mpr|credui|d3d\w*|dxgi|dwrite|gdiplus|opengl32|avrt|mfplat|taskschd|urlmon|wer|winscard|libc|libdl|libm|libpthread|libsystem\w*|mscoree|clr|coreclr|hostfxr|api-ms-win-[\w-]+|ext-ms-[\w-]+)(?:\.dll|\.dylib|\.so[\d.]*)?$/iu;
 
 /** What functions a native program borrows let it do. Each is ordinary somewhere, and the text says where. */
 const ABILITIES: Record<string, [title: string, text: string]> = {
@@ -84,15 +84,22 @@ function nativeChecks(ix: ProjectIndex): Check[] {
 
 export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const kind = ix.project.target.appKind;
-  const out = [...unreadChecks(ix, parts), ...windowChecks(ix), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
+  const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
+  if (kind === 'native') {
+    const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
+    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'isn’t' : 'aren’t'} part of the system. REA hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
+  }
   if (kind === 'dotnet') {
-    const odd = nodesOf(ix, 'native-import').filter((i) => i.library && !SYSTEM_DLL.test(basename(i.library)));
+    const odd = nodesOf(ix, 'native-import').filter((i) => i.library && !isSystemLibrary(i.library));
     if (odd.length) out.push({ id: 'other-dlls', title: 'Part of it is in other files', ids: odd.map((i) => i.id), text: say`It calls ${list(odd.map((i) => say`${ref(i.entryPoint, [i.id])} in ${ref(basename(i.library), [i.id])}`), 3)}. REA hasn’t read ${new Set(odd.map((i) => i.library.toLowerCase())).size === 1 ? 'that file' : 'those files'} here.` });
   }
-  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value));
-  if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. Anything sent there could be read on the way.` });
+  // Addresses the app opens itself for are links it recognizes, not places it sends things to.
+  const opened = new Set(nodesOf(ix, 'android-component').flatMap((c) => c.opens ?? []));
+  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0]));
+  if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. If the app sends anything there, it could be read on the way.` });
 
-  const exported = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher && parts.partOf.get(c.id)!.owner === null);
+  // Whoever wrote them: malware likes to name its parts after well-known libraries.
+  const exported = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher);
   // A part that asks its callers for a permission is only as open as that permission.
   const guarded = exported.filter((c) => typeof c.permission === 'string');
   const components = exported.filter((c) => !guarded.includes(c));

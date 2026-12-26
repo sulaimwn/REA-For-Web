@@ -6,8 +6,9 @@
 import type { StudioNode } from '@rea-studio/schema';
 import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
-import { certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
 import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type PurposeGroup } from './purposes.js';
+import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
 import type { Built } from './electron.js';
@@ -49,18 +50,14 @@ export function callGraph(ix: ProjectIndex): CallGraph {
   return { functions, callees, callers, imports, purposeOf: importPurposes(nodesOf(ix, 'native-import')) };
 }
 
-/** How many functions can be reached from one, itself included. */
-export function reachOf(g: CallGraph, id: string): number {
-  const seen = new Set([id]);
-  const queue = [id];
-  for (let i = 0; i < queue.length; i++) for (const f of g.callees.get(queue[i]!) ?? []) {
-    if (!seen.has(f.id)) {
-      seen.add(f.id);
-      queue.push(f.id);
-    }
-  }
-  return seen.size;
+/** What can be reached from these functions, they included, without going through `not`. */
+function reachable(g: CallGraph, from: string[], not?: string): Set<string> {
+  const seen = new Set(from.filter((id) => id !== not));
+  for (const id of seen) for (const f of g.callees.get(id) ?? []) if (f.id !== not) seen.add(f.id);
+  return seen;
 }
+/** How many other functions one leads to. */
+export const reachOf = (g: CallGraph, id: string): number => reachable(g, [id]).size - 1;
 
 export interface MainFunction {
   fn: Fn;
@@ -93,8 +90,9 @@ export function findMain(ix: ProjectIndex, g: CallGraph): MainFunction | null {
       if (startup >= 2 && next.length > 0) {
         const ranked = next.filter((f) => !isRuntimeFunction(f.name)).map((fn) => ({ fn, reach: reachOf(g, fn.id) })).sort((a, b) => b.reach - a.reach);
         const [first, second] = ranked;
-        if (first && first.reach >= 5 && first.reach >= 3 * (second?.reach ?? 1)) {
-          return { fn: first.fn, sure: false, why: `The start-up code calls ${next.length} functions; this one leads to ${first.reach.toLocaleString('en-US')} others and the next largest to ${(second?.reach ?? 1).toLocaleString('en-US')}.`, before };
+        if (first && first.reach >= 4 && first.reach >= 3 * (second?.reach ?? 0)) {
+          const n = (value: number) => value.toLocaleString('en-US');
+          return { fn: first.fn, sure: false, why: `The start-up code calls ${n(next.length)} functions. This one leads to ${n(first.reach)} others, and ${second?.reach ? `none of the rest to more than ${n(second.reach)}` : 'the rest lead nowhere'}.`, before };
         }
         break;
       }
@@ -107,7 +105,7 @@ export function findMain(ix: ProjectIndex, g: CallGraph): MainFunction | null {
   if (ix.project.target.format === 'elf') {
     const uncalled = g.functions.filter((f) => !f.entryPoint && !isRuntimeFunction(f.name) && !g.callers.has(f.id)).map((fn) => ({ fn, reach: reachOf(g, fn.id) })).sort((a, b) => b.reach - a.reach);
     const [first, second] = uncalled;
-    if (first && first.reach >= 5 && first.reach >= 2 * (second?.reach ?? 1)) return { fn: first.fn, sure: false, why: `Nothing calls it directly, as is usual for main on Linux, and it leads to ${first.reach.toLocaleString('en-US')} functions.`, before: [] };
+    if (first && first.reach >= 4 && first.reach >= 2 * (second?.reach ?? 0)) return { fn: first.fn, sure: false, why: `Nothing calls it directly, as is usual for main on Linux, and it leads to ${first.reach.toLocaleString('en-US')} others.`, before: [] };
   }
   return null;
 }
@@ -123,14 +121,19 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
   const main = findMain(ix, g);
   const start = b.lane('start', 'Starts at', 'Where the program begins', 'No starting function found');
   const code = b.lane('code', 'Its own code', 'Functions inside the program', 'No functions found');
-  const borrowed = b.lane('borrowed', 'System functions', 'Borrowed, grouped by use', 'None found');
+  const mixed = nodesOf(ix, 'native-import').some((i) => isSystemLibrary(i.library) === false);
+  const borrowed = b.lane('borrowed', mixed ? 'Borrowed functions' : 'System functions', mixed ? 'From the system and other files' : 'Borrowed, grouped by use', 'None found');
   const names = b.lane('names', 'Names inside', 'Files and addresses it mentions', 'No files or addresses found');
 
   const before = new Set(main?.before.map((f) => f.id));
   // In a program that kept its names, code without a name that nothing calls and that calls nothing is the linker's.
   const kept = g.functions.filter((f) => !isUnnamedFunction(f)).length > g.functions.length / 2;
   const isStub = (f: Fn) => kept && isUnnamedFunction(f) && !g.callers.has(f.id) && !g.callees.has(f.id) && !g.imports.has(f.id);
-  const isOwn = (f: Fn) => f.id === main?.fn.id || (!isRuntimeFunction(f.name) && !before.has(f.id) && !isStub(f));
+  // What only the start-up code leads to belongs to it, whatever it's called.
+  const fromMain = main ? reachable(g, [main.fn.id]) : new Set<string>();
+  const fromStart = main ? reachable(g, [...before, ...g.functions.filter((f) => f.entryPoint).map((f) => f.id)], main.fn.id) : new Set<string>();
+  const isStartup = (f: Fn) => f.entryPoint || isRuntimeFunction(f.name) || before.has(f.id) || (fromStart.has(f.id) && !fromMain.has(f.id));
+  const isOwn = (f: Fn) => f.id === main?.fn.id || (!isStartup(f) && !isStub(f));
   const own = g.functions.filter(isOwn);
   const runtime = g.functions.filter((f) => !isOwn(f));
   const big = own.length > LIST_ALL + 1;
@@ -139,7 +142,8 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
     const telling = uses.filter((u) => u.telling);
     if (telling.length) return titles(telling);
     const calls = g.callees.get(f.id)?.length ?? 0;
-    return uses.length ? titles(uses.filter((u) => u.words.id !== 'errors' || uses.length === 1), 2) || null : calls ? `calls ${calls}` : null;
+    const sure = uses.filter((u) => u.sure);
+    return sure.length ? titles(sure.filter((u) => u.words.id !== 'errors' || sure.length === 1), 2) || null : calls ? `calls ${calls}` : null;
   };
   const addFunction = (card: Card, f: Fn) => b.row(card, { id: f.id, label: f.name, detail: describe(f), ids: [f.id], unresolved: isUnnamedFunction(f) });
 
@@ -283,7 +287,9 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
     const at = ref(main.fn.name, [main.fn.id]);
     out.push(main.sure ? say`Its own code starts in ${at}.` : say`Its own code probably starts in ${at}. ${main.why}`);
   }
-  const added = runtime.length ? `, ${runtime.length === total ? 'all' : count(runtime.length, '', '').trim()} of them added by the compiler` : '';
+  // Without names, some of the compiler's own can't be told from the program's.
+  const atLeast = unnamed > own.length / 2 && runtime.length < total ? 'at least ' : '';
+  const added = runtime.length ? `, ${runtime.length === total ? 'all' : `${atLeast}${count(runtime.length, '', '').trim()}`} of them added by the compiler` : '';
   const lost = !unnamed ? '' : unnamed === own.length ? ' None of its own kept their names, which is normal for a release build.'
     : unnamed > own.length / 2 ? ` Most of its own lost their names, which is normal for a release build.` : '';
   out.push(say`REA found ${count(total, 'function')}${added}.${lost}`);
@@ -305,7 +311,8 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
     const telling = groups.filter((p) => p.telling);
     const largest = groups.filter((p) => ['math', 'text', 'threads', 'time'].includes(p.words.id)).sort((x, y) => y.items.length - x.items.length)[0];
     const group = (p: PurposeGroup<Import>) => ref(p.words.noun, p.items.map((i) => i.id), false);
-    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)} from the system${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}`);
+    const foreign = borrowed.filter((i) => isSystemLibrary(i.library) === false);
+    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)}${foreign.length ? '' : ' from the system'}${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}${foreign.length ? say` ${capital(count(foreign.length, '', '').trim())} ${foreign.length === 1 ? 'comes' : 'come'} from files that aren’t part of the system: ${list([...new Map(foreign.map((i) => [basename(i.library).toLowerCase(), ref(basename(i.library), [i.id])])).values()], 3)}.` : ''}`);
     if (table('native').importCaveats(borrowed.map((i) => ({ library: i.library, name: i.entryPoint }))).goRuntime) out.push(['It looks like a Go program. Those find most of the system functions they need while running, so little of it shows here.']);
   }
   if (!told) {

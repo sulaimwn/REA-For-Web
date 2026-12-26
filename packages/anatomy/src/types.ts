@@ -109,6 +109,8 @@ export interface Wire {
   certainty: Certainty;
   /** Rows this line stands for when several were bundled into one, including both ends. */
   through: string[];
+  /** It also runs from `to` to `from`. */
+  both?: true;
 }
 
 /** One hop along a path, from one place on the map to the next. */

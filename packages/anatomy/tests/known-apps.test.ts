@@ -43,7 +43,7 @@ describe('Tiny Notes for Electron', () => {
 
   it('sums it up', () => {
     const text = summary(app.anatomy);
-    assert.match(text, /^It starts in main\.js and opens one window, showing index\.html\.$/mu);
+    assert.match(text, /^It starts in main\.js and opens a window, showing index\.html\.$/mu);
     assert.match(text, /through window\.notesApi, which offers save\(\), list\(\) and quit\(\)/u);
     assert.match(text, /notes:save writes a file, app:quit quits the app and notes:list reads a file\./u);
   });
@@ -195,7 +195,7 @@ describe('a message the app sends to its page', () => {
 describe('apps other people wrote', () => {
   it('finds where jq’s own code starts, though every name is gone', async () => {
     const { anatomy } = await draw('jq-1.8.2-windows.rea-6.4.0.json');
-    assert.match(summary(anatomy), /^Its own code probably starts in FUN_1400042d0\. The start-up code calls 10 functions; this one leads to 451 others/u);
+    assert.match(summary(anatomy), /^Its own code probably starts in FUN_1400042d0\. The start-up code calls 10 functions\. This one leads to 450 others/u);
     assert.match(summary(anatomy), /None of its own kept their names, which is normal for a release build\./u);
   });
 

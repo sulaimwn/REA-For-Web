@@ -94,8 +94,12 @@ function sidesOf(ix: ProjectIndex, parts: PartIndex): Sides {
   return { main, mainFiles, preloads, helpers, pages, pageScripts, loose, sources };
 }
 
+/** Whether something is in the app's own code, rather than in a package it ships. */
+const inOwnCode = (parts: PartIndex) => (n: StudioNode) => parts.partOf.get(n.id)!.owner === null;
+
 function windowsAndPages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, s: Sides) {
-  const windows = nodesOf(ix, 'window');
+  const own = inOwnCode(parts);
+  const windows = nodesOf(ix, 'window').filter(own);
   if (windows.length === 1) {
     const w = windows[0]!;
     const card = b.card(lane, { id: w.id, title: 'Window', note: `opened in ${basename(w.sourcePath)}${lineOf(w.evidence) ?? ''}`, ids: [w.id], family: 'runtime' });
@@ -103,23 +107,25 @@ function windowsAndPages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane
       if (typeof p.value === 'boolean') b.row(card, { id: `${w.id}#${p.name}`, label: p.name, detail: p.value ? 'on' : 'off', ids: [w.id] });
     }
   } else if (windows.length > 1) {
-    const card = b.card(lane, { id: 'windows', title: `${windows.length} windows`, note: 'opened by the main process', family: 'runtime' });
+    const card = b.card(lane, { id: 'windows', title: 'Windows', note: `opened at ${count(windows.length, 'place')} in the code`, family: 'runtime' });
     for (const w of windows) b.row(card, { id: w.id, label: `${basename(w.sourcePath)}${lineOf(w.evidence) ?? ''}`, detail: w.preloadPath ? basename(w.preloadPath) : null, ids: [w.id] });
   }
   for (const page of s.pages.filter((p) => p.owner === null)) {
     const card = b.card(lane, { id: page.id, title: page.name, note: page.where ?? 'web page', ids: idsOf(page), code: true, family: 'runtime' });
     for (const p of s.pageScripts.get(page.id) ?? []) b.row(card, { id: p.id, label: p.name, detail: p.owner ? 'package' : null, ids: idsOf(p) });
   }
-  const workers = nodesOf(ix, 'worker');
+  const workers = nodesOf(ix, 'worker').filter(own);
   if (workers.length) {
     const card = b.card(lane, { id: 'workers', title: capital(count(workers.length, 'background worker')), note: workers.length === 1 ? 'runs on its own thread' : 'each on its own thread', family: 'runtime' });
     const service = (w: StudioNode) => (ix.incoming.get(w.id) ?? []).some((e) => e.details.linkKind === 'service-worker');
     for (const w of workers) b.row(card, { id: w.id, label: parts.partOf.get(w.id)!.name, detail: service(w) ? 'service worker' : lineOf(w.evidence), ids: [w.id], unresolved: w.resolvedPath === null && workerFile(w) === null });
   }
-  const foreign = s.pages.filter((p) => p.owner !== null);
-  if (foreign.length) {
-    const card = b.card(lane, { id: 'package-pages', title: `${capital(count(foreign.length, 'page'))} inside packages`, note: 'probably not shown by the app', family: 'code', quiet: true });
-    for (const p of foreign) b.row(card, { id: p.id, label: p.name, detail: p.owner, ids: idsOf(p) });
+  const pages = s.pages.filter((p) => p.owner !== null);
+  const others = [...nodesOf(ix, 'window'), ...nodesOf(ix, 'worker')].filter((n) => !own(n));
+  if (pages.length || others.length) {
+    const card = b.card(lane, { id: 'package-pages', title: 'Inside packages', note: 'the app may never show these', family: 'code', quiet: true });
+    for (const p of pages) b.row(card, { id: p.id, label: p.name, detail: p.owner, ids: idsOf(p) });
+    for (const n of others) b.row(card, { id: n.id, label: n.kind === 'window' ? `window in ${basename(n.sourcePath)}` : parts.partOf.get(n.id)!.name, detail: parts.partOf.get(n.id)!.owner, ids: [n.id], code: n.kind !== 'window' });
   }
 }
 
@@ -203,7 +209,7 @@ function messages(all: Message[], b: MapBuilder, lane: Lane) {
   }
   const unnamed = own.filter((c) => c.name === null);
   if (unnamed.length) {
-    const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the name is set while the app runs', family: 'gap' });
+    const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the code passes the name in a variable', family: 'gap' });
     for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', alone: 'a message without a name', detail: acts(c), ids: c.ids, unresolved: true });
   }
   const byOwner = new Map<string, Message[]>();
@@ -282,7 +288,8 @@ function addonsOf(ix: ProjectIndex, parts: PartIndex): NodeOf<'native-addon'>[][
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
 function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
   const ownIds = new Set(own.flatMap(idsOf));
-  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
+  const ours = inOwnCode(parts);
+  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && ours(e));
   if (addresses.length) {
     const card = b.card(lane, { id: 'addresses', title: 'Web addresses', note: 'named in the code', family: 'system' });
     for (const e of addresses) b.row(card, { id: e.id, label: shownAddress(e.value), ids: [e.id] });
@@ -292,7 +299,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'links', title: links.length === 1 ? 'Its own kind of link' : 'Its own kinds of link', note: 'registered by the app', family: 'boundary' });
     for (const l of links) b.row(card, { id: l.id, label: displayName(l), detail: l.roles?.includes('os-default-client') ? 'opens the app' : l.roles?.includes('interceptor') ? 'answered by the app' : l.roles?.includes('handler') ? 'for its own pages' : null, ids: [l.id], unresolved: l.scheme === '' });
   }
-  const stored = nodesOf(ix, 'storage');
+  const stored = nodesOf(ix, 'storage').filter(ours);
   const databases = stored.filter((x) => x.storageKind === 'sqlite');
   if (databases.length) {
     const card = b.card(lane, { id: 'databases', title: databases.length === 1 ? 'Database' : 'Databases', note: 'kept on this computer', family: 'system' });
@@ -303,7 +310,13 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'storage', title: 'Saved settings', note: 'in the page’s local storage', family: 'system' });
     for (const x of settings) if (x.name !== null) b.row(card, { id: x.id, label: x.name, ids: [x.id] });
     const unread = settings.filter((x) => x.name === null);
-    if (unread.length) b.row(card, { id: 'storage:unread', label: 'more, with names set while running', alone: 'settings without a name', ids: unread.map((x) => x.id), code: false, unresolved: true });
+    if (unread.length) b.row(card, { id: 'storage:unread', label: 'more, with names REA couldn’t read', alone: 'settings without a name', ids: unread.map((x) => x.id), code: false, unresolved: true });
+  }
+
+  const borrowed = [...nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e)), ...nodesOf(ix, 'storage').filter((x) => x.name !== null)].filter((n) => !ours(n));
+  if (borrowed.length) {
+    const card = b.card(lane, { id: 'in-packages', title: 'Inside packages', note: 'addresses and names in code it ships with', family: 'code', quiet: true });
+    for (const n of borrowed) b.row(card, { id: n.id, label: n.kind === 'endpoint' ? shownAddress(n.value) : n.name!, detail: parts.partOf.get(n.id)!.owner, ids: [n.id] });
   }
 
   // Imports by the app's own code: Node.js, Electron and packages.
@@ -343,7 +356,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
   }
   const packages = [...imports].filter(([k]) => !k.startsWith('node:'));
   if (packages.length) {
-    const card = b.card(lane, { id: 'packages', title: 'Packages', note: 'code from other people', family: 'code' });
+    const card = b.card(lane, { id: 'packages', title: 'Packages', note: 'ready-made code it imports', family: 'code' });
     for (const [name, use] of packages.sort(packageOrder((u) => u.edges.length))) b.row(card, { id: `package:${name}`, label: name, detail: table('node').classifyModule(name)?.means.split(';')[0] ?? null, ids: [...use.ids] });
   }
 
@@ -393,6 +406,8 @@ const packageOrder = <T>(size: (use: T) => number) => ([a, x]: [string, T], [b, 
 function importKey(specifier: string): string | null {
   if (!specifier || /^[./]/u.test(specifier)) return null;
   if (specifier === 'electron' || specifier.startsWith('electron/')) return 'electron';
+  // Electron's name for Node.js's own fs, without Electron's reading of .asar archives.
+  if (specifier === 'original-fs') return 'node:fs';
   if (isNodeBuiltin(specifier)) return `node:${builtinName(specifier)}`;
   const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!;
   return table('node').platformVariantOf(name) ?? name;
@@ -637,14 +652,19 @@ export function buildElectron(ix: ProjectIndex, parts: PartIndex): Built {
 function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Path[], drawn: string[], all: Message[]): Sentence[] {
   const out: Sentence[] = [];
   const file = (p: Part) => ref(p.name, idsOf(p));
-  const windows = nodesOf(ix, 'window');
+  const windows = nodesOf(ix, 'window').filter(inOwnCode(parts));
   const pages = s.pages.filter((p) => p.owner === null);
-  const opens: Sentence = windows.length ? say` and opens ${ref(count(windows.length, 'window'), windows.map((w) => w.id), false)}` : [];
-  const shows: Sentence = pages.length ? say`${windows.length ? ', showing ' : ' and has '}${pages.length > 1 && !windows.length ? `${pages.length} pages, ` : ''}${list(pages.map(file), 3)}` : [];
-  if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shows}.`);
-  else if (pages.length) out.push(say`It has ${count(pages.length, 'page')}: ${list(pages.map(file), 3)}.`);
+  // A page is in a window only when the code that opens one loads it. How many are open at a time isn't in the code.
+  const shown = windows.length ? pages.filter((p) => p.nodes.some((n) => n.kind === 'process' && /\bload(?:File|URL)$/u.test(n.mechanism))) : [];
+  const rest = pages.filter((p) => !shown.includes(p));
+  const windowIds = windows.map((w) => w.id);
+  const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
+  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${file(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(file), 3)}`);
+  if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(file), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
+  if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);
 
-  const apis = nodesOf(ix, 'bridge-api').filter((a) => parts.partOf.get(a.id)!.owner === null);
+  // A bridge in the preload script's own world is out of the page's sight.
+  const apis = nodesOf(ix, 'bridge-api').filter((a) => parts.partOf.get(a.id)!.owner === null && a.world !== 'isolated');
   const readable = apis.filter((a) => a.members.length > 0);
   if (readable.length) {
     const [first, ...more] = readable;
@@ -656,12 +676,12 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     const own = s.preloads.filter((p) => p.owner === null);
     if (own.length) out.push(say`${capital(count(own.length, 'preload script'))} ${own.length === 1 ? 'runs' : 'run'} before its pages load: ${list(own.map(file), 3)}. REA didn’t find what ${own.length === 1 ? 'it hands' : 'they hand'} to the page.`);
   }
-  const channels = all.filter((m) => m.owner === null);
+  const channels = all.filter((m) => m.owner === null && direction(m) !== 'to outer page');
   const order = new Map([...drawn].map((id, i) => [id, i]));
   const named = channels.filter((c) => c.name !== null).sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
   const unnamed = channels.length - named.length;
   if (named.length) {
-    const answered = paths.filter((p) => p.steps.some((x) => /answers/u.test(String(x.text[1] ?? '')))).length;
+    const answered = named.filter((m) => m.ids.some((id) => (ix.incoming.get(id) ?? []).some((e) => { const h = ix.byId.get(e.source); return e.relation === 'handles' && h?.kind === 'ipc-handler' && h.side === 'main'; }))).length;
     out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ' REA found the code that answers each one.' : ''}`);
     // What they're for, which their names only hint at: one example of each thing.
     const said = new Set<string>();
@@ -671,8 +691,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
     }).sort((x, y) => x.best.rank - y.best.rank).filter(({ best }) => !said.has(plainText(best.short)) && said.add(plainText(best.short)));
     if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.name!, m.ids)} ${best.short}`), 3)}.`);
   }
-  if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} REA couldn’t read, because ${unnamed === 1 ? 'it’s' : 'they’re'} set while the app runs.`);
-  else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but REA couldn’t read their names, because they’re set while the app runs.`);
+  if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} REA couldn’t read, because the code passes ${unnamed === 1 ? 'it' : 'them'} along in ${unnamed === 1 ? 'a variable' : 'variables'}.`);
+  else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but REA couldn’t read their names, because the code passes them along in variables.`);
   const inPackages = all.filter((m) => m.owner !== null);
   if (!channels.length && inPackages.length) {
     const owners = [...new Set(inPackages.map((c) => c.owner!))];
@@ -693,7 +713,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const pageCode = [...s.pageScripts.values()].flat().filter((p) => p.owner === null && edgesFrom(ix, p).some((e) => e.relation === 'imports' && /^(node:|electron$)/u.test(importKey(specifierOf(ix.byId.get(e.target))) ?? '')));
   if (pageCode.length && !apis.length) out.push(say`${list(pageCode.map(file), 2)} ${pageCode.length === 1 ? 'uses' : 'use'} Node.js directly from the page, without a bridge in between.`);
   const packages = packageUses(ix, parts);
-  if (packages.size) out.push(say`Its own code builds on ${count(packages.size, 'package')} by other people, including ${list([...packages].sort(packageOrder((u) => u.by.length)).map(([name, use]) => ref(name, use.ids)), 3)}.`);
+  if (packages.size) out.push(say`Its own code builds on ${count(packages.size, 'package')}${packages.size > 3 ? ', including' : ':'} ${list([...packages].sort(packageOrder((u) => u.by.length)).map(([name, use]) => ref(name, use.ids)), 3)}.`);
   out.push(...reachSentences(ix, parts));
   const folders = sourceFolders(ix);
   if (folders.length > 1) out.push(say`Its authors kept the code in folders such as ${list(folders.slice(0, 4).map((f) => ref(f.folder, f.files.slice(0, 40).map((x) => x.id))), 4)}.`);
@@ -709,9 +729,10 @@ const uniqueRefs = (refs: Phrase[]) => {
 /** Addresses, settings and native add-ons, in one sentence each. */
 function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const out: Sentence[] = [];
-  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
+  const own = inOwnCode(parts);
+  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && own(e));
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
-  const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null);
+  const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null && own(x));
   const databases = stored.filter((x) => x.storageKind === 'sqlite');
   if (databases.length) out.push(say`It keeps data in ${databases.length === 1 ? 'the database' : 'the databases'} ${list(databases.map((x) => ref(x.name!, [x.id])), 3)}.`);
   const settings = stored.filter((x) => x.storageKind !== 'sqlite');

@@ -134,9 +134,11 @@ const NODE_BUILTINS = new Set([
   'querystring', 'readline', 'repl', 'sea', 'sqlite', 'stream', 'string_decoder', 'sys', 'test', 'timers', 'tls', 'trace_events', 'tty', 'url',
   'util', 'v8', 'vm', 'wasi', 'worker_threads', 'zlib',
 ]);
+/** Node.js has these only with `node:` in front. Without it they're packages, which npm has too. */
+const ONLY_PREFIXED = new Set(['sea', 'sqlite', 'test']);
 /** `node:fs/promises` → `fs`. */
 export const builtinName = (specifier: string) => specifier.replace(/^node:/u, '').split('/')[0] ?? '';
-export const isNodeBuiltin = (specifier: string) => specifier !== '' && NODE_BUILTINS.has(builtinName(specifier));
+export const isNodeBuiltin = (specifier: string) => specifier !== '' && NODE_BUILTINS.has(builtinName(specifier)) && (specifier.startsWith('node:') || !ONLY_PREFIXED.has(builtinName(specifier)));
 
 /** How a link reads in both directions, e.g. `['sends', 'sent by']`. */
 export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): [verb: string, passive: string] {
