@@ -1,9 +1,9 @@
 // Node only: the files of an app on this computer, for the upload worker, the CLI and the examples' build.
-import { lstat, open, realpath, type FileHandle } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { lstat, open, readdir, realpath, type FileHandle } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { StudioProject } from '@rea-studio/schema';
-import { asarFiles, MAX_FILE_BYTES, withExcerpts, type AppFiles } from './excerpts.js';
+import { asarFiles, MAX_FILE_BYTES, withExcerpts, type AppFiles, type Listed, type ListedFiles } from './excerpts.js';
 
 export type OpenApp = AppFiles & { close(): Promise<void> };
 
@@ -17,20 +17,22 @@ async function bytesOf(handle: FileHandle, at: number, bytes: number): Promise<U
   return data;
 }
 
-/** Opens an app the way REA was given it: a folder, or an `.asar` archive. */
-export async function openApp(path: string): Promise<OpenApp> {
-  if (!(await lstat(path)).isDirectory()) {
-    const handle = await open(path, 'r');
-    try {
-      const { size } = await handle.stat();
-      const files = await asarFiles(async (at, bytes) => (at + bytes > size ? null : bytesOf(handle, at, bytes)));
-      return { ...files, close: () => handle.close() };
-    } catch (error) {
-      await handle.close();
-      throw error;
-    }
+/** With the names of all its files. */
+export type ListedApp = ListedFiles & { close(): Promise<void> };
+
+async function openArchive(path: string): Promise<ListedApp> {
+  const handle = await open(path, 'r');
+  try {
+    const { size } = await handle.stat();
+    const files = await asarFiles(async (at, bytes) => (at + bytes > size ? null : bytesOf(handle, at, bytes)));
+    return { ...files, close: () => handle.close() };
+  } catch (error) {
+    await handle.close();
+    throw error;
   }
-  const root = await realpath(path);
+}
+
+function openFolder(root: string): OpenApp {
   return {
     async read(file) {
       try {
@@ -52,6 +54,27 @@ export async function openApp(path: string): Promise<OpenApp> {
     },
     async close() {},
   };
+}
+
+const isFolder = async (path: string) => (await lstat(path)).isDirectory();
+/** Opens an app the way REA was given it: a folder, or an `.asar` archive. */
+export async function openApp(path: string): Promise<OpenApp> {
+  return (await isFolder(path)) ? openFolder(await realpath(path)) : openArchive(path);
+}
+
+/** The same, for whoever has to know what's in it. Links in a folder aren't followed. */
+export async function openListed(path: string): Promise<ListedApp> {
+  if (!(await isFolder(path))) return openArchive(path);
+  const root = await realpath(path);
+  const found: Listed[] = [];
+  const walk = async (dir: string, at: string): Promise<void> => {
+    for (const e of (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (e.isDirectory() && e.name !== '.git') await walk(join(dir, e.name), `${at}${e.name}/`);
+      else if (e.isFile()) found.push({ path: `${at}${e.name}`, bytes: (await lstat(join(dir, e.name))).size, beside: false });
+    }
+  };
+  await walk(root, '');
+  return { ...openFolder(root), list: () => found };
 }
 
 /** For the thread that reads an app's code. The biggest apps on hand take a third of either. */

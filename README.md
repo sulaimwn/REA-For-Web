@@ -95,6 +95,12 @@ It writes a `.studio.json` file for the same page. .NET apps need nothing else. 
 | Android | [jadx-headless-mcp](https://github.com/1013503897/jadx-headless-mcp/releases/tag/v0.8.0) 0.8.0 and a full JDK 17 or newer, with `REA_JADX_MCP_JAR` set to its JAR file |
 | Websites | Chrome. The page does run there, in a fresh profile |
 
+The same tool says what changed between two versions, without REA and in seconds. With `--fail-on`, it stops a build that brings along a new permission, library or server:
+
+```sh
+npm run compare -w rea-studio -- old.apk new.apk --fail-on permissions,features,libraries
+```
+
 More in the [command's guide](apps/cli/README.md) and the [notes on each kind of app](docs/targets.md).
 
 ## Use it from Claude

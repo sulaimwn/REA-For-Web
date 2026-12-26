@@ -41,6 +41,25 @@ isn't sent anywhere.
 | `--max-heap-mb <n>` | Heap budget in MiB for REA's JavaScript analyzer workers. |
 | `--no-recover` | Skip re-analyzing JavaScript files whose relationships were dropped by the whole-app result budget. Faster, with less detail on large apps. |
 
+## Compare two versions
+
+```sh
+npm run compare -w rea-studio -- path/to/app-1.2.0 path/to/app-1.3.0
+npm run compare -w rea-studio -- old.apk new.apk --fail-on permissions,features,libraries
+```
+
+This says what an update changed, the way the site's "What changed" does: permissions, libraries, addresses, messages,
+settings, classes and files. It uses this project's own reader and not REA, so it takes seconds and needs nothing
+else installed. Either side can be an app folder, an `.asar`, a program, an Android app or a saved `.studio.json`.
+
+| Option | |
+|---|---|
+| `--lines` | Also print the changed lines of files whose text is in the app: original files in its source maps, and scripts that aren't packed |
+| `--json <file>` | Write the whole comparison to a file |
+| `--fail-on <kinds>` | End with code 2 when the newer version has something new of these kinds, e.g. `permissions,servers`. Put it in the checks that run on every build, and no update brings along a tracker or a new permission unseen |
+
+## What to know about `analyze`
+
 **Safety:** program analysis parses files without executing the target. Website
 capture loads the requested page, including its scripts, in a temporary Chrome
 profile. Both run with your user's permissions, on your machine. No application
