@@ -1,12 +1,14 @@
 // Questions the map can answer by itself: instantly, always with evidence, and without spending anyone's
 // allowance. Anything it can't answer exactly goes to the model.
-import { capital, importPurposes, isUnlikelyEndpoint, knownPurpose, memberPurpose, nodesOf, permissionMeaning, plainText, PURPOSES, upTo, whereOf, type Anatomy, type MemberPurpose, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
+import { capital, isUnlikelyEndpoint, knownPurpose, nodesOf, permissionMeaning, plainText, PURPOSES, upTo, whereOf, type Anatomy, type Part, type Path, type Purpose, type Sentence } from '@rea-studio/anatomy';
 import type { Evidence, StudioNode } from '@rea-studio/schema';
+import { writeId } from './answer.js';
 import { cleanLabel } from './brief.js';
+import { asksFor, everydayQuestion, type Everyday } from './everyday.js';
 import type { AppIndex } from './tools.js';
 
 // Answers are Markdown, and an app's own text must not be able to write any: every piece of it goes through one of these.
-const link = (text: string, id: string) => `[${cleanLabel(text)}](node:${id})`;
+const link = (text: string, id: string) => `[${cleanLabel(text)}](node:${writeId(id)})`;
 const code = (text: string) => `\`${text.replaceAll('`', '’').replace(/\s+/gu, ' ').trim().slice(0, 160)}\``;
 const words = (text: string) => text.replace(/[\\`*_[\]<>|~]/gu, '\\$&').replace(/\s+/gu, ' ');
 const partLink = (p: Part) => link(p.name, p.id);
@@ -16,19 +18,20 @@ const exact = (e: readonly Evidence[] | Evidence) => {
   const at = whereOf(e);
   return at && /:\d+$/u.test(at) ? at : null;
 };
-const FROM_CODE = 'This comes from reading the code. The app wasn’t run.';
+const fromCode = (app: AppIndex) => `This comes from reading the code. ${app.ix.project.target.appKind === 'web' ? 'The page was opened once, in Chrome.' : 'The app wasn’t run.'}`;
 const partly = (app: AppIndex) => (app.ix.project.analysis.coverage.status === 'complete' ? '' : ` ${capital(app.ix.reader)} could only read part of this app, so there may be more.`);
 
 function overview(app: AppIndex): string | null {
   const [first, second, ...rest] = app.anatomy.summary;
   if (!first) return null;
-  return [`${written(first)}${second ? ` ${written(second)}` : ''}`, rest.map((s) => `- ${written(s)}`).join('\n'), `${FROM_CODE}${partly(app)}`].filter(Boolean).join('\n\n');
+  return [`${written(first)}${second ? ` ${written(second)}` : ''}`, rest.map((s) => `- ${written(s)}`).join('\n'), `${fromCode(app)}${partly(app)}`].filter(Boolean).join('\n\n');
 }
 
+const stepsOf = (path: Path) => path.steps.map((s, i) => `${i + 1}. ${written(s.text)}${s.where ? ` (${code(s.where)})` : ''}.`).join('\n');
+
 function followed(app: AppIndex, path: Path): string {
-  const steps = path.steps.map((s, i) => `${i + 1}. ${written(s.text)}${s.where ? ` (${code(s.where)})` : ''}.`);
   const guess = path.steps.some((s) => s.certainty === 'heuristic') ? ' One or more steps are this site’s guess, so check them.' : '';
-  return [steps.join('\n'), callsOf(app, path), `${FROM_CODE}${guess}${partly(app)}`].filter(Boolean).join('\n\n');
+  return [stepsOf(path), callsOf(app, path), `${fromCode(app)}${guess}${partly(app)}`].filter(Boolean).join('\n\n');
 }
 
 /** How much more a function does than its path tells, which is only what stands out. */
@@ -81,8 +84,8 @@ function stored(app: AppIndex): string | null {
   // Only JavaScript's calls tell reading from writing. For the rest, the map knows where a name is used and no more.
   const verbs = (n: StudioNode) => (app.parts.incoming.get(app.parts.partOf.get(n.id)!.id) ?? []).map((l) => l.verb);
   const onlyRead = named.filter((n) => verbs(n).includes('reads') && !verbs(n).includes('writes'));
-  const writer = onlyRead.length ? `${capital(app.ix.reader)} found no code that writes ${onlyRead.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : all(onlyRead.slice(0, 5).map((n) => link(n.name!, n.id)).concat(onlyRead.length > 5 ? [`${onlyRead.length - 5} more`] : []))}. ` : '';
-  return `${capped(usedBy(app, named, (n) => (n.kind === 'storage' ? n.name! : '')), 12)}\n\n${writer}${unread ? `It also stores values whose names ${app.ix.reader} couldn’t read. ` : ''}${FROM_CODE}${partly(app)}`;
+  const writer = onlyRead.length ? `No code was found that writes ${onlyRead.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : all(onlyRead.slice(0, 5).map((n) => link(n.name!, n.id)).concat(onlyRead.length > 5 ? [`${onlyRead.length - 5} more`] : []))}. ` : '';
+  return `${capped(usedBy(app, named, (n) => (n.kind === 'storage' ? n.name! : '')), 12)}\n\n${writer}${unread ? `It also stores values whose names ${app.ix.reader} couldn’t read. ` : ''}${fromCode(app)}${partly(app)}`;
 }
 
 function windows(app: AppIndex): string | null {
@@ -97,25 +100,20 @@ function windows(app: AppIndex): string | null {
     return `- ${link('A window', w.id)}${at ? ` opened at ${code(at)}` : ''}${w.preloadPath ? `, with the preload script ${code(w.preloadPath)}` : ''}. ${said}.`;
   });
   const checks = app.anatomy.checks.filter((c) => c.ids.some((id) => found.some((w) => w.id === id))).map((c) => written(c.text));
-  return `${lines.join('\n')}${checks.length ? `\n\n${checks.join('\n\n')}` : ''}\n\n${FROM_CODE}`;
+  return `${lines.join('\n')}${checks.length ? `\n\n${checks.join('\n\n')}` : ''}\n\n${fromCode(app)}`;
 }
 
-/** Which of the program's own functions use files, the network and so on: read from each one's own calls. */
+/** Which of the program's own functions use files, the network and so on: read from each one's own calls, as the map has them. */
 function reaching(app: AppIndex, wanted: Purpose[]): string | null {
   const { ix, parts, anatomy } = app;
-  const dotnet = ix.project.target.appKind === 'dotnet';
-  const imports = dotnet ? new Map<string, MemberPurpose>() : importPurposes(nodesOf(ix, 'native-import'));
-  const purposeOf = (n: StudioNode) => (n.kind === 'native-import' ? imports.get(n.id) : n.kind === 'external-member' ? memberPurpose(n) : undefined);
-  const startup = new Set(anatomy.lanes.flatMap((l) => l.cards).find((c) => c.id === 'startup')?.rows.flatMap((r) => r.ids));
-  const functions = nodesOf(ix, dotnet ? 'managed-method' : 'native-function').filter((f) => parts.partOf.get(f.id)!.owner === null && !startup.has(f.id));
   const lines = wanted.map((id) => {
     const purpose = PURPOSES.find((p) => p.id === id)!;
-    const users = functions.map((f) => {
-      const uses = [...new Map((ix.outgoing.get(f.id) ?? []).map((e) => ix.byId.get(e.target)!).filter((n) => n && purposeOf(n)?.purpose === id).map((n) => [n.id, n])).values()];
+    const users = anatomy.borrowing.map((f) => {
+      const uses = f.calls.filter((c) => c.purpose === id);
       // One that only closes a handle or prints isn't one that uses files.
-      return { f, sure: uses.filter((n) => !purposeOf(n)!.weak), rest: uses.filter((n) => purposeOf(n)!.weak) };
+      return { f, sure: uses.filter((c) => !c.weak), rest: uses.filter((c) => c.weak) };
     }).filter((u) => u.sure.length).sort((x, y) => y.sure.length - x.sure.length);
-    if (!users.length) return `- **${purpose.title}:** REA found nothing in the program that uses ${purpose.noun}.`;
+    if (!users.length) return `- **${purpose.title}:** ${capital(ix.reader)} found nothing in the program that uses ${purpose.noun}.`;
     const one = ({ f, sure, rest }: (typeof users)[number]) => {
       const calls = [...sure, ...rest].map((n) => link(parts.partOf.get(n.id)!.name, n.id));
       return `${partLink(parts.partOf.get(f.id)!)} calls ${all([...calls.slice(0, 4), ...(calls.length > 4 ? [`${calls.length - 4} more`] : [])])}`;
@@ -133,12 +131,17 @@ function permissions(app: AppIndex): string | null {
   if (!asked.length) return null;
   const connects = app.anatomy.lanes.flatMap((l) => l.cards).find((c) => c.id === 'network')?.rows.flatMap((r) => r.ids).map((id) => ix.byId.get(id)!) ?? [];
   const woken = nodesOf(ix, 'android-component').filter((c) => c.intentActions.includes('android.intent.action.BOOT_COMPLETED'));
+  // Maps made by this site say which code goes with which permission.
+  const usedFor = (id: string): string => {
+    const uses = app.anatomy.phone.filter((u) => u.standing === 'can' && u.permissions.includes(id) && u.parts.length > 0);
+    return uses.length ? `: ${all(uses.slice(0, 2).map((u) => `${partLink(parts.partOf.get(u.parts[0]!)!)} ${u.does}`))}` : '';
+  };
   const goesWith = (name: string): string => {
     const [ids, says] = name === 'android.permission.INTERNET' ? [connects, 'its code connects with'] : name === 'android.permission.RECEIVE_BOOT_COMPLETED' ? [woken, 'the phone starts'] : [[], ''];
     const named = [...new Set((ids as StudioNode[]).map((n) => partLink(parts.partOf.get(n.id)!)))];
     return named.length ? `: ${says} ${all(named.slice(0, 3))}` : '';
   };
-  const line = ({ n, m }: (typeof asked)[number]) => `- ${link(m?.label ?? n.name, n.id)}${upTo(n.maxSdkVersion) ? `, ${upTo(n.maxSdkVersion)}` : ''}${goesWith(n.name)}`;
+  const line = ({ n, m }: (typeof asked)[number]) => `- ${link(m?.label ?? n.name, n.id)}${upTo(n.maxSdkVersion) ? `, ${upTo(n.maxSdkVersion)}` : ''}${goesWith(n.name) || usedFor(n.id)}`;
   const group = (title: string, found: typeof asked) => (found.length ? `**${title}**\n${capped(found.map(line), 14)}` : '');
   return [
     group('Android asks the user before the app gets these:', asked.filter((p) => p.m?.sensitive && !p.m.reserved)),
@@ -152,7 +155,37 @@ function permissions(app: AppIndex): string | null {
 function libraries(app: AppIndex): string | null {
   const found = nodesOf(app.ix, 'external-module');
   if (!found.length) return null;
-  return `REA recognised ${found.length === 1 ? 'one library' : `${found.length} libraries`} in the page’s scripts:\n\n${capped(usedBy(app, found, (n) => (n.kind === 'external-module' ? n.specifier : '')), 12)}\n\nMany libraries leave no name behind once a page is packed, so there may be more.${partly(app)}`;
+  return `${capital(app.ix.reader)} recognised ${found.length === 1 ? 'one library' : `${found.length} libraries`} in the page’s scripts:\n\n${capped(usedBy(app, found, (n) => (n.kind === 'external-module' ? n.specifier : '')), 12)}\n\nMany libraries leave no name behind once a page is packed, so there may be more.${partly(app)}`;
+}
+
+/** What the app does with parts of the phone, retold from the paths of the map. */
+function phone(app: AppIndex, features: (Everyday & { about: 'phone' })['features']): DirectAnswer {
+  let path: string | undefined;
+  const told = features.map(({ id, what, use }): string => {
+    if (!use) return `**${capital(what)}:** no code was found that uses ${what}${asksFor(app, id) ? ', though the app asks for the permission. A library may use it, or code that’s added later' : ''}.`;
+    const names = use.ids.slice(0, 3).map((i) => partLink(app.parts.partOf.get(i)!));
+    if (use.standing === 'refused') return `**${capital(what)}:** there’s code for it, ${all(names)}, but the app doesn’t ask for the permission that takes, so Android refuses it.`;
+    if (use.standing === 'named') return `**${capital(what)}:** the code only names where the phone keeps them, ${all(names)}. Without a permission, it can only hand that to another app.`;
+    const found = app.anatomy.paths.find((p) => p.id === `use:${id}`);
+    if (!found) return `**${capital(what)}:** its code calls ${all(names)}${use.parts.length ? `, from ${all(use.parts.slice(0, 3).map((i) => partLink(app.parts.partOf.get(i)!)))}` : '. Nothing seen leads there from any of its screens or services'}.`;
+    path ??= found.id;
+    return `**${found.title}:**\n\n${stepsOf(found)}`;
+  });
+  return { answer: `${told.join('\n\n')}\n\n${fromCode(app)}${partly(app)}`, ...(path && features.length === 1 ? { path } : {}) };
+}
+
+function trackers(app: AppIndex): string {
+  const card = app.anatomy.lanes.flatMap((l) => l.cards).find((c) => c.id === 'libraries:ads');
+  const crashes = app.anatomy.lanes.flatMap((l) => l.cards).find((c) => c.id === 'libraries:services');
+  const rows = (card?.rows ?? []).map((r) => {
+    const users = app.parts.incoming.get(app.parts.partOf.get(r.ids[0]!)!.id)?.filter((l) => l.verb !== 'contains' && l.verb !== 'has').map((l) => partLink(app.parts.partOf.get(l.from)!)) ?? [];
+    return `- ${link(r.label, r.ids[0]!)}${r.detail ? ` ${words(r.detail)}` : ''}${users.length ? `. Called by ${all([...new Set(users)].slice(0, 3))}` : ''}`;
+  });
+  const others = crashes?.rows.length ? ` It also has libraries for other companies’ services: ${all(crashes.rows.slice(0, 6).map((r) => link(r.label, r.ids[0]!)).concat(crashes.rows.length > 6 ? [`${crashes.rows.length - 6} more`] : []))}.` : '';
+  // Reading that number is most of what an ad library needs to know whose phone this is.
+  const adId = app.ix.project.nodes.find((n) => n.kind === 'package' && n.name === 'Google advertising ID');
+  if (!rows.length) return `No library for ads or tracking was found in it, going by the names this site knows.${adId ? ` It can read the number that ads know this phone by, though, with ${link('Google advertising ID', adId.id)}.` : ''}${others}\n\nOne that’s new, or whose names were cut when the app was built, wouldn’t show here. An app can also count what you do with code of its own.${partly(app)}`;
+  return `It brings along ${rows.length === 1 ? 'a library' : `${rows.length} libraries`} for ads or tracking:\n\n${capped(rows, 20)}\n\n${others.trim()} Being in the app doesn’t show what they send, or when.${partly(app)}`.replace('\n\n Being', '\n\nBeing');
 }
 
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -163,10 +196,15 @@ export interface DirectAnswer { answer: string; path?: string }
 /** An exact answer from the map, as Markdown with links to parts, or null. */
 export function directAnswer(app: AppIndex, question: string): DirectAnswer | null {
   const q = question.trim();
-  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What happens when the page sends ${p.title}?`) || same(q, `What does ${p.title} do?`)) ?? askedMessage(app, q);
+  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What happens when the page sends ${p.title}?`) || same(q, `What does ${p.title} do?`) || same(q, p.title)) ?? askedMessage(app, q);
   if (path) return { answer: followed(app, path), path: path.id };
   const answer = fromTheMap(app, q);
-  return answer === null ? null : { answer };
+  if (answer !== null) return { answer };
+  const about = everydayQuestion(app, q);
+  if (!about) return null;
+  if (about.about === 'phone') return phone(app, about.features);
+  const plain = { trackers, permissions, servers, stores: stored }[about.about](app);
+  return plain === null ? null : { answer: plain };
 }
 
 function fromTheMap(app: AppIndex, q: string): string | null {

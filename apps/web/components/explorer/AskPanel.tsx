@@ -86,7 +86,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
   const [settings, setSettings] = useState(false);
   const running = useRef<AbortController | null>(null);
   /** `ready`: one of the ready-made questions, which the page answers by itself whoever is chosen for the rest. */
-  const waiting = useRef<{ id: number; question: string; ready: boolean }[]>([]);
+  const waiting = useRef<{ id: number; question: string; ready: boolean; isDeeper: boolean }[]>([]);
   const [busy, setBusy] = useState(false);
   const free = useRef<FreeConversation | null>(null);
   const claude = useRef<import('@rea-studio/ask/claude').ClaudeConversation | null>(null);
@@ -115,21 +115,21 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
     });
   };
 
-  /** Puts a question in line. One is answered at a time. */
-  function ask(text: string, ready = anatomy.questions.includes(text)) {
+  /** Puts a question in line. One is answered at a time. `isDeeper`: the map's own answer wasn't what was meant. */
+  function ask(text: string, isDeeper = false, ready = !isDeeper && anatomy.questions.includes(text)) {
     const question = text.trim();
     if (!question) return;
     setDraft('');
     const id = next.current++;
     setTurns((all) => [...all, { id, question, doing: running.current ? WAITING : 'Thinking', draft: '', answer: null, by: '', error: null }]);
-    waiting.current.push({ id, question, ready });
+    waiting.current.push({ id, question, ready, isDeeper });
     void work();
   }
 
   async function work() {
     const now = running.current ? undefined : waiting.current.shift();
     if (!now) return;
-    const { id, question, ready } = now;
+    const { id, question, ready, isDeeper } = now;
     const abort = new AbortController();
     running.current = abort;
     setBusy(true);
@@ -148,7 +148,7 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
           const chat = createFreeChat(location.origin);
           free.current = new FreeConversation(app, async (request, signal) => { await maySend('free', signal ?? new AbortController().signal); return chat(request, signal); });
         }
-        answer = await free.current.ask(question, events);
+        answer = await free.current.ask(question, events, isDeeper);
       } else {
         await maySend('claude', abort.signal);
         // Only this needs Anthropic's client, so it loads with the first question to Claude.
@@ -239,7 +239,8 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
               {t.error.retry && !busy && <button type="button" className="act" onClick={() => { ask(t.question); box.current?.focus({ preventScroll: true }); }}>Ask again</button>}
             </div>
           )}
-          {t.answer && <Finished turn={t} answer={t.answer} ix={ix} workspace={workspace} shown={mapInSight && sameMarks(marks, marksOf(t.answer))} onMark={onMark} onNotes={onNotes} />}
+          {t.answer && <Finished turn={t} answer={t.answer} ix={ix} workspace={workspace} shown={mapInSight && sameMarks(marks, marksOf(t.answer))} onMark={onMark} onNotes={onNotes}
+            deeper={busy || anatomy.questions.includes(t.question) || i !== turns.length - 1 ? null : { model: nameOfModel(model), ask: () => { ask(t.question, true); box.current?.focus({ preventScroll: true }); } }} />}
         </div>
       ))}
 
@@ -285,7 +286,7 @@ function Consent({ to, model, onAnswer }: { to: Service; model: string; onAnswer
   );
 }
 
-function Finished({ turn, answer, ix, workspace, shown, onMark, onNotes }: { turn: Turn; answer: AskAnswer; ix: ProjectIndex; workspace: Workspace; shown: boolean; onMark: AskProps['onMark']; onNotes: () => void }) {
+function Finished({ turn, answer, ix, workspace, shown, onMark, onNotes, deeper }: { turn: Turn; answer: AskAnswer; ix: ProjectIndex; workspace: Workspace; shown: boolean; onMark: AskProps['onMark']; onNotes: () => void; /** A model, for when the map took the question for another one. */ deeper: { model: string; ask: () => void } | null }) {
   const say = useSay();
   const [failed, setFailed] = useState(false);
   const fromMap = answer.model === FROM_THE_MAP;
@@ -308,7 +309,7 @@ function Finished({ turn, answer, ix, workspace, shown, onMark, onNotes }: { tur
           <button type="button" className="btn btn--small" onClick={() => onMark(shown ? { cites: [], path: null } : marks)}>{shown ? 'Take it off the map' : marks.path ? 'Follow it on the map' : 'Show on the map'}</button>
         )}
         <button type="button" className="act small" onClick={kept ? onNotes : keep}>{kept ? 'Kept. Open Notes' : 'Keep this answer'}</button>
-        <p className="turn__meta">{meta}. {!fromMap && 'Models make mistakes: check the linked parts.'}</p>
+        <p className="turn__meta">{meta}. {!fromMap && 'Models make mistakes: check the linked parts.'}{fromMap && deeper && <>Not what you meant? <button type="button" className="act" onClick={deeper.ask}>Ask {deeper.model}</button></>}</p>
       </div>
       {failed && workspace.error && <p role="alert" className="notice notice--bad small">{workspace.error}</p>}
     </>

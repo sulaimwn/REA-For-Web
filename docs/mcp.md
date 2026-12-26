@@ -14,9 +14,9 @@ Then ask, for example: *Using REA for Web, what happens in Tiny Notes for Electr
 
 ## Your own apps, without uploading them
 
-1. Analyze the app: `npm run analyze -w rea-studio -- "path/to/app.asar"`. It writes `app.studio.json`
-   ([the command's guide](../apps/cli/README.md)).
-2. Build the server once: `npm run build:packages`.
+1. Drop the app on [reaforweb.com](https://reaforweb.com/upload) and press **Save map**. Your browser makes the map by itself.
+   For REA's own reading, use [the command](../apps/cli/README.md) instead. It writes the same kind of file.
+2. Get this repository and build the server once: `npm ci --ignore-scripts`, then `npm run build:packages`.
 3. Point your assistant at the file. You can give several.
    - **Claude Code:** `claude mcp add rea-for-web -- node /path/to/REA-For-Web/packages/mcp/dist/stdio.js /path/to/app.studio.json`
    - **Claude Desktop,** in `claude_desktop_config.json`:

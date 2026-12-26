@@ -208,7 +208,7 @@ export function readFile(path: string, code: string): JsFile | null {
 
 const isModuleExports = (n: Js, scope: Scope) => n.type === 'MemberExpression' && !n['computed'] && n['object'].type === 'Identifier' && n['object'].name === 'module' && n['property'].name === 'exports' && !scope.find('module');
 
-function placesIn(code: string): JsFile['place'] {
+export function placesIn(code: string): JsFile['place'] {
   const starts = [0];
   for (const m of code.matchAll(/\r\n|[\n\r\u2028\u2029]/gu)) starts.push(m.index + m[0].length);
   return (at) => {

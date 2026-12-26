@@ -24,20 +24,40 @@ const Keys = ({ children }: { children: ReactNode }) => <kbd>{children}</kbd>;
 /** The guide for the system a browser says it runs on. */
 const guideFor = (userAgent: string): Help | null => (/Windows/u.test(userAgent) ? 'windows' : /Android/u.test(userAgent) ? 'android' : /Macintosh/u.test(userAgent) ? 'macos' : /Linux/u.test(userAgent) ? 'linux' : null);
 
-/** How to find the one file that holds an app's code. Starts open at the visitor's own system. */
+/** How to find the one file that holds an app's code. Starts open at the visitor's own system, which a phone has first. */
 export function WhereToFind({ userAgent }: { userAgent: string }) {
+  const mine = guideFor(userAgent);
+  const android = (
+      <Guide id="android" title="An Android app">
+        <h3>Without a computer</h3>
+        <ul className="bullets">
+          <li>Open-source apps: find the app on <a href="https://f-droid.org">F-Droid</a> and tap <strong>Download APK</strong>.</li>
+          <li>An app you’ve installed: an APK extractor app can save a copy. Pick the <P>.apk</P> or <P>.apks</P> file it makes. This page works on the phone itself, too.</li>
+          <li>From APKMirror, take either kind of file. A <strong>BUNDLE</strong> is the app in several parts, which are read as one.</li>
+        </ul>
+        <h3>With a computer</h3>
+        <ol className="numbered">
+          <li>On the phone, open Settings and About phone, and tap <strong>Build number</strong> seven times. Then turn on <strong>USB debugging</strong> in Developer options.</li>
+          <li>Install Google’s platform tools on the computer, connect the phone and accept the question on its screen. Then list your apps:<CopyLine label="the list command" text="adb shell pm list packages -3" /></li>
+          <li>Ask where the app is. The first line is the one you need. Copy that file over:<CopyLine label="the copy commands" text={'adb shell pm path com.example.app\nadb pull /data/app/…/base.apk app.apk'} /></li>
+        </ol>
+      </Guide>
+  );
   return (
-    <Mine.Provider value={guideFor(userAgent)}><section className="where" aria-labelledby="where-title">
+    <Mine.Provider value={mine}><section className="where" aria-labelledby="where-title">
       <h2 id="where-title">Finding your app’s file</h2>
-      <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it, and reads it right there. Nothing is sent anywhere.</p>
+      {mine === 'android' ? <p>Your browser reads the app right here on your phone. Nothing is sent anywhere.</p>
+        : <p>What you download for a computer is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it, and reads it right there. Nothing is sent anywhere.</p>}
+      {mine === 'android' && android}
 
       <Guide id="windows" title="An app on Windows">
         <ol className="numbered">
           <li>Open the app. Press <Keys>Ctrl Shift Esc</Keys> for Task Manager, right-click the app and choose <strong>Open file location</strong>.</li>
-          <li>Is there a folder called <P>resources</P>? Then pick it above, or drag it onto the green box. It’s an Electron app, like Discord, Slack or Notion, and its code is in a file called <P>app.asar</P> in there.</li>
-          <li>No such folder? Take the highlighted program. If a <P>.dll</P> with the same name sits next to it, take that instead.</li>
+          <li>Drag that folder onto the green box, or pick it above. That’s usually all it takes.</li>
+          <li>Is there a folder called <P>resources</P> in it? It’s an Electron app, like Slack or Notion, and its code is in a file called <P>app.asar</P> in there.</li>
+          <li>No such folder? Then the highlighted program is the one. If a <P>.dll</P> with the same name sits next to it, that has the code.</li>
         </ol>
-        <p>Discord’s <P>app.asar</P> only holds its start-up screen. For the rest, go from its <P>app-…</P> folder through <P>modules</P>, <P>discord_desktop_core-1</P> and <P>discord_desktop_core</P> to <P>core.asar</P>.</p>
+        <p>For Discord, drop its whole <P>app-…</P> folder. Its <P>app.asar</P> only holds the start-up screen, and the rest is found for you in <P>modules</P>.</p>
         <p>Not sure which of your apps will work? Paste this into PowerShell to list the ones that keep their code in <P>app.asar</P>. Microsoft Store apps aren’t included.</p>
         <CopyLine label="the PowerShell command" text={`Get-ChildItem $env:LOCALAPPDATA, $env:ProgramFiles, \${env:ProgramFiles(x86)} -Filter app.asar -Recurse -Depth 4 -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object LastWriteTime, FullName`} />
       </Guide>
@@ -52,7 +72,7 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
       <Guide id="macos" title="An app on a Mac">
         <p>In Finder, open Applications and drag the app itself onto the green box. The right file inside is found for you.</p>
         <p>To pick it by hand: right-click the app, choose <strong>Show Package Contents</strong>, then open <P>Contents</P> and <P>Resources</P> and look for <P>app.asar</P>, or for <P>app-arm64.asar</P> and <P>app-x64.asar</P>, where either will do. If there’s no <P>.asar</P> file, open <P>Contents</P> and <P>MacOS</P> and pick the program named after the app.</p>
-        <p>Many Mac programs hold one copy for Intel and one for Apple silicon. You’ll be offered to take one out.</p>
+        <p>Many Mac programs hold one copy for Intel and one for Apple silicon. Your browser reads one of them. Both do the same.</p>
       </Guide>
       <Guide id="linux" title="A program on Linux">
         <p>This finds installed Electron apps. Copy the <P>resources</P> folder a file is in to your home folder, then pick the copy above.</p>
@@ -61,20 +81,7 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
         <CopyLine label="the copy command" text={'cp "$(readlink -f "$(command -v htop)")" ~/htop.elf'} />
         <p>An AppImage is a whole app in one file. Run it with <P>--appimage-extract</P>, then pick the new <P>squashfs-root</P> folder above.</p>
       </Guide>
-      <Guide id="android" title="An Android app">
-        <h3>Without a computer</h3>
-        <ul className="bullets">
-          <li>Open-source apps: find the app on <a href="https://f-droid.org">F-Droid</a> and tap <strong>Download APK</strong>.</li>
-          <li>An app you’ve installed: an APK extractor app can save a copy. Pick the <P>.apk</P> or <P>.apks</P> file it makes. This page works on the phone itself, too.</li>
-          <li>From APKMirror, take a version marked <strong>APK</strong>. A <strong>BUNDLE</strong> works too: the right part is taken out for you.</li>
-        </ul>
-        <h3>With a computer</h3>
-        <ol className="numbered">
-          <li>On the phone, open Settings and About phone, and tap <strong>Build number</strong> seven times. Then turn on <strong>USB debugging</strong> in Developer options.</li>
-          <li>Install Google’s platform tools on the computer, connect the phone and accept the question on its screen. Then list your apps:<CopyLine label="the list command" text="adb shell pm list packages -3" /></li>
-          <li>Ask where the app is. The first line is the one you need. Copy that file over:<CopyLine label="the copy commands" text={'adb shell pm path com.example.app\nadb pull /data/app/…/base.apk app.apk'} /></li>
-        </ol>
-      </Guide>
+      {mine !== 'android' && android}
     </section></Mine.Provider>
   );
 }

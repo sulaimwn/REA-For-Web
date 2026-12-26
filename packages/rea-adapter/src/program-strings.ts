@@ -4,7 +4,17 @@ import type { Evidence, StudioEdge, StudioNode } from '@rea-studio/schema';
 
 const URL_STRING = /^(https?|wss?):\/\/\S+$/u;
 const REGISTRY_STRING = /^(Software|SOFTWARE|HKEY_[A-Z_]+|System|SYSTEM)\\\S/u;
-const FILE_STRING = /^[\w .-]+\.(txt|json|db|sqlite|ini|log|cfg|xml|dat)$/iu;
+/** `math.Log` is a function: an ending is in small letters or in capitals. */
+const FILE_STRING = /^[\w.-]+(?: [\w.-]+){0,2}\.(?:txt|json|db|sqlite|ini|log|cfg|xml|dat|TXT|JSON|DB|SQLITE|INI|LOG|CFG|XML|DAT)$/u;
+/** `/etc/shadow`, `~/.ssh/config`, `C:\\ProgramData\\App` and `%APPDATA%\\App`: a file or folder by where it is. */
+const PATH_STRING = /^(?:(?:~|\/(?:etc|usr|var|dev|proc|sys|run|tmp|home|root|opt|bin|sbin|lib|lib64|mnt|srv|private|Library|Applications|System))(?:\/[\w.@%+~-]+)+\/?|(?:[A-Za-z]:|%\w+%|\\\\[\w.?-]+)\\[^<>"|?*\r\n\t]{2,200})$/u;
+/** Where a program was built, which its makers never meant to say. */
+const BUILD_PATH = /[\\/](?:buildd?|src|include|rustc|cargo|workspace|jenkins|agent|_work|mingw\w*|Windows Kits)(?:[\\/]|$)|\.(?:c|cc|cpp|cxx|h|hh|hpp|inl|rs|go|s|S|o|obj|pdb|debug|cs|py|swift|m|mm)$/iu;
+/** The system's own helper that starts a program. Every program names it. */
+const STARTER = /^\/(?:usr\/)?lib(?:64|x?32|exec)?\/(?:[\w.-]+\/)?(?:ld[-.][\w.-]+|dyld)$/u;
+/** Ways to write a path, with nothing after them, and pipes, through which programs talk. */
+const NO_FILE = /^\\\\[.?]\\(?:UNC|GLOBALROOT|GLOBAL\?\?|Volume|pipe)?(?:\\|$|%)/iu;
+const isPath = (value: string) => PATH_STRING.test(value) && !BUILD_PATH.test(value) && !STARTER.test(value) && !NO_FILE.test(value);
 /** `System.Xml` and `Newtonsoft.Json` are .NET libraries. */
 const LIBRARY_NAME = /^(?:[A-Z]\w*\.)+(?:Json|Xml)$/u;
 
@@ -14,7 +24,7 @@ export const STRING_LIMITATION = 'Endpoint/storage classification and possible u
 
 export type StringNode = Extract<StudioNode, { kind: 'endpoint' | 'storage' }>;
 
-export const isTellingString = (value: string) => URL_STRING.test(value) || REGISTRY_STRING.test(value) || (FILE_STRING.test(value) && !LIBRARY_NAME.test(value));
+export const isTellingString = (value: string) => URL_STRING.test(value) || REGISTRY_STRING.test(value) || (FILE_STRING.test(value) && !LIBRARY_NAME.test(value)) || isPath(value);
 
 /** REA can be sure that a string is there. What it is for is only our reading of it. */
 const ourReading = ({ confidence }: Evidence): Evidence['confidence'] => (confidence === 'exact' || confidence === 'high' ? 'medium' : confidence);

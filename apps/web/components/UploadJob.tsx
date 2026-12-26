@@ -162,7 +162,7 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
       <Page here="upload">
         <h1>{heading}</h1>
         <p className="page__lead" role="alert">{text}</p>
-        <div className="go"><a className="btn btn--main" href="/upload">Map an app</a><a href="/open">Analyze it on your own computer</a></div>
+        <div className="go"><a className="btn btn--main" href="/upload">Map an app</a><a href="/open#rea">Analyze it on your own computer</a></div>
       </Page>
     );
   }
@@ -174,7 +174,7 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
         {name && <p className="upload__name code">{name}</p>}
         <p className="page__lead" role="alert">{text}</p>
         {step && <p className="muted">It got as far as this step: {step.words}{step.count && `, ${step.count}`}.</p>}
-        <div className="go"><a className="btn btn--main" href="/upload">Upload another file</a>{tryLocal && <a href="/open">Analyze it on your own computer</a>}</div>
+        <div className="go"><a className="btn btn--main" href="/upload">Upload another file</a>{tryLocal && <a href="/open#rea">Analyze it on your own computer</a>}</div>
       </Page>
     );
   }

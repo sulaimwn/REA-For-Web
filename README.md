@@ -8,7 +8,7 @@
 
 *A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step shows the line of code it was read from, and the style of the lines on the map says how sure each step is.*
 
-It's built around [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. The examples and the full analysis of Electron apps are REA's work, done with **REA 7.2.0**. The project also has readers of its own, for Electron, .NET, native and Android apps. They make a map by themselves in your browser, and fill in what REA leaves out of big packed Electron apps.
+It's built around [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. The examples were read by REA 6.4.0 and 7.2.0; each says which. The project also has readers of its own, for Electron, .NET, native and Android apps. They make a map by themselves in your browser, and fill in what REA leaves out of big packed Electron apps: most of GitHub Desktop's messages are their work.
 
 ## What you can do
 
@@ -42,18 +42,19 @@ We also wrote the same small notes app five times over, so you can check every l
 | Kind of app | File | What the map shows |
 | --- | --- | --- |
 | **Electron and JavaScript** | `.asar`, or the app's folder | Windows and pages, the preload bridge, messages and the code that answers them, what that code does, packages and native add-ons |
-| **.NET** | `.exe`, `.dll` | Classes and methods, the .NET and native functions they call, and the addresses and files they name |
-| **Windows programs** | `.exe`, `.dll` | Where its own code starts, its functions, the system functions it borrows grouped by use, and the files, addresses and registry keys it names |
-| **Android** | `.apk`, or an `.apks`, `.xapk` or `.apkm` that holds one | What can start it, its screens and background parts, what its code uses of the phone and which screen does it, stored data and addresses, every permission in plain words, and the libraries inside, ads and trackers first |
-| **Linux programs** | `.elf`, `.so` | As for Windows programs |
-| **Mac programs** | `.macho`, `.dylib` | As for Windows programs, for one kind of processor |
+| **.NET** | `.exe`, `.dll` | Classes and methods, what they use of .NET, of Windows and of the program's other files, and the addresses and files they name |
+| **Windows programs** | `.exe`, `.dll` | Where its own code starts, its functions, what it borrows from the system and from other files, grouped by use, the libraries built into it, and the files, addresses and registry keys it names. For a library, what it offers other programs |
+| **Android** | `.apk`; `.apks`, `.xapk` and `.apkm`, where an app comes in several parts; `.aab` | What can start it, its screens and background parts, what its code does with the phone and which screen does it, what it listens for and hands to other apps, stored data and addresses, every permission in plain words, and the libraries inside, ads and trackers first |
+| **Linux programs** | `.elf`, `.so` | As for Windows programs, with the libraries it needs |
+| **Mac programs** | `.macho`, `.dylib` | As for Windows programs |
+| **Go programs** | any of these | Its own packages, what each does, and the modules it was built from |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which looks at the file in your browser, says what it is, and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you.
+It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you, and of several releases the newest.
 
-No server is needed. Your browser reads the app and shows the map, usually within a few seconds: 1.4 for Discord's desktop code, 4 for GitHub Desktop, 4 for YouTube on Android and 6 for Excel with its 154,000 functions, on the PC this was written on. For our samples, these maps say all that REA's do.
+No server is needed. Your browser reads the app and shows the map, usually within a few seconds: 2 for Discord's start-up code, 4 for GitHub Desktop, 4 for YouTube on Android and 5 for Excel with its 154,000 functions, on the PC this was written on. Once the page has loaded it works without a connection, so you can go offline first and see for yourself that nothing is sent. For our samples, these maps say all that REA's do.
 
-Two things still go to a server, and only when you ask for them. For an Electron app, REA also reads the packages inside and how every file loads the others: from the finished map you can hand it the app. And it can read programs for processors that your browser can't. From a project folder only the files the analyzer reads are sent, and the page lists them first. Hidden files, keys and data stay with you.
+Two things still go to a server, and only when you ask for them. For an Electron app, REA also reads the packages inside and how every file loads the others: from the finished map you can hand it the app. And it can read programs for processors that your browser can't. From a project folder only the files the analyzer reads are sent, and the page lists them first. Hidden files, settings and data stay with you. A key that's written in a script goes along with it.
 
 ## Your file and your privacy
 
@@ -142,7 +143,7 @@ app file ─► upload server ─► queue ─► sealed container with REA ─�
 
 ## What it can't do
 
-A map shows what can be read in the files. Names that are put together while the app runs, scrambled code, code that's downloaded later and anything on a server stay out of sight. Large apps can hit REA's limits, and then the map says which parts are incomplete. Functions in release builds of native programs have usually lost their names, and so have most classes in Android apps from a store; the map describes those by what they do. Apps made with Flutter, Unity or React Native keep their own code in files of its own, which the Android reader doesn't open yet. The map says so.
+A map shows what can be read in the files. Names that are put together while the app runs, scrambled code, code that's downloaded later and anything on a server stay out of sight. Large apps can hit REA's limits, and then the map says which parts are incomplete. Functions in release builds of native programs have usually lost their names, and so have most classes in Android apps from a store; the map describes those by what they do. Apps made with Flutter, Unity or React Native keep their own code in files of its own. The Android reader only picks the web addresses out of those, and the map says so. Machine code inside an Android app is listed and not read; taken out of the app, such a file gets a map of its own.
 
 Found something wrong or missing? [Open an issue](https://github.com/sulaimwn/REA-For-Web/issues), with the kind of app, the REA version shown under the map, and a public file that shows it if you can. Please leave out private data.
 

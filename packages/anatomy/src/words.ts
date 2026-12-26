@@ -24,12 +24,15 @@ export function say(strings: TemplateStringsArray, ...values: (Phrase | Sentence
 }
 
 /** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
-export function list(items: readonly (Phrase | Sentence)[], max = 4): Sentence {
+/** A word for something an app or a map file names. Looked up plainly, the name `constructor` would give one of JavaScript's own functions. */
+export const wordFor = <T>(words: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(words, name) ? words[name] : undefined);
+
+export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and' | 'or' = 'and'): Sentence {
   const shown = items.length > max + 1 ? items.slice(0, max) : items;
   const rest = items.length - shown.length;
   const out: Sentence = [];
   shown.forEach((item, i) => {
-    if (i > 0) out.push(rest === 0 && i === shown.length - 1 ? ' and ' : ', ');
+    if (i > 0) out.push(rest === 0 && i === shown.length - 1 ? ` ${last} ` : ', ');
     if (Array.isArray(item)) out.push(...item);
     else out.push(item);
   });
@@ -58,7 +61,7 @@ export function typeName(n: StudioNode): string {
     case 'native-addon': return 'Native add-on';
     case 'endpoint': return n.endpointKind === 'route' ? 'Route' : 'Web address';
     case 'storage':
-      return ({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' } as Record<string, string>)[n.storageKind] ?? 'Saved data';
+      return wordFor<string>({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' }, n.storageKind) ?? 'Saved data';
     case 'worker': return 'Worker';
     case 'link-scheme': return 'App link';
     case 'package': return n.path === '' ? 'Library' : 'Package';
@@ -72,7 +75,7 @@ export function typeName(n: StudioNode): string {
     case 'managed-type': return 'Class';
     case 'managed-method': return n.pinvoke ? 'Native method' : 'Method';
     case 'native-import': return 'System function';
-    case 'external-member': return n.feature === undefined ? 'Library method' : 'Android method';
+    case 'external-member': return n.feature === undefined ? 'Library method' : n.feature === 'events' ? 'Event' : n.feature === 'handoffs' ? 'Request to other apps' : 'Android method';
     case 'native-function': return 'Function';
     case 'android-component':
       return { activity: 'Screen', service: 'Service', receiver: 'Receiver', provider: 'Data provider' }[n.componentType];

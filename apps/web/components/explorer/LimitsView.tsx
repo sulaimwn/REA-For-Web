@@ -1,10 +1,10 @@
-import { capital, count, displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
+import { basename, capital, count, displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
 import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings';
 import { groupNotes, plainNote, reasonWords } from '../../lib/notes';
 
 /** What couldn't be seen, so nobody mistakes a blank for a "no". */
-export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: string | null; onPart: (id: string) => void }) {
+export function LimitsView({ ix, note, hearsay = false, onPart }: { ix: ProjectIndex; note: string | null; /** What the map says of itself can't be checked. */ hearsay?: boolean; onPart: (id: string) => void }) {
   const { analysis: a, findings } = ix.project;
   const complete = a.coverage.status === 'complete' && !a.coverage.truncated;
   const gaps = nodesOf(ix, 'analysis-gap');
@@ -14,14 +14,19 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
     return [...groups].sort((x, y) => y[1].length - x[1].length);
   }, [gaps]);
   const blanks = notFound(ix);
+  const odd = nodesOf(ix, 'file').filter((f) => f.analysisIssue?.category === 'syntax').length;
   const who = capital(ix.reader);
+  /** Code for the phone's processor, which is in the app and not on the map. */
+  const machine = ix.project.target.appKind === 'android' ? nodesOf(ix, 'file').filter((f) => /^lib\/.+\.so$/u.test(f.path)) : [];
+  const heading = !complete ? `${who} couldn’t read all of this app` : machine.length ? `${who} read this app’s Android code, and not its machine code` : `${who} read all of this app that it knows how to read`;
   return (
     <section className="limits" aria-label="Blind spots">
-      <h2>{complete ? `${who} read all of this app that it knows how to read` : `${who} couldn’t read all of this app`}</h2>
+      <h2>{hearsay ? `By this file’s own account, ${heading.replace(/^This/u, 'this')}` : heading}</h2>
+      {machine.length > 0 && <p>{machine.slice(0, 6).map((f, i) => <span key={f.id}>{i > 0 && ', '}<button type="button" className="act code" onClick={() => onPart(f.id)}>{basename(f.path)}</button></span>)}{machine.length > 6 && ` and ${machine.length - 6} more`} {machine.length === 1 ? 'is code' : 'are code'} for the phone’s processor. What {machine.length === 1 ? 'it does' : 'they do'} is missing here. To look into {machine.length === 1 ? 'it' : 'one'}, unzip the app, take the file out of its <span className="code">lib</span> folder and map it by itself.</p>}
       {ix.reader === 'this site' && <p>This map was made in a browser, without REA.{(ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript') && ' The packages that the app ships with were left out, and so was compiled code.'}</p>}
-      <p>{who} reads an app’s files without running them. It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
+      <p>{ix.project.target.appKind === 'web' ? `The page was opened once in Chrome, and ${who} read its scripts.` : `${who} reads an app’s files without running them.`} It can miss names that are put together while the app runs, code that’s scrambled or downloaded later, and anything on a server. If something isn’t here, that doesn’t mean the app doesn’t have it.</p>
       {a.filesWithAnalysisIssues > 0 && <p>{ix.reader === 'REA' ? `${capital(count(a.filesWithAnalysisIssues, 'file'))} ${a.filesWithAnalysisIssues === 1 ? 'was' : 'were'} read, but REA ran out of room before it could record how ${a.filesWithAnalysisIssues === 1 ? 'it’s' : 'they’re'} joined to the rest.`
-        : `There was no room left to read ${count(a.filesWithAnalysisIssues, 'file')} of its own.`}</p>}
+        : [odd < a.filesWithAnalysisIssues && `There was no room left to read ${count(a.filesWithAnalysisIssues - odd, 'file')} of its own.`, odd > 0 && `${capital(count(odd, 'file'))} of its own couldn’t be read as JavaScript.`].filter(Boolean).join(' ')}</p>}
       {note && <p className="notice">{note}.</p>}
 
       <h3>By kind</h3>

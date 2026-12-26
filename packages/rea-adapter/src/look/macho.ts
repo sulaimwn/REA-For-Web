@@ -34,6 +34,7 @@ function read(bytes: Uint8Array): Image | null {
     switch (command & 0x7fffffff) {
       case 0x19: { // a segment, with its sections
         const [from, fileAt] = [u64(at + 24), u64(at + 40)];
+        if (fileAt + u64(at + 48) > bytes.length) return null; // cut short
         const name = cstring(bytes.subarray(at + 8, at + 24), 0);
         if (name === '__TEXT') base = from;
         segments.push({ from, at: fileAt });
@@ -66,12 +67,13 @@ function read(bytes: Uint8Array): Image | null {
   const points = new Map<number, number>();
   const known = new Map<string, Borrowed>();
   const borrow = (name: string, library: number): Borrowed => { let b = known.get(name); if (!b) known.set(name, b = { library: libraries[library - 1] ?? '', name }); return b; };
+  const offers = new Set<number>();
   const symbol = (i: number) => { const p = symbols!.at + i * 16; return { name: cstring(bytes, symbols!.texts + u32(p), 2_048), type: bytes[p + 4]!, section: bytes[p + 5]!, more: v.getUint16(p + 6, true), value: u64(p + 8) }; };
   for (let i = 0; symbols && i < symbols.count; i++) {
     const s = symbol(i);
     if (s.type & 0xe0) continue; // notes for debuggers
     const area = s.section ? areas[s.section - 1] : undefined;
-    if ((s.type & 14) === 14 && area?.runs && s.name) { starts.add(s.value); if (!names.has(s.value) || /^(?:ltmp|l_|L)/u.test(names.get(s.value)!)) names.set(s.value, s.name); }
+    if ((s.type & 14) === 14 && area?.runs && s.name) { starts.add(s.value); if (kind !== 2 && (s.type & 0x11) === 1) offers.add(s.value); if (!names.has(s.value) || /^(?:ltmp|l_|L)/u.test(names.get(s.value)!)) names.set(s.value, s.name); }
   }
   for (const s of sections) {
     // Places through which borrowed functions are called, and small pieces of code that go through them. One list says whose.
@@ -102,7 +104,7 @@ function read(bytes: Uint8Array): Image | null {
   const codes = areas.filter((a) => a.runs);
   const pieces = listed ? sorted.flatMap((from, i) => { const area = codes.find((a) => from >= a.from && from < a.from + a.size); const isStub = sections.some((s) => s.type === 8 && from >= s.from && from < s.from + s.size); return area && !isStub ? [{ from, to: Math.min(sorted[i + 1] ?? Infinity, area.from + area.size), of: from }] : []; }) : [];
   return {
-    format: 'macho', cpu, isLibrary: kind !== 2, areas, entry: entry === null ? null : base + entry, pieces, starts, names, slots, stubs, borrowed: [...known.values()], points, isFixed: false,
+    format: 'macho', cpu, isLibrary: kind !== 2, areas, entry: entry === null ? null : base + entry, pieces, starts, names, slots, stubs, borrowed: [...known.values()], offers, points, isFixed: false,
     about: { ...(own ? { ProductName: own.split('/').pop()! } : {}) },
   };
 

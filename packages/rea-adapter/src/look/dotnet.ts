@@ -1,6 +1,7 @@
 // A map of a .NET program from its own tables and code, in the browser and without REA. The program says nearly all of it
 // itself: its classes, its methods, and for each method what it calls. Nothing is run.
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
+import { assessEndpoints } from '../heuristics.js';
 import { isTellingString, STRING_LIMITATION, stringNode, stringUse } from '../program-strings.js';
 import { Clr, T, type Token } from './clr.js';
 import { Pe } from './pe.js';
@@ -11,6 +12,10 @@ const MOST = { types: 12_000, methods: 40_000, fields: 200, calls: 400_000 };
 const CONVENTION: Record<number, string> = { 0x100: 'winapi', 0x200: 'cdecl', 0x300: 'stdcall', 0x400: 'thiscall', 0x500: 'fastcall' };
 const LETTERS: Record<number, string> = { 2: 'ansi', 4: 'unicode', 6: 'auto' };
 const PLAIN_BASE = new Set(['System.Object', 'System.ValueType', 'System.Enum', 'System.MulticastDelegate', 'System.Attribute', 'System.Exception', 'System.EventArgs']);
+/** What comes with .NET, or with Windows for .NET. */
+const IS_DOTNET = /^(?:mscorlib|netstandard|System(?:\..+)?|Microsoft\.(?:CSharp|VisualBasic(?:\..+)?|Win32\..+|JScript)|WindowsBase|Presentation(?:Core|Framework)(?:\..+)?|PresentationUI|UIAutomation\w+|ReachFramework|Accessibility|WindowsFormsIntegration|Windows(?:\..+)?)$/u;
+/** Tools that come with .NET's own kits. What other tools write, such as a client for a server's API, is worth knowing about. */
+const BY_A_TOOL = /^(?:Microsoft\.(?:UI|Windows|Interop|Extensions|VisualStudio|VisualBasic|CodeAnalysis|Maui|AspNetCore|NET)\b|Presentation|System\.|cswinrt|Avalonia|XamlCompiler)/iu;
 const isMadeUp = (name: string) => name.startsWith('<');
 
 /** Null when it isn't a .NET program, or keeps no code of its own. */
@@ -20,6 +25,19 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
   if (!pe || !clr || !clr.rows(T.TypeDef)) return null;
   const d = new Draft(app);
   const seen = { evidence: [d.seen], origin: seenBy('The program’s own tables say so.') };
+
+  /** Classes that the tools for windows and settings wrote. A person wrote none of them, and most programs have some. */
+  const written = new Set<number>();
+  const generators = new Map<number, boolean>();
+  for (let i = 1; i <= Math.min(clr.rows(T.CustomAttribute), 200_000); i++) {
+    const of = clr.ref(T.CustomAttribute, i, 0);
+    if (of.table !== T.TypeDef) continue;
+    const made = clr.ref(T.CustomAttribute, i, 1);
+    if (made.table !== T.MemberRef) continue;
+    let says = generators.get(made.row);
+    if (says === undefined) generators.set(made.row, says = clr.typeName(clr.ref(T.MemberRef, made.row, 0)) === 'System.CodeDom.Compiler.GeneratedCodeAttribute');
+    if (says && BY_A_TOOL.test(clr.attributeText(clr.cell(T.CustomAttribute, i, 2)) ?? '')) written.add(of.row);
+  }
 
   // --- classes and methods
   const methods = Math.min(clr.rows(T.MethodDef), MOST.methods);
@@ -39,40 +57,46 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
     const fields: string[] = [];
     for (let f = firstField; f < endField && fields.length < MOST.fields; f++) fields.push(clr.text(T.Field, f, 1));
     d.nodes.push({
-      ...seen, id: typeId(t), kind: 'managed-type', label: fullName, fullName, namespace: clr.text(T.TypeDef, t, 2), name: clr.text(T.TypeDef, t, 1), compilerGenerated: isMadeUp(clr.text(T.TypeDef, t, 1)) || isMadeUp(fullName.split('/').at(-1)!), fields,
+      ...seen, id: typeId(t), kind: 'managed-type', label: fullName, fullName, namespace: clr.text(T.TypeDef, t, 2), name: clr.text(T.TypeDef, t, 1), compilerGenerated: written.has(t) || isMadeUp(clr.text(T.TypeDef, t, 1)) || isMadeUp(fullName.split('/').at(-1)!), fields,
       ...(base && !PLAIN_BASE.has(base) ? { extends: base } : {}),
     });
     d.link('assembly', 'contains', typeId(t), 'The class is in the program.');
   }
   const starts = clr.entry.table === T.MethodDef ? clr.entry.row : 0;
-  const codes = Array.from({ length: methods }, (_, i) => { try { return clr.code(i + 1); } catch { return null; } });
+  // What a library is for: public methods of public classes. In a program with a start, nobody else calls them.
+  const isPublic = (t: number) => (clr.cell(T.TypeDef, t, 0) & 7) === 1;
+  const isOffered = (m: number) => !starts && typeOf[m]! > 0 && isPublic(typeOf[m]!) && (clr.cell(T.MethodDef, m, 2) & 7) === 6;
+  // Thousands of methods can share one long body in a file made to be hard to read, so what's kept is counted as it comes.
+  let kept = 0;
+  const codes = Array.from({ length: methods }, (_, i) => { if (kept > MOST.calls) return null; try { const code = clr.code(i + 1); kept += code ? code.calls.length + code.texts.length : 0; return code; } catch { return null; } });
   /** A method declared here and written elsewhere, in a file that isn't .NET. */
   const native = new Map<number, number>();
   for (let i = 1; i <= clr.rows(T.ImplMap); i++) { const of = clr.ref(T.ImplMap, i, 1); if (of.table === T.MethodDef) native.set(of.row, i); }
   for (let m = 1; m <= methods; m++) {
     const [name, type] = [clr.text(T.MethodDef, m, 3), typeNames[typeOf[m]!] ?? ''];
-    d.nodes.push({ ...seen, id: methodId(m), kind: 'managed-method', label: `${type}.${name}`, declaringType: type, name, ilSize: codes[m - 1]?.size ?? (native.has(m) ? 0 : null), pinvoke: native.has(m), entryPoint: m === starts });
+    d.nodes.push({ ...seen, id: methodId(m), kind: 'managed-method', label: `${type}.${name}`, declaringType: type, name, ilSize: codes[m - 1]?.size ?? (native.has(m) ? 0 : null), pinvoke: native.has(m), entryPoint: m === starts, ...(isOffered(m) ? { exported: true } : {}) });
     if (typeOf[m] && typeOf[m]! <= types) d.link(typeId(typeOf[m]!), 'contains', methodId(m), 'The method is in the class.');
   }
+  const imported = new Set<string>();
   for (const [m, i] of native) {
     if (m > methods) continue;
     const [flags, scope, name] = [clr.cell(T.ImplMap, i, 0), clr.text(T.ModuleRef, clr.cell(T.ImplMap, i, 3), 0), clr.text(T.ImplMap, i, 2) || clr.text(T.MethodDef, m, 3)];
     const library = /\.\w{2,5}$/u.test(scope) || !scope ? scope : `${scope}.dll`;
     const id = `native:${library}!${name}`;
-    if (!d.nodes.some((n) => n.id === id)) d.nodes.push({ ...seen, id, kind: 'native-import', label: `${library}!${name}`, library, entryPoint: name, managedName: clr.text(T.MethodDef, m, 3), callingConvention: CONVENTION[flags & 0x700] ?? null, charSet: LETTERS[flags & 6] ?? 'not-specified' });
+    if (!imported.has(id) && imported.add(id)) d.nodes.push({ ...seen, id, kind: 'native-import', label: `${library}!${name}`, library, entryPoint: name, managedName: clr.text(T.MethodDef, m, 3), callingConvention: CONVENTION[flags & 0x700] ?? null, charSet: LETTERS[flags & 6] ?? 'not-specified' });
     d.link(methodId(m), 'imports', id, 'The method is declared as a call into that file.');
   }
 
   // --- what the code of each method calls, and the texts it loads
   const outside = new Map<string, string>();
-  const externalFor = (type: string | null, name: string, signature: number): string => {
+  const externalFor = (type: string | null, name: string, signature: number, library: string | null): string => {
     const { takes, gives } = clr.signature(signature);
     const key = `${type ?? '?'}.${name}(${takes.join(', ')})`;
     const known = outside.get(key);
     if (known) return known;
     const id = `library:${key}`;
     outside.set(key, id);
-    d.nodes.push({ ...seen, id, kind: 'external-member', label: key, declaringType: type, name, parameterTypes: takes, returnType: gives });
+    d.nodes.push({ ...seen, id, kind: 'external-member', label: key, declaringType: type, name, parameterTypes: takes, returnType: gives, ...(library && !IS_DOTNET.test(library) ? { library } : {}) });
     return id;
   };
   const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -98,7 +122,7 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
         const of = parent.table === T.TypeSpec ? clr.genericOf(parent.row) : parent;
         const own = of?.table === T.TypeDef ? ownMethod(of.row, name, signature) : null;
         // The methods of an array have no class of their own.
-        id = own !== null ? (own <= methods ? methodId(own) : null) : of?.table === T.TypeDef ? null : externalFor(of && clr.typeName(of), name, signature);
+        id = own !== null ? (own <= methods ? methodId(own) : null) : of?.table === T.TypeDef ? null : externalFor(of && clr.typeName(of), name, signature, of && clr.assemblyOf(of));
       }
     }
     targets.set(key, id);
@@ -127,6 +151,8 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
     }
   }
 
+  assessEndpoints(d.nodes);
+
   // --- the program itself
   const assembly = clr.rows(T.Assembly) ? 1 : 0;
   const said = new Map<string, string>();
@@ -149,7 +175,7 @@ export function lookAtDotnet(bytes: Uint8Array, app: LookedAt): StudioProject | 
   };
   d.nodes.unshift(program);
 
-  const truncated = clr.rows(T.TypeDef) > types || clr.rows(T.MethodDef) > methods || calls > MOST.calls;
+  const truncated = clr.rows(T.TypeDef) > types || clr.rows(T.MethodDef) > methods || calls > MOST.calls || kept > MOST.calls;
   const coverage = truncated ? 'partial' : 'complete';
   const all = <K extends StudioNode['kind']>(kind: K) => d.nodes.filter((n): n is Extract<StudioNode, { kind: K }> => n.kind === kind);
   const [made, imports, texts] = [all('managed-type').filter((t) => t.compilerGenerated).length, all('native-import'), all('storage').length];

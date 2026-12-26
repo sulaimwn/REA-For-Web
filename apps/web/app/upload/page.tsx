@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { Page } from '../../components/site/Chrome';
+import { MapApp } from '../../components/MapApp';
 import { WhereToFind } from '../../components/site/WhereToFind';
-import { UploadForm } from '../../components/UploadForm';
 import { pageMetadata, SITE_NAME, SITE_URL } from '../../lib/site';
 import { uploadApi } from '../../lib/upload-location';
 import { publicUploadSiteKey } from '../../lib/uploads-server';
@@ -11,19 +10,22 @@ import { publicUploadSiteKey } from '../../lib/uploads-server';
 // Where uploads go is decided by the running service, not when the site is built.
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = pageMetadata({ title: `Map an app | ${SITE_NAME}`, description: 'Drop an Electron, .NET, Windows, Mac, Linux or Android app and see what’s inside. Your own browser reads it, in seconds. It isn’t uploaded, and it’s never run.', path: '/upload' });
+export const metadata: Metadata = pageMetadata({ title: `Map an app | ${SITE_NAME}`, description: 'Drop an app for Windows, Mac, Linux or Android and see what’s inside. Your browser reads it in seconds. It isn’t uploaded, and it’s never run.', path: '/upload' });
 
 export default async function UploadPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const api = uploadApi();
   // The public upload server also runs a copy of this site. People start on the main one, which has the newest pages
   // and sends files over itself. "?here" is the way in when it can't.
   if (api === '' && process.env.PIPELINE_PUBLIC_UPLOADS === '1' && (await searchParams)['here'] === undefined) redirect(`${SITE_URL}/upload`);
+  const userAgent = (await headers()).get('user-agent') ?? '';
   return (
-    <Page here="upload">
-      <h1>Map an app</h1>
-      <p className="page__lead">Drop one here and see what’s inside. Your browser reads it by itself, in seconds. It isn’t uploaded, and it’s never run.</p>
-      <UploadForm api={api ?? null} publicSiteKey={publicUploadSiteKey()} />
-      <WhereToFind userAgent={(await headers()).get('user-agent') ?? ''} />
-    </Page>
+    <MapApp here="upload" api={api ?? null} publicSiteKey={publicUploadSiteKey()} isPhone={/Android/u.test(userAgent)} heading={
+      <>
+        <h1>Map an app</h1>
+        <p className="page__lead">{/Android/u.test(userAgent) ? 'Pick one' : 'Drop one here'} and see what’s inside. Your browser reads it by itself, in seconds. It isn’t uploaded, and it’s never run.</p>
+      </>
+    }>
+      <WhereToFind userAgent={userAgent} />
+    </MapApp>
   );
 }

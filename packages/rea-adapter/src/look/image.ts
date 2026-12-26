@@ -25,8 +25,14 @@ export interface Image {
   stubs: Map<number, Borrowed>;
   /** Everything it borrows, used or not. */
   borrowed: Borrowed[];
+  /** Of a library: where the functions start that it offers other programs. */
+  offers?: Set<number>;
+  /** The files it says it can't start without. */
+  needs?: string[];
   /** What places in memory point to, where the file keeps that in a list of its own instead of in the place. */
   points?: Map<number, number>;
+  /** What was taken off every address, for a program so high up in memory that plain numbers can't tell its addresses apart. */
+  lift?: bigint;
   /** Numbers in the code can be addresses: 32-bit programs, and those that are always put in the same place. */
   isFixed: boolean;
   /** Who made it and what it's called, as far as the file says. */

@@ -1,4 +1,4 @@
-// Electron apps, read in the visitor's own browser. Nothing about them may leave it.
+// Apps read in the visitor's own browser. Nothing about them may leave it.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { asar, elf } from '../tests/apps';
@@ -27,7 +27,7 @@ test('an Electron app becomes a map in this browser, and is sent nowhere until i
   await appFile(page).setInputFiles(TINY_APP);
   expect(await policy).toBe("default-src 'none'; script-src 'self'");
   await ready(page);
-  await expect(page).toHaveURL(/\/open$/);
+  await expect(page).toHaveURL(/\/upload$/);
   await expect(page).toHaveTitle(/^tiny-electron \|/);
   await expect(page.getByText('Your browser read the app by itself, without uploading it', { exact: false })).toBeVisible();
   await expect(details(page).getByText('This site found the code that answers each one.', { exact: false })).toBeVisible();
@@ -39,13 +39,12 @@ test('an Electron app becomes a map in this browser, and is sent nowhere until i
   await button(page, 'Save map').click();
   expect((await saved).suggestedFilename()).toBe('tiny-electron.studio.json');
 
-  // Back leads through the map to the page it came from, and Forward to the map again.
+  // Back leads through the map to the page it was dropped on, and Forward to the map again.
   await onMap(page, 'window.notesApi').click();
   await button(page, 'Another app').click();
-  await expect(page.getByRole('heading', { name: 'Open a map' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Map an app' })).toBeVisible();
   await page.goForward();
   await ready(page);
-  await page.goBack();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Map an app' })).toBeVisible();
   expect(out).toEqual([]);
@@ -59,14 +58,74 @@ test('REA can read the same app next, once the visitor says so', async ({ page }
   await mapFile(page).setInputFiles(TINY_APP);
   await ready(page);
   await button(page, 'Upload it for REA to read').click();
+  await expect(page.getByRole('heading', { name: 'Have REA read it' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
   await expect(page.getByText('REA reads all of it, the packages inside too', { exact: false })).toBeVisible();
+  await expect(page.getByText('It isn’t uploaded', { exact: false })).toHaveCount(0);
   expect(out).toEqual([]);
   await button(page, 'Upload and map it').click();
   await expect(page.getByRole('alert').filter({ hasText: 'Uploads aren’t working right now.' })).toBeVisible();
   expect(out.length).toBe(1);
   await button(page, 'See the map my browser makes').click();
   await ready(page);
+});
+
+test('Back from the page that sends apps leads to the map that was open', async ({ page }) => {
+  await page.route('**/api/uploads', (r) => r.fulfill({ json: { perDay: 3, left: 3, siteKey: null } }));
+  await page.goto('/open');
+  await mapFile(page).setInputFiles(TINY_APP);
+  await ready(page);
+  await button(page, 'Upload it for REA to read').click();
+  await expect(page).toHaveURL(/\/upload$/);
+  await expect(button(page, 'Upload and map it')).toBeEnabled();
+  await page.goBack();
+  await ready(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'tiny-electron' })).toBeVisible();
+});
+
+test('once the page is at rest, it works without a connection', async ({ page, context }) => {
+  for (const [path, input] of [['/upload', appFile], ['/open', mapFile]] as const) {
+    await context.setOffline(false);
+    await page.goto(path);
+    await expect(page.getByText('go offline now, and it still works', { exact: false })).toBeVisible({ timeout: 30_000 });
+    await context.setOffline(true);
+    await input(page).setInputFiles({ name: 'notes.apk', mimeType: '', buffer: readFileSync('../../fixtures/sample-apps/field-notes/field-notes.apk') });
+    await ready(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Field Notes' })).toBeVisible();
+  }
+});
+
+test('without a connection before that, it says what’s missing instead of blaming the file', async ({ page, context }) => {
+  // As if the page were never at rest: nothing is fetched ahead.
+  await page.addInitScript(() => { window.requestIdleCallback = () => 0; });
+  await page.goto('/upload');
+  await expect(page.locator('.drop')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await context.setOffline(true);
+  await appFile(page).setInputFiles(TINY_APP);
+  await expect(page.getByRole('alert').filter({ hasText: 'You’re offline, and the part of this page that reads apps hadn’t arrived yet.' })).toBeVisible();
+});
+
+test('an app that got lost on the way to a new release of the site is asked for again', async ({ page }) => {
+  await page.goto('/');
+  // The next page is loaded whole, as the browser does when the site has changed in the meantime. What was in memory is gone.
+  await page.route('**/upload**', (r) => (r.request().headers()['rsc'] ? r.fulfill({ status: 404, body: '' }) : r.continue()));
+  await drop(page, '.examples', 'app.asar', TINY_APP.buffer);
+  await expect(page.getByRole('alert').filter({ hasText: 'The site was just updated, and app.asar got lost on the way here. Drop it once more.' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.drop')).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test('on a phone it asks for an Android app, and helps with that first', async ({ browser }) => {
+  const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto('/upload');
+  await expect(page.locator('.drop__title')).toHaveText('Tap to pick an app');
+  await expect(button(page, 'Pick a folder')).toHaveCount(0);
+  await expect(page.locator('details.guide').first()).toHaveAttribute('id', 'find-android');
+  await expect(page.locator('details.guide').first()).toHaveAttribute('open', '');
+  await context.close();
 });
 
 test('an app dropped anywhere on the front page is taken from there', async ({ page }) => {
@@ -121,8 +180,10 @@ test('a program that a browser can’t read is handed to the page that sends it'
   await page.route('**/api/uploads', (r) => r.fulfill({ json: { perDay: 3, left: 3, siteKey: null } }));
   await page.goto('/open');
   await mapFile(page).setInputFiles(PROGRAM);
-  await expect(page.getByRole('alert').filter({ hasText: 'Your browser can’t read this app by itself.' })).toBeVisible();
-  await button(page, 'Upload it instead').click();
+  await expect(page.getByRole('heading', { name: 'Your browser can’t read this one' })).toBeVisible();
+  await expect(page.getByText('It’s made for a processor that this site’s own reader doesn’t know.', { exact: false })).toBeVisible();
+  await button(page, 'Upload it for REA to read').click();
+  await expect(page).toHaveURL(/\/upload$/);
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await expect(button(page, 'Upload and map it')).toBeEnabled();
 });
@@ -130,12 +191,21 @@ test('a program that a browser can’t read is handed to the page that sends it'
 test('an app without readable code says so, and a slow one can be stopped', async ({ page }) => {
   await page.goto('/open');
   await mapFile(page).setInputFiles({ name: 'app.asar', mimeType: '', buffer: asar({ 'package.json': '{"name":"x"}', 'data.bin': 'x' }) });
-  await expect(page.getByRole('alert').filter({ hasText: 'There’s no app code in this archive' })).toBeVisible();
-  // The reading thread's script never arrives.
-  await page.route('**/*.js*', (r) => (r.request().resourceType() === 'script' || r.request().resourceType() === 'other' ? new Promise(() => {}) : r.continue()));
+  await expect(page.getByRole('heading', { name: 'There’s no app code in this archive' })).toBeVisible();
+  await expect(button(page, /Upload/u)).toHaveCount(0);
+  // Half a program, as from a download that stopped. REA couldn't do anything with it either.
+  const program = readFileSync(`${SAMPLES}tiny-native/tiny-notes.exe`);
+  await mapFile(page).setInputFiles({ name: 'half.exe', mimeType: '', buffer: program.subarray(0, program.length / 2) });
+  await expect(page.getByRole('heading', { name: 'This file is damaged or cut short' })).toBeVisible();
+  await expect(button(page, /Upload/u)).toHaveCount(0);
+  // A thread that never says anything.
+  await page.addInitScript(() => { window.Worker = class { addEventListener() {} removeEventListener() {} postMessage() {} terminate() {} } as unknown as typeof Worker; });
+  await page.reload();
   await mapFile(page).setInputFiles(TINY_APP);
   await expect(page.getByRole('heading', { name: 'Reading your app' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reading your app' })).toBeFocused();
   await button(page, 'Stop').click();
   await expect(page.locator('.drop')).toBeVisible();
+  await expect(mapFile(page)).toBeFocused();
   await expect(page.getByRole('alert').filter({ hasText: /./ })).toHaveCount(0);
 });

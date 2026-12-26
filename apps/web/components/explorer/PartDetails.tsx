@@ -1,9 +1,11 @@
 import { bridgeFunctions, isGuess, capital, count, isUnlikelyEndpoint, ownerWords, purposeOf, TYPE_MEANING, whereOf, type Anatomy, type Card, type Part, type PartIndex, type PartLink, type ProjectIndex, type Row, type SourceRange } from '@rea-studio/anatomy';
 import type { Evidence } from '@rea-studio/schema';
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
+import type { Joined } from '../../lib/leads';
 import { spots } from '../../lib/trace';
 import { Name } from '../Name';
+import { useMore } from '../Say';
 import { Shape } from '../Shape';
 import { FollowItem, Steps } from './AboutApp';
 import { CodeAt, CodeContext } from './Code';
@@ -16,8 +18,12 @@ interface Props {
   appKind: string;
   /** The place on the map that was picked. A bridge has a row for each of its functions. */
   anchor?: string | null;
+  /** What the picked place is joined to on the map. */
+  joined?: { to: Joined[]; from: Joined[] } | null;
   around: boolean;
   onPart: (id: string) => void;
+  /** Another place on the map. */
+  onPlace?: (ids: string[], anchor: string) => void;
   onAround: (on: boolean) => void;
   onClose: () => void;
   /** Note taking, when this view can save. */
@@ -25,10 +31,11 @@ interface Props {
 }
 
 /** One part: what it is, where it sits in the flow, what it's joined to, and how anyone knows. */
-export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, around, onPart, onAround, onClose, note }: Props) {
+export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, joined = null, around, onPart, onPlace, onAround, onClose, note }: Props) {
   const facts = factsOf(part, appKind, ix.reader);
   const ids = new Set(part.nodes.map((n) => n.id));
-  const through = anatomy.paths.filter((p) => p.steps.some((s) => s.ids.some((id) => ids.has(id))));
+  // A path that passes its place on the map is its path too: a screen's own runs through the functions inside it.
+  const through = anatomy.paths.filter((p) => p.steps.some((s) => s.ids.some((id) => ids.has(id))) || (anchor !== null && spots(p).includes(anchor)));
   // One function of a bridge: its own path rather than everyone's.
   const member = anchor?.includes('#') ? anchor.slice(anchor.indexOf('#') + 1) : null;
   const own = member ? through.filter((p) => spots(p).includes(anchor!)) : [];
@@ -46,7 +53,11 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
   const purpose = part.nodes.map((n) => purposeOf(ix, n)).find((x) => x !== null);
   const owner = ownerWords(ix, part);
   const find = useContext(CodeContext);
-  const follows = !topic && paths.length > 0 && paths.length <= 3;
+  const follows = !topic && paths.length === 1;
+  // The parts it's joined to itself are listed below. The map also draws what the code inside it reaches.
+  const direct = new Set([...into, ...out].flatMap((l) => [l.from, l.to]));
+  const further = (all: Joined[]) => all.some((j) => j.places.some((p) => !p.ids.some((id) => { const of = parts.partOf.get(id)?.id; return of !== undefined && direct.has(of); })));
+  const leads = !topic && joined && onPlace && (further(joined.to) || further(joined.from)) ? joined : null;
   // A file's record covers the whole file, which says nothing that its name doesn't.
   const wholeFile = part.nodes.some((n) => n.kind === 'file' || n.kind === 'module' || n.kind === 'bundle-chunk');
   const read = wholeFile || follows || !find ? [] : distinct(evidence.flatMap((e) => (e.location?.kind === 'source-range' && find(e.location) ? [e.location] : [])));
@@ -79,12 +90,16 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
         </section>
       )}
 
+      {leads && leads.to.length > 0 && <Places title="What it leads to" joined={leads.to} onPlace={onPlace!} />}
+      {leads && leads.from.length > 0 && <Places title="What leads to it" joined={leads.from} onPlace={onPlace!} />}
+
       {follows && (
         <section className="panel__part">
-          <h3>{paths.length === 1 ? 'Where it fits' : 'The paths through it'}</h3>
-          {paths.map((p) => <Steps key={p.id} path={p} here={ids} />)}
+          <h3>Where it fits</h3>
+          <Steps path={paths[0]!} here={ids} />
         </section>
       )}
+      {!topic && paths.length > 1 && <Paths key={`${part.id} ${anchor}`} paths={paths} />}
 
       {(into.length > 0 || out.length > 0) && (
         <section className="panel__part">
@@ -111,6 +126,52 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
   );
 }
 
+/** Places on the map at the other end of a part's lines, by lane. */
+function Places({ title, joined, onPlace }: { title: string; joined: Joined[]; onPlace: (ids: string[], anchor: string) => void }) {
+  const [all, setAll] = useState(false);
+  const total = joined.reduce((n, j) => n + j.places.length, 0);
+  let left = all ? Infinity : 14;
+  return (
+    <section className="panel__part">
+      <h3>{title}</h3>
+      {joined.map((j) => {
+        const shown = j.places.slice(0, left);
+        left -= shown.length;
+        return shown.length === 0 ? null : (
+          <div className="links" key={j.lane}>
+            <h4>{j.lane}</h4>
+            <ul>
+              {shown.map((p) => (
+                <li key={p.id}>
+                  <button type="button" className="links__item" disabled={!p.ids.length} onClick={() => onPlace(p.ids, p.id)}>
+                    <span className={`sample sample--${p.certainty}`} aria-hidden="true" />
+                    <span className={`links__name${p.code ? ' code' : ''}`}>{p.code ? <Name>{p.label}</Name> : p.label}</span>
+                    {p.on && <span className="links__type">{p.on}{p.certainty === 'heuristic' && ', this site’s guess'}{p.certainty === 'inferred' && <span className="sr-only">, worked out from the code</span>}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      {(all || total > 14) && <button type="button" className="act small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total.toLocaleString('en-US')}`}</button>}
+    </section>
+  );
+}
+
+/** Several paths, each by its title until it's opened. */
+function Paths({ paths }: { paths: Anatomy['paths'] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [shown, setShown] = useState(8);
+  return (
+    <section className="panel__part">
+      <h3>{capital(count(paths.length, 'path'))} through it</h3>
+      <ul className="follow">{paths.slice(0, shown).map((p) => <FollowItem key={p.id} path={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}</ul>
+      {paths.length > shown && <button type="button" className="act small" onClick={() => setShown(shown + 20)}>Show {Math.min(20, paths.length - shown)} more</button>}
+    </section>
+  );
+}
+
 /** The functions of a bridge that are about one thing. Each opens to what happens when the page calls it. */
 function Functions({ names, of, paths }: { names: string[]; of: string; paths: Anatomy['paths'] }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -131,6 +192,8 @@ function Functions({ names, of, paths }: { names: string[]; of: string; paths: A
 /** A row that stands for several parts, such as "start a part by its name": all of them, to pick from. */
 export function GroupDetails({ row, found, onPart, onClose }: { row: Row | Card; found: Part[]; onPart: (id: string) => void; onClose: () => void }) {
   const [shown, setShown] = useState(60);
+  const list = useRef<HTMLUListElement>(null);
+  const more = useMore();
   const name = 'label' in row ? row.label : row.title;
   return (
     <article className="part" aria-label={name}>
@@ -140,7 +203,7 @@ export function GroupDetails({ row, found, onPart, onClose }: { row: Row | Card;
       </div>
       <h2 className={`part__name${row.code ? ' code' : ''}`} tabIndex={-1} data-focus="">{row.code ? <Name>{name}</Name> : name}</h2>
       <div className="links">
-        <ul>
+        <ul ref={list}>
           {found.slice(0, shown).map((p) => (
             <li key={p.id}>
               <button type="button" className="links__item" onClick={() => onPart(p.id)}>
@@ -151,7 +214,7 @@ export function GroupDetails({ row, found, onPart, onClose }: { row: Row | Card;
             </li>
           ))}
         </ul>
-        {found.length > shown && <button type="button" className="act small" onClick={() => setShown(shown + 200)}>Show {Math.min(200, found.length - shown)} more</button>}
+        {found.length > shown && <button type="button" className="act small" onClick={(e) => { more(e, `${Math.min(200, found.length - shown)} more shown`, () => list.current?.children[shown]?.querySelector('button')); setShown(shown + 200); }}>Show {Math.min(200, found.length - shown)} more</button>}
       </div>
     </article>
   );

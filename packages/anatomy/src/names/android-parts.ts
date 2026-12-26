@@ -9,8 +9,38 @@ export interface FeatureWords {
   personal?: true;
   /** The permissions that go with it. */
   needs?: readonly string[];
+  /** What Android does before it lets an app, where that isn't a permission. */
+  asks?: string;
 }
 const f = (title: string, does: string, needs = '', personal?: true): FeatureWords => ({ title, does, ...(needs ? { needs: needs.split(' ').map((n) => (n.includes('.') ? n : `android.permission.${n}`)) } : {}), ...(personal ? { personal } : {}) });
+
+/**
+ * Which permission a function takes, where that differs from the rest of its feature: '' for none, so Android doesn't
+ * ask. From Android's own notes on each function (`@RequiresPermission` in platforms/android-36/data/annotations.zip).
+ */
+const FUNCTION_NEEDS: Readonly<Record<string, string>> = {
+  'Secure.ANDROID_ID': '', 'MediaDrm.PROPERTY_DEVICE_UNIQUE_ID': '', 'NetworkInterface.getHardwareAddress': '', 'WifiInfo.getMacAddress': '', 'AppSetIdClient.getAppSetIdInfo': '',
+  'AdvertisingIdClient.getAdvertisingIdInfo': 'com.google.android.gms.permission.AD_ID', 'AdvertisingIdClient.Info.getId': 'com.google.android.gms.permission.AD_ID',
+  'TelephonyManager.getSimOperator': '', 'TelephonyManager.getSimOperatorName': '', 'TelephonyManager.getNetworkOperator': '', 'TelephonyManager.getNetworkOperatorName': '',
+  'TelephonyManager.getAllCellInfo': 'ACCESS_FINE_LOCATION', 'TelephonyManager.getCellLocation': 'ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION',
+  'AccountManager.newChooseAccountIntent': '', 'AccountManager.getAuthToken': '', 'AccountManager.addAccount': '', 'AccountManager.addAccountExplicitly': '',
+  'DocumentFile.fromTreeUri': '', 'DocumentFile.fromSingleUri': '', 'MediaScannerConnection.scanFile': '', 'MediaStore.createDeleteRequest': '', 'MediaStore.createWriteRequest': '',
+};
+/** Functions that take no permission because the user is asked in another way. */
+const FUNCTION_ASKS: Readonly<Record<string, string>> = {
+  'AccountManager.newChooseAccountIntent': 'The user picks the account, and the app gets to see only that one', 'AccountManager.getAuthToken': 'The user is asked before the app gets into an account for the first time',
+};
+export const asksOf = (words: FeatureWords, member: { declaringType?: string | null; name: string }): string | undefined => FUNCTION_ASKS[`${(member.declaringType ?? '').split('.').at(-1)}.${member.name}`] ?? words.asks;
+/** The permissions that go with one function of a feature. None: it takes none. */
+export function needsOf(words: FeatureWords, member: { declaringType?: string | null; name: string }): readonly string[] {
+  const type = (member.declaringType ?? '').split('.');
+  const [short, long] = [`${type.at(-1)}.${member.name}`, `${type.slice(-2).join('.')}.${member.name}`];
+  const own = FUNCTION_NEEDS[long] ?? FUNCTION_NEEDS[short];
+  return own === undefined ? words.needs ?? [] : own.split(' ').filter(Boolean).map((n) => (n.includes('.') ? n : `android.permission.${n}`));
+}
+
+/** Without the permission that goes with these, Android refuses outright. */
+export const REFUSED_WITHOUT: ReadonlySet<string> = new Set(['camera', 'microphone', 'location', 'contacts', 'messages', 'call-log', 'calendar', 'overlay']);
 
 /** The most telling first. */
 export const ANDROID_FEATURES: Readonly<Record<string, FeatureWords>> = {
@@ -20,19 +50,19 @@ export const ANDROID_FEATURES: Readonly<Record<string, FeatureWords>> = {
   contacts: f('Contacts', 'uses the contacts', 'READ_CONTACTS WRITE_CONTACTS', true),
   messages: f('Text messages', 'sends or reads text messages', 'SEND_SMS READ_SMS RECEIVE_SMS RECEIVE_MMS RECEIVE_WAP_PUSH', true),
   'call-log': f('Call log', 'uses the call log', 'READ_CALL_LOG WRITE_CALL_LOG', true),
-  calls: f('Phone calls', 'makes or follows phone calls', 'CALL_PHONE ANSWER_PHONE_CALLS READ_PHONE_STATE MANAGE_OWN_CALLS PROCESS_OUTGOING_CALLS', true),
+  calls: f('Phone calls', 'makes, answers or ends phone calls', 'CALL_PHONE ANSWER_PHONE_CALLS MANAGE_OWN_CALLS PROCESS_OUTGOING_CALLS', true),
   calendar: f('Calendar', 'uses the calendar', 'READ_CALENDAR WRITE_CALENDAR', true),
   photos: f('Photos and media', 'uses the photos, videos or music on the phone', 'READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_AUDIO READ_MEDIA_VISUAL_USER_SELECTED ACCESS_MEDIA_LOCATION READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE', true),
   accounts: f('Accounts', 'uses the accounts on the phone', 'GET_ACCOUNTS MANAGE_ACCOUNTS USE_CREDENTIALS AUTHENTICATE_ACCOUNTS', true),
   'phone-id': f('What tells this phone apart', 'reads something that tells this phone from others', 'READ_PHONE_STATE com.google.android.gms.permission.AD_ID ACCESS_ADSERVICES_AD_ID', true),
   'phone-line': f('Phone line', 'reads details of the phone line', 'READ_PHONE_STATE READ_PHONE_NUMBERS READ_BASIC_PHONE_STATE', true),
   movement: f('Movement and health', 'follows your movement or health data', 'ACTIVITY_RECOGNITION com.google.android.gms.permission.ACTIVITY_RECOGNITION BODY_SENSORS', true),
-  'screen-recording': f('The screen', 'records the screen', 'FOREGROUND_SERVICE_MEDIA_PROJECTION', true),
-  'others-notifications': f('Other apps’ notifications', 'reads other apps’ notifications', '', true),
-  accessibility: f('What’s on the screen', 'reads the screen or acts on it for you', '', true),
+  'screen-recording': { ...f('The screen', 'records the screen', 'FOREGROUND_SERVICE_MEDIA_PROJECTION', true), asks: 'Android asks the user before a recording starts' },
+  'others-notifications': { ...f('Other apps’ notifications', 'reads other apps’ notifications', '', true), asks: 'It only works once the user switches it on in Android’s settings' },
+  accessibility: { ...f('What’s on the screen', 'reads the screen or acts on it for you', '', true), asks: 'It only works once the user switches it on in Android’s settings' },
   'app-usage': f('Which apps are used', 'sees which apps are used', 'PACKAGE_USAGE_STATS GET_TASKS', true),
   'apps-list': f('Installed apps', 'sees which apps are installed', 'QUERY_ALL_PACKAGES', true),
-  clipboard: f('Clipboard', 'uses the clipboard', '', true),
+  clipboard: { ...f('Clipboard', 'uses the clipboard', '', true), asks: 'It takes no permission. Since Android 12, a short notice shows when an app reads what another one copied' },
   'shared-files': f('Shared files', 'uses files outside its own folder', 'READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE MANAGE_EXTERNAL_STORAGE', true),
   bluetooth: f('Bluetooth', 'uses Bluetooth', 'BLUETOOTH BLUETOOTH_ADMIN BLUETOOTH_CONNECT BLUETOOTH_SCAN BLUETOOTH_ADVERTISE FOREGROUND_SERVICE_CONNECTED_DEVICE'),
   wifi: f('Wi-Fi', 'reads or changes Wi-Fi', 'ACCESS_WIFI_STATE CHANGE_WIFI_STATE NEARBY_WIFI_DEVICES'),
@@ -91,10 +121,11 @@ const ROLES: [RegExp, AndroidRole][] = [
 export const androidRole = (base: string | null | undefined): AndroidRole | null => (base ? ROLES.find(([p]) => p.test(base))?.[1] ?? null : null);
 
 /** What the libraries inside are for. Names are the ones the reader gives them (android-libraries.ts in the adapter). */
-export type LibraryKind = 'ads' | 'tracking' | 'crashes' | 'push' | 'payments' | 'accounts' | 'support' | 'location' | 'plain';
+export type LibraryKind = 'ads' | 'tracking' | 'adid' | 'crashes' | 'push' | 'payments' | 'accounts' | 'support' | 'location' | 'plain';
 export const LIBRARY_KINDS: Readonly<Record<Exclude<LibraryKind, 'plain'>, { does: string; names: string }>> = {
   ads: { does: 'shows ads', names: 'AdMob|Google IMA video ads|Unity Ads|Meta Audience Network|AppLovin|ironSource|Vungle|Chartboost|AdColony|Tapjoy|InMobi|MoPub|Start.io|Smaato|Pangle|Mintegral|Digital Turbine|Criteo|Amazon ads|Yandex Ads|myTarget|Ogury|PubMatic|Equativ|Taboola|Outbrain|Verve|BidMachine|Appodeal|Moloco|Prebid|Teads|Huawei Ads|adjoe' },
   tracking: { does: 'measures how the app is used', names: 'Google Analytics|Google Tag Manager|Play Install Referrer|Facebook App Events|Adjust|AppsFlyer|Kochava|Singular|Branch|Tenjin|Flurry|Amplitude|Mixpanel|Segment|Heap|Comscore|Nielsen|Localytics|mParticle|CleverTap|MoEngage|WebEngage|Braze|Leanplum|Iterable|Klaviyo|Salesforce Marketing Cloud|Adobe Experience Cloud|AppMetrica|Umeng|TalkingData|Sensors Data|myTracker|Microsoft Clarity|FullStory|Smartlook|UXCam|Contentsquare|Quantum Metric|Optimizely|LaunchDarkly|Statsig|Split|PostHog|RudderStack|Snowplow|Matomo|Countly' },
+  adid: { does: 'reads the phone’s advertising ID', names: 'Google advertising ID' },
   crashes: { does: 'reports crashes and slowness', names: 'Firebase Crashlytics|Firebase Performance|New Relic|Datadog|Dynatrace|AppDynamics|Sentry|BugSnag|Instabug|Raygun|Rollbar|ACRA|Visual Studio App Center|Embrace|Bugly|OpenTelemetry' },
   push: { does: 'receives push messages', names: 'Firebase Cloud Messaging|Firebase In-App Messaging|OneSignal|Airship|Pushwoosh|Batch|JPush|Getui|Mi Push|OPPO Push|vivo Push' },
   payments: { does: 'takes payments', names: 'Google Play Billing|Google Pay|RevenueCat|Qonversion|Adapty|Superwall|Stripe|PayPal|Braintree|Adyen|Razorpay|Paytm|Klarna|SumUp|Square payments|Amazon Appstore|Alipay|Plaid' },

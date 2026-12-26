@@ -1,25 +1,31 @@
 import { basename, nodesOf, type ProjectIndex } from '@rea-studio/anatomy';
 import type { StudioNode } from '@rea-studio/schema';
 import { useMemo, useState } from 'react';
+import { megabytes } from '../../lib/sizes';
 
-interface Dir { name: string; path: string; dirs: Map<string, Dir>; files: { name: string; node: StudioNode }[]; count: number }
+/** `node`: the part of the map that a file is, if it's one. `of`: how many files a folder has that nobody needs to see one by one. */
+interface Entry { path: string; node: StudioNode | null; bytes?: number; of?: number }
+interface Dir { name: string; path: string; dirs: Map<string, Dir>; files: (Entry & { name: string })[]; count: number }
 
-function treeOf(entries: { path: string; node: StudioNode }[]): Dir {
+function treeOf(entries: Entry[]): Dir {
   const root: Dir = { name: '', path: '', dirs: new Map(), files: [], count: 0 };
-  for (const { path, node } of entries) {
+  for (const entry of entries) {
+    const { path, of = 1 } = entry;
     const names = path.split('/').filter(Boolean);
+    // Files that are only counted belong in their folder.
+    if (entry.of) names.push('');
     let at = root;
-    at.count++;
+    at.count += of;
     for (const name of names.slice(0, -1)) {
       let next = at.dirs.get(name);
       if (!next) {
         next = { name, path: `${at.path}${name}/`, dirs: new Map(), files: [], count: 0 };
         at.dirs.set(name, next);
       }
-      next.count++;
+      next.count += of;
       at = next;
     }
-    at.files.push({ name: names.at(-1) ?? basename(path), node });
+    at.files.push({ ...entry, name: names.at(-1) ?? basename(path) });
   }
   return root;
 }
@@ -36,7 +42,12 @@ function squash(d: Dir): Dir {
 
 /** `picked`: every node of the picked part. A file can be a process and a module as well. */
 export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: ReadonlySet<string>; onPart: (id: string) => void }) {
-  const shipped = useMemo(() => treeOf(nodesOf(ix, 'file').filter((f) => f.path !== '').map((node) => ({ path: node.path, node }))), [ix]);
+  const { contents, target } = ix.project;
+  const shipped = useMemo(() => {
+    const parts = new Map(nodesOf(ix, 'file').filter((f) => f.path !== '').map((node) => [node.path, node]));
+    // The whole list, when the map has it. Otherwise only the files that are parts of the map are known.
+    return treeOf(contents ? contents.map((c) => ({ path: c.path, node: parts.get(c.path) ?? null, bytes: c.bytes, ...(c.files ? { of: c.files } : {}) })) : [...parts].map(([path, node]) => ({ path, node })));
+  }, [ix, contents]);
   const sources = useMemo(() => treeOf(nodesOf(ix, 'source-file').map((node) => ({ path: node.path, node }))), [ix]);
   return (
     <section className="files" aria-label="Files">
@@ -50,7 +61,7 @@ export function FilesView({ ix, picked, onPart }: { ix: ProjectIndex; picked: Re
       {shipped.count > 0 ? (
         <div>
           <h2>Files in the app <span className="muted num">{shipped.count.toLocaleString('en-US')}</span></h2>
-          <p className="muted small">What was actually shipped.</p>
+          <p className="muted small">{contents ? 'Everything that was shipped. The ones that are parts of the map can be opened.' : target.appKind === 'android' ? 'An Android app is an archive of many files. This map only knows the ones that its code points to.' : 'What was actually shipped.'}</p>
           <Folder dir={shipped} depth={0} picked={picked} onPart={onPart} />
         </div>
       ) : sources.count === 0 && <p>This kind of app is a single program file, so there are no files to list. Its parts are under Everything.</p>}
@@ -76,7 +87,10 @@ function Folder({ dir, depth, picked, onPart }: { dir: Dir; depth: number; picke
         </li>
       ))}
       {shown.map((f) => (
-        <li key={f.node.id}><button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={() => onPart(f.node.id)}>{f.name}</button></li>
+        <li key={f.path}>
+          {f.node ? <button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={() => onPart(f.node!.id)}>{f.name}</button> : f.of ? <span className="tree__plain">{f.of.toLocaleString('en-US')} more files</span> : <span className="tree__plain code">{f.name}</span>}
+          {f.bytes !== undefined && <span className="muted small">{f.of ? ', ' : ' '}{megabytes(f.bytes)}</span>}
+        </li>
       ))}
       {files.length > shown.length && <li><button type="button" className="act small" onClick={() => setAll(true)}>Show {files.length - shown.length === 1 ? 'one more file' : `${(files.length - shown.length).toLocaleString('en-US')} more files`} here</button></li>}
     </ul>

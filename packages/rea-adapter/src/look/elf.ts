@@ -35,6 +35,7 @@ function read(bytes: Uint8Array): Image | null {
     else if (kind === 2) dynamic = { at: h.at, size: h.size };
     else if (kind === 0x6474e550) unwinding = h.from;
   }
+  if (loads.some((l) => l.at + l.size > bytes.length)) return null; // cut short
   // A program that's put anywhere starts counting at 0. Its first page is moved up, so that no address is 0.
   const base = loads.length && Math.min(...loads.map((l) => l.from)) === 0 ? 0x100000 : 0;
   const fileAt = (address: number): number | null => { for (const l of loads) if (address >= l.from && address < l.from + l.size) return address - l.from + l.at; return null; };
@@ -66,7 +67,9 @@ function read(bytes: Uint8Array): Image | null {
   const size = is64 ? 24 : 16;
   const symbol = (at: number) => (is64 ? { name: v.getUint32(at, true), info: v.getUint8(at + 4), section: v.getUint16(at + 6, true), value: word(at + 8), size: word(at + 16) }
     : { name: v.getUint32(at, true), info: v.getUint8(at + 12), section: v.getUint16(at + 14, true), value: word(at + 4), size: word(at + 8) });
-  const take = (table: number, count: number, texts: number) => {
+  const offers = new Set<number>();
+  const isShared = type === 3 && !hasInterpreter();
+  const take = (table: number, count: number, texts: number, isOffered = false) => {
     for (let i = 1; i < Math.min(count, MOST.symbols) && table + (i + 1) * size <= bytes.length; i++) {
       const s = symbol(table + i * size);
       const kind = s.info & 15;
@@ -75,13 +78,14 @@ function read(bytes: Uint8Array): Image | null {
       const name = cstring(bytes, texts + s.name, 2_048).replace(/@.*$/u, '');
       if (!name) continue;
       starts.add(at);
+      if (isOffered && isShared && s.info >> 4 !== 0) offers.add(at);
       const known = names.get(at);
       // Several names for one place: the one without marks is what people know it by.
       if (!known || /^[_.]/u.test(known)) names.set(at, name);
       if (s.size && cpu !== 'x86') pieces.push({ from: at, to: at + s.size, of: at });
     }
   };
-  for (const s of list) if ((s.type === 2 || s.type === 11) && list[s.link]) take(s.at, Math.floor(s.size / size), list[s.link]!.at);
+  for (const s of list) if ((s.type === 2 || s.type === 11) && list[s.link]) take(s.at, Math.floor(s.size / size), list[s.link]!.at, s.type === 11);
 
   // --- what it borrows, and through which places in memory
   const facts = new Map<number, number>();
@@ -91,17 +95,32 @@ function read(bytes: Uint8Array): Image | null {
     if (tag === 0) break;
     if (tag === 1) needed.push(value); else if (!facts.has(tag)) facts.set(tag, value);
   }
+  // Most places that hold an address are in a packed list today: an address, then a bit for each of the places after it.
+  const packed = fileAt(facts.get(36) ?? -1);
+  if (packed !== null) {
+    const wide = is64 ? 8 : 4;
+    let where = 0;
+    const hold = (address: number) => { const at = fileAt(address); if (at !== null && at + wide <= bytes.length) points.set(base + address, base + word(at)); };
+    for (let p = packed, n = 0; p + wide <= Math.min(bytes.length, packed + (facts.get(35) ?? 0)) && n < MOST.relocations; p += wide) {
+      let bits = is64 ? v.getBigUint64(p, true) : BigInt(v.getUint32(p, true));
+      if (!(bits & 1n)) { where = Number(bits); hold(where); where += wide; n++; continue; }
+      bits >>= 1n;
+      for (let i = 0; bits; bits >>= 1n, i++) if (bits & 1n) { hold(where + i * wide); n++; }
+      where += (wide * 8 - 1) * wide;
+    }
+  }
   const table = fileAt(facts.get(6) ?? -1);
   const texts = fileAt(facts.get(5) ?? -1);
   if (table !== null && texts !== null) {
-    if (!list.length) take(table, Math.floor((texts - table) / size), texts);
+    if (!list.length) take(table, Math.floor((texts - table) / size), texts, true);
     const seen = new Set<string>();
+    const from = libraries(texts);
     const outside = (i: number): Borrowed | null => {
       const at = table + i * size;
       if (!i || at + size > bytes.length) return null;
       const s = symbol(at);
       const name = s.section ? '' : cstring(bytes, texts + s.name, 2_048).replace(/@.*$/u, '');
-      return name ? { library: '', name } : null;
+      return name ? { library: from(i), name } : null;
     };
     for (const [tag, sizeTag, entrySize] of [[23, 2, is64 && facts.get(20) !== 17 ? 24 : 8], [7, 8, 24], [17, 18, 8]] as const) {
       const from = fileAt(facts.get(tag) ?? -1);
@@ -130,10 +149,29 @@ function read(bytes: Uint8Array): Image | null {
   const passing = new Set(areas.filter((a) => /^\.(?:plt|iplt)/u.test(a.name)));
   const inPassing = (at: number) => { for (const a of passing) if (at >= a.from && at < a.from + a.size) return true; return false; };
   return {
-    format: 'elf', cpu, isLibrary: type === 3 && !list.some((s) => s.name === '.interp') && !loads.some(() => false) && !hasInterpreter(), areas, entry: entry ? base + entry : null,
-    pieces: pieces.filter((p) => !inPassing(p.from)), starts, names, slots, stubs: new Map(), borrowed, points, isFixed: type === 2, about: aboutOf(),
+    format: 'elf', cpu, isLibrary: isShared, areas, entry: entry ? base + entry : null,
+    pieces: pieces.filter((p) => !inPassing(p.from)), starts, names, slots, stubs: new Map(), borrowed, offers, needs: texts === null ? [] : needed.map((n) => cstring(bytes, texts + n, 200)).filter(Boolean), points, isFixed: type === 2, about: aboutOf(),
   };
 
+  /** For each borrowed symbol, the file it's from: programs name the release of each function they need, and which file has it. */
+  function libraries(texts: number): (symbol: number) => string {
+    const [needs, versions] = [fileAt(facts.get(0x6ffffffe) ?? -1), fileAt(facts.get(0x6ffffff0) ?? -1)];
+    const files = new Map<number, string>();
+    if (needs !== null) for (let p = needs, n = 0; p + 16 <= bytes.length && n < 1_000; n++) {
+      const file = cstring(bytes, texts + v.getUint32(p + 4, true), 200);
+      for (let q = p + v.getUint32(p + 8, true), k = 0; q + 16 <= bytes.length && k < 1_000; k++) { files.set(v.getUint16(q + 6, true) & 0x7fff, file); const next = v.getUint32(q + 12, true); if (!next) break; q += next; }
+      const next = v.getUint32(p + 12, true);
+      if (!next) break;
+      p += next;
+    }
+    // A function without a release is from a file that has none. When there's only one such file, it's that one.
+    const known = new Set(files.values());
+    const plain = needed.map((n) => cstring(bytes, texts + n, 200)).filter((name) => name && !known.has(name) && !/^(?:ld-|libc\.)/u.test(name));
+    return (i) => {
+      const release = versions !== null && versions + i * 2 + 2 <= bytes.length ? v.getUint16(versions + i * 2, true) & 0x7fff : 1;
+      return files.get(release) ?? (release === 1 && plain.length === 1 && known.size + 1 === needed.length && symbol(table! + i * size).info >> 4 === 1 ? plain[0]! : '');
+    };
+  }
   function hasInterpreter(): boolean { for (let i = 0; i < headerCount; i++) if (v.getUint32(headers + i * headerSize, true) === 3) return true; return false; }
   function aboutOf(): Record<string, string> {
     const own = facts.get(14);

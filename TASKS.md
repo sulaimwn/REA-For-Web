@@ -88,6 +88,8 @@ Details for a task go under its heading below the table.
 | T086 | **Human request.** Maps of big real apps: read what REA leaves out from the app's own code, show it as its authors wrote it, and keep hundreds of messages readable | claude | done | T085 |
 | T087 | **Human request.** A map of an Electron app right in the browser, in seconds, without an upload. Drop an app anywhere on the site. REA's full reading is one press away from the map | claude | done | T086 |
 | T088 | **Human request.** .NET programs, Android apps and native programs mapped in the browser too, in seconds and without an upload | claude | done | T087 |
+| T089 | Read more in the browser (Go programs by package, App Bundles, apps in several parts, code of React Native, Flutter and Unity), one way in for apps and maps that also works offline, and fix what a review by seven readers and two verifiers found in the in-browser maps | claude | done | T088 |
+| T090 | Hold two versions of an app side by side: what a new release added, dropped and changed | claude | in progress | T089 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |

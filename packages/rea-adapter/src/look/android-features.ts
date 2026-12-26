@@ -1,5 +1,7 @@
 // What of the phone each of Android's functions uses, and the same for a few well-known libraries. Only functions that do
-// the thing count: having a `Location` in hand isn't asking for one. Android's own were checked against its list of
+// the thing count: having a `Location` in hand isn't asking for one. People judge an app by this, so what has a harmless
+// use as well is left out: `getExternalFilesDir` is the app's own folder, `getPackagesForUid` says who is calling, and
+// `getRunningAppProcesses` has long told an app about nothing but itself. Android's own were checked against its list of
 // functions (platforms/android-36/data/api-versions.xml). What each feature is called is in anatomy's names/android-parts.ts.
 const FEATURES = `
 camera
@@ -47,6 +49,7 @@ infrared
   android.hardware.ConsumerIrManager: transmit
 wifi
   android.net.wifi.WifiManager: getConnectionInfo getScanResults startScan setWifiEnabled getConfiguredNetworks addNetwork enableNetwork startLocalOnlyHotspot addNetworkSuggestions
+  android.net.wifi.WifiInfo: getBSSID getSSID
   android.net.wifi.p2p.WifiP2pManager: discoverPeers connect createGroup
 nearby
   android.net.nsd.NsdManager: discoverServices registerService
@@ -95,16 +98,14 @@ messages
   android.provider.Telephony$Sms$Intents: getMessagesFromIntent
 calls
   android.telecom.TelecomManager: placeCall endCall acceptRingingCall
-  android.telephony.TelephonyManager: listen registerTelephonyCallback
 phone-line
-  android.telephony.TelephonyManager: getLine1Number getSimOperator getSimOperatorName getNetworkOperator getNetworkOperatorName getSimCountryIso getNetworkCountryIso getAllCellInfo getCellLocation getVoiceMailNumber
+  android.telephony.TelephonyManager: listen registerTelephonyCallback getLine1Number getSimOperator getSimOperatorName getNetworkOperator getNetworkOperatorName getAllCellInfo getCellLocation getVoiceMailNumber
   android.telephony.SubscriptionManager: getActiveSubscriptionInfoList getPhoneNumber
 phone-id
   android.telephony.TelephonyManager: getDeviceId getImei getMeid getSubscriberId getSimSerialNumber
   android.os.Build: getSerial
-  android.net.wifi.WifiInfo: getMacAddress getBSSID getSSID
+  android.net.wifi.WifiInfo: getMacAddress
   java.net.NetworkInterface: getHardwareAddress
-  android.media.MediaDrm: getPropertyByteArray
   com.google.android.gms.ads.identifier.AdvertisingIdClient: getAdvertisingIdInfo
   com.google.android.gms.ads.identifier.AdvertisingIdClient$Info: getId
   com.google.android.gms.appset.AppSetIdClient: getAppSetIdInfo
@@ -120,10 +121,9 @@ sign-in
 photos
   android.provider.MediaStore$Images$Media: insertImage getBitmap
   android.provider.MediaStore: createDeleteRequest createWriteRequest setRequireOriginal
-  android.media.MediaScannerConnection: scanFile
 shared-files
+  android.media.MediaScannerConnection: scanFile
   android.os.Environment: getExternalStorageDirectory getExternalStoragePublicDirectory isExternalStorageManager
-  android.content.Context: getExternalFilesDir getExternalFilesDirs getExternalCacheDir
   androidx.documentfile.provider.DocumentFile: fromTreeUri fromSingleUri
 notifications
   android.app.NotificationManager: notify createNotificationChannel
@@ -152,15 +152,14 @@ awake
 overlay
   android.provider.Settings: canDrawOverlays
 apps-list
-  android.content.pm.PackageManager: getInstalledPackages getInstalledApplications queryIntentActivities queryIntentServices getPackagesForUid
+  android.content.pm.PackageManager: getInstalledPackages getInstalledApplications
 app-usage
   android.app.usage.UsageStatsManager: queryUsageStats queryEvents queryAndAggregateUsageStats
-  android.app.ActivityManager: getRunningTasks getRunningAppProcesses getRunningServices getRecentTasks
 installs
   android.content.pm.PackageInstaller: createSession openSession uninstall
   com.google.android.play.core.appupdate.AppUpdateManager: startUpdateFlowForResult getAppUpdateInfo
 admin
-  android.app.admin.DevicePolicyManager: lockNow wipeData resetPassword setCameraDisabled isAdminActive
+  android.app.admin.DevicePolicyManager: lockNow wipeData resetPassword setCameraDisabled
 accessibility
   android.accessibilityservice.AccessibilityService: getRootInActiveWindow performGlobalAction dispatchGesture takeScreenshot
 others-notifications
@@ -266,13 +265,14 @@ messages: android.provider.Telephony$Sms* android.provider.Telephony$Mms*
 photos: android.provider.MediaStore$Images* android.provider.MediaStore$Video* android.provider.MediaStore$Audio* android.provider.MediaStore$Files* android.provider.MediaStore$Downloads*
 `;
 /** The same lists by address, as in \`content://sms/inbox\`, and the settings that hold what makes a phone this one. */
-const TEXTS: [feature: string, text: RegExp, name: string][] = [
+const TEXTS: [feature: string, text: RegExp, name: string, isPlace?: false][] = [
   ['messages', /^content:\/\/(?:sms|mms|mms-sms)(?:\/|$)/u, 'Telephony.Sms'],
   ['call-log', /^content:\/\/call_log(?:\/|$)/u, 'CallLog.Calls'],
   ['contacts', /^content:\/\/(?:com\.android\.contacts|contacts)(?:\/|$)/u, 'ContactsContract'],
   ['calendar', /^content:\/\/com\.android\.calendar(?:\/|$)/u, 'CalendarContract'],
-  ['phone-id', /^android_id$/u, 'Settings.Secure.ANDROID_ID'],
-  ['root-check', /^(?:\/(?:system|vendor|data|sbin|su)(?:\/\w+)*\/su|com\.topjohnwu\.magisk|eu\.chainfire\.supersu|com\.noshufou\.android\.su|\/system\/app\/Superuser\.apk)$/u, 'signs of a rooted phone'],
+  ['phone-id', /^android_id$/u, 'Settings.Secure.ANDROID_ID', false],
+  ['phone-id', /^deviceUniqueId$/u, 'MediaDrm.PROPERTY_DEVICE_UNIQUE_ID', false],
+  ['root-check', /^(?:\/(?:system|vendor|data|sbin|su)(?:\/\w+)*\/su|com\.topjohnwu\.magisk|eu\.chainfire\.supersu|com\.noshufou\.android\.su|\/system\/app\/Superuser\.apk)$/u, 'signs of a rooted phone', false],
 ];
 
 const byClass = new Map<string, Map<string, string>>();
@@ -286,20 +286,38 @@ for (const line of FEATURES.trim().split('\n')) {
 }
 const fields = FIELDS.trim().split('\n').flatMap((line) => { const [is, starts] = line.split(': ') as [string, string]; return starts.split(' ').map((s) => ({ is, start: s.slice(0, -1) })); });
 
+/**
+ * Classes that every phone has. An app that brings an empty one of its own by such a name, so that calls to it look like
+ * calls to its own code, still gets the phone's when it runs.
+ */
+const PHONES = new Set(['android.content.Context', 'android.content.ContextWrapper', 'android.content.Intent', 'android.content.ComponentName', 'android.content.BroadcastReceiver', 'android.content.ContentProvider', 'android.app.Activity', 'android.app.Service', 'android.app.Application', 'android.app.Fragment', 'android.database.sqlite.SQLiteOpenHelper', 'android.database.sqlite.SQLiteDatabase', 'android.preference.PreferenceManager', 'java.lang.Object', 'java.lang.Class', 'java.lang.System', 'java.lang.Thread', 'java.net.InetSocketAddress']);
+export const isPhonesOwn = (name: string): boolean => /^(?:android|java|javax|dalvik)\./u.test(name) && (PHONES.has(name) || byClass.has(name) || ASKS.has(name) || fields.some((f) => name.startsWith(f.start)));
+
 export const FEATURE_NAMES: ReadonlySet<string> = new Set([...[...byClass.values()].flatMap((m) => [...m.values()]), ...fields.map((f) => f.is), ...TEXTS.map(([is]) => is)]);
 export const FEATURE_FUNCTIONS: ReadonlyMap<string, ReadonlyMap<string, string>> = byClass;
 
-/** Functions that every screen and service has from Android. They're found by what they do, whatever class they're called on. */
-const BY_NAME = new Map(['getExternalFilesDir', 'getExternalFilesDirs', 'getExternalCacheDir'].map((name) => [name, 'shared-files']));
+/** Functions that ask one of the phone's lists. An address alone may only be handed to another app, such as the calendar's own. */
+/**
+ * What libraries write in their logs, which gives them away when their names were cut. AndroidX, which nearly every app
+ * has, looks up where the phone is, if it may, to know when the sun sets and the dark colors go on.
+ */
+export const LOGGED_BY_LIBRARIES: ReadonlySet<string> = new Set(['TwilightManager']);
+
+const ASKS = new Map(Object.entries({
+  'android.content.ContentResolver': 'query insert update delete bulkInsert applyBatch openInputStream openOutputStream openFileDescriptor openAssetFileDescriptor registerContentObserver loadThumbnail',
+  'android.content.ContentProviderClient': 'query insert update delete bulkInsert applyBatch', 'android.content.CursorLoader': '<init> setUri', 'androidx.loader.content.CursorLoader': '<init> setUri', 'android.support.v4.content.CursorLoader': '<init> setUri',
+  'android.content.AsyncQueryHandler': 'startQuery startInsert startUpdate startDelete', 'android.provider.CalendarContract$Instances': 'query', 'android.provider.CallLog$Calls': 'getLastOutgoingCall',
+}).map(([name, functions]) => [name, new Set(functions.split(' '))]));
+export const asksAList = (className: string, name: string): boolean => ASKS.get(className)?.has(name) ?? false;
 
 /** What of the phone a function uses. Null for most. */
 export function featureOf(className: string, name: string): string | null {
-  return byClass.get(className)?.get(name) ?? (name === 'startForeground' && /Service$/u.test(className) ? 'stay-running' : className.startsWith('android.') ? BY_NAME.get(name) ?? null : null);
+  return byClass.get(className)?.get(name) ?? (name === 'startForeground' && /Service$/u.test(className) ? 'stay-running' : null);
 }
 export function featureOfField(className: string, name: string): string | null {
   return /(?:^|_)URI$/u.test(name) ? fields.find((f) => className.startsWith(f.start))?.is ?? null : null;
 }
-export function featureOfText(text: string): { feature: string; name: string } | null {
-  const found = text.length < 80 && /^(?:content:|\/|com\.|eu\.|android_id$)/u.test(text) ? TEXTS.find(([, t]) => t.test(text)) : undefined;
-  return found ? { feature: found[0], name: found[2] } : null;
+export function featureOfText(text: string): { feature: string; name: string; isPlace: boolean } | null {
+  const found = text.length < 80 && /^(?:content:|\/|com\.|eu\.|android_id$|deviceUniqueId$)/u.test(text) ? TEXTS.find(([, t]) => t.test(text)) : undefined;
+  return found ? { feature: found[0], name: found[2], isPlace: found[3] !== false } : null;
 }

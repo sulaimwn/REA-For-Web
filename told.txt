@@ -1,0 +1,663 @@
+
+CalendarGooglePrebuilt.apk
+  It has code that uses the contacts, uses the calendar, uses the accounts on the phone, reads something that tells this phone from others, sees which apps are installed and uses the clipboard.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Photos and media (no way to it found): Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI MediaStore.setRequireOriginal
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Encryption (no way to it found): Builder.<init> Cipher.getInstance KeyPairGenerator.getInstance Mac.getInstance Signature.getInstance
+  ~ Sound and video (no way to it found): MediaPlayer.start MediaPlayer.setDataSource
+  ~ Vibration (no way to it found): Vibrator.vibrate
+
+Camera2.apk
+  It has code that uses the camera, records sound, finds out where the phone is and uses the photos, videos or music on the phone.
+
+Drive.apk
+  It has code that uses the contacts, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, uses the clipboard and uses files outside its own folder.
+  ~ Camera (no way to it found): Camera.open Camera.startPreview Camera.takePicture
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Vibration (no way to it found): Vibrator.vibrate
+  ~ Alarms (no way to it found): AlarmManager.setExact AlarmManager.set
+
+GoogleContacts.apk
+  It has code that uses the contacts, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, reads other apps’ notifications, uses the clipboard and uses files outside its own folder.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Calendar (only named): CalendarContract.CONTENT_URI
+  ~ Photos and media (no way to it found): MediaStore.setRequireOriginal Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI Media.EXTERNAL_CONTENT_URI
+  ~ Sound and video (no way to it found): MediaPlayer.setDataSource MediaPlayer.start
+  ~ Speech (no way to it found): TextToSpeech.speak
+  ~ Vibration (no way to it found): Vibrator.vibrate
+
+GoogleTTS.apk
+  It has code that reads something that tells this phone from others.
+  ~ Microphone (no way to it found): AudioRecord.startRecording AudioRecord.<init>
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Accounts (no way to it found): AccountManager.getAuthToken
+  ~ Phone line (no way to it found): TelephonyManager.registerTelephonyCallback TelephonyManager.getNetworkOperator
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ Shared files (no way to it found): Environment.getExternalStorageDirectory Environment.getExternalStoragePublicDirectory
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Sound and video (no way to it found): AudioTrack.play
+  ~ Alarms (no way to it found): AlarmManager.setExact
+  ~ Keeping the phone awake (no way to it found): WakeLock.acquire
+
+LatinIMEGooglePrebuilt.apk
+  It has code that records sound, uses the contacts, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, sees which apps are installed and uses files outside its own folder.
+  ~ Camera (no way to it found): CameraDevice.createCaptureSession CameraManager.openCamera
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip ClipboardManager.addPrimaryClipChangedListener ClipboardManager.getPrimaryClip
+  ~ Code added later (no way to it found): PathClassLoader.<init> DexClassLoader.<init>
+  ~ Speech (no way to it found): TextToSpeech.speak
+  ~ Alarms (no way to it found): AlarmManager.setExact
+  ~ Keeping the phone awake (no way to it found): WakeLock.acquire
+
+Maps.apk
+  It has code that finds out where the phone is, uses the contacts, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, uses the clipboard and uses files outside its own folder.
+  ~ Camera (no way to it found): CameraDevice.createCaptureSession CameraManager.openCamera
+  ~ Microphone (no way to it found): SpeechRecognizer.createSpeechRecognizer SpeechRecognizer.startListening AudioRecord.startRecording
+  ~ Calendar (only named): Events.CONTENT_URI
+  ~ Wi-Fi (no way to it found): WifiManager.getScanResults WifiManager.startScan
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Sound and video (no way to it found): AudioTrack.play MediaPlayer.start MediaPlayer.setDataSource
+  ~ Speech (no way to it found): TextToSpeech.speak TextToSpeech.synthesizeToFile
+  ~ Vibration (no way to it found): Vibrator.vibrate
+
+MarkupGoogle_v2.apk
+  It has code that uses the clipboard.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Contacts (not without a permission): Contacts.openContactPhotoInputStream
+  ~ Photos and media (no way to it found): Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI MediaStore.setRequireOriginal
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Network (no way to it found): URL.openConnection
+
+Photos.apk
+  It has code that uses the contacts, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, uses the clipboard and uses files outside its own folder.
+  ~ Camera (not without a permission): Camera.startPreview Camera.open
+  ~ Microphone (not without a permission): MediaRecorder.setAudioSource
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Calendar (no way to it found): Calendars.CONTENT_URI Events.CONTENT_URI
+  ~ Installed apps (no way to it found): PackageManager.getInstalledApplications
+  ~ Motion sensors (no way to it found): SensorManager.registerListener
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Code added later (no way to it found): DexClassLoader.<init> PathClassLoader.<init>
+  ~ Printing (no way to it found): PrintManager.print
+  ~ Wallpaper (no way to it found): WallpaperManager.setStream
+
+PrebuiltDeskClockGoogle.apk
+  It has code that uses the calendar, reads something that tells this phone from others and sees which apps are installed.
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+
+PrebuiltGmail.apk
+  It has code that uses the camera, uses the contacts, uses the calendar, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, records the screen, uses the clipboard and uses files outside its own folder.
+  ~ Microphone (no way to it found): SpeechRecognizer.createSpeechRecognizer AudioRecord.startRecording SpeechRecognizer.startListening
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Phone calls (no way to it found): TelecomManager.placeCall
+  ~ Photos and media (no way to it found): Media.EXTERNAL_CONTENT_URI Media.EXTERNAL_CONTENT_URI MediaStore.setRequireOriginal Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI Media.EXTERNAL_CONTENT_URI
+  ~ Wi-Fi (no way to it found): WifiManager.getConnectionInfo WifiInfo.getSSID
+  ~ Motion sensors (no way to it found): SensorManager.registerListener SensorManager.requestTriggerSensor
+  ~ System commands (no way to it found): Runtime.exec ProcessBuilder.start
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Speech (no way to it found): TextToSpeech.speak
+
+SoundPickerPrebuilt.apk
+  It has code that uses the photos, videos or music on the phone and reads something that tells this phone from others.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Shared files (no way to it found): MediaScannerConnection.scanFile
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Sound and video (no way to it found): MediaPlayer.setDataSource MediaPlayer.start
+  ~ Network (no way to it found): URL.openConnection
+
+SwitchAccessPrebuilt_1.16.0.726766860.apk
+  It has code that uses the camera and reads the screen or acts on it for you.
+  ~ Location (by CameraX): LocationManager.getLastKnownLocation
+  ~ What tells this phone apart (no way to it found): Secure.ANDROID_ID
+  ~ Clipboard (by AndroidX): ClipboardManager.getPrimaryClip ClipboardManager.setPrimaryClip
+
+VoiceAccessPrebuilt.apk
+  It has code that reads something that tells this phone from others, reads details of the phone line and reads the screen or acts on it for you.
+  ~ Camera (no way to it found): CameraDevice.createCaptureSession CameraManager.openCamera
+  ~ Microphone (no way to it found): AudioRecord.<init> SpeechRecognizer.createSpeechRecognizer SpeechRecognizer.startListening AudioRecord.startRecording
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Contacts (no way to it found): Contacts.CONTENT_URI Phone.CONTENT_URI
+  ~ Phone calls (no way to it found): Intent.ACTION_CALL
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip
+  ~ Shared files (no way to it found): Environment.getExternalStorageDirectory
+  ~ Bluetooth (no way to it found): BluetoothAdapter.enable
+  ~ Wi-Fi (no way to it found): WifiManager.setWifiEnabled
+  ~ Phone settings (no way to it found): BluetoothAdapter.disable
+  ~ Encryption (no way to it found): Signature.getInstance
+  ~ Sound and video (no way to it found): MediaPlayer.setDataSource MediaPlayer.start
+  ~ Alarms (no way to it found): AlarmManager.setExact
+  ~ Staying on (no way to it found): Service.startForeground
+
+YouTube.apk
+  It has code that uses the camera, records sound, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, records the screen, uses the clipboard and uses files outside its own folder.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Contacts (no way to it found): Contacts.openContactPhotoInputStream
+  ~ Installed apps (no way to it found): PackageManager.getInstalledApplications PackageManager.getInstalledPackages
+  ~ Code added later (no way to it found): DexClassLoader.<init> PathClassLoader.<init>
+
+YouTubeMusicPrebuilt.apk
+  It has code that records sound, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line and uses files outside its own folder.
+  ~ Camera (by Google VR): Camera.open Camera.startPreview
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation LocationManager.requestLocationUpdates
+  ~ Contacts (not without a permission): Contacts.openContactPhotoInputStream
+  ~ Installed apps (no way to it found): PackageManager.getInstalledApplications PackageManager.getInstalledPackages
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ System commands (no way to it found): ProcessBuilder.start Runtime.exec
+  ~ Speech (no way to it found): TextToSpeech.speak
+
+talkback.apk
+  It has code that reads details of the phone line, records the screen and reads the screen or acts on it for you.
+  ~ Microphone (no way to it found): SpeechRecognizer.createSpeechRecognizer SpeechRecognizer.startListening
+  ~ Location (by ML Kit): LocationManager.getLastKnownLocation
+  ~ Accounts (by Cronet): AccountManager.getAuthToken
+  ~ What tells this phone apart (no way to it found): Secure.ANDROID_ID
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ Shared files (by AndroidX and Chromium): Environment.getExternalStorageDirectory Environment.getExternalStoragePublicDirectory
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Network (no way to it found): CronetEngine.newUrlRequestBuilder InetAddress.getAllByName InetAddress.getByName Socket.<init> URL.openConnection URL.openStream Network.openConnection
+
+AndroidAutoStubPrebuilt.apk
+  It has code that reads something that tells this phone from others.
+  ~ Clipboard (no way to it found): ClipboardManager.getPrimaryClip
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+
+ConfigUpdater.apk
+  -
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Encryption (no way to it found): Signature.getInstance
+  ~ Downloads (no way to it found): DownloadManager.enqueue
+
+DeviceIntelligenceNetworkPrebuilt-astrea_20240329.00_RC02.apk
+  -
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ What tells this phone apart (no way to it found): Secure.ANDROID_ID
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip
+  ~ Code added later (no way to it found): DexClassLoader.<init>
+  ~ Notifications (no way to it found): NotificationManager.createNotificationChannel NotificationManager.notify
+  ~ Connection status (no way to it found): ConnectivityManager.getActiveNetworkInfo ConnectivityManager.isActiveNetworkMetered
+
+DevicePersonalizationPrebuiltPixel2021-bfinal_aiai_20250217.00_RC08.apk
+  It has code that uses the camera, records sound, uses the photos, videos or music on the phone, uses the accounts on the phone, sees which apps are used and uses the clipboard.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation LocationManager.requestLocationUpdates
+  ~ Contacts (no way to it found): Contacts.openContactPhotoInputStream Data.CONTENT_URI Contacts.CONTENT_URI Contacts.getLookupUri DeletedContacts.CONTENT_URI Profile.CONTENT_URI
+  ~ Text messages (no way to it found): Sms.CONTENT_URI Mms.CONTENT_URI MmsSms.CONTENT_URI
+  ~ Call log (no way to it found): CallLog.CONTENT_URI Calls.CONTENT_URI
+  ~ Calendar (only named): Events.CONTENT_URI
+  ~ Installed apps (no way to it found): PackageManager.getInstalledPackages
+  ~ Wi-Fi (no way to it found): WifiManager.getConnectionInfo
+  ~ Flashlight (no way to it found): CameraManager.setTorchMode
+  ~ Drawing over other apps (not without a permission): Settings.canDrawOverlays
+  ~ Encryption (no way to it found): Signature.getInstance
+  ~ Alarms (no way to it found): AlarmManager.setExact
+  ~ Keeping the phone awake (no way to it found): WakeLock.acquire
+
+GoogleDialer.apk
+  It has code that records sound, uses the contacts, sends or reads text messages, uses the call log, makes, answers or ends phone calls, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line and uses the clipboard.
+  ~ Location (by AndroidX): LocationManager.requestLocationUpdates
+  ~ Photos and media (no way to it found): MediaStore.setRequireOriginal Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Alarms (no way to it found): AlarmManager.setExact
+
+GoogleOneTimeInitializer.apk
+  It has code that reads something that tells this phone from others.
+
+GoogleRestorePrebuilt-v717308.apk
+  It has code that uses the contacts, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, sees which apps are installed and uses files outside its own folder.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Call log (no way to it found): Calls.CONTENT_URI
+  ~ Clipboard (no way to it found): ClipboardManager.getPrimaryClip
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Sound and video (no way to it found): MediaPlayer.setDataSource MediaPlayer.start
+  ~ Wallpaper (no way to it found): WallpaperManager.setBitmap
+  ~ Staying on (no way to it found): Service.startForeground
+
+ImsServiceEntitlement.apk
+  It has code that reads something that tells this phone from others and reads details of the phone line.
+  ~ Encryption (no way to it found): Mac.getInstance
+  ~ Sound and video (no way to it found): MediaPlayer.start MediaPlayer.setDataSource
+
+OdadPrebuilt.apk
+  -
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+
+PartnerSetupPrebuilt.apk
+  It has code that reads something that tells this phone from others and sees which apps are installed.
+  ~ System commands (no way to it found): ProcessBuilder.start
+
+Phonesky.apk
+  It has code that sends or reads text messages, uses the accounts on the phone, reads something that tells this phone from others, sees which apps are installed and uses files outside its own folder.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Photos and media (no way to it found): Media.EXTERNAL_CONTENT_URI
+  ~ Phone line (no way to it found): TelephonyManager.getSimOperator TelephonyManager.getSimOperatorName TelephonyManager.registerTelephonyCallback TelephonyManager.getNetworkOperatorName TelephonyManager.getAllCellInfo SubscriptionManager.getActiveSubscriptionInfoList TelephonyManager.getNetworkOperator TelephonyManager.getLine1Number
+  ~ Which apps are used (no way to it found): UsageStatsManager.queryUsageStats UsageStatsManager.queryEvents UsageStatsManager.queryAndAggregateUsageStats
+  ~ Clipboard (no way to it found): ClipboardManager.getPrimaryClip ClipboardManager.setPrimaryClip
+  ~ USB devices (no way to it found): UsbManager.getDeviceList
+  ~ System commands (no way to it found): ProcessBuilder.start Runtime.exec
+  ~ Fingerprint or face (no way to it found): BiometricPrompt.authenticate
+  ~ Sound and video (no way to it found): AudioTrack.play MediaPlayer.start MediaPlayer.setDataSource
+  ~ Vibration (no way to it found): Vibrator.vibrate
+  ~ Downloads (no way to it found): DownloadManager.enqueue
+
+PrebuiltBugle.apk
+  It has code that uses the camera, records sound, uses the contacts, sends or reads text messages, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, uses the clipboard and uses files outside its own folder.
+  ~ Location (by AndroidX): LocationManager.requestLocationUpdates
+  ~ Call log (no way to it found): Calls.CONTENT_URI
+  ~ Phone calls (no way to it found): Intent.ACTION_CALL
+  ~ Calendar (only named): CalendarContract.CONTENT_URI Events.CONTENT_URI
+  ~ Wi-Fi (no way to it found): WifiInfo.getBSSID WifiManager.getScanResults WifiManager.getConnectionInfo WifiManager.setWifiEnabled WifiInfo.getSSID
+  ~ Motion sensors (no way to it found): SensorManager.registerListener
+  ~ System commands (no way to it found): ProcessBuilder.start Runtime.exec
+  ~ Code added later (no way to it found): DexClassLoader.<init> PathClassLoader.<init>
+
+PrebuiltGmsCore.apk
+  It has code that uses the contacts and sees which apps are used.
+  ~ Camera (no way to it found): CameraDevice.createCaptureSession CameraManager.openCamera Camera.open Camera.startPreview Camera.takePicture
+  ~ Microphone (no way to it found): SpeechRecognizer.createSpeechRecognizer SpeechRecognizer.startListening AudioRecord.<init> AudioRecord.startRecording
+  ~ Location (no way to it found): LocationManager.registerGnssStatusCallback LocationManager.getLastKnownLocation LocationManager.requestLocationUpdates LocationManager.getCurrentLocation
+  ~ Text messages (no way to it found): Telephony.Sms Intents.getMessagesFromIntent Mms.CONTENT_URI Sms.CONTENT_URI Inbox.CONTENT_URI Sent.CONTENT_URI SmsManager.sendDataMessage SmsManager.sendTextMessage SmsManager.sendMultipartTextMessage
+  ~ Call log (no way to it found): Calls.CONTENT_URI
+  ~ Phone calls (no way to it found): TelecomManager.endCall TelecomManager.acceptRingingCall Intent.ACTION_CALL
+  ~ Photos and media (no way to it found): Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI MediaStore.setRequireOriginal Media.EXTERNAL_CONTENT_URI Media.EXTERNAL_CONTENT_URI Media.getBitmap Media.EXTERNAL_CONTENT_URI Artists.EXTERNAL_CONTENT_URI Albums.EXTERNAL_CONTENT_URI Playlists.EXTERNAL_CONTENT_URI Downloads.EXTERNAL_CONTENT_URI Media.INTERNAL_CONTENT_URI
+  ~ Accounts (no way to it found): AccountManager.getAccountsByType AccountManager.getAccounts AccountManager.addAccount AccountManager.addAccountExplicitly AccountManager.getAuthToken AccountManager.newChooseAccountIntent
+  ~ What tells this phone apart (no way to it found): TelephonyManager.getImei TelephonyManager.getSubscriberId Secure.ANDROID_ID TelephonyManager.getSimSerialNumber Build.getSerial TelephonyManager.getDeviceId TelephonyManager.getMeid
+  ~ Phone line (no way to it found): TelephonyManager.getSimOperator TelephonyManager.getLine1Number TelephonyManager.getNetworkOperatorName TelephonyManager.listen SubscriptionManager.getActiveSubscriptionInfoList TelephonyManager.getNetworkOperator TelephonyManager.getSimOperatorName TelephonyManager.registerTelephonyCallback SubscriptionManager.getPhoneNumber TelephonyManager.getAllCellInfo TelephonyManager.getCellLocation
+  ~ The screen (no way to it found): MediaProjection.createVirtualDisplay MediaProjectionManager.createScreenCaptureIntent MediaProjectionManager.getMediaProjection
+  ~ Other apps’ notifications (no way to it found): NotificationListenerService.cancelNotification NotificationListenerService.requestRebind NotificationListenerService.getActiveNotifications
+  ~ Installed apps (no way to it found): PackageManager.getInstalledPackages PackageManager.getInstalledApplications
+  ~ Clipboard (no way to it found): ClipboardManager.getPrimaryClip ClipboardManager.setPrimaryClip
+  ~ Shared files (no way to it found): Environment.getExternalStorageDirectory Environment.getExternalStoragePublicDirectory MediaScannerConnection.scanFile
+  ~ Bluetooth (no way to it found): BluetoothLeAdvertiser.startAdvertising BluetoothDevice.createInsecureRfcommSocketToServiceRecord BluetoothManager.openGattServer BluetoothAdapter.enable BluetoothAdapter.getBondedDevices BluetoothLeScanner.startScan BluetoothAdapter.startLeScan BluetoothDevice.connectGatt BluetoothAdapter.listenUsingInsecureRfcommWithServiceRecord BluetoothAdapter.startDiscovery BluetoothDevice.createRfcommSocketToServiceRecord BluetoothAdapter.listenUsingRfcommWithServiceRecord BluetoothDevice.createBond
+  ~ Wi-Fi (no way to it found): WifiManager.getConnectionInfo WifiInfo.getSSID WifiManager.getScanResults WifiInfo.getBSSID WifiManager.startScan WifiManager.setWifiEnabled WifiManager.getConfiguredNetworks WifiManager.addNetwork WifiManager.enableNetwork WifiP2pManager.connect WifiManager.startLocalOnlyHotspot WifiP2pManager.createGroup
+  ~ NFC (no way to it found): NfcAdapter.enableReaderMode IsoDep.transceive Ndef.getNdefMessage NfcAdapter.enableForegroundDispatch
+  ~ USB devices (no way to it found): UsbManager.openDevice UsbManager.getDeviceList UsbManager.requestPermission
+  ~ Motion sensors (no way to it found): SensorManager.requestTriggerSensor SensorManager.registerListener
+  ~ Drawing over other apps (no way to it found): Settings.canDrawOverlays
+  ~ VPN (no way to it found): VpnService.protect
+  ~ Managing the phone (no way to it found): DevicePolicyManager.lockNow DevicePolicyManager.resetPassword
+  ~ Installing apps (no way to it found): PackageInstaller.createSession PackageInstaller.openSession PackageInstaller.uninstall
+  ~ Phone settings (no way to it found): Global.putInt BluetoothAdapter.disable Secure.putString Secure.putInt NotificationManager.setInterruptionFilter Global.putString System.putInt
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Code added later (no way to it found): DexClassLoader.<init>
+  ~ Signs of a rooted phone (no way to it found): signs of a rooted phone.signs of a rooted phone
+  ~ Fingerprint or face (no way to it found): BiometricPrompt.authenticate KeyguardManager.createConfirmDeviceCredentialIntent FingerprintManager.authenticate
+  ~ Sound and video (no way to it found): AudioTrack.play MediaPlayer.setDataSource MediaPlayer.start SoundPool.play
+  ~ Printing (no way to it found): PrintManager.print
+  ~ Vibration (no way to it found): Vibrator.vibrate
+  ~ Alarms (no way to it found): AlarmManager.setAndAllowWhileIdle AlarmManager.set AlarmManager.setInexactRepeating AlarmManager.setExactAndAllowWhileIdle AlarmManager.setWindow AlarmManager.setExact
+  ~ Planned work (no way to it found): JobScheduler.schedule
+  ~ Staying on (no way to it found): Service.startForeground
+  ~ Keeping the phone awake (no way to it found): WakeLock.acquire WifiLock.acquire
+  ~ Downloads (no way to it found): DownloadManager.enqueue
+
+SafetyHubPrebuilt.apk
+  It has code that uses the camera, records sound, uses the contacts, makes, answers or ends phone calls, uses the accounts on the phone, reads something that tells this phone from others and reads details of the phone line.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Photos and media (no way to it found): Thumbnails.EXTERNAL_CONTENT_URI Thumbnails.EXTERNAL_CONTENT_URI MediaStore.setRequireOriginal Media.getBitmap
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Sound and video (no way to it found): AudioTrack.play MediaPlayer.setDataSource MediaPlayer.start
+
+SettingsIntelligenceGooglePrebuilt.apk
+  It has code that uses the accounts on the phone, reads something that tells this phone from others and sees which apps are installed.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Sound and video (no way to it found): MediaPlayer.setDataSource MediaPlayer.start
+  ~ Staying on (no way to it found): Service.startForeground
+
+Velvet.apk
+  It has code that uses the camera, records sound, uses the contacts, uses the calendar, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line, records the screen, reads other apps’ notifications, sees which apps are used, sees which apps are installed, uses the clipboard and uses files outside its own folder.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation LocationManager.requestLocationUpdates
+  ~ Text messages (no way to it found): Sms.CONTENT_URI Telephony.Sms Inbox.CONTENT_URI Inbox.CONTENT_URI SmsManager.sendMultipartTextMessage SmsManager.sendMultimediaMessage
+  ~ Call log (no way to it found): Calls.CONTENT_URI
+  ~ Phone calls (no way to it found): TelecomManager.acceptRingingCall TelecomManager.endCall TelecomManager.placeCall
+  ~ Flashlight (no way to it found): CameraManager.setTorchMode
+  ~ System commands (no way to it found): ProcessBuilder.start Runtime.exec
+  ~ Code added later (no way to it found): DexClassLoader.<init> PathClassLoader.<init>
+  ~ Downloads (no way to it found): DownloadManager.enqueue
+
+WellbeingPrebuilt.apk
+  It has code that uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others and sees which apps are installed.
+  ~ Location (no way to it found): LocationManager.getLastKnownLocation
+  ~ Contacts (not without a permission): Contacts.openContactPhotoInputStream
+  ~ Which apps are used (no way to it found): UsageStatsManager.queryEvents
+  ~ Clipboard (no way to it found): ClipboardManager.getPrimaryClip
+  ~ System commands (no way to it found): ProcessBuilder.start
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Vibration (no way to it found): Vibrator.vibrate
+
+AccessibilityMenu.apk
+  It has code that reads the screen or acts on it for you.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Clipboard (by AndroidX): ClipboardManager.setPrimaryClip
+
+EmergencyInfoGoogleNoUi.apk
+  -
+
+AvatarPickerGoogle.apk
+  It has code that uses the accounts on the phone.
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+
+CFSatelliteService.apk
+  -
+
+CarrierConfig.apk
+  -
+
+EmulatorRadioConfig.apk
+  -
+
+GoogleFeedback.apk
+  It has code that uses the accounts on the phone and reads details of the phone line.
+
+GoogleSdkSetup.apk
+  -
+  ~ Location (not without a permission): LocationManager.registerGnssStatusCallback LocationManager.getCurrentLocation LocationManager.requestLocationUpdates
+  ~ What tells this phone apart (by AndroidX): TelephonyManager.getDeviceId TelephonyManager.getImei
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Wi-Fi (no way to it found): WifiManager.setWifiEnabled WifiManager.addNetwork WifiManager.enableNetwork
+  ~ Web pages (no way to it found): WebView.loadUrl
+
+GoogleServicesFramework.apk
+  -
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Network (no way to it found): ServerSocket.<init>
+
+MultiDisplayProvider.apk
+  -
+
+NexusLauncherRelease.apk
+  It has code that reads other apps’ notifications.
+  ~ Calendar (only named): CalendarContract.CONTENT_URI
+  ~ Clipboard (no way to it found): ClipboardManager.setPrimaryClip
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Wi-Fi (no way to it found): WifiManager.setWifiEnabled WifiManager.addNetwork WifiManager.enableNetwork
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Notifications (no way to it found): NotificationManager.notify
+  ~ Network (no way to it found): URL.openConnection InetAddress.getByName InetAddress.getAllByName
+
+QuickAccessWallet.apk
+  -
+
+SettingsGoogle.apk
+  It has code that uses the camera, uses the contacts, makes, answers or ends phone calls, uses the photos, videos or music on the phone, uses the accounts on the phone, reads something that tells this phone from others, reads details of the phone line and sees which apps are installed.
+  ~ Location (by AndroidX): LocationManager.getLastKnownLocation
+  ~ Calendar (not without a permission): Calendars.CONTENT_URI
+  ~ Which apps are used (no way to it found): UsageStatsManager.queryUsageStats
+  ~ Clipboard (by AndroidX and Jetpack Compose): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ USB devices (no way to it found): UsbManager.getDeviceList
+  ~ Flashlight (no way to it found): CameraManager.setTorchMode
+  ~ Managing the phone (no way to it found): DevicePolicyManager.lockNow
+  ~ Speech (no way to it found): TextToSpeech.speak
+
+StorageManager.apk
+  It has code that sees which apps are used and uses files outside its own folder.
+  ~ Clipboard (by AndroidX): ClipboardManager.setPrimaryClip
+  ~ Wi-Fi (no way to it found): WifiManager.getScanResults WifiInfo.getSSID WifiInfo.getBSSID WifiManager.startScan WifiManager.getConfiguredNetworks WifiManager.getConnectionInfo
+  ~ Sound and video (no way to it found): MediaPlayer.start MediaPlayer.setDataSource
+
+SystemUIGoogle.apk
+  It has code that records sound, uses the contacts, uses the photos, videos or music on the phone, uses the accounts on the phone, reads details of the phone line, records the screen, reads other apps’ notifications and uses the clipboard.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Calendar (only named): CalendarContract.CONTENT_URI
+  ~ Which apps are used (no way to it found): UsageStatsManager.queryEvents
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ USB devices (no way to it found): UsbManager.getDeviceList
+  ~ Picture recognition (no way to it found): Interpreter.runForMultipleInputsOutputs
+  ~ Planned work (no way to it found): JobScheduler.schedule
+
+ThemePicker.apk
+  It has code that uses the photos, videos or music on the phone.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation LocationManager.registerGnssStatusCallback LocationManager.getCurrentLocation LocationManager.requestLocationUpdates
+  ~ Contacts (not without a permission): Contacts.openContactPhotoInputStream
+  ~ Accounts (by Volley): AccountManager.getAuthToken
+  ~ What tells this phone apart (by AndroidX): TelephonyManager.getDeviceId TelephonyManager.getImei
+  ~ Clipboard (by AndroidX and Jetpack Compose): ClipboardManager.setPrimaryClip ClipboardManager.getPrimaryClip
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Wi-Fi (no way to it found): WifiManager.getConnectionInfo
+  ~ Motion sensors (no way to it found): SensorManager.registerListener
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Notifications (no way to it found): NotificationManager.notify NotificationManager.createNotificationChannel
+  ~ Vibration (no way to it found): Vibrator.vibrate
+  ~ Planned work (no way to it found): JobScheduler.schedule JobScheduler.enqueue
+
+WallpaperCropper.apk
+  -
+
+WallpaperPickerGoogleRelease.apk
+  It has code that uses the photos, videos or music on the phone.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Contacts (not without a permission): Contacts.openContactPhotoInputStream
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Motion sensors (no way to it found): SensorManager.registerListener
+  ~ Code added later (no way to it found): PathClassLoader.<init>
+  ~ Notifications (no way to it found): NotificationManager.notify
+  ~ Vibration (no way to it found): Vibrator.vibrate
+
+BasicDreams.apk
+  -
+
+BluetoothMidiService.apk
+  -
+
+BookmarkProvider.apk
+  -
+
+CameraExtensionsProxy.apk
+  -
+
+CaptivePortalLoginGoogle.apk
+  -
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+
+CarrierDefaultApp.apk
+  It has code that reads details of the phone line.
+
+CertInstaller.apk
+  -
+
+CompanionDeviceManager.apk
+  -
+
+EasterEgg.apk
+  It has code that uses files outside its own folder.
+
+GoogleBluetoothLegacyMigration.apk
+  -
+
+GoogleExtShared.apk
+  -
+
+GooglePrintRecommendationService.apk
+  -
+
+HTMLViewer.apk
+  -
+
+KeyChain.apk
+  -
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+
+PacProcessor.apk
+  -
+
+PartnerBookmarksProvider.apk
+  -
+
+PrintSpooler.apk
+  It has code that finds out where the phone is.
+
+SecureElement.apk
+  -
+
+SimAppDialog.apk
+  -
+
+Stk.apk
+  It has code that reads details of the phone line.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+
+Traceur.apk
+  It has code that uses the accounts on the phone.
+  ~ Microphone (not without a permission): SpeechRecognizer.startListening
+  ~ Clipboard (by AndroidX): ClipboardManager.setPrimaryClip
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+  ~ Wi-Fi (no way to it found): WifiManager.getScanResults WifiInfo.getSSID WifiInfo.getBSSID WifiManager.startScan WifiManager.getConfiguredNetworks WifiManager.getConnectionInfo
+  ~ Sound and video (no way to it found): MediaPlayer.start MediaPlayer.setDataSource SoundPool.play
+
+WallpaperBackup.apk
+  -
+
+BackupRestoreConfirmation.apk
+  -
+
+BlockedNumberProvider.apk
+  -
+
+BuiltInPrintService.apk
+  -
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Clipboard (by AndroidX): ClipboardManager.setPrimaryClip
+
+CalendarProvider.apk
+  It has code that uses the calendar, uses the accounts on the phone and uses files outside its own folder.
+
+CallLogBackup.apk
+  -
+  ~ Call log (not without a permission): Calls.CONTENT_URI
+
+CellBroadcastLegacyApp.apk
+  -
+
+ContactsProvider.apk
+  It has code that uses the contacts, uses the call log, uses the accounts on the phone and reads details of the phone line.
+  ~ Photos and media (only named): Media.INTERNAL_CONTENT_URI
+
+CredentialManager.apk
+  -
+  ~ Fingerprint or face (no way to it found): BiometricPrompt.authenticate
+
+DeviceAsWebcam.apk
+  It has code that uses the camera.
+  ~ Notifications (no way to it found): NotificationManager.createNotificationChannel NotificationManagerCompat.notify NotificationManager.notify
+  ~ Staying on (no way to it found): Service.startForeground
+
+DeviceDiagnostics.apk
+  It has code that uses the camera and reads something that tells this phone from others.
+  ~ Location (by AndroidX): LocationManager.getLastKnownLocation
+  ~ Clipboard (by AndroidX): ClipboardManager.setPrimaryClip
+  ~ Wi-Fi (no way to it found): WifiManager.getScanResults WifiInfo.getSSID WifiInfo.getBSSID WifiManager.startScan WifiManager.getConfiguredNetworks WifiManager.getConnectionInfo
+  ~ Sound and video (no way to it found): MediaPlayer.start MediaPlayer.setDataSource
+
+DocumentsUIGoogle.apk
+  It has code that uses the clipboard.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+
+DownloadProvider.apk
+  It has code that uses files outside its own folder.
+
+DownloadProviderUi.apk
+  It has code that uses the photos, videos or music on the phone.
+
+DynamicSystemInstallationService.apk
+  -
+
+E2eeContactKeysProvider.apk
+  -
+  ~ Contacts (not without a permission): Data.CONTENT_URI Email.CONTENT_URI
+
+ExternalStorageProvider.apk
+  -
+
+FusedLocation.apk
+  It has code that finds out where the phone is.
+
+GooglePackageInstaller.apk
+  -
+  ~ Microphone (not without a permission): SpeechRecognizer.startListening
+
+InputDevices.apk
+  -
+
+IntentResolver.apk
+  It has code that sees which apps are used.
+
+LiveWallpapersPicker.apk
+  -
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+
+LocalTransport.apk
+  -
+
+ManagedProvisioning.apk
+  It has code that reads something that tells this phone from others and sees which apps are installed.
+  ~ Location (not without a permission): LocationManager.getLastKnownLocation
+  ~ Installing apps (no way to it found): PackageInstaller.createSession PackageInstaller.openSession
+  ~ Sound and video (no way to it found): MediaPlayer.start MediaPlayer.setDataSource
+
+MediaProviderLegacy.apk
+  It has code that uses files outside its own folder.
+
+MmsService.apk
+  It has code that sends or reads text messages and reads details of the phone line.
+
+MtpService.apk
+  -
+
+MusicFX.apk
+  -
+
+NetworkStackGoogle.apk
+  It has code that reads something that tells this phone from others and reads details of the phone line.
+  ~ Wi-Fi (no way to it found): WifiManager.getConnectionInfo
+  ~ Keeping the phone awake (no way to it found): WakeLock.acquire
+  ~ Network (no way to it found): Network.openConnection
+
+ONS.apk
+  It has code that reads details of the phone line.
+
+ProxyHandler.apk
+  -
+
+SettingsProvider.apk
+  It has code that reads something that tells this phone from others and sees which apps are installed.
+  ~ Phone settings (no way to it found): Global.putInt
+
+SharedStorageBackup.apk
+  -
+  ~ Shared files (no way to it found): Environment.getExternalStorageDirectory
+
+Shell.apk
+  -
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+
+SoundPicker.apk
+  It has code that uses the photos, videos or music on the phone and uses files outside its own folder.
+
+TagGoogle.apk
+  -
+  ~ Shared files (by AndroidX): Environment.getExternalStorageDirectory
+
+TeleService.apk
+  It has code that finds out where the phone is, uses the contacts, sends or reads text messages, makes, answers or ends phone calls, reads something that tells this phone from others and reads details of the phone line.
+  ~ Encryption (no way to it found): Mac.getInstance
+
+Telecom.apk
+  It has code that uses the contacts, sends or reads text messages, uses the call log, makes, answers or ends phone calls and reads details of the phone line.
+  ~ Location (not without a permission): LocationManager.getCurrentLocation
+
+TelephonyProvider.apk
+  It has code that sends or reads text messages and reads details of the phone line.
+
+UserDictionaryProvider.apk
+  -
+
+VpnDialogs.apk
+  -

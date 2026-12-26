@@ -4,6 +4,7 @@
 // program carries start-up code the compiler added. So the map finds where the program's own code begins,
 // folds the start-up code away, and describes nameless functions by the system functions they call.
 import type { StudioNode } from '@rea-studio/schema';
+import { buildGo, isGo } from './go.js';
 import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
 import { basename, certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
@@ -11,8 +12,8 @@ import { everydayNote, groupByPurpose, importPurposes, type NamePurpose, type Pu
 import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
-import type { Built } from './built.js';
-import { capital, count, list, ref, say } from './words.js';
+import { borrowingOf, type Built } from './built.js';
+import { capital, count, list, ref, say, wordFor } from './words.js';
 
 type Fn = NodeOf<'native-function'>;
 type Import = NodeOf<'native-import'>;
@@ -21,6 +22,8 @@ const MAIN_NAME = /^_*(w?main|w?WinMain)(@\d+)?$/u;
 /** Programs with at most this many functions of their own are listed whole. */
 const LIST_ALL = 40;
 const ROWS = 12;
+/** So many of its other files get a card of their own. */
+const OTHER_FILES = 6;
 
 export interface CallGraph {
   functions: Fn[];
@@ -121,6 +124,7 @@ export const directPurposes = (g: CallGraph, id: string): PurposeGroup<Import>[]
 const titles = (list: PurposeGroup<Import>[], max = 2) => list.slice(0, max).map((p) => p.words.noun.replace(/^the /u, '')).join(', ');
 
 export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
+  if (isGo(ix)) return buildGo(ix);
   const b = new MapBuilder();
   const g = callGraph(ix);
   const main = findMain(ix, g);
@@ -158,13 +162,18 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
     b.card(start, { id: main.fn.id, title: main.fn.name, note: main.sure ? 'its main function' : 'probably its main function', ids: [main.fn.id], code: true, family: 'runtime' });
   }
   const entries = g.functions.filter((f) => f.entryPoint && f.id !== main?.fn.id);
+  const offered = main ? [] : offersOf(own);
+  if (offered.length) {
+    const card = b.card(start, { id: 'offers', title: 'What it offers', note: `${count(offered.length, 'function')} for other programs to call`, family: 'runtime' });
+    for (const f of offered) addFunction(card, f);
+  }
   if (entries.length || runtime.length) {
-    const card = b.card(start, { id: 'startup', title: 'Start-up code', note: 'added by the compiler', family: 'code', quiet: Boolean(main) });
+    const card = b.card(start, { id: 'startup', title: 'Start-up code', note: 'added by the compiler', family: 'code', quiet: Boolean(main) || offered.length > 0 });
     const rest = runtime.filter((f) => !entries.includes(f));
     for (const f of [...entries, ...rest]) b.row(card, { id: f.id, label: f.name, detail: f.entryPoint ? 'entry' : null, ids: [f.id], unresolved: isUnnamedFunction(f) });
   }
 
-  const others = own.filter((f) => f.id !== main?.fn.id && !entries.includes(f));
+  const others = own.filter((f) => f.id !== main?.fn.id && !entries.includes(f) && !offered.includes(f));
   const classes = classesOf(others);
   if (!big) {
     if (others.length) {
@@ -189,9 +198,10 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
       const reach = new Map(direct.slice(0, 200).map((f) => [f.id, reachOf(g, f.id)]));
       add('from-main', 'Called from main', 'the ones that lead furthest', [...direct].sort((x, y) => (reach.get(y.id) ?? 0) - (reach.get(x.id) ?? 0)).slice(0, ROWS));
     }
-    if (classes.length > 1) {
-      const card = b.card(code, { id: 'classes', title: 'Its classes', note: 'named in the program', family: 'code' });
-      for (const [name, methods] of classes.slice(0, 400)) b.row(card, { id: `class:${name}`, label: name, detail: count(methods.length, 'function'), ids: methods.map((f) => f.id) });
+    for (const [id, title, note, found] of [['classes', 'Its classes', 'named in the program', classes.own], ['library-classes', 'Classes of libraries', 'going by their names', classes.others]] as const) {
+      if (found.length < 2) continue;
+      const card = b.card(code, { id, title, note, family: 'code', quiet: found === classes.others });
+      for (const [name, methods] of found.slice(0, 400)) b.row(card, { id: `class:${name}`, label: name, detail: count(methods.length, 'function'), ids: methods.map((f) => f.id) });
     }
     const telling = others.filter((f) => directPurposes(g, f.id).some((p) => p.telling));
     add('reaching', 'Reach outside', 'use files, the network and so on', [...telling].sort((x, y) => directPurposes(g, y.id).length - directPurposes(g, x.id).length || calls(y) - calls(x)).slice(0, ROWS));
@@ -210,6 +220,10 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
 
   const imports = nodesOf(ix, 'native-import');
   const groups = groupByPurpose(imports, (i) => g.purposeOf.get(i.id));
+  // What it takes from files that don't come with the system says more about it than printing and memory do.
+  const telling = new Set(groups.filter((x) => x.telling).flatMap((x) => x.items));
+  const elsewhere = new Map<string, Import[]>();
+  for (const i of imports) if (!telling.has(i) && !g.purposeOf.get(i.id)?.runtime && isSystemLibrary(i.library) === false) pushTo(elsewhere, basename(i.library), i);
   const usedBy = (i: Import) => new Set((ix.incoming.get(i.id) ?? []).map((e) => e.source)).size;
   const cardOf = new Map<string, string>();
   const addAll = (card: Card, found: Import[], detail: string | null) => {
@@ -219,8 +233,12 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
     }
   };
   for (const { words, items } of groups.filter((x) => x.telling)) addAll(b.card(borrowed, { id: `purpose:${words.id}`, title: words.title, note: count(items.length, 'function'), family: 'boundary' }), items, null);
+  const files = [...elsewhere].sort((x, y) => y[1].length - x[1].length);
+  for (const [file, found] of files.slice(0, files.length > OTHER_FILES + 1 ? OTHER_FILES : files.length)) addAll(b.card(borrowed, { id: `library:${file}`, title: `From ${file}`, note: count(found.length, 'function'), family: 'boundary', code: true }), found, null);
+  if (files.length > OTHER_FILES + 1) { const card = b.card(borrowed, { id: 'library:others', title: `From ${count(files.length - OTHER_FILES, 'other file')}`, family: 'boundary', quiet: true }); for (const [file, found] of files.slice(OTHER_FILES)) addAll(card, found, file); }
   // What nearly every program borrows shares one folded card. A card for each kind buried the ones that say something.
-  const everyday = groups.filter((x) => !x.telling);
+  const isElsewhere = new Set([...elsewhere.values()].flat());
+  const everyday = groups.filter((x) => !x.telling).map((x) => ({ ...x, items: x.items.filter((i) => !isElsewhere.has(i)) })).filter((x) => x.items.length);
   const added = imports.filter((i) => g.purposeOf.get(i.id)?.runtime);
   if (everyday.length || added.length) {
     const card = b.card(borrowed, { id: 'purpose:everyday', title: 'Everyday functions', note: everydayNote(groups), family: 'boundary', quiet: true });
@@ -255,24 +273,40 @@ export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
     }
   }
 
-  const paths = nativePaths(ix, g, b, main, own);
-  return { b, paths, summary: nativeSummary(ix, parts, g, main, own, runtime, groups) };
+  const paths = main ? nativePaths(ix, g, b, main.fn, own, 60) : offered.slice(0, 400).flatMap((f) => nativePaths(ix, g, b, f, own, 1, 200)).slice(0, 80);
+  const borrowing = own.flatMap((f) => borrowingOf(f.id, (g.imports.get(f.id) ?? []).map((i) => i.id), (id) => g.purposeOf.get(id)));
+  return { b, paths, borrowing, summary: nativeSummary(ix, parts, g, main, own, runtime, groups) };
+}
+
+/** What a library offers other programs. Plain names are what people call. Those of classes and with marks in front come after them. */
+function offersOf(own: readonly Fn[]): Fn[] {
+  const place = (f: Fn) => (isUnnamedFunction(f) ? 3 : f.name.startsWith('_') ? 2 : f.name.includes('::') ? 1 : 0);
+  return own.filter((f) => f.exported).map((f, i) => ({ f, i })).sort((x, y) => place(x.f) - place(y.f) || x.i - y.i).map(({ f }) => f);
 }
 
 /** Two words at least: `kernel32.dll` says nothing about the function that names it. */
 const hasWords = (text: string) => /\w\S* \S*\w/u.test(text);
+const quoted = (text: string, most: number) => `“${text.length <= most ? text : `${text.slice(0, most).replace(/\s+\S*$/u, '')}…`}”`;
 /** The most telling text a function's code names, in quotes and cut to fit. */
 function saysOf(f: Fn, most: number, sentence = false): string | null {
   const text = f.texts?.find(hasWords) ?? (sentence ? undefined : f.texts?.[0]);
-  if (!text) return null;
-  return `“${text.length <= most ? text : `${text.slice(0, most).replace(/\s+\S*$/u, '')}…`}”`;
+  return text ? quoted(text, most) : null;
+}
+/** How well a text tells what a program is for: help first, then sentences. Nothing for errors, patterns to fill in and names of files. */
+function tells(text: string): number {
+  if (!hasWords(text) || /(?:error|fail|cannot|can['’]t|could ?n[o'’]t|unable|invalid|unexpected|unknown|not (?:found|enough|supported|recogni[sz]ed)|missing|out of memory|denied|abort|assert|exception|corrupt|bad |illegal|fatal|warning|does not|doesn['’]t|must be|too (?:many|few|long|large|big|small)|mismatch|null(?:ptr)?\b|[=!]=|::|_[A-Z]_|crash|\*\*\*|overflow|snprintf|is(?:n['’]t| not)\b|\bno (?:such|files?)\b|unreadable|skipping|exceeds)/iu.test(text) || /%[-+ #0]*[\d.*]*[a-z]/iu.test(text) || /[\\/][\w.-]+\.(?:c|cc|cpp|cxx|h|hpp|rs|go)\b/iu.test(text)) return 0;
+  const words = text.trim().split(/\s+/u).filter((w) => /\p{L}{2}/u.test(w)).length;
+  return words < 2 ? 0 : (/\busage:|--help\b|\[options?\]/iu.test(text) ? 10 : 0) + Math.min(6, words) + (/^\p{Lu}/u.test(text) ? 1 : 0);
 }
 
-/** The program's own classes, where C++ kept their names, with the functions of each. The biggest first. */
-function classesOf(fns: readonly Fn[]): [name: string, Fn[]][] {
+/** Classes that well-known C++ libraries bring along, by how their names start. */
+const LIBRARY_CLASS = /^(?:(?:winrt|wil|wistd|tip2|nlohmann|spdlog|fmt|boost|google|protobuf|ATL|WTL|Gdiplus|std|stdext|__\w+|Concurrency|cv|absl|grpc(?:_core|_impl)?|tinyxml2|pugi|rapidjson|CryptoPP|Json|YAML|asio|CLI|leveldb|rocksdb|icu(?:_\d+)?|v8|WTF|blink|cc|gfx|gpu|media|mojo|Eigen|ImGui|Poco|folly|mozilla|Botan|rx|re2|snappy|tbb|zmq|websocketpp|sf|juce|FMOD|Ogre|physx|llvm|clang|lldb|swift|rtc|webrtc|crashpad|sentry|cef|CefRefCount\w*|ABI|Platform|concurrency|`anonymous namespace')::|Microsoft::(?:WRL|glTF|CognitiveServices)::|Q[A-Z]\w|wx[A-Z]\w|Sk[A-Z]\w|C(?:Wnd|WinApp|WinThread|Dialog|CmdTarget|Object|File|Document|View|FrameWnd|Com\w+|Atl\w+|MFC\w+|String|Edit|Button|ListCtrl|Menu|DC|Gdi\w+)\b|type_info$|DName|_\w+)/u;
+/** The classes whose names C++ kept, with the functions of each. The program's own first, and of those the biggest. */
+function classesOf(fns: readonly Fn[]): { own: [name: string, Fn[]][]; others: [name: string, Fn[]][] } {
   const by = new Map<string, Fn[]>();
   for (const f of fns) { const name = /^(.+)::virtual_\d+$/u.exec(f.name)?.[1]; if (name) pushTo(by, name, f); }
-  return [...by].sort((x, y) => y[1].length - x[1].length);
+  const all = [...by].sort((x, y) => y[1].length - x[1].length);
+  return { own: all.filter(([name]) => !LIBRARY_CLASS.test(name)), others: all.filter(([name]) => LIBRARY_CLASS.test(name)) };
 }
 
 /** Functions in the order a reader meets them: breadth first from the start, then the rest by address. */
@@ -290,16 +324,20 @@ function callOrder(g: CallGraph, from: string | undefined, fns: Fn[]): Fn[] {
   return [...order, ...fns.filter((f) => !seen.has(f.id))];
 }
 
-/** From main, through the program's own functions, to those that touch something outside: each by the shortest way. */
-function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFunction | null, own: Fn[]): Path[] {
-  if (!main) return [];
+/**
+ * From main, or from a function that a library offers, through the program's own functions to those that touch something
+ * outside: each by the shortest way. `most`: how many to find, and `reach`: how many functions to look at for them.
+ */
+function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, start: Fn, own: Fn[], most: number, reach = 2_000): Path[] {
   const ownIds = new Set(own.map((f) => f.id));
+  const isOffered = start.exported === true;
   const out: Path[] = [];
   const edge = (from: Fn, to: Fn) => (ix.outgoing.get(from.id) ?? []).find((e) => e.target === to.id);
-  const ways: Fn[][] = [];
-  const seen = new Set([main.fn.id]);
-  let now: Fn[][] = [[main.fn]];
-  for (let depth = 0; depth < 4 && now.length && ways.length < 2_000; depth++) {
+  // What a library offers may do something by itself. What main does itself is on its card.
+  const ways: Fn[][] = isOffered ? [[start]] : [];
+  const seen = new Set([start.id]);
+  let now: Fn[][] = [[start]];
+  for (let depth = 0; depth < 4 && now.length && ways.length < reach; depth++) {
     const next: Fn[][] = [];
     for (const way of now) for (const f of g.callees.get(way.at(-1)!.id) ?? []) if (ownIds.has(f.id) && !seen.has(f.id)) { seen.add(f.id); next.push([...way, f]); }
     ways.push(...next);
@@ -308,12 +346,13 @@ function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFu
   for (const way of ways) {
     const f = way.at(-1)!;
     // Further away there are thousands. Only those that say or do something are worth the way.
-    if (out.length >= 60) break;
+    if (out.length >= most) break;
     const touches = directPurposes(g, f.id).filter((p) => p.telling);
     const named = (ix.outgoing.get(f.id) ?? []).map((e) => ({ e, n: ix.byId.get(e.target)! })).filter(({ n }) => n.kind === 'storage' || (n.kind === 'endpoint' && !isUnlikelyEndpoint(n)));
     if (!touches.length && !named.length) continue;
     const said = isUnnamedFunction(f) ? saysOf(f, 70, true) : null;
     const steps: PathStep[] = [
+      ...(isOffered ? [{ from: null, at: b.at(start.id), ids: [start.id], where: null, certainty: 'observed' as const, text: say`Another program calls ${ref(start.name, [start.id])}` }] : []),
       ...way.slice(1).map((to, i): PathStep => {
         const from = way[i]!;
         const later = edge(from, to)?.details.mechanism === 'address';
@@ -325,7 +364,7 @@ function nativePaths(ix: ProjectIndex, g: CallGraph, b: MapBuilder, main: MainFu
       })),
       ...named.map(({ e, n }): PathStep => ({ from: b.at(f.id), at: b.at(n.id), ids: [n.id], where: null, certainty: certaintyOf(e), text: say`It mentions ${ref(n.kind === 'endpoint' ? n.value : (n as NodeOf<'storage'>).name ?? 'a name', [n.id])}` })),
     ];
-    out.push({ id: f.id, title: said ?? f.name, code: said === null, steps });
+    out.push(isOffered ? { id: start.id, title: start.name, code: true, steps } : { id: f.id, title: said ?? f.name, code: said === null, steps });
   }
   return out;
 }
@@ -340,7 +379,7 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
   const out: Sentence[] = [];
   const { about, madeWith } = ix.project.target;
   if (about?.description && !/^\S+$/u.test(about.description)) out.push(say`In its authors’ words: “${about.description.replace(/\.$/u, '')}”.`);
-  if (madeWith) out.push(PACKED[madeWith] ? [PACKED[madeWith]] : say`It was made with ${madeWith}.`);
+  if (madeWith) { const packed = wordFor(PACKED, madeWith); out.push(packed ? [packed] : say`It was made with ${madeWith}.`); }
   const unnamed = own.filter(isUnnamedFunction).length;
   // A map of a huge program holds only some of its functions. How many there are is counted before.
   const total = Math.max(g.functions.length, ix.project.findings.find((f) => f.category === 'functions')?.count ?? 0);
@@ -350,7 +389,7 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
   }
   // Without names, some of the compiler's own can't be told from the program's.
   const atLeast = unnamed > own.length / 2 && runtime.length < total ? 'at least ' : '';
-  const added = runtime.length ? `, ${runtime.length === total ? 'all' : `${atLeast}${count(runtime.length, '', '').trim()}`} of them added by the compiler` : '';
+  const added = runtime.length && !(atLeast && runtime.length < 10) ? `, ${runtime.length === total ? 'all' : `${atLeast}${count(runtime.length, '', '').trim()}`} of them added by the compiler` : '';
   const lost = !unnamed ? '' : unnamed === own.length ? ' None of its own kept their names, which is normal for a release build.'
     : unnamed > own.length / 2 ? ` Most of its own lost their names, which is normal for a release build.` : '';
   out.push(say`${capital(ix.reader)} found ${count(total, 'function')}${added}.${lost}`);
@@ -367,22 +406,37 @@ function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: 
     const doing = named.length ? does.flatMap((d, i) => (i ? [', ', d] : [d])) : list(does, 3);
     out.push(say`${ref(f.name, [f.id])}${does.length ? ' ' : ''}${doing}${mentions}.`);
   }
-  // Without names, what the functions near the start say is the next best thing.
+  // Without names, what the functions near the start say is the next best thing. What they say when something goes wrong
+  // is much the same in every program.
   if (!told && main) {
-    const said = (g.callees.get(main.fn.id) ?? []).concat(main.fn).filter((f) => isUnnamedFunction(f) && f.texts?.some(hasWords));
-    if (said.length) out.push(say`Texts near its start give away what it does: ${list(said.slice(0, 3).map((f) => ref(saysOf(f, 70)!, [f.id], false)), 3)}.`);
+    const said = new Map<string, { fn: Fn; score: number }>();
+    const near = new Set([main.fn]);
+    for (let depth = 0, now = [main.fn]; depth < 4 && now.length; depth++) {
+      for (const fn of now) if (isUnnamedFunction(fn)) for (const text of fn.texts ?? []) { const score = tells(text) - depth * 1.5; if (score > 0 && (said.get(text)?.score ?? 0) < score) said.set(text, { fn, score }); }
+      now = near.size > 400 ? [] : [...new Set(now.flatMap((fn) => g.callees.get(fn.id) ?? []))].filter((fn) => !near.has(fn) && own.includes(fn));
+      for (const fn of now) near.add(fn);
+    }
+    const best = [...said].sort((x, y) => y[1].score - x[1].score).slice(0, 3);
+    if (best.length) out.push(say`Near its start it says ${list(best.map(([text, { fn }]) => ref(quoted(text.replace(/[\s.]+$/u, ''), 70), [fn.id], false)), 3)}.`);
   }
   const classes = classesOf(own);
-  if (classes.length > 1) out.push(say`It kept the names of ${count(classes.length, 'class', 'classes')}, such as ${list(classes.slice(0, 4).map(([name, fns]) => ref(name, fns.map((f) => f.id))), 4)}.`);
+  const named = (found: readonly [string, Fn[]][]) => list(found.slice(0, 4).map(([name, fns]) => ref(name, fns.map((f) => f.id))), 4);
+  if (classes.own.length > 1) out.push(say`It kept the names of ${count(classes.own.length, 'class', 'classes')}, such as ${named(classes.own)}.${classes.others.length > 1 ? ` ${classes.others.length.toLocaleString('en-US')} more look like ones of libraries.` : ''}`);
+  else if (classes.others.length > 1) out.push(say`It kept the names of ${count(classes.others.length, 'class', 'classes')}, which look like ones of libraries: ${named(classes.others)}.`);
   const inside = nodesOf(ix, 'package');
   if (inside.length) out.push(say`${inside.length === 1 ? 'The code of a library is' : `The code of ${count(inside.length, 'library', 'libraries')} is`} part of it: ${list(inside.map((p) => ref(`${p.name}${p.version && inside.length < 9 ? ` ${p.version}` : ''}`, [p.id])), 4)}.`);
+  const offered = main ? [] : offersOf(own);
+  if (offered.length) out.push(say`It’s a library. It offers other programs ${count(offered.length, 'function')}: ${list(offered.map((f) => ref(f.name, [f.id])), 4)}.`);
   const borrowed = nodesOf(ix, 'native-import');
+  const { needs, format } = ix.project.target;
+  if (needs?.length) out.push(say`It needs ${list(needs.map((name) => { const from = borrowed.filter((i) => i.library === name).slice(0, 200).map((i) => i.id); return from.length ? ref(name, from) : [{ text: name, ids: [], code: true }]; }), 4)} to start.`);
   if (borrowed.length) {
     const telling = groups.filter((p) => p.telling);
     const largest = groups.filter((p) => ['math', 'text', 'threads', 'time'].includes(p.words.id)).sort((x, y) => y.items.length - x.items.length)[0];
     const group = (p: PurposeGroup<Import>) => ref(p.words.noun, p.items.map((i) => i.id), false);
     const foreign = borrowed.filter((i) => isSystemLibrary(i.library) === false);
-    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)}${foreign.length ? '' : ' from the system'}${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}${foreign.length ? say` ${capital(count(foreign.length, '', '').trim())} ${foreign.length === 1 ? 'comes' : 'come'} from files that aren’t part of the system: ${list([...new Map(foreign.map((i) => [basename(i.library).toLowerCase(), ref(basename(i.library), [i.id])])).values()], 3)}.` : ''}`);
+    const isAllSystem = borrowed.every((i) => isSystemLibrary(i.library));
+    out.push(say`It borrows ${ref(count(borrowed.length, 'function'), borrowed.slice(0, 200).map((i) => i.id), false)}${isAllSystem ? ' from the system' : ''}${telling.length ? say`, including ones for ${list(telling.map(group), 4)}` : ''}.${largest && largest.items.length >= borrowed.length / 5 ? say` The largest group is for ${group(largest)}, with ${largest.items.length}.` : ''}${foreign.length ? say` ${capital(count(foreign.length, '', '').trim())} ${foreign.length === 1 ? 'comes' : 'come'} from ${format === 'pe' ? 'files that don’t come with Windows' : format === 'macho' ? 'files that don’t come with macOS' : 'other libraries'}: ${list([...new Map(foreign.map((i) => [basename(i.library).toLowerCase(), ref(basename(i.library), [i.id])])).values()], 3)}.` : ''}`);
     if (table('native').importCaveats(borrowed.map((i) => ({ library: i.library, name: i.entryPoint }))).goRuntime) out.push(['It looks like a Go program. Those find most of the system functions they need while running, so little of it shows here.']);
   }
   if (!told) {

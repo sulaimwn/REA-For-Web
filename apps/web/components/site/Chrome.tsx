@@ -41,7 +41,7 @@ export function SiteHeader({ here }: { here?: 'upload' | 'open' }) {
 export function SiteFooter() {
   return (
     <footer className="site-foot">
-      <p>The examples, and the full analysis of Electron apps, are the work of <a href={REA_REPO_URL}>REA</a>, an open-source reverse-engineering tool by morluto. REA for Web is a separate project: it draws and explains what REA finds, and reads apps by itself in your browser.</p>
+      <p>The examples were read by <a href={REA_REPO_URL}>REA</a>, an open-source reverse-engineering tool by morluto, and by this site. REA for Web is a separate project: it draws and explains what REA finds, and reads apps by itself in your browser.</p>
       <p>Free and open source under the MIT license. <a href={REPO_URL}>Source on GitHub</a>, <a href={`${REPO_URL}/issues`}>report a problem</a>.</p>
     </footer>
   );

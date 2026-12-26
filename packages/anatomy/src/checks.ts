@@ -1,6 +1,6 @@
 // Settings and facts a reader may want to look at. Each one is something REA read in the app, with a plain
 // explanation of what it means. None of them says the app is unsafe.
-import { permissionMeaning } from './android-words.js';
+import { openParts, permissionMeaning } from './android-words.js';
 import { packageUses } from './package-uses.js';
 import type { PartIndex } from './parts.js';
 import { basename, displayName, isUnlikelyEndpoint, nodesOf, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
@@ -39,7 +39,11 @@ function unreadChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const files = [...new Set(nodesOf(ix, 'file').filter((f) => f.analysisIssue).map((f) => parts.partOf.get(f.id)!))].filter((p) => p.owner === null).sort((x, y) => weight(x) - weight(y));
   const central = files.filter((p) => weight(p) < 3);
   if (!central.length) return [];
-  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ran out of room on ${list(central.map((p) => ref(p.name, [p.id])), 3)}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
+  // Code that isn't JavaScript as we know it is another trouble than too much of it.
+  const isOdd = (p: Part) => p.nodes.some((n) => n.kind === 'file' && n.analysisIssue?.category === 'syntax');
+  const [odd, big] = [central.filter(isOdd), central.filter((p) => !isOdd(p))];
+  const names = (found: Part[]) => list(found.map((p) => ref(p.name, [p.id])), 3);
+  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ${big.length ? say`ran out of room on ${names(big)}` : ''}${big.length && odd.length ? ' and ' : ''}${odd.length ? say`couldn’t make sense of the code in ${names(odd)}` : ''}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
 }
 
 /** Things an Electron app does that this map can't follow, or that open it up more than usual. */
@@ -89,7 +93,7 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const out = [...unreadChecks(ix, parts), ...windowChecks(ix, parts), ...(kind === 'electron' || kind === 'javascript' ? electronChecks(ix, parts) : []), ...(kind === 'native' ? nativeChecks(ix) : [])];
   if (kind === 'native') {
     const files = [...new Map(nodesOf(ix, 'native-import').filter((i) => isSystemLibrary(i.library) === false).map((i) => [basename(i.library).toLowerCase(), i])).values()];
-    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'isn’t' : 'aren’t'} part of the system. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
+    if (files.length) out.push({ id: 'other-libraries', title: 'Part of it is in other files', ids: files.map((i) => i.id), text: say`It borrows functions from ${list(files.map((i) => ref(basename(i.library), [i.id])), 4)}, which ${files.length === 1 ? 'doesn’t' : 'don’t'} come with ${{ pe: 'Windows', macho: 'macOS' }[ix.project.target.format as string] ?? 'every system'}. ${capital(ix.reader)} hasn’t read ${files.length === 1 ? 'that file' : 'those files'} here.` });
   }
   if (kind === 'dotnet') {
     const odd = nodesOf(ix, 'native-import').filter((i) => i.library && !isSystemLibrary(i.library));
@@ -97,14 +101,15 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   }
   // Addresses the app opens itself for are links it recognizes, not places it sends things to.
   const opened = new Set(nodesOf(ix, 'android-component').flatMap((c) => c.opens ?? []));
-  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0]));
+  const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && parts.partOf.get(e.id)!.owner === null && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value) && !opened.has(/^\w+:\/\/[^/?#]*/u.exec(e.value)![0])
+    // Names that stand for any address. `api.example.com` is what our own samples ask, so only the bare ones count.
+    && !/^\w+:\/\/(?:www\.)?(?:example\.(?:com|org|net)|com|foo\.com|test\.com|yourdomain\.com)(?=[:/?#]|$)/iu.test(e.value));
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. If the app sends anything there, it could be read on the way.` });
 
   // Whoever wrote them: malware likes to name its parts after well-known libraries.
-  const exported = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher);
   // A part that asks its callers for a permission is only as open as that permission.
-  const guarded = exported.filter((c) => typeof c.permission === 'string');
-  const components = exported.filter((c) => !guarded.includes(c));
+  const { free: components, guarded } = openParts(ix);
+  const exported = [...components, ...guarded];
   const sure = components.every((c) => c.permission === null);
   const asks = guarded.length ? say` ${capital(count(guarded.length, components.length ? 'other part' : 'part'))} ${guarded.length === 1 ? 'asks' : 'ask'} the caller for a permission first: ${list(guarded.map((c) => ref(displayName(c), [c.id])), 3)}.` : '';
   if (components.length) out.push({ id: 'exported', title: 'Parts any app can open', ids: exported.map((c) => c.id), text: say`${capital(count(components.length, 'part'))} of this app ${components.length === 1 ? 'is' : 'are'} open to every other app on the phone: ${list(components.map((c) => ref(displayName(c), [c.id])), 4)}.${sure ? '' : ' The manifest may still ask callers for a permission.'}${asks}` });

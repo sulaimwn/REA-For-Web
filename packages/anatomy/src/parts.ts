@@ -62,6 +62,7 @@ const RUNTIME_FUNCTION = new RegExp([
   '^_*(mingw_|w64_mingw|pei386|libc_csu|scrt_|GSHandler|acrt_|vcrt_|do_global_)',
   '^_+(gcc_|gnu_|dyn_tls|tls_|security_|report_|configure_|initialize_|lock$|unlock$)',
   '^__main$',
+  '^_+(?:cxa|gxx|cfi|clang|llvm|gcov|asan|ubsan|tsan|hwasan|sanitizer|emutls)_\\w+$',
   '^(?:std|stdext|type_info|Concurrency|__crt\\w*|__cxxabiv1|__gnu_cxx)::',
   '^_*(ValidateImageBase|FindPESection\\w*|GetPEImageBase|IsNonwritableInCurrentImage|matherr|setargv|wsetargv|fpreset|onexit|atexit|at_quick_exit|amsg_exit|initterm(_e)?|p__\\w+|iob_func|tlregdtor|tmainCRTStartup|cexit|c_exit|get_initial_\\w+_environment|raise_securityfailure|C_specific_handler|except_handler\\w*|chkstk\\w*|alloca_probe\\w*)$',
   '^(pre_c_init|pre_cpp_init|register_frame_ctor|_get_invalid_parameter_handler|_set_invalid_parameter_handler|_get_startup_wideargs|mark_section_writable|frame_dummy|register_tm_clones|deregister_tm_clones|tls_callback_\\d+|entry|_start|_init|_fini|atexit|my_lconv_init|duplicate_ppstrings|check_managed_app|mainCRTStartup|WinMainCRTStartup|wmainCRTStartup|wWinMainCRTStartup|DllMainCRTStartup|_DllMainCRTStartup|DllEntryPoint)$',

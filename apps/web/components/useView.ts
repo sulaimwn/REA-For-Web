@@ -68,4 +68,3 @@ function useMedia(query: string) {
 /** Where the panel is a sheet over the page instead of a column beside the map. The same width as in explorer.css. */
 export const useNarrow = () => useMedia('(max-width: 1200px)');
 /** Where the map's lanes stack (mat.css), so a followed path reads better in words. */
-export const useStacked = () => useMedia('(max-width: 845px)');

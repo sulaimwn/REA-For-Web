@@ -23,20 +23,20 @@ export function textAt({ bytes, from }: Area, address: number, until = Infinity)
   return null;
 }
 
-/** Every text of at least six plain letters, with where it is. */
-export function* textsIn({ bytes, from }: Area): Generator<{ at: number; text: string }> {
+/** Every text of at least six plain letters, with where it is. `isWhole`: a zero ends it, so nothing else ran into it. */
+export function* textsIn({ bytes, from }: Area): Generator<{ at: number; text: string; isWhole: boolean }> {
   const make = (start: number, end: number, step: number) => { let out = ''; for (let p = start; p < end && out.length < LONGEST; p += step) out += String.fromCharCode(bytes[p]!); return out; };
   for (let p = 0; p < bytes.length;) {
     if (!isPlain(bytes[p]!)) { p++; continue; }
     let end = p;
     if (bytes[p + 1] === 0) {
       while (end + 1 < bytes.length && isPlain(bytes[end]!) && bytes[end + 1] === 0) end += 2;
-      if (end - p >= 12) { yield { at: from + p, text: make(p, end, 2) }; p = end; continue; }
+      if (end - p >= 12) { yield { at: from + p, text: make(p, end, 2), isWhole: bytes[end] === 0 && bytes[end + 1] === 0 }; p = end; continue; }
       p++;
       continue;
     }
     while (end < bytes.length && isPlain(bytes[end]!)) end++;
-    if (end - p >= 6) yield { at: from + p, text: make(p, end, 1) };
+    if (end - p >= 6) yield { at: from + p, text: make(p, end, 1), isWhole: bytes[end] === 0 };
     p = end;
   }
 }

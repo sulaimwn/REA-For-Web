@@ -131,12 +131,13 @@ export class FreeConversation {
     return messages;
   }
 
-  async ask(asked: string, { signal, onLookup }: AskEvents = {}): Promise<AskAnswer> {
+  /** `isDeeper`: the map's own answer wasn't what was meant, so the model is asked. */
+  async ask(asked: string, { signal, onLookup }: AskEvents = {}, isDeeper = false): Promise<AskAnswer> {
     const question = asked.trim();
     if (!question) throw new Error('Ask a question first.');
     if (question.length > FREE_ASK_LIMITS.maxQuestionChars) throw new Error(`Keep free questions under ${FREE_ASK_LIMITS.maxQuestionChars.toLocaleString('en-US')} characters.`);
     signal?.throwIfAborted();
-    const direct = directAnswer(this.app, question);
+    const direct = isDeeper ? null : directAnswer(this.app, question);
     if (direct) {
       this.turns.push({ question, answer: direct.answer });
       return { ...direct, cites: citedNodeIds(direct.answer, this.app.ix), lookups: 0, model: FROM_THE_MAP, truncated: false };

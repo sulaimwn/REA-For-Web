@@ -1,5 +1,7 @@
 // Android's permission and intent names in plain words.
+import { nodesOf, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
+import { wordFor } from './words.js';
 
 /** `sensitive`: Android asks the user at run time, or sends them to settings, before the app gets it. */
 export interface PermissionMeaning {
@@ -43,6 +45,27 @@ const OTHERS: [RegExp, PermissionMeaning][] = [
 const HEALTH = /^android\.permission\.health\.(READ|WRITE)_(\w+)$/u;
 
 /** Null for a permission this site doesn't know, such as another app's own. */
+const AFTER: Record<string, string> = { tap: 'After a tap', 'long press': 'After a long press', choice: 'When something is chosen', switch: 'When a switch is flipped', touch: 'When the screen is touched', notification: 'From a notification, a widget or an alarm', later: 'Later' };
+const RUNS: Record<string, string> = { tap: 'after a tap', 'long press': 'after a long press', choice: 'when something is chosen', switch: 'when a switch is flipped', touch: 'when the screen is touched', notification: 'from a notification, a widget or an alarm', later: 'later' };
+/** Ends a sentence about something that was only set up: `a.onClick() runs after a tap`. */
+export const runsWords = (when: string | undefined): string => (when === undefined ? undefined : wordFor(RUNS, when)) ?? 'later';
+/** Starts a sentence about code that waits: `After a tap`. Null for code that runs right away. */
+export const afterWords = (when: string | undefined): string | null => (when === undefined ? null : wordFor(AFTER, when) ?? AFTER['later']!);
+
+type Component = NodeOf<'android-component'>;
+/** One way into a part of the app: under its own name, or under another that has rules of its own. */
+export interface Entry { part: Component; actions: readonly string[]; exported: boolean | null; permission: string | null | undefined; opens: readonly string[]; launcher: boolean; title: string | null }
+export const entriesOf = (c: Component): Entry[] => [
+  { part: c, actions: c.intentActions, exported: c.exported, permission: c.permission, opens: c.opens ?? [], launcher: c.launcher && !c.aliases?.some((a) => a.launcher), title: null },
+  ...(c.aliases ?? []).map((a): Entry => ({ part: c, actions: a.intentActions, exported: a.exported, permission: a.permission, opens: a.opens, launcher: a.launcher, title: a.title ?? null })),
+];
+/** Parts that other apps can start, besides the screen behind the icon: anyone's, and the ones that ask the caller for a permission first. */
+export function openParts(ix: ProjectIndex): { free: Component[]; guarded: Component[] } {
+  const open = nodesOf(ix, 'android-component').flatMap(entriesOf).filter((e) => e.exported === true && !e.launcher && !(e.part.launcher && e.actions.every((a) => a === 'android.intent.action.MAIN')));
+  const free = [...new Set(open.filter((e) => typeof e.permission !== 'string').map((e) => e.part))];
+  return { free, guarded: [...new Set(open.map((e) => e.part))].filter((c) => !free.includes(c)) };
+}
+
 export function permissionMeaning(name: string): PermissionMeaning | null {
   const short = name.replace(/^android\.permission\./u, '');
   const mine = Object.hasOwn(PERMISSIONS, short) ? PERMISSIONS[short]! : name.startsWith('com.android.launcher.permission.INSTALL_SHORTCUT') ? PERMISSIONS['INSTALL_SHORTCUT']! : OTHERS.find(([p]) => p.test(name))?.[1] ?? null;
@@ -66,7 +89,13 @@ const ACTIONS: Record<string, string> = {
   'android.intent.action.PICK': 'pick something', 'android.intent.action.GET_CONTENT': 'choose a file', 'android.intent.action.EDIT': 'edit something', 'android.intent.action.INSERT': 'add something', 'android.intent.action.SEARCH': 'search',
   'android.intent.action.DIAL': 'dial a number', 'android.intent.action.CALL': 'make a call', 'android.intent.action.PROCESS_TEXT': 'use selected text', 'android.intent.action.ASSIST': 'the assistant', 'android.intent.action.CREATE_SHORTCUT': 'make a shortcut',
   'android.media.action.IMAGE_CAPTURE': 'take a photo', 'android.nfc.action.NDEF_DISCOVERED': 'touch an NFC tag', 'android.nfc.action.TECH_DISCOVERED': 'touch an NFC tag', 'android.nfc.action.TAG_DISCOVERED': 'touch an NFC tag',
-  'com.google.zxing.client.android.SCAN': 'scan a barcode', 'android.intent.action.APPLICATION_PREFERENCES': 'open its settings',
+  'com.google.zxing.client.android.SCAN': 'scan a barcode', 'android.intent.action.APPLICATION_PREFERENCES': 'open its settings', 'com.android.vending.INSTALL_REFERRER': 'hear where the app was installed from',
+  'android.media.action.STILL_IMAGE_CAMERA': 'open the camera', 'android.media.action.VIDEO_CAMERA': 'open the video camera', 'android.media.action.VIDEO_CAPTURE': 'record a video', 'android.media.action.STILL_IMAGE_CAMERA_SECURE': 'open the camera on the lock screen', 'android.media.action.IMAGE_CAPTURE_SECURE': 'take a photo on the lock screen',
+  'android.intent.action.OPEN_DOCUMENT': 'choose a file', 'android.intent.action.CREATE_DOCUMENT': 'save a file', 'android.intent.action.OPEN_DOCUMENT_TREE': 'choose a folder', 'android.intent.action.RINGTONE_PICKER': 'choose a ringtone', 'android.intent.action.WEB_SEARCH': 'search the web',
+  'android.intent.action.DELETE': 'remove an app', 'android.intent.action.UNINSTALL_PACKAGE': 'remove an app', 'android.intent.action.INSTALL_PACKAGE': 'install an app', 'android.intent.action.SET_WALLPAPER': 'set the wallpaper', 'android.speech.action.RECOGNIZE_SPEECH': 'turn speech into text', 'android.intent.action.SET_ALARM': 'set an alarm',
+  'android.settings.SETTINGS': 'open the phone’s settings', 'android.settings.APPLICATION_DETAILS_SETTINGS': 'open the app’s page in the settings', 'android.settings.APP_NOTIFICATION_SETTINGS': 'open the app’s notification settings', 'android.settings.LOCATION_SOURCE_SETTINGS': 'open the location settings', 'android.settings.WIFI_SETTINGS': 'open the Wi-Fi settings',
+  'android.settings.BLUETOOTH_SETTINGS': 'open the Bluetooth settings', 'android.settings.ACCESSIBILITY_SETTINGS': 'open the accessibility settings', 'android.settings.action.MANAGE_OVERLAY_PERMISSION': 'ask to draw over other apps', 'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS': 'ask to run without battery limits', 'android.settings.USAGE_ACCESS_SETTINGS': 'ask to see which apps are used',
+  'android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS': 'ask to read other apps’ notifications', 'android.settings.REQUEST_SCHEDULE_EXACT_ALARM': 'ask for exact alarms', 'android.settings.MANAGE_UNKNOWN_APP_SOURCES': 'ask to install apps', 'android.bluetooth.adapter.action.REQUEST_ENABLE': 'switch on Bluetooth',
 };
 const EVENTS: Record<string, string> = {
   'android.intent.action.BOOT_COMPLETED': 'the phone starts', 'android.intent.action.LOCKED_BOOT_COMPLETED': 'the phone starts, still locked', 'android.intent.action.QUICKBOOT_POWERON': 'the phone starts', 'android.intent.action.MY_PACKAGE_REPLACED': 'the app is updated',
@@ -76,9 +105,19 @@ const EVENTS: Record<string, string> = {
   'com.google.firebase.MESSAGING_EVENT': 'a push message arrives', 'com.google.android.c2dm.intent.RECEIVE': 'a push message arrives', 'com.google.firebase.INSTANCE_ID_EVENT': 'its push address changes', 'android.bluetooth.device.action.ACL_CONNECTED': 'a Bluetooth device connects',
   'android.service.quicksettings.action.QS_TILE': 'its quick settings tile is used', 'android.service.notification.NotificationListenerService': 'any app shows a notification', 'android.accessibilityservice.AccessibilityService': 'accessibility events happen', 'android.view.InputMethod': 'someone types with it as a keyboard',
   'android.service.wallpaper.WallpaperService': 'it’s used as live wallpaper', 'android.net.VpnService': 'it’s used as a VPN', 'android.media.browse.MediaBrowserService': 'a media app or car connects', 'android.service.autofill.AutofillService': 'a form needs filling in', 'android.app.action.DEVICE_ADMIN_ENABLED': 'it’s made a device admin',
+  'android.intent.action.SCREEN_OFF': 'the screen goes off', 'android.intent.action.SCREEN_ON': 'the screen comes on', 'android.intent.action.USER_PRESENT': 'the phone is unlocked', 'android.intent.action.USER_UNLOCKED': 'the phone is unlocked after a restart', 'android.intent.action.DREAMING_STARTED': 'the screen saver starts', 'android.intent.action.DREAMING_STOPPED': 'the screen saver ends',
+  'android.intent.action.HEADSET_PLUG': 'headphones are plugged in or out', 'android.media.AUDIO_BECOMING_NOISY': 'headphones are pulled out', 'android.media.RINGER_MODE_CHANGED': 'the phone is set to ring or be silent', 'android.media.VOLUME_CHANGED_ACTION': 'the volume changes',
+  'android.intent.action.TIME_TICK': 'another minute has passed', 'android.intent.action.DATE_CHANGED': 'the date changes', 'android.intent.action.LOCALE_CHANGED': 'the language changes', 'android.intent.action.CONFIGURATION_CHANGED': 'the screen is turned or a setting changes', 'android.intent.action.AIRPLANE_MODE': 'airplane mode is switched', 'android.intent.action.CLOSE_SYSTEM_DIALOGS': 'the home or recents button is pressed',
+  'android.intent.action.BATTERY_CHANGED': 'the battery level changes', 'android.intent.action.BATTERY_OKAY': 'the battery is no longer low', 'android.os.action.POWER_SAVE_MODE_CHANGED': 'battery saver is switched', 'android.os.action.DEVICE_IDLE_MODE_CHANGED': 'the phone goes to sleep or wakes up', 'android.intent.action.DEVICE_STORAGE_LOW': 'the phone is nearly full',
+  'android.intent.action.MEDIA_EJECT': 'a memory card is taken out', 'android.intent.action.MEDIA_UNMOUNTED': 'a memory card is switched off', 'android.intent.action.MEDIA_MOUNTED': 'a memory card is ready', 'android.intent.action.MEDIA_SCANNER_STARTED': 'the phone looks for new photos and music', 'android.intent.action.MEDIA_SCANNER_FINISHED': 'the phone has looked for new photos and music', 'android.intent.action.DOWNLOAD_COMPLETE': 'a download finishes',
+  'android.bluetooth.adapter.action.STATE_CHANGED': 'Bluetooth is switched on or off', 'android.bluetooth.device.action.FOUND': 'a Bluetooth device is found', 'android.bluetooth.device.action.ACL_DISCONNECTED': 'a Bluetooth device is gone', 'android.bluetooth.device.action.BOND_STATE_CHANGED': 'a Bluetooth device is paired', 'android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED': 'a Bluetooth speaker or headphones connect', 'android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED': 'a Bluetooth headset connects',
+  'android.net.wifi.SCAN_RESULTS': 'the phone has looked for Wi-Fi', 'android.net.wifi.WIFI_STATE_CHANGED': 'Wi-Fi is switched on or off', 'android.net.wifi.STATE_CHANGE': 'Wi-Fi connects or disconnects', 'android.location.PROVIDERS_CHANGED': 'location is switched on or off', 'android.nfc.action.ADAPTER_STATE_CHANGED': 'NFC is switched on or off',
+  'android.hardware.usb.action.USB_DEVICE_ATTACHED': 'a USB device is plugged in', 'android.hardware.usb.action.USB_DEVICE_DETACHED': 'a USB device is pulled out', 'android.hardware.usb.action.USB_STATE': 'a USB cable is plugged in or out', 'android.accounts.LOGIN_ACCOUNTS_CHANGED': 'an account is added or removed', 'android.accounts.action.ACCOUNT_REMOVED': 'an account is removed',
+  'android.app.action.APP_BLOCK_STATE_CHANGED': 'its notifications are blocked or allowed', 'android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED': 'one kind of its notifications is blocked or allowed', 'android.app.action.NOTIFICATION_CHANNEL_GROUP_BLOCK_STATE_CHANGED': 'some of its notifications are blocked or allowed', 'android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED': 'exact alarms are allowed',
+  'android.intent.action.PACKAGE_CHANGED': 'an app is switched on or off', 'android.intent.action.PACKAGE_FULLY_REMOVED': 'an app is removed', 'android.intent.action.PACKAGE_DATA_CLEARED': 'an app’s data is wiped', 'android.intent.action.MANAGED_PROFILE_ADDED': 'a work profile is added', 'android.intent.action.MANAGED_PROFILE_REMOVED': 'a work profile is removed',
 };
 /** What another app or the user does to reach a component. */
-export const actionMeaning = (action: string): string | null => ACTIONS[action] ?? /^to (.+?)(?: (?:with|to|from|in) it)?$/u.exec(table('android').ANDROID_ACTIONS[action] ?? '')?.[1] ?? null;
+export const actionMeaning = (action: string): string | null => wordFor(ACTIONS, action) ?? /^to (.+?)(?: (?:with|to|from|in) it)?$/u.exec(wordFor(table('android').ANDROID_ACTIONS, action) ?? '')?.[1] ?? null;
 /** What the system announces to reach a component. */
-export const eventMeaning = (action: string): string | null => EVENTS[action] ?? /^when (.+)$/u.exec(table('android').ANDROID_ACTIONS[action] ?? '')?.[1] ?? null;
+export const eventMeaning = (action: string): string | null => wordFor(EVENTS, action) ?? /^when (.+)$/u.exec(wordFor(table('android').ANDROID_ACTIONS, action) ?? '')?.[1] ?? null;
 export const shortAction = (action: string) => action.replace(/^android\.(intent\.action|service|net|provider|media|bluetooth)\./u, '').split('.').pop() ?? action;

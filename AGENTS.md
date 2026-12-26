@@ -5,12 +5,14 @@ Claude reads this via `CLAUDE.md`. Codex reads it directly.
 
 ## What we're building
 
-**REA Studio Web** — a website where you drop in an application and get an
-interactive, evidence-backed map of how it works. Analysis is powered by
-[REA](https://github.com/morluto/rea) running in a backend worker.
+**REA for Web**: a website where you drop in an application and get an
+interactive, evidence-backed map of how it works. The visitor's own browser reads the app
+(`packages/rea-adapter/src/look` and `src/js`), and nothing is uploaded.
+[REA](https://github.com/morluto/rea), running in a backend worker, adds to Electron maps
+when a visitor asks for it, and reads what browsers can't.
 
-See `ARCHITECTURE.md` for the design. Current local-mode targets: Electron/JS,
-.NET/native Windows programs, Linux ELF and macOS Mach-O programs, Android APKs and website captures. Program files
+See `ARCHITECTURE.md` for the design. Browsers and the local command read Electron/JS,
+.NET/native Windows programs, Linux ELF and macOS Mach-O programs and Android apps; the command also captures websites. Program files
 are analyzed statically; website capture loads the requested page in a fresh
 browser. The Docker runner and upload pipeline support .asar, .exe, .dll, .apk,
 .elf, .so and single-architecture macOS .macho/.dylib files.

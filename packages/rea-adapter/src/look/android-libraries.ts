@@ -14,13 +14,18 @@ Kotlin: kotlin org.jetbrains.annotations org.intellij
 Kotlin coroutines: kotlinx.coroutines
 Kotlin serialization: kotlinx.serialization
 Kotlin extras: kotlinx
+Google advertising ID: com.google.android.gms.ads.identifier com.google.android.gms.internal.ads_identifier
+Litho: com.facebook.litho com.facebook.rendercore
+Yoga: com.facebook.yoga
+Shimmer: com.facebook.shimmer
+Facebook developer tools: com.facebook.stetho com.facebook.flipper com.facebook.rebound
 AdMob: com.google.android.gms.ads com.google.ads com.google.android.gms.internal.ads
 Google IMA video ads: com.google.ads.interactivemedia
 Google Analytics: com.google.android.gms.analytics com.google.android.gms.measurement com.google.android.gms.internal.measurement com.google.firebase.analytics com.google.analytics
 Google Tag Manager: com.google.android.gms.tagmanager com.google.tagmanager
 Google Maps: com.google.android.gms.maps com.google.android.libraries.maps com.google.maps
 Google Places: com.google.android.libraries.places
-Google sign-in: com.google.android.gms.auth com.google.android.libraries.identity
+Google sign-in: com.google.android.gms.auth.api.signin.GoogleSignInClient com.google.android.gms.auth.api.signin.internal.SignInHubActivity com.google.android.gms.auth.api.identity com.google.android.gms.auth.api.credentials com.google.android.libraries.identity
 Google Pay: com.google.android.gms.wallet
 Google Cast: com.google.android.gms.cast
 ML Kit: com.google.mlkit com.google.android.gms.vision com.google.android.gms.mlkit com.google.android.gms.internal.mlkit_vision_barcode
@@ -126,7 +131,7 @@ Signal Protocol: org.signal.libsignal org.whispersystems.libsignal org.whispersy
 Dexter: com.karumi.dexter
 Flutter: io.flutter dev.flutter
 Flutter plugins: io.flutter.plugins dev.fluttercommunity com.baseflow com.tekartik com.pichillilorenzo com.dexterous com.mr.flutter.plugin
-React Native: com.facebook.react com.facebook.hermes com.facebook.jni com.facebook.yoga com.facebook.soloader com.facebook.proguard com.facebook.debug com.facebook.systrace com.facebook.csslayout com.facebook.perftest com.facebook.fbreact com.facebook.common
+React Native: com.facebook.react com.facebook.hermes com.facebook.jni com.facebook.soloader com.facebook.proguard com.facebook.debug com.facebook.systrace com.facebook.csslayout com.facebook.perftest com.facebook.fbreact com.facebook.common
 React Native plugins: com.swmansion com.reactnativecommunity com.th3rdwave.safeareacontext com.horcrux.svg com.oblador com.learnium.RNDeviceInfo com.airbnb.android.react com.zoontek com.dylanvann.fastimage com.rnfs com.mrousavy com.shopify.reactnative com.RNFetchBlob com.brentvatne io.invertase com.henninghall com.imagepicker
 Expo: expo host.exp versioned.host.exp
 CodePush: com.microsoft.codepush
@@ -157,7 +162,8 @@ Codename One: com.codename1
 Meta Audience Network: com.facebook.ads
 Facebook App Events: com.facebook.appevents
 Facebook Login: com.facebook.login com.facebook.messenger
-Facebook SDK: com.facebook
+Facebook SDK: com.facebook.FacebookSdk com.facebook.internal com.facebook.core com.facebook.share com.facebook.applinks com.facebook.devicerequests com.facebook.gamingservices
+Facebook libraries: com.facebook
 AppLovin: com.applovin
 ironSource: com.ironsource com.ironsrc
 Vungle: com.vungle
@@ -349,9 +355,15 @@ for (const line of LIBRARIES.trim().split('\n')) {
 export const LIBRARY_NAMES: ReadonlySet<string> = new Set(byStart.values());
 
 /** The library a class came with, judging by its name. Null for any other class. */
+/** What nearly every app is built with. Which of its functions calls them says nothing about it. */
+export const isEverywhere = (library: string): boolean => /^(?:AndroidX|Jetpack|Room$|WorkManager|Material|Java|Kotlin|Guava|Dagger|Gson|Moshi|RxJava|Protocol|FlatBuffers|Google Play services$|Firebase$|Tink|Timber|OkHttp|Okio)/u.test(library);
+
 export function libraryOf(className: string): string | null {
   // Xamarin gives its classes a package named after a checksum.
   if (className.startsWith('crc64')) return '.NET for Android';
+  // One leftover class for an account says nothing about signing in, so a few libraries are told by the class that does the work.
+  const itself = byStart.get(className.split('$', 1)[0]!);
+  if (itself) return itself;
   for (let end = className.lastIndexOf('.'); end > 0; end = className.lastIndexOf('.', end - 1)) {
     const name = byStart.get(className.slice(0, end));
     if (name) return name;

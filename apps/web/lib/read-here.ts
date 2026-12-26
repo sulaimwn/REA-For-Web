@@ -1,8 +1,11 @@
 // Maps of apps made in the visitor's own browser: in seconds, and without the app leaving their device.
+import type { Unread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
 
 export interface Job {
   app: File;
+  /** What the visitor knows it as, where the file itself had to be given an ending. */
+  name?: string;
   /** A map that REA made of this very app, to add the code to. Without one, the map is made here. */
   project?: StudioProject;
   /** The app came as a folder and was put together here. */
@@ -10,11 +13,12 @@ export interface Job {
   /** Characters of code there's memory for. The reader has a number of its own when this says nothing. */
   room?: number | undefined;
 }
-type Problem = 'other-app' | 'no-code' | 'other-kind' | 'unreadable';
-export type News = { share: number } | { project: StudioProject } | { problem: Problem };
+type Problem = 'other-app' | Unread;
+/** `ready`: the thread's own script is there and runs. */
+export type News = { ready: true } | { share: number } | { project: StudioProject } | { problem: Problem };
 
 export class ReadHereError extends Error {
-  constructor(readonly problem: Problem | 'slow' | 'stopped' | 'broken') { super(problem); }
+  constructor(readonly problem: Problem | 'slow' | 'stopped' | 'broken' | 'not-loaded') { super(problem); }
 }
 
 /** Nobody waits longer than this for something that usually takes seconds. */
@@ -22,10 +26,25 @@ const PATIENCE_MS = 3 * 60_000;
 /** Every million characters take about 60 MB. Browsers that don't say how much there is get the usual room. */
 const roomHere = (): number | undefined => ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8 ? 6_000_000 : undefined;
 
-/** Reads an app in a worker, which ends as soon as it's done, stopped or out of time. */
+const start = () => new Worker(new URL('./read-here.worker.ts', import.meta.url), { type: 'module' });
+let waiting: Worker | null = null;
+/** Gets a thread ready with everything it may need, so that the next app is read at once, and without a connection. */
+export function warmUp(): Promise<void> {
+  if (waiting) return Promise.resolve();
+  const worker = waiting = start();
+  return new Promise((done, fail) => {
+    worker.addEventListener('message', () => done(), { once: true });
+    worker.addEventListener('error', () => { if (waiting === worker) waiting = null; worker.terminate(); fail(new ReadHereError('not-loaded')); }, { once: true });
+    worker.postMessage(null);
+  });
+}
+
+/** Reads an app in a thread of its own, which ends as soon as it's done, stopped or out of time. */
 export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; onShare?: (share: number) => void } = {}): Promise<StudioProject> {
   return new Promise((done, fail) => {
-    const worker = new Worker(new URL('./read-here.worker.ts', import.meta.url), { type: 'module' });
+    const worker = waiting ?? start();
+    waiting = null;
+    let runs = false;
     const end = (result: StudioProject | ReadHereError) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
@@ -33,28 +52,28 @@ export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; 
       if (result instanceof ReadHereError) fail(result); else done(result);
     };
     const stop = () => end(new ReadHereError('stopped'));
-    const timer = setTimeout(() => end(new ReadHereError('slow')), PATIENCE_MS);
+    const timer = setTimeout(() => end(new ReadHereError(runs ? 'slow' : 'not-loaded')), PATIENCE_MS);
     if (signal?.aborted) { stop(); return; }
     signal?.addEventListener('abort', stop);
     worker.addEventListener('message', ({ data }: MessageEvent<News>) => {
-      if ('share' in data) onShare?.(data.share);
+      if ('ready' in data) runs = true;
+      else if ('share' in data) onShare?.(data.share);
       else end('project' in data ? data.project : new ReadHereError(data.problem));
     });
-    // Its script didn't load, or it ran out of memory. There's no telling which.
-    worker.addEventListener('error', () => end(new ReadHereError('broken')));
+    // Before it runs, its script didn't load. After that, it ran out of memory.
+    worker.addEventListener('error', () => end(new ReadHereError(runs ? 'broken' : 'not-loaded')));
     worker.postMessage({ room: roomHere(), ...job } satisfies Job);
   });
 }
 
-/** What went wrong, for whoever picked the app. */
-export function whyNot(e: unknown): string {
-  switch (e instanceof ReadHereError ? e.problem : null) {
-    case 'other-app': return 'This map wasn’t made from this app. An app that updates itself can change between the two: make the map again, then open both.';
-    case 'no-code': return 'There’s no app code in here. Look for the file named app.asar in the app’s resources folder.';
-    case 'other-kind': return 'Your browser can’t read this app by itself. It may be made for an uncommon processor, or hold no code, only pictures and the like.';
-    case 'slow': return 'This app takes too long to read in a browser.';
-    case 'stopped': return 'Stopped.';
-    case 'broken': return 'Your browser couldn’t finish reading this app. It may have run out of memory.';
-    default: return 'Your browser couldn’t read this app. The file may be damaged, or still in use by the app.';
-  }
-}
+/** Why there's no map, for whoever picked the app. `rea`: REA may do better, on the server or on the visitor's own computer. */
+export interface Stuck { title: string; message: string; rea: boolean }
+const STUCK: Record<Unread | 'slow' | 'broken', Stuck> = {
+  processor: { title: 'Your browser can’t read this one', message: 'It’s made for a processor that this site’s own reader doesn’t know. REA may.', rea: true },
+  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: false },
+  damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: false },
+  'too-big': { title: 'This program is too big for a browser to hold', message: 'REA can read it on your own computer.', rea: true },
+  slow: { title: 'This app takes too long to read in a browser', message: 'REA can take more time over it.', rea: true },
+  broken: { title: 'Your browser couldn’t finish reading this app', message: 'It probably ran out of memory. Closing other tabs may help, and REA can still read it.', rea: true },
+};
+export const whyNot = (problem: ReadHereError['problem']): Stuck | null => (Object.hasOwn(STUCK, problem) ? STUCK[problem as keyof typeof STUCK] : null);

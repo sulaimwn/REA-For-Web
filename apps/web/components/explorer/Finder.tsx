@@ -1,4 +1,4 @@
-import { isUnlikelyEndpoint, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
+import { isUnlikelyEndpoint, type Lane, type Part, type PartIndex, type ProjectIndex } from '@rea-studio/anatomy';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { findParts, indexParts, listable } from '../../lib/find';
 import { Shape } from '../Shape';
@@ -7,14 +7,14 @@ export interface Action { name: string; run: () => void }
 const SHOWN = 40;
 
 /** Jump to any part or action from the keyboard: Ctrl K, or ⌘ K on a Mac. */
-export function Finder({ ix, parts, actions, onPart }: { ix: ProjectIndex; parts: PartIndex; actions: Action[]; onPart: (id: string) => void }) {
+export function Finder({ ix, parts, lanes, actions, onPart }: { ix: ProjectIndex; parts: PartIndex; lanes: readonly Lane[]; actions: Action[]; onPart: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
   const [mac, setMac] = useState(false);
-  const index = useMemo(() => (open ? indexParts(listable(parts), ix) : []), [open, parts, ix]);
+  const index = useMemo(() => (open ? indexParts(listable(parts), ix, lanes) : []), [open, parts, ix, lanes]);
   const found = useMemo(() => findParts(index, query), [index, query]);
   const q = query.trim().toLowerCase();
   const options: ({ part: Part } | { action: Action })[] = [

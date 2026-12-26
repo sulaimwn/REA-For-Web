@@ -41,8 +41,8 @@ describe('native programs', () => {
 
   it('says which libraries aren’t the system’s', async () => {
     const a = await app('native', [fn('main', true), imported('curl_easy_init', 'libcurl.dll'), imported('CreateFileW'), imported('SetProcessDpiAwareness', 'SHCORE.dll')], calls('main', 'libcurl.dll!curl_easy_init', 'KERNEL32.DLL!CreateFileW', 'SHCORE.dll!SetProcessDpiAwareness'));
-    assert.match(words(a), /^It borrows three functions, including .* One comes from files that aren’t part of the system: libcurl\.dll\.$/mu);
-    assert.match(checks(a), /^Part of it is in other files: It borrows functions from libcurl\.dll, which isn’t part of the system\. REA hasn’t read that file here\.$/mu);
+    assert.match(words(a), /^It borrows three functions, including .* One comes from files that don’t come with Windows: libcurl\.dll\.$/mu);
+    assert.match(checks(a), /^Part of it is in other files: It borrows functions from libcurl\.dll, which doesn’t come with Windows\. REA hasn’t read that file here\.$/mu);
   });
 });
 
@@ -100,6 +100,23 @@ describe('Electron apps', () => {
     assert.doesNotMatch(words(two), /answers each one/u);
   });
 
+  it('tells servers it’s seen to ask from those only written in its code, and pages that share a name apart', async () => {
+    const at = (value: string, mechanism = 'string-literal'): Made => ({ id: value, kind: 'endpoint', endpointKind: 'network', value, mechanism });
+    const page = (path: string): Made => ({ id: path, kind: 'process', role: 'renderer', path, declaredPath: path, mechanism: 'html-script-entrypoint' });
+    const written = [at('https://links.test/a'), at('https://links.test/b'), at('https://tiny.test/help'), at('https://asked.test/terms')];
+    const a = await app('electron', [...main, at('https://asked.test/api', 'call:fetch'), ...written, page('ui/index.html'), page('tray/index.html')]);
+    assert.match(words(a), /^Its code names one web address: asked\.test\/api\. Two other servers are written somewhere in it: tiny\.test and links\.test\.$/mu, 'the app’s own first, and none that’s asked');
+    assert.deepEqual([card(a, 'Web addresses'), card(a, 'Other servers')], [['asked.test/api'], ['tiny.test', 'links.test']]);
+    assert.match(words(a), /two pages: ui\/index\.html and tray\/index\.html/u);
+    assert.match(words(await app('electron', [...main, ...written.slice(0, 3)])), /^Two servers are written somewhere in its code: tiny\.test and links\.test\. REA didn’t find where it asks them\.$/mu);
+  });
+
+  it('doesn’t say it ran out of room on a file that isn’t JavaScript', async () => {
+    const file = (id: string, path: string, category: string): Made[] => [{ id: `p ${id}`, kind: 'process', role: 'preload', path, declaredPath: path, mechanism: 'x' }, { id, kind: 'file', path, fileKind: 'javascript', bytes: 1, parseStatus: null, analysisIssue: { code: 'x', category, message: 'x', retryable: false } }];
+    const a = await app('electron', [...main, ...file('a', 'big.js', 'resource_constraint'), ...file('b', 'page.js', 'syntax')]);
+    assert.match(checks(a), /REA ran out of room on big\.js and couldn’t make sense of the code in page\.js\. What they do may be missing/u);
+  });
+
   it('keeps a bridge only the preload script can see to itself', async () => {
     const a = await app('electron', [...main, { id: 'api', kind: 'bridge-api', apiKey: 'secret', world: 'isolated', members: ['x'], unknownMemberCount: 0, at: 'preload.js' }]);
     assert.doesNotMatch(words(a), /window\.secret/u);
@@ -117,7 +134,7 @@ describe('Android apps', () => {
     const apps = a.lanes[0]!.cards.find((c) => c.title === 'Other apps')!.rows;
     assert.deepEqual(apps.map((r) => [r.label, r.detail]), [['share something', 'text/*'], ['open a link or file', 'example.com']]);
     assert.ok(a.lanes[0]!.cards.some((c) => c.title === 'The app itself'));
-    assert.match(words(a), /Other apps can open one part of it directly, including Share/u);
+    assert.match(words(a), /Any other app can start one part of it: Share/u);
     assert.ok(!a.paths.some((p) => /REFRESH/u.test(p.title)), 'the system doesn’t send the app’s own signals');
   });
 

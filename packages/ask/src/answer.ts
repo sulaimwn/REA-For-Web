@@ -14,6 +14,10 @@ export type AnswerBlock =
   | { type: 'list'; ordered: boolean; start: number; items: AnswerBlock[][] }
   | { type: 'table'; head: AnswerInline[][]; rows: AnswerInline[][][] };
 
+/** An id as it's written in a link. This site's own readers make ids of names, and those hold spaces, commas and brackets. */
+export const writeId = (id: string): string => id.replace(/[^\w.:-]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+export const readId = (written: string): string => written.replace(/%([\da-f]{4})/gu, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+
 /** How far ahead to look for the end of a link or emphasis. Keeps odd input linear; real labels and ids are far shorter. */
 const REACH = 600;
 
@@ -50,7 +54,7 @@ export function parseInline(text: string, inLink = false): AnswerInline[] {
       if (end > 0) {
         const inner = text.slice(at + 1, label - 1);
         const id = /^\s*<?node:([^\s,>"']+)/u.exec(text.slice(label + 1, end - 1))?.[1];
-        if (id && c === '[') push({ type: 'node', id, children: parseInline(inner, true) });
+        if (id && c === '[') push({ type: 'node', id: readId(id), children: parseInline(inner, true) });
         else { push(); out.push(...parseInline(inner)); }
         i = end; continue;
       }
@@ -71,9 +75,9 @@ export function parseInline(text: string, inLink = false): AnswerInline[] {
       }
     }
     if (!inLink && c === 'n' && text.startsWith('node:', i) && !WORD.test(text[i - 1] ?? ' ')) {
-      const id = /^[\w:.\-]*\w/u.exec(text.slice(i + 5))?.[0];
+      const id = /^[\w:.%\-]*\w/u.exec(text.slice(i + 5))?.[0];
       // A model's short ids, and real ones, which are long. `node:fs` in a sentence is only a name.
-      if (id && (/^n\d+$/u.test(id) || /[:_]/u.test(id) || id.length > 20)) { push({ type: 'node', id, children: [] }); i += 5 + id.length; continue; }
+      if (id && (/^n\d+$/u.test(id) || /[:_]/u.test(id) || id.length > 20)) { push({ type: 'node', id: readId(id), children: [] }); i += 5 + id.length; continue; }
     }
     plain += c; i++;
   }

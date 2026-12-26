@@ -87,7 +87,9 @@ export async function firstLook(files: ListedFiles, app: { name: string; sha256:
     findings: [], ipcSummary: summaryOf([]), nodes, edges,
   };
   const originals = new Originals(bare, files);
-  const read = await withCodeReading(await withAbout(bare, files), files, originals, how);
+  // Trouble with one script may not cost the rest: without what the code says, the files, packages and pages are still a map.
+  const about = await withAbout(bare, files);
+  const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about, analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
   const more = await sources(originals, maps);
   const made = { ...read, nodes: [...read.nodes, ...more.nodes], edges: [...read.edges, ...more.edges] };
   const ipcSummary = summaryOf(made.nodes);

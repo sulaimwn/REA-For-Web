@@ -37,7 +37,7 @@ test('a free answer links its evidence, marks it on the map and can be kept', as
   await ask(page, 'Tell me how saving travels');
   const panel = details(page);
   await expect(panel.getByRole('link', { name: 'notes:save' }).or(panel.getByRole('button', { name: 'notes:save' })).first()).toBeVisible();
-  await expect(panel.getByText('something made up (not in this app)')).toBeVisible();
+  await expect(panel.getByText('something made up (not on this map)')).toBeVisible();
   await expect(panel.getByText('This answer hit its length limit and stops early.')).toBeVisible();
   expect(seen).toHaveLength(1);
   expect(JSON.stringify(seen[0])).not.toContain(id);

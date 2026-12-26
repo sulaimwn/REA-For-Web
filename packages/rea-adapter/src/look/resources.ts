@@ -5,8 +5,16 @@
 export const VALUE = { reference: 1, text: 3, float: 4, whole: 0x10, hex: 0x11, yesNo: 0x12 } as const;
 export interface Value { type: number; data: number; text: string | null }
 export interface Xml { name: string; attributes: Map<string, Value>; children: Xml[] }
+/** What each resource number stands for. */
+export interface Table {
+  /** `string/app_name`. */
+  name(id: number): string | null;
+  value(id: number): Value | null;
+  /** What a value comes down to, once every reference in it is followed. */
+  settle(value: Value | undefined): Value | null;
+}
 
-const MOST = { depth: 64, elements: 200_000, texts: 2_000_000, entries: 65_536 };
+const MOST = { depth: 64, elements: 200_000, texts: 2_000_000, entries: 65_536, text: 4_096 };
 
 /** Android writes a picture letter such as 🌿 as two halves of three bytes each, which no other reader of UTF-8 takes. */
 function letters(bytes: Uint8Array): string {
@@ -42,13 +50,13 @@ class Texts {
     if (v.getUint32(at + 16, true) & 0x100) {
       const length = () => { const a = v.getUint8(p++); return a & 0x80 ? ((a & 0x7f) << 8) | v.getUint8(p++) : a; };
       length();
-      const bytes = length();
-      return letters(new Uint8Array(v.buffer, v.byteOffset + p, bytes));
+      const bytes = Math.min(length(), MOST.text * 3);
+      return letters(new Uint8Array(v.buffer, v.byteOffset + p, bytes)).slice(0, MOST.text);
     }
     let length = v.getUint16(p, true);
     p += 2;
     if (length & 0x8000) { length = ((length & 0x7fff) << 16) | v.getUint16(p, true); p += 2; }
-    return new TextDecoder('utf-16le').decode(new Uint8Array(v.buffer, v.byteOffset + p, length * 2));
+    return new TextDecoder('utf-16le').decode(new Uint8Array(v.buffer, v.byteOffset + p, Math.min(length, MOST.text) * 2));
   }
 }
 
@@ -100,7 +108,7 @@ export function readXml(bytes: Uint8Array): Xml | null {
 export function* everyElement(x: Xml): Generator<Xml> { yield x; for (const c of x.children) yield* everyElement(c); }
 
 /** What each resource number stands for. Of the many versions of a text, the one for any language, or else the English one. */
-export class Resources {
+export class Resources implements Table {
   private readonly texts: Texts;
   /** By package and kind: where the lists for each kind of phone and language are, the plainest first. */
   private readonly lists = new Map<number, { at: number; rank: number }[]>();
@@ -149,7 +157,6 @@ export class Resources {
     }
   }
 
-  /** `string/app_name`. */
   name(id: number): string | null {
     const names = this.kinds.get(id >>> 24);
     const entry = this.entry(id);
@@ -194,7 +201,6 @@ export class Resources {
     } catch { return null; }
   }
 
-  /** What a value comes down to, once every reference in it is followed. */
   settle(value: Value | undefined, depth = 0): Value | null {
     if (!value) return null;
     return value.type === VALUE.reference && depth < 8 ? this.settle(this.value(value.data) ?? undefined, depth + 1) : value;
@@ -202,7 +208,7 @@ export class Resources {
 }
 
 /** A value as it would be written in the XML it came from. */
-export function written(value: Value | undefined, resources: Resources | null): string | null {
+export function written(value: Value | undefined, resources: Table | null): string | null {
   const v = (resources ? resources.settle(value) : null) ?? value;
   if (!v) return null;
   switch (v.type) {

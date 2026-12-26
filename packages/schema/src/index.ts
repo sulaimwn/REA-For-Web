@@ -184,6 +184,11 @@ export interface FileNode extends NodeBase<'file'> {
   parseStatus: 'complete' | 'partial' | null;
   /** Set when REA dropped this file's relationships (e.g. shared result budget). */
   analysisIssue: AnalysisFailure | null;
+  /**
+   * Android: the language of the app's own code in this file, when that's not one of Android's: `JavaScript` for React
+   * Native, `Dart` for Flutter, `C#` for Unity and .NET. Only its texts were read. Only in maps made without REA.
+   */
+  ownCode?: string;
 }
 
 /**
@@ -442,6 +447,8 @@ export interface ManagedMethodNode extends NodeBase<'managed-method'> {
   /** Declared as a P/Invoke into native code; see the `imports` edge to its `native-import`. */
   pinvoke: boolean;
   entryPoint: boolean;
+  /** Of a library: other programs can call it. Only in maps made without REA. */
+  exported?: true;
 }
 
 /** A P/Invoke declaration: managed code calling a native library (REA `managed-pinvoke-import`). */
@@ -472,6 +479,10 @@ export interface NativeFunctionNode extends NodeBase<'native-function'> {
   texts?: string[];
   /** Why this is probably where the program's own code starts, when no name says so. Only in maps made without REA. */
   startsHere?: string;
+  /** Go: the package it's in, e.g. `net/http`. Its name then starts with the last part: `http.Client.Do`. Only in maps made without REA. */
+  package?: string;
+  /** Of a library: other programs can call it. Only in maps made without REA. */
+  exported?: true;
 }
 
 /**
@@ -491,6 +502,8 @@ export interface ExternalMemberNode extends NodeBase<'external-member'> {
   returnType: string | null;
   /** Android: what of the phone it uses, e.g. `camera` or `location`. Only in maps made without REA. */
   feature?: string;
+  /** .NET: the assembly it's in, e.g. `Newtonsoft.Json`. Absent for what's part of .NET itself. Only in maps made without REA. */
+  library?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -523,6 +536,11 @@ export interface AndroidComponentNode extends NodeBase<'android-component'> {
    * without a host (`tel:`) and file types (`image/*`). Paths are left out.
    */
   opens?: string[];
+  /**
+   * Other ways into it (`<activity-alias>`), each with a name and rules of its own: a screen that's closed to other apps
+   * can be open under one of these. Only in maps made without REA; in REA's, their actions are among the component's own.
+   */
+  aliases?: { name: string; title?: string; exported: boolean | null; permission: string | null; launcher: boolean; intentActions: string[]; opens: string[] }[];
 }
 
 /** A permission the app requests (`<uses-permission>`). */
@@ -646,6 +664,11 @@ export interface EdgeDetails {
   mechanism?: string;
   /** .NET calls: how many call sites the drawn edge stands for. */
   callSites?: number;
+  /**
+   * Android: what has to happen before the call is made, when it's in code that waits: `tap`, `long press`, `choice` (an
+   * entry of a menu or a button of a dialog), `switch`, `touch`, or `later` for anything else.
+   */
+  when?: string;
   /** .NET: the event a method was handed to, to be called later: `Click` for `save.Click += Save_Click`. Its `mechanism` has `ldftn`. */
   event?: string;
   // What a message handler reaches (origin `handler-reach`): ipc-handler --calls--> something outside the app's own code.
@@ -692,6 +715,8 @@ export interface TargetInfo {
   about?: AboutTarget;
   /** Native programs and Android apps: the language or tool that made it, as far as the file shows, e.g. `Go 1.22.3` or `Flutter`. Only in maps made without REA. */
   madeWith?: string;
+  /** Linux programs: the libraries it says it can't start without, e.g. `libcurl.so.4`. Only in maps made without REA. */
+  needs?: string[];
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */
   sha256: string;
@@ -778,4 +803,9 @@ export interface StudioProject {
   edges: StudioEdge[];
   /** Code behind the evidence, sorted by place. Absent when the app's files weren't at hand, or aren't text. */
   excerpts?: CodeExcerpt[];
+  /**
+   * Android: everything in the app's archive, most of which is no part of the map. A folder with very many files is one
+   * entry that ends in a slash and says how many. Only in maps made without REA.
+   */
+  contents?: { path: string; bytes: number; files?: number }[];
 }

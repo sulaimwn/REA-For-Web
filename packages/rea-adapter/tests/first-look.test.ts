@@ -7,6 +7,7 @@ import type { StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/sche
 import { asarFiles, type ListedFiles } from '../src/excerpts.js';
 import { firstLook } from '../src/first-look.js';
 import { toStudioProject } from '../src/index.js';
+import { LIMITS } from '../src/js/app.js';
 
 const fixture = (path: string) => readFileSync(new URL(`../../../../fixtures/${path}`, import.meta.url));
 const files = (all: Record<string, string>): ListedFiles => ({ list: () => Object.entries(all).map(([path, text]) => ({ path, bytes: text.length, beside: false })), read: async (f) => all[f] ?? null });
@@ -60,12 +61,54 @@ describe('a first look at an app', () => {
       'lib/package.json': '{"type":"module"}', 'lib/own.js': ipc('own'),
     }, 1_500);
     assert.deepEqual(ofKind(p, 'ipc-channel').map((n) => n.channel).sort(), ['mine', 'own']);
-    assert.deepEqual(ofKind(p, 'file').filter((f) => f.analysisIssue).map((f) => f.path).sort(), ['big.js', 'broken.js']);
+    assert.deepEqual(ofKind(p, 'file').filter((f) => f.analysisIssue).map((f) => `${f.path} ${f.analysisIssue!.category}`).sort(), ['big.js resource_constraint', 'broken.js syntax'], 'what isn’t JavaScript didn’t run out of room');
     assert.deepEqual([p.analysis.coverage.status, p.analysis.filesWithAnalysisIssues], ['partial', 2]);
     assert.deepEqual(ofKind(p, 'package').map((n) => `${n.name} ${n.version}`).sort(), ['dep 1.2.3', 'sdk 1.0.0', 'x null']);
     // An app may live in a folder that calls itself a package. Then that is the app.
     const inside = await look({ 'package.json': '{"main":"app/main.js"}', 'app/package.json': '{"name":"inner","version":"1.0.0"}', 'app/main.js': ipc('inner') });
     assert.deepEqual(ofKind(inside, 'ipc-channel').map((n) => n.channel), ['inner']);
+  });
+
+  it('reads all of an app in many small files, and says what it left out of one with too many', async () => {
+    const all: Record<string, string> = { 'package.json': '{"main":"main.js"}', 'main.js': 'require("electron")' };
+    for (let i = 0; i < 900; i++) all[`src/${i}.js`] = `require('electron').ipcMain.handle('message-${i}', () => {});`;
+    const from = performance.now();
+    const p = await look(all);
+    assert.deepEqual([ofKind(p, 'ipc-channel').length, p.analysis.coverage.status], [900, 'complete']);
+    assert.ok(performance.now() - from < 10_000);
+    const { files: most } = LIMITS;
+    LIMITS.files = 100;
+    try {
+      const less = await look(all);
+      assert.deepEqual([less.analysis.coverage.status, less.analysis.filesWithAnalysisIssues, ofKind(less, 'file').filter((f) => f.analysisIssue).length], ['partial', 801, 801]);
+    } finally { LIMITS.files = most; }
+  });
+
+  it('names the servers in its code, and tells those it’s seen to ask from those that are only written there', async () => {
+    const address = (p: StudioProject) => ofKind(p, 'endpoint').map((e) => `${e.mechanism} ${e.value}`).sort();
+    const main = `const { net } = require('electron');
+      const SERVER = process.env.SERVER || 'https://api.notes.test/v1';
+      const UPDATES = process.env.BETA ? 'https://beta.notes.test/updates' : 'https://notes.test/updates';
+      net.fetch(SERVER + '/login'); net.fetch(UPDATES);
+      const links = { help: 'https://help.notes.test/start?from=app', user: (id) => \`https://social.test/u/\${id}\`, schema: 'http://json-schema.org/draft-07/schema#', svg: 'http://www.w3.org/2000/svg', docs: 'https://example.com/docs', pattern: 'https://%s/x' };
+      // "https://in-a-remark.test/x" is written there too.`;
+    const p = await look({ 'package.json': '{"main":"main.js"}', 'main.js': main, 'quiet.js': 'export const site = "https://quiet.test";', 'node_modules/dep/index.js': 'module.exports = "https://dep.test/x"' });
+    assert.deepEqual(address(p), [
+      'call:net.fetch https://api.notes.test/v1/login', 'call:net.fetch https://beta.notes.test/updates', 'call:net.fetch https://notes.test/updates',
+      'string-literal https://help.notes.test/start', 'string-literal https://in-a-remark.test/x', 'string-literal https://quiet.test', 'string-literal https://social.test/u/…',
+    ]);
+    const help = ofKind(p, 'endpoint').find((e) => e.value.includes('help'))!;
+    const at = help.evidence[0]!.location!;
+    assert.ok(at.kind === 'source-range' && main.split('\n')[at.start.line - 1]!.slice(at.start.column).startsWith("'https://help.notes.test"));
+    // A list of a thousand pictures on one server is one server.
+    const many = await look({ 'package.json': '{"main":"main.js"}', 'main.js': `require("electron"); x(${JSON.stringify(Array.from({ length: 1_000 }, (_, i) => `https://cdn.test/${i}.png`))}, 'https://other.test/')` });
+    assert.equal(ofKind(many, 'endpoint').length, 21);
+  });
+
+  it('keeps a bridge whose contents it can’t work out, and knows Node.js’s database from the package', async () => {
+    const p = await look({ 'package.json': '{"main":"main.js"}', 'main.js': 'new (require("electron").BrowserWindow)({ webPreferences: { preload: __dirname + "/preload.js" } }); const { DatabaseSync } = require("node:sqlite"); new DatabaseSync("x");', 'preload.js': 'const { contextBridge } = require("electron"); contextBridge.exposeInMainWorld("client", make(window));', 'other.js': 'require("electron"); require("sqlite")' });
+    assert.deepEqual(ofKind(p, 'bridge-api').map((b) => [b.apiKey, b.members]), [['client', []]]);
+    assert.deepEqual(ofKind(p, 'external-module').map((m) => m.specifier).filter((s) => s.includes('sqlite')).sort(), ['node:sqlite', 'sqlite']);
   });
 
   it('lists the files its source maps say it was made from', async () => {

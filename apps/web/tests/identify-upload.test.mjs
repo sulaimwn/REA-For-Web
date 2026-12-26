@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { findInDroppedFolder, identifyUpload, isReadableHere, openUp, pickedFolder } from '../lib/identify-upload.ts';
+import { pickedFolder } from '../lib/dropped.ts';
+import { findInDroppedFolder, identifyUpload, isReadableHere, openUp } from '../lib/identify-upload.ts';
 import { asar, dotnetStarter, elf, file, folder, macho, readAsar, u32, universal, UNPACKED, zip } from './apps.ts';
 
 const sample = (path) => readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url));
@@ -25,7 +26,7 @@ describe('a picked file', () => {
     ['the starter of a Mac Electron app', macho('@rpath/Electron Framework.framework/Electron Framework'), 'Notes', 'electron-macos'],
     ['a Java class', Buffer.concat([u32(0xcafebabe, false), u32(65, false), Buffer.alloc(40)]), 'A.class', 'java-class'],
     ['part of an Android app', zip([['AndroidManifest.xml', Buffer.alloc(9)], ['lib/arm64-v8a/libx.so', Buffer.alloc(9)]]), 'split_config.arm64_v8a.apk', 'apk-split'],
-    ['an app for the Play Store', zip([['BundleConfig.pb', Buffer.alloc(9)], ['base/manifest/AndroidManifest.xml', Buffer.alloc(9)], ['base/dex/classes.dex', Buffer.alloc(9)]]), 'app.aab', 'aab'],
+    ['an app for the Play Store', zip([['BundleConfig.pb', Buffer.alloc(9)], ['base/manifest/AndroidManifest.xml', Buffer.alloc(9)], ['base/dex/classes.dex', Buffer.alloc(9)]]), 'app.aab', 'aab', 'ok'],
     ['an iPhone app', zip([['Payload/Notes.app/Notes', Buffer.alloc(9)]]), 'Notes.ipa', 'ipa'],
     ['a Java program', zip([['META-INF/MANIFEST.MF', Buffer.alloc(9)], ['a/B.class', Buffer.alloc(9)]]), 'notes.jar', 'jar'],
     ['any ZIP file', zip([['readme.txt', Buffer.alloc(9)]]), 'stuff.zip', 'zip'],
@@ -60,8 +61,6 @@ describe('a file with the right one inside', () => {
   const app = sample('tiny-electron.asar');
   for (const deflate of [false, true]) {
     for (const [what, bytes, name, id, inside, gives] of [
-      ['an APK bundle', zip([['base.apk', apk, deflate], ['split_config.arm64_v8a.apk', Buffer.alloc(9)], ['info.json', Buffer.from('{}')]]), 'App.apkm', 'apk-bundle', apk, 'App.apk'],
-      ['an XAPK', zip([['manifest.json', Buffer.from('{}')], ['com.example.notes.apk', apk, deflate], ['icon.png', Buffer.alloc(9)]]), 'Notes.xapk', 'apk-bundle', apk, 'com.example.notes.apk'],
       ['a zipped Mac app', zip([['Notes.app/Contents/MacOS/Notes', Buffer.alloc(9)], ['Notes.app/Contents/Resources/app.asar', app, deflate]]), 'Notes.app.zip', 'zip-electron', app, 'Notes.app.asar'],
     ]) {
       it(`is taken out of ${what}${deflate ? ', compressed' : ''}`, async () => {
@@ -73,6 +72,25 @@ describe('a file with the right one inside', () => {
       });
     }
   }
+
+  it('is one app when it’s an Android app in several parts, and goes to the reader whole', async () => {
+    for (const [name, entries] of [['App.apkm', [['base.apk', apk], ['split_config.arm64_v8a.apk', Buffer.alloc(9)], ['info.json', Buffer.from('{}')]]], ['Notes.xapk', [['manifest.json', Buffer.from('{}')], ['com.example.notes.apk', apk], ['icon.png', Buffer.alloc(9)]]]]) {
+      const whole = file(zip(entries), name);
+      const { found, file: out, taken } = await openUp(whole);
+      assert.deepEqual([found.id, found.verdict, isReadableHere(found), taken, out === whole], ['apk-parts', 'ok', true, false, true], name);
+    }
+  });
+
+  it('that lies about its size is damaged, and never unpacked past what it says', async () => {
+    const good = zip([['Notes/resources/app.asar', Buffer.alloc(3_000_000, 'x'), true]]);
+    const sized = (size) => { const b = Buffer.from(good); for (let i = 0; i + 46 < b.length; i++) if (b.readUInt32LE(i) === 0x02014b50) b.writeUInt32LE(size, i + 24); return file(b, 'Notes.zip'); };
+    for (const size of [900, 2_999_999, 3_000_001, 4_000_000_000]) await assert.rejects(async () => { const found = await identifyUpload(sized(size)); await found.fixes[0].run(); }, /This archive is damaged/u, String(size));
+    assert.equal((await (await identifyUpload(sized(3_000_000))).fixes[0].run()).size, 3_000_000);
+    const abort = new AbortController();
+    const found = await identifyUpload(sized(3_000_000), { signal: abort.signal });
+    abort.abort();
+    await assert.rejects(found.fixes[0].run(), { name: 'AbortError' });
+  });
 
   it('is offered for each processor of a universal Mac program', async () => {
     const [intel, arm] = [macho('/usr/lib/a.dylib', 0x01000007), macho('/usr/lib/b.dylib')];
@@ -125,6 +143,31 @@ describe('a dropped folder', () => {
   it('picks the newest of several installed versions', async () => {
     const version = (text) => ({ resources: { 'app.asar': asar({ 'package.json': PACKAGE, 'main.js': text }) } });
     assert.equal((await find(folder('Slack', { 'app-4.9.0': version('old'), 'app-4.40.1': version('new'), packages: {} }))).inside['main.js'], 'new');
+    // Folders may be named after anything. What an app says of itself decides.
+    const said = (v, text) => ({ resources: { app: { 'package.json': `{"name":"code","version":"${v}","main":"main.js"}`, 'main.js': text } } });
+    assert.equal((await find(folder('Editor', { '2242ebbb54': said('1.139.0', 'old'), '2a59476c9b': said('1.141.0', 'new'), '1f00': said('1.99.10', 'older') }))).inside['main.js'], 'new');
+  });
+
+  it('gives all of Discord, not just its start-up screen', async () => {
+    const starter = asar({ 'package.json': '{"name":"discord","main":"bundle.js"}', 'bundle.js': 'splash' });
+    const core = asar({ 'package.json': '{"name":"discord_desktop_core"}', 'index.js': 'the app' });
+    const app = { resources: { 'app.asar': starter }, modules: { 'discord_desktop_core-1': { discord_desktop_core: { 'core.asar': core } } } };
+    for (const root of [folder('app-1.0.9275', app), folder('Discord', { 'app-1.0.9275': app })]) assert.equal((await find(root)).inside['index.js'], 'the app');
+    assert.equal((await find(folder('app-1', { resources: { 'app.asar': starter } }))).inside['bundle.js'], 'splash', 'when there’s nothing else');
+  });
+
+  it('gives a Linux program, which has no ending to know it by', async () => {
+    const big = Buffer.concat([elf(), Buffer.alloc(5_000)]);
+    assert.equal((await findInDroppedFolder(folder('blender-4.2', { LICENSE: 'x'.repeat(50), helper: big, blender: elf(), 'blender.desktop': 'x' }))).file.name, 'helper', 'the biggest');
+    assert.equal((await findInDroppedFolder(folder('blender', { LICENSE: 'x'.repeat(50), helper: big, blender: elf() }))).file.name, 'blender', 'or the one that goes by the folder’s name');
+    assert.equal(await findInDroppedFolder(folder('notes', { LICENSE: 'x'.repeat(50), 'libnotes.o': elf({ type: 1 }) })), null);
+  });
+
+  it('with Android apps in it, such as a phone’s downloads, gives the only one, or all of them', async () => {
+    const apk = sample('tiny-android/tiny-notes.apk');
+    const one = await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'cat.png': 'x', 'setup.exe': 'x' }));
+    assert.deepEqual([one.file.name, one.prepared], ['notes.apk', false]);
+    assert.deepEqual((await findInDroppedFolder(folder('Download', { 'notes.apk': apk, 'Maps.apks': apk, 'cat.png': 'x' }))).map((f) => f.name).sort(), ['Maps.apks', 'notes.apk']);
   });
 
   it('uses a real half of a universal Mac app instead of the file that picks one', async () => {
@@ -152,14 +195,14 @@ describe('a dropped folder', () => {
     const found = await find(folder('notes', {
       'package.json': '{"name":"notes","main":"src/main.js","dependencies":{"both":"1"},"devDependencies":{"electron":"1","@types/node":"1","both":"1"}}',
       '.env': 'KEY=hunter2', '.git': { config: 'password' }, 'customers.csv': 'Ada', 'notes.db': 'x', 'logo.png': 'x', 'id_rsa': 'x', 'server.pem': 'x',
-      'service-account.json': '{}', 'secrets.js': 'x', 'tokens.prod.json': '{}', 'styles.css': 'a{}',
+      'service-account.json': '{}', 'secrets.js': 'x', 'tokens.prod.json': '{}', 'styles.css': 'a{}', 'keys.json': '{}', 'config.json': '{"key":"hunter2"}', 'api-keys.js': 'x', 'keys.js': 'shortcuts',
       src: { 'main.js': 'one', '.secret.js': 'x', 'secretary.js': 'two', 'page.html': '<p>', 'main.js.map': '{}' },
       node_modules: { electron: { 'index.js': 'x' }, '@types': { node: { 'index.d.ts': 'x' } }, both: { 'index.js': 'three' }, used: { 'index.js': 'four', 'readme.md': 'x', build: { 'a.node': 'five', 'a.obj': 'x' } } },
       pictures: { 'a.png': 'x' },
     }));
-    assert.deepEqual(Object.keys(found.inside), ['node_modules/both/index.js', 'node_modules/used/build/a.node', 'node_modules/used/index.js', 'package.json', 'src/main.js', 'src/main.js.map', 'src/page.html', 'src/secretary.js', 'styles.css']);
+    assert.deepEqual(Object.keys(found.inside), ['keys.js', 'node_modules/both/index.js', 'node_modules/used/build/a.node', 'node_modules/used/index.js', 'package.json', 'src/main.js', 'src/main.js.map', 'src/page.html', 'src/secretary.js', 'styles.css']);
     assert.deepEqual(found.packed.sent, Object.keys(found.inside), 'the list people see is the list that goes');
-    assert.deepEqual(found.packed.kept, ['.env', '.git/', 'customers.csv', 'id_rsa', 'logo.png', 'node_modules/@types/node/', 'node_modules/electron/', 'node_modules/used/build/a.obj', 'node_modules/used/readme.md', 'notes.db', 'pictures/a.png', 'secrets.js', 'server.pem', 'service-account.json', 'src/.secret.js', 'tokens.prod.json']);
+    assert.deepEqual(found.packed.kept, ['.env', '.git/', 'api-keys.js', 'config.json', 'customers.csv', 'id_rsa', 'keys.json', 'logo.png', 'node_modules/@types/node/', 'node_modules/electron/', 'node_modules/used/build/a.obj', 'node_modules/used/readme.md', 'notes.db', 'pictures/a.png', 'secrets.js', 'server.pem', 'service-account.json', 'src/.secret.js', 'tokens.prod.json']);
     const bytes = String(await bytesOf(found.file));
     for (const secret of ['hunter2', 'password', 'Ada']) assert.ok(!bytes.includes(secret), secret);
   });

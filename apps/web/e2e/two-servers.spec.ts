@@ -44,7 +44,6 @@ test('an upload server that doesn’t take files from here yet is handed the vis
   await page.goto('/upload');
   await pick(page);
   await expect(page.getByText('uploads go through another address, uploads.reaforweb.com', { exact: false })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   const go = page.getByRole('link', { name: 'Continue on uploads.reaforweb.com' });
   await expect(go).toHaveAttribute('href', `${UPLOADS}/upload?here`);
   await expect(page.getByText('Pick the same one again on the next page.', { exact: false })).toBeVisible();
