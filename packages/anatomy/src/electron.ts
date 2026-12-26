@@ -668,6 +668,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const windowIds = windows.map((w) => w.id);
   const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
   const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${file(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(file), 3)}`);
+  const { description } = ix.project.target.about ?? {};
+  if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
   out.push(say`It’s made with Electron: web pages, plus a main process that can use the whole computer.`);
   if (s.main) out.push(say`It starts in ${file(s.main)}${opens}${shown.length ? say`, showing ${list(shown.map(file), 3)}` : ''}${!windows.length && rest.length ? say` and has ${pagesOf(rest)}` : ''}.`);
   if (rest.length && (windows.length || !s.main)) out.push(say`It ${shown.length ? 'also ' : ''}has ${pagesOf(rest)}.`);

@@ -59,7 +59,9 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
       <h2 className="part__name code" tabIndex={-1} data-focus=""><Name>{topic ? `${part.name}.${topic.slice(0, -1)}` : own.length ? `${part.name}.${member}()` : part.name}</Name></h2>
       {part.where && <p className="part__where code"><Name>{part.where}</Name></p>}
       {(meaning || purpose) && <p className="part__meaning">{[meaning, purpose].filter(Boolean).join(' ')}</p>}
-      {guess?.source === 'studio-heuristic' && <p className="notice small">{guess.heuristic === 'code-reading' ? 'REA didn’t list this. This site found it by reading the app’s code.' : 'This is this site’s own guess, not something REA reported.'} {guess.basis}</p>}
+      {guess?.source === 'studio-heuristic' && (guess.heuristic === 'code-reading'
+        ? <p className="part__meaning">{guess.basis} <span className="muted">This site read that in the app’s code. REA didn’t list it.</span></p>
+        : <p className="notice small">This is this site’s own guess, not something REA reported. {guess.basis}</p>)}
       <div className="part__actions">
         {(into.length > 0 || out.length > 0) && (
           <button type="button" className="btn btn--small" onClick={() => onAround(!around)}>{around ? 'Back to the whole app' : 'Show what’s around it'}</button>
@@ -67,14 +69,14 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
         {note}
       </div>
 
-      {read.length > 0 && (
+      {topic && <Functions key={topic} names={functions} of={part.id} paths={anatomy.paths} />}
+
+      {read.length > 0 && !topic && (
         <section className="panel__part">
           <h3>In the code</h3>
           <ul className="places">{read.slice(0, 3).map((at) => <li key={placeKey(at)}><CodeAt where={`${at.file}:${at.start.line}`} range={at} lines={9} /></li>)}</ul>
         </section>
       )}
-
-      {topic && <Functions key={topic} names={functions} of={part.id} paths={anatomy.paths} />}
 
       {follows && (
         <section className="panel__part">

@@ -10,7 +10,7 @@ import { leadsOf } from '../lib/leads.ts';
 import { groupNotes, plainNote, reasonWords } from '../lib/notes.ts';
 import { reportSections, reportText } from '../lib/report.ts';
 import { route } from '../lib/route.ts';
-import { hopsOf, light, lightFrom, lightPath, placesOn } from '../lib/trace.ts';
+import { drawnWires, hintFrom, hopsOf, light, lightFrom, lightPath, placesOn } from '../lib/trace.ts';
 import { besideAddress, fromBesideAddress, MAX_CITES, searchFromView, START, viewFromSearch } from '../lib/view.ts';
 
 const project = (file) => toStudioProject(JSON.parse(readFileSync(new URL(`../../../fixtures/samples/${file}`, import.meta.url), 'utf8')), { reaVersion: /rea-([\d.]+)\.json/u.exec(file)[1] });
@@ -84,6 +84,41 @@ describe('what lights up', () => {
   });
 });
 
+describe('one line that stands for many', () => {
+  const row = (id) => ({ id, label: id, detail: null, ids: [id], code: true, unresolved: false });
+  const card = (id, rows) => ({ id, title: id, note: null, ids: [], code: false, family: 'code', rows: rows.map(row), quiet: false, gap: null });
+  const lanes = [{ id: 'l1', title: '', hint: '', empty: '', cards: [card('asks', ['m1', 'm2', 'm3'])] }, { id: 'l2', title: '', hint: '', empty: '', cards: [card('main', ['h1', 'h2', 'h3'])] }];
+  const wire = (from, to, more = {}) => ({ id: `${from}|${to}`, from, to, kind: 'message', certainty: 'inferred', through: [from, to], ...more });
+  const whole = wire('asks', 'main', { through: ['asks', 'main', 'm1', 'm2', 'm3', 'h1', 'h2', 'h3'] });
+  const wires = [...[1, 2, 3].map((n) => wire(`m${n}`, `h${n}`, { within: whole.id })), whole];
+  const drawn = (lit) => drawnWires(wires, lit).map((w) => w.id);
+
+  it('is the only one drawn until something in it is picked', () => {
+    assert.deepEqual(drawn(null), ['asks|main']);
+    const lit = lightFrom('m2', lanes, wires, []);
+    assert.deepEqual([...lit.wires], ['m2|h2']);
+    assert.deepEqual([...lit.anchors].sort(), ['h2', 'm2']);
+    assert.deepEqual(drawn(lit), ['m2|h2', 'asks|main']);
+  });
+  it('speaks for a whole card', () => {
+    assert.deepEqual([...lightFrom('asks', lanes, wires, []).wires], ['asks|main']);
+    assert.deepEqual([...light(['asks', 'main'], lanes, wires).wires], ['asks|main']);
+    assert.deepEqual([...light(['m1', 'h1'], lanes, wires).wires], ['m1|h1']);
+  });
+  it('hints at a row it stands for without drawing anything new', () => {
+    assert.ok(hintFrom('m2', lanes, wires, []).wires.has('asks|main'));
+  });
+  it('gives way to the line between the very rows a path goes through', () => {
+    const step = { from: 'm3', at: 'h3', text: [], ids: [], where: null, certainty: 'inferred' };
+    assert.equal(hopsOf({ id: 'p', title: 'p', code: true, steps: [step] }, lanes, wires)[0].wire, 'm3|h3');
+  });
+  it('is said for the card, and each row says its own', () => {
+    const said = leadsOf(lanes, wires);
+    assert.equal(said.get('m1'), 'leads to h1');
+    assert.equal(said.get('asks'), 'leads to h1, h2 and h3');
+  });
+});
+
 describe('a line on the map', () => {
   /** Every place a drawn line passes, close together. */
   const along = (d) => {
@@ -121,11 +156,28 @@ describe('a line on the map', () => {
   });
   it('is a plain curve when nothing is in the way, and bows out between two rows of one lane', () => {
     const lanes = [lane(0, [54, 400]), lane(1), lane(2, [54, 400])];
-    assert.equal([...route([{ id: 'a', from: end(0, 70), to: end(2, 300) }], lanes).get('a').d.matchAll(/C/gu)].length, 1);
+    assert.equal([...route([{ id: 'a', from: end(0, 70), to: end(2, 180) }], lanes).get('a').d.matchAll(/C/gu)].length, 1);
     const xs = along(route([{ id: 'b', from: end(0, 70), to: end(0, 300) }], lanes).get('b').d).map(([x]) => x);
     assert.ok(Math.max(...xs) > 160 && Math.min(...xs) >= 149);
     const last = along(route([{ id: 'c', from: end(2, 70), to: end(2, 300) }], lanes).get('c').d).map(([x]) => x);
     assert.ok(Math.min(...last) < 390, 'in the last lane there’s only room on the left');
+  });
+  it('runs straight up or down when it’s steep, on one trunk with others from the same spot or to it', () => {
+    const lanes = [lane(0, [54, 900]), lane(1, [54, 900])];
+    const drawn = route([
+      { id: 'a', from: end(0, 70), to: end(1, 500) }, { id: 'b', from: end(0, 70), to: end(1, 700) }, { id: 'c', from: end(0, 70), to: end(1, 850) },
+      { id: 'x', from: end(0, 90), to: end(1, 600) }, { id: 'y', from: end(0, 120), to: end(1, 600) }, { id: 'z', from: end(0, 150), to: end(1, 600) },
+    ], lanes);
+    const trunk = (id) => /L([\d.]+) [\d.]+C[^L]+L[\d.]+ [\d.]+$/u.exec(drawn.get(id).d)?.[1];
+    assert.ok(trunk('a') && trunk('a') === trunk('b') && trunk('b') === trunk('c'), drawn.get('a').d);
+    assert.ok(trunk('x') === trunk('y') && trunk('y') === trunk('z') && trunk('x') !== trunk('a'));
+    // Lines that end together count their dashes from the end, so that they fall on one another.
+    assert.deepEqual(['a', 'x', 'y'].map((id) => drawn.get(id).phase), [undefined, -560, -530]);
+  });
+  it('crosses an empty lane level with where it’s going', () => {
+    const lanes = [lane(0, [54, 900]), lane(1), lane(2, [54, 900])];
+    const { d } = route([{ id: 'a', from: end(0, 70), to: end(2, 800) }], lanes).get('a');
+    assert.ok(along(d).every(([x, y]) => x < 200 || Math.round(y) === 800), d);
   });
   it('shares a gap with others without lying on top of them', () => {
     const lanes = [lane(0, [54, 400]), lane(1, [54, 200], [214, 500]), lane(2, [54, 400])];

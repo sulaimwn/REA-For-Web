@@ -97,7 +97,8 @@ function checkProject(given: unknown): StudioProject {
   }
   const { target, analysis: a, nodes, edges, findings, ipcSummary } = raw;
   if (!Array.isArray(nodes) || !Array.isArray(edges) || !Array.isArray(findings) || !text(raw['id']) || !object(ipcSummary)) throw new ProjectFileError(REMAKE);
-  if (!object(target) || !text(target['name']) || !['electron', 'javascript', 'dotnet', 'web', 'native', 'android'].includes(String(target['appKind']))) throw new ProjectFileError(REMAKE);
+  const about = object(target) ? target['about'] : undefined;
+  if (!object(target) || !text(target['name']) || !(about === undefined || (object(about) && Object.values(about).every(text))) || !['electron', 'javascript', 'dotnet', 'web', 'native', 'android'].includes(String(target['appKind']))) throw new ProjectFileError(REMAKE);
   if (!object(a) || !object(a['coverage']) || !(COVERAGE_STATUSES as readonly unknown[]).includes(a['coverage']['status']) || !object(a['engine']) || !text(a['engine']['package']) || !text(a['engine']['version']) ||
       !listOf((l) => text(l['name']) && number(l['value']) && text(l['unit']))(a['coverage']['limits']) || !texts(a['limitations']) || !texts(a['omitted']) || !object(a['statistics']) || !number(a['filesWithAnalysisIssues'])) throw new ProjectFileError(REMAKE);
 

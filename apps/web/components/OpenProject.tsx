@@ -1,7 +1,7 @@
 'use client';
 
 // Opening a map made on the visitor's own computer. The file is read here in the browser and goes nowhere.
-import { prepareAnatomy } from '@rea-studio/anatomy';
+import { prepareAnatomy, titleOf } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { addCode, ProjectFileError, readProjectFile } from '../lib/open-project';
@@ -63,7 +63,7 @@ export function OpenProject() {
     setProject(null);
     window.scrollTo(0, 0);
   };
-  const name = project?.target.name;
+  const name = project ? titleOf(project) : undefined;
   useEffect(() => {
     if (!name) return;
     const before = document.title;
@@ -79,7 +79,7 @@ export function OpenProject() {
   if (project) {
     return (
       <ProjectBoundary again="Open another file" onReset={close}>
-        <Explorer address="private" project={project} title={project.target.name} note={`Opened from a file on this computer, without uploading it${codeFrom === 'map' ? '. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there' : ''}`}
+        <Explorer address="private" project={project} title={titleOf(project)} note={`Opened from a file on this computer, without uploading it${codeFrom === 'map' ? '. The lines of code are the ones in the map file. Open the app’s own app.asar with it to see them from there' : ''}`}
           actions={<button type="button" className="btn btn--small" onClick={close}>Open another</button>} />
       </ProjectBoundary>
     );

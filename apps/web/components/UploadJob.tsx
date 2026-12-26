@@ -2,7 +2,7 @@
 
 // Waiting for one upload's map, and then the map. Only the browser tab that uploaded the file holds the job's token,
 // so nobody else can open the result, and a lost connection never means starting over.
-import { prepareAnatomy, type AppKind } from '@rea-studio/anatomy';
+import { prepareAnatomy, titleOf, type AppKind } from '@rea-studio/anatomy';
 import type { JobStatus } from '@rea-studio/pipeline/contracts';
 import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useRef, useState } from 'react';
@@ -131,13 +131,13 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
   const name = status?.uploadName ?? null;
   const failed = status?.status === 'failed';
   // Analyses take minutes and people switch tabs, so the tab's own title says how it's going.
-  const title = project ? `${project.target.name}: your map is ready` : failed || refused ? 'Your app couldn’t be read' : gone === 'outdated' ? 'Your map is ready' : gone ? 'Map not available' : `Reading ${name ?? 'your app'}…`;
+  const title = project ? `${titleOf(project)}: your map is ready` : failed || refused ? 'Your app couldn’t be read' : gone === 'outdated' ? 'Your map is ready' : gone ? 'Map not available' : `Reading ${name ?? 'your app'}…`;
   useEffect(() => { document.title = `${title} | REA for Web`; }, [title]);
 
   if (project) {
     return (
       <ProjectBoundary again="Upload another app" onReset={() => { location.href = '/upload'; }}>
-        <Explorer key={id} address="private" project={project} title={project.target.name} note="Only this browser tab can open this map. Save it to keep it"
+        <Explorer key={id} address="private" project={project} title={titleOf(project)} note="Only this browser tab can open this map. Save it to keep it"
           actions={<><button type="button" className="btn btn--small" onClick={() => saveProject(project)}>Save map</button><a className="btn btn--small bar__extra" href="/upload">Another app</a></>} />
       </ProjectBoundary>
     );

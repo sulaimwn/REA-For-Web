@@ -3,7 +3,7 @@
 // "answered by" or "used by", as they do on the map.
 import type Anthropic from '@anthropic-ai/sdk';
 import {
-  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, TYPE_MEANING, whereOf,
+  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, titleOf, TYPE_MEANING, whereOf,
   type Anatomy, type FindCode, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
 } from '@rea-studio/anatomy';
 import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
@@ -37,7 +37,7 @@ export function askable(ix: ProjectIndex, parts: PartIndex, anatomy: Anatomy, ti
 }
 
 /** Await `prepareAnatomy(project.target.appKind)` first. */
-export function indexApp(project: StudioProject, title = project.target.name): AppIndex {
+export function indexApp(project: StudioProject, title = titleOf(project)): AppIndex {
   const ix = indexProject(project);
   const parts = buildParts(ix);
   return askable(ix, parts, buildAnatomy(project, ix, parts), title);

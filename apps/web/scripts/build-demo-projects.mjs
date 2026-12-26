@@ -114,7 +114,7 @@ for (const { slug, title, file, what, source = null, blurb, note, targetName, ap
   const cardOf = new Map(anatomy.lanes.flatMap((l) => l.cards.flatMap((c) => c.rows.map((r) => [r.id, c.id]))));
   // Lines to rows the preview leaves out go to the card's 'N more' row, as they do on the full map.
   const end = (id) => (drawn.has(id) || !cardOf.has(id) ? id : `more:${cardOf.get(id)}`);
-  const wires = [...new Map(anatomy.wires.map((w) => ({ ...w, from: end(w.from), to: end(w.to) })).filter((w) => w.from !== w.to)
+  const wires = [...new Map(anatomy.wires.filter((w) => !w.within).map((w) => ({ ...w, from: end(w.from), to: end(w.to) })).filter((w) => w.from !== w.to)
     .map((w) => [`${w.from}|${w.to}`, { ...w, id: `${w.from}|${w.to}`, through: w.through.filter((id) => drawn.has(id)) }])).values()];
   const code = codeIn(project);
   const paths = slug !== ON_LANDING ? [] : anatomy.paths.map((p) => ({ ...p, steps: p.steps.map(({ range, ...step }) => ({ ...step, ...(code(range) ? { code: code(range, { lines: 1 }) } : {}) })) }));

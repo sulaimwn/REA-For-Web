@@ -1,7 +1,7 @@
 // Index and names over a StudioProject. No REA types, no DOM.
 import type { Evidence, FindingCoverage, StudioEdge, StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
 import type { SourceRange } from './code.js';
-import { readableProject } from './text.js';
+import { readableName, readableProject } from './text.js';
 import type { Certainty, KindFamily } from './types.js';
 
 export interface ProjectIndex {
@@ -34,6 +34,9 @@ export function indexProject(given: StudioProject): ProjectIndex {
   const root = project.nodes.find((n) => n.kind === 'file' && n.path === '');
   return { project, byId, outgoing, incoming, byKind, rootId: root?.id ?? null };
 }
+
+/** What people call the app. Its package can have another name: GitHub Desktop's is `desktop`. */
+export const titleOf = ({ target }: Pick<StudioProject, 'target'>): string => readableName(target.about?.productName ?? target.name);
 
 export type NodeOf<K extends StudioNodeKind> = Extract<StudioNode, { kind: K }>;
 

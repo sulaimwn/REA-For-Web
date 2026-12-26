@@ -22,6 +22,10 @@ export interface Snippet {
   cut: boolean;
 }
 
+/** The most characters of one line that are shown beside a place, and of the place itself. Packed code is one endless line. */
+const MOST_BESIDE = 90;
+const MOST_HIT = 420;
+
 /** `lines`: the most lines of the place itself. `around`: lines before and after it. `shipped`: only the code that runs. */
 export type FindCode = (at: SourceRange | null | undefined, options?: { lines?: number; around?: number; shipped?: boolean }) => Snippet | null;
 
@@ -58,10 +62,16 @@ export function codeIn(project: Pick<StudioProject, 'excerpts'>): FindCode {
       const inside = i >= first && i <= last;
       shown.push({ number: shift > 0 ? null : from.line + i, before: inside ? text.slice(0, a) : text, hit: inside ? text.slice(a, Math.max(a, b)) : '', after: inside ? text.slice(Math.max(a, b)) : '' });
     }
+    // Of a line too long to show, what's around the place.
+    for (const l of shown) {
+      if (l.before.length > MOST_BESIDE * 2) l.before = `…${l.before.slice(-MOST_BESIDE)}`;
+      if (l.after.length > MOST_BESIDE * 2) l.after = `${l.after.slice(0, MOST_BESIDE)}…`;
+      if (l.hit.length > MOST_HIT) { l.hit = `${l.hit.slice(0, MOST_HIT)}…`; l.after = ''; }
+    }
     const margin = Math.min(...shown.map((l) => { const all = l.before + l.hit + l.after; return all.trim() ? /^[ \t]*/u.exec(all)![0].length : Infinity; }));
     if (Number.isFinite(margin) && margin > 0) for (const l of shown) dedent(l, margin);
-    if (from.column > 0 && first === 0) shown[0]!.before = `…${shown[0]!.before}`;
-    if (from.cut && last === lines.length - 1) shown.at(-1)!.after += '…';
+    if (from.column > 0 && first === 0 && !shown[0]!.before.startsWith('…')) shown[0]!.before = `…${shown[0]!.before}`;
+    if (from.cut && last === lines.length - 1 && !/…$/u.test(shown.at(-1)!.after || shown.at(-1)!.hit)) shown.at(-1)!.after += '…';
     // A comment can hold characters that make the rest of its line look like code. They're shown for what they are.
     for (const l of shown) Object.assign(l, { before: visible(l.before), hit: visible(l.hit), after: visible(l.after) });
     return { file: at.file, line: start.line, ...(at.map === undefined ? {} : { written: true as const }), lines: shown, cut: end.line - from.line > last };

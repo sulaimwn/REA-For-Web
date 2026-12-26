@@ -111,6 +111,8 @@ export interface Wire {
   through: string[];
   /** It also runs from `to` to `from`. */
   both?: true;
+  /** One of many between the same two cards. The line with this id stands for all of them until this one is picked. */
+  within?: string;
 }
 
 /** One hop along a path, from one place on the map to the next. */

@@ -4,6 +4,8 @@ import { strongest } from './project.js';
 
 /** A source linked to at least this many rows of one card gets one line to the card instead. */
 const BUNDLE_AT = 3;
+/** This many lines between the same two cards are drawn as one. The rows of a folded card can't be seen, so there it's fewer. */
+const MANY_BETWEEN = 9;
 
 export class MapBuilder {
   readonly lanes: Lane[] = [];
@@ -63,7 +65,8 @@ export class MapBuilder {
   /**
    * One script that uses twelve settings would draw twelve nearly identical lines. Lines that share an
    * end and land on the same card become one line to that card; `through` keeps the rows, so picking a
-   * row still lights the right line.
+   * row still lights the right line. Fifty messages and the fifty places that answer them would draw a
+   * tangle: those lines are kept too, each `within` one from card to card.
    */
   wires(): Wire[] {
     const bundle = (wires: Wire[], end: 'from' | 'to'): Wire[] => {
@@ -103,7 +106,21 @@ export class MapBuilder {
       if (known) Object.assign(known, { certainty: strongest([known.certainty, w.certainty]), through: [...new Set([...known.through, ...w.through])], ...(known === back ? { both: true } : {}) });
       else out.set(w.id, w);
     }
-    return [...out.values()];
+    const between = new Map<string, Wire[]>();
+    for (const w of out.values()) {
+      const [from, to] = [this.cardOfRow.get(w.from), this.cardOfRow.get(w.to)];
+      if (from !== undefined && to !== undefined) { const key = `${from}|${to}`; between.set(key, [...(between.get(key) ?? []), w]); }
+    }
+    const folded = new Set(this.lanes.flatMap((l) => l.cards.filter((c) => c.quiet).map((c) => c.id)));
+    const all = new Map<string, Wire>();
+    for (const [id, group] of between) {
+      const [from, to] = [this.cardOfRow.get(group[0]!.from)!, this.cardOfRow.get(group[0]!.to)!];
+      if (group.length < (folded.has(from) || folded.has(to) ? BUNDLE_AT : MANY_BETWEEN)) continue;
+      const known = out.get(id);
+      all.set(id, { id, from, to, kind: group[0]!.kind, certainty: strongest([...group, ...(known ? [known] : [])].map((w) => w.certainty)), through: [...new Set([from, to, ...(known?.through ?? []), ...group.flatMap((w) => w.through)])], ...(group.some((w) => w.both) ? { both: true as const } : {}) });
+      for (const w of group) w.within = id;
+    }
+    return [...[...out.values()].filter((w) => !all.has(w.id)), ...all.values()];
   }
 
   /** Reorders rows so lines between neighbouring lanes cross less: rows follow the order of what they link to. */

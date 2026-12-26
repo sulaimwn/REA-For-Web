@@ -648,9 +648,19 @@ export interface StudioEdge {
 // ---------------------------------------------------------------------------
 // Project
 
+/** What an app's package.json says about it, in its authors' words. Nothing checks it. */
+export interface AboutTarget {
+  /** The name people know, e.g. `GitHub Desktop` for the package `desktop`. */
+  productName?: string;
+  description?: string;
+  author?: string;
+  license?: string;
+}
+
 export interface TargetInfo {
   /** Package name when known, else the artifact's file/directory name. */
   name: string;
+  about?: AboutTarget;
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */
   sha256: string;

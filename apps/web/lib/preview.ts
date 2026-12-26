@@ -51,7 +51,7 @@ export function thumbOf(lanes: Preview['lanes'], wires: readonly Wire[], w = 320
   };
   const n = (v: number) => Math.round(v * 10) / 10;
   const end = ({ card, y }: NonNullable<ReturnType<typeof spot>>) => ({ lane: card.lane, left: card.x, right: card.x + card.w, y });
-  const between = wires.flatMap((wire) => {
+  const between = wires.filter((w) => !w.within).flatMap((wire) => {
     const a = spot(wire.from);
     const b = spot(wire.to);
     return a && b && a.card.lane !== b.card.lane ? [{ wire, id: wire.id, from: end(a), to: end(b) }] : [];
