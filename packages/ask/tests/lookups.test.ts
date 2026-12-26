@@ -85,7 +85,7 @@ describe('looking at one part', () => {
   it('says in words what it’s joined to, and how sure that is', () => {
     const { links } = look(tiny, 'get_neighbors', { id: idOf(tiny, 'notes:save', 'Message'), direction: 'in' });
     assert.ok(links.some((l: { relation: string }) => l.relation === 'sent by'));
-    assert.ok(links.some((l: { relation: string; certainty?: string }) => l.relation === 'answered by' && l.certainty === 'worked out by REA'));
+    assert.ok(links.some((l: { relation: string; certainty?: string }) => l.relation === 'answered by' && l.certainty === 'worked out from the code'));
   });
 
   it('marks this site’s own guesses', () => {

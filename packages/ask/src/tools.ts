@@ -196,7 +196,7 @@ function joined(app: AppIndex, p: Part, direction: string, ids: IdCodec) {
       const evidence = l.edges.map((e) => e.evidence);
       const at = exact(evidence);
       const code = i < 12 && !isInside(l) ? codeAt(app, evidence, 2, 240) : null;
-      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(code ? { code } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) };
+      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(code ? { code } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out from the code' : 'this site’s guess' }) };
     }),
     ...(links.length > LIST_CAP ? { omitted: links.length - LIST_CAP } : {}),
     ...(caveats.length ? { caveats: caveats.slice(0, 3).map((c) => c.slice(0, 200)) } : {}),
@@ -240,7 +240,7 @@ function pathBetween(app: AppIndex, from: Part, to: Part, ids: IdCodec) {
     const via = best.get(id)!.via!;
     const forward = via.link.from === via.part;
     const at = exact(via.link.edges.map((e) => e.evidence));
-    steps.unshift({ from: partRef(app.parts.partOf.get(via.part)!, ids), relation: forward ? via.link.verb : via.link.passive, to: partRef(app.parts.partOf.get(id)!, ids), ...(at ? { at } : {}), ...(via.link.certainty === 'observed' ? {} : { certainty: via.link.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) });
+    steps.unshift({ from: partRef(app.parts.partOf.get(via.part)!, ids), relation: forward ? via.link.verb : via.link.passive, to: partRef(app.parts.partOf.get(id)!, ids), ...(at ? { at } : {}), ...(via.link.certainty === 'observed' ? {} : { certainty: via.link.certainty === 'inferred' ? 'worked out from the code' : 'this site’s guess' }) });
     id = via.part;
   }
   return { found: true, hops: steps.length, steps };

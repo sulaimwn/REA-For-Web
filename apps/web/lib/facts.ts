@@ -74,11 +74,11 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'source-map':
       return [['File', n.path], ['Shipped with the app', yes(n.available, 'no, only mentioned')]];
     case 'module':
-      return [['File', n.path], ['Module type', n.format === 'esm' ? 'ES module' : n.format === 'commonjs' ? 'CommonJS' : null], ['Exports', n.exportNames.join(', ') || null], ['Bundled by', n.bundler ? `${n.bundler.name} (as ${n.bundler.moduleKey})` : null]];
+      return [['File', n.path], ['Module type', n.format === 'esm' ? 'ES module' : n.format === 'commonjs' ? 'CommonJS' : null], ['Exports', n.bundler ? null : n.exportNames.join(', ') || null]];
     case 'external-module':
       return [['Imported as', n.specifier || 'a name REA couldn’t read'], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
     case 'bundle-chunk':
-      return [['File', n.path], ['Made by', n.bundler], ['Modules inside', n.moduleCount]];
+      return [['File', n.path]];
     case 'package':
       return [['Package', n.name], ['Version', n.version], ['Starts at', n.main], ['File', n.path]];
     case 'analysis-gap':
@@ -103,6 +103,15 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
   }
 }
 
+/** The tool that packed many files into this one, and how many. */
+function packedBy(part: Part): string | null {
+  const modules = part.nodes.filter((n) => n.kind === 'module' && n.bundler);
+  const chunks = part.nodes.filter((n) => n.kind === 'bundle-chunk');
+  const tools = new Set([...modules.map((n) => n.bundler!.name), ...chunks.map((n) => n.bundler)]);
+  const pieces = Math.max(modules.length, chunks.reduce((sum, n) => sum + n.moduleCount, 0));
+  return tools.size ? `${[...tools].join(' and ')}${pieces > 1 ? `, from ${pieces.toLocaleString('en-US')} pieces` : ''}` : null;
+}
+
 /** Facts from every node of a part, without repeats. */
 export function factsOf(part: Part, appKind: string): Fact[] {
   const out = new Map<string, string>();
@@ -110,5 +119,7 @@ export function factsOf(part: Part, appKind: string): Fact[] {
     if (value === null || value === undefined || value === '' || out.has(label)) continue;
     out.set(label, String(value));
   }
+  const packed = packedBy(part);
+  if (packed) out.set('Packed by', packed);
   return [...out];
 }

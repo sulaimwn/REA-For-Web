@@ -56,8 +56,8 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null);
-  /** Phones mostly can't pick a folder. */
-  const [folders, setFolders] = useState(false);
+  /** Some phones can't pick a folder. The button is there from the start, so nothing on the page moves for everyone else. */
+  const [folders, setFolders] = useState(true);
   useEffect(() => setFolders('webkitdirectory' in HTMLInputElement.prototype), []);
   const place = useRef<HTMLElement>(null);
   const challengeBox = useRef<HTMLDivElement>(null);
@@ -214,7 +214,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const canSend = found?.verdict === 'ok' || found?.verdict === 'warn';
   return (
     <section aria-label="Upload an app" tabIndex={-1} ref={place} className="upload">
-      {service === 'apart' && <p className="notice upload__problem">For now, files are sent from another address, {new URL(api).host}. Check yours here first, then pick it once more there.</p>}
+
       <label className={`drop${over ? ' is-over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
         {/* No "accept": Mac and Linux programs have no ending, and the check below explains a wrong pick better than a greyed-out file. */}
         <input ref={picker} id="app-file" type="file" aria-describedby="upload-found" onChange={(e) => { choose(e.target.files); e.target.value = ''; }} />
@@ -228,6 +228,12 @@ export function UploadForm({ api, publicSiteKey }: Props) {
           <input ref={folderPicker} type="file" hidden {...{ webkitdirectory: '' }} onChange={(e) => { chooseFolder(e.target.files); e.target.value = ''; }} />
         </p>
       )}
+      {/* This line has its place before the server has answered. */}
+      <p className={none ? 'notice upload__problem' : 'upload__limits'}>
+        {service === 'asking' ? 'Checking how many uploads are left…'
+          : service === 'apart' ? <>For now, files are sent from another address, {new URL(api).host}. Check yours here first, then pick it once more there.</>
+            : words && <>{words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</>}
+      </p>
       <div id="upload-found" aria-live="polite">
         {picked && found && (
           <div className={`found found--${found.verdict}`}>
@@ -251,7 +257,6 @@ export function UploadForm({ api, publicSiteKey }: Props) {
           </div>
         )}
       </div>
-      {words && <p className={none ? 'notice upload__problem' : 'upload__limits'}>{words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</p>}
       {problem && (
         <div className="notice notice--bad upload__problem" role="alert">
           <p>{problem.message}</p>

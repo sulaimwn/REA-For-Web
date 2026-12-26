@@ -18,7 +18,7 @@ export type AppKind = StudioProject['target']['appKind'];
 /** Kinds are drawn by family, so they stay distinguishable without reading the label. */
 export type KindFamily = 'runtime' | 'boundary' | 'system' | 'code' | 'gap';
 
-/** How sure a link is: REA saw it, REA reasoned it out, or it's this site's own guess. */
+/** How sure a link is: seen in the app, worked out step by step from its code, or a guess of this site's. */
 export type Certainty = 'observed' | 'inferred' | 'heuristic';
 
 /** One thing in the app, made of every node that describes it. */

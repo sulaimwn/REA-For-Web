@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import type { Identified } from '../../lib/identify-upload';
 import { CopyLine } from './CopyLine';
 
@@ -21,16 +21,13 @@ export function showGuide(help: NonNullable<Identified['help']>): void {
 const P = ({ children }: { children: ReactNode }) => <span className="code">{children}</span>;
 const Keys = ({ children }: { children: ReactNode }) => <kbd>{children}</kbd>;
 
-/** How to find the one file that holds an app's code. Opens at the visitor's own system. */
-export function WhereToFind() {
-  useEffect(() => {
-    const ua = navigator.userAgent;
-    const mine: Help | null = /Windows/u.test(ua) ? 'windows' : /Android/u.test(ua) ? 'android' : /Macintosh/u.test(ua) ? 'macos' : /Linux/u.test(ua) ? 'linux' : null;
-    const guide = mine && document.getElementById(anchor(mine));
-    if (guide instanceof HTMLDetailsElement) guide.open = true;
-  }, []);
+/** The guide for the system a browser says it runs on. */
+const guideFor = (userAgent: string): Help | null => (/Windows/u.test(userAgent) ? 'windows' : /Android/u.test(userAgent) ? 'android' : /Macintosh/u.test(userAgent) ? 'macos' : /Linux/u.test(userAgent) ? 'linux' : null);
+
+/** How to find the one file that holds an app's code. Starts open at the visitor's own system. */
+export function WhereToFind({ userAgent }: { userAgent: string }) {
   return (
-    <section className="where" aria-labelledby="where-title">
+    <Mine.Provider value={guideFor(userAgent)}><section className="where" aria-labelledby="where-title">
       <h2 id="where-title">Finding your app’s file</h2>
       <p>What you download is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto the green box: the right file is found here in your browser, and only that one is sent. If the folder is an app’s own code, the page shows you which files go along first.</p>
 
@@ -78,15 +75,18 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
           <li>Ask where the app is. The first line is the one you need. Copy that file over:<CopyLine label="the copy commands" text={'adb shell pm path com.example.app\nadb pull /data/app/…/base.apk app.apk'} /></li>
         </ol>
       </Guide>
-    </section>
+    </section></Mine.Provider>
   );
 }
 
+const Mine = createContext<Help | null>(null);
+
 function Guide({ id, title, children }: { id: Help; title: string; children: ReactNode }) {
   return (
-    <details id={anchor(id)} className="guide">
+    <details id={anchor(id)} className="guide" open={useContext(Mine) === id || undefined}>
       <summary>{title}</summary>
       {children}
     </details>
   );
 }
+

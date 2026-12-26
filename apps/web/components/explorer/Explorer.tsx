@@ -402,7 +402,7 @@ export function Legend({ kind }: { kind: AppKind }) {
   return (
     <ul className="legend" aria-label="How to read the map">
       <li className="legend__line"><span className="sample" /> Seen in the code</li>
-      <li className="legend__line"><span className="sample sample--inferred" /> Worked out by REA</li>
+      <li className="legend__line"><span className="sample sample--inferred" /> Worked out from the code</li>
       <li className="legend__line"><span className="sample sample--heuristic" /> This site’s own guess</li>
       {kind === 'electron' && <li className="legend__line"><span className="sample legend__message" /> Yellow: a message between page and app</li>}
       <li><span className="shape shape--gap" /> Hatched: couldn’t be read</li>

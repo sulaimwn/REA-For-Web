@@ -115,7 +115,7 @@ export function Steps({ path, here }: { path: Path; here?: ReadonlySet<string> }
         <li key={i} className={`steps__item steps__item--${s.certainty}${here && s.ids.some((id) => here.has(id)) ? ' is-here' : ''}`}>
           <span><Words text={s.text} /></span>
           <CodeAt where={s.where} range={s.range} />
-          {s.certainty === 'inferred' && <span className="sr-only"> Worked out by REA.</span>}
+          {s.certainty === 'inferred' && <span className="sr-only"> Worked out from the code.</span>}
           {s.certainty === 'heuristic' && <span className="steps__sure">This site’s guess</span>}
         </li>
       ))}

@@ -248,6 +248,8 @@ export interface BridgeApiNode extends NodeBase<'bridge-api'> {
   world: string;
   members: string[];
   unknownMemberCount: number;
+  /** All of its functions, when REA didn't get them all and this site's own reading of the code did (origin `code-reading`). */
+  readMembers?: string[];
 }
 
 export type IpcSide = 'main' | 'renderer';
@@ -261,6 +263,12 @@ export type IpcOperation = 'send' | 'send-sync' | 'invoke' | 'on' | 'handle';
 export type IpcVariant = 'once' | 'handle-once' | 'post-message' | 'send-to-host';
 export type ChannelResolution = 'literal' | 'dynamic';
 
+/**
+ * On a message or a setting whose name REA couldn't read: the code gets the name from its callers, and those were found
+ * (origin `code-reading`). Each has a node of its own, so this one says nothing more.
+ */
+export interface NamedByCallers { heuristic: string; basis: string; names: number }
+
 /** An IPC channel (REA `ipc-channel`). `channel` is null when its name is a runtime value. */
 export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
   channel: string | null;
@@ -268,6 +276,7 @@ export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
   channelExpression: string | null;
   resolution: ChannelResolution;
   usages: { side: IpcSide; operation: IpcOperation; variant?: IpcVariant }[];
+  namedByCallers?: NamedByCallers;
 }
 
 /** An `ipcMain.handle/on` or `ipcRenderer.on` registration (REA `ipc-handler`). */
@@ -279,6 +288,7 @@ export interface IpcHandlerNode extends NodeBase<'ipc-handler'> {
   channelExpression: string | null;
   /** Seen: `inline-function`, `identifier`. */
   handlerKind: string;
+  namedByCallers?: NamedByCallers;
 }
 
 /** A shipped `.node` binary (REA `native-addon`). */
@@ -317,10 +327,11 @@ export interface EndpointAssessment {
 
 /** A persisted key (REA `storage`), or a file name or registry path found among a program's strings. */
 export interface StorageNode extends NodeBase<'storage'> {
-  /** Seen: `local-storage`, `sqlite`, `shared-preferences`, `file`, `registry`. */
+  /** Seen: `local-storage`, `sqlite`, `shared-preferences`, `file`, `registry`. `settings-file`: a package such as electron-store. */
   storageKind: string;
   name: string | null;
   mechanism: string;
+  namedByCallers?: NamedByCallers;
 }
 
 /**

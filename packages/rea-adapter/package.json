@@ -17,6 +17,10 @@
       "types": "./dist/file.d.ts",
       "import": "./dist/file.js"
     },
+    "./code": {
+      "types": "./dist/code.d.ts",
+      "import": "./dist/code.js"
+    },
     "./excerpts": {
       "types": "./dist/excerpts.d.ts",
       "import": "./dist/excerpts.js"
@@ -44,5 +48,8 @@
   },
   "dependencies": {
     "@rea-studio/schema": "0.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

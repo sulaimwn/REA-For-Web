@@ -172,7 +172,7 @@ function LinkGroup({ words, group, side, parts, onPart }: { words: string; group
               <button type="button" className="links__item" onClick={() => onPart(other.id)}>
                 <span className={`sample sample--${link.certainty}`} aria-hidden="true" />
                 <span className="links__name code"><Name>{other.name}</Name></span>
-                <span className="links__type">{other.type}{link.edges.length > 1 && ` ×${link.edges.length}`}{isUnlikelyEndpoint(other.nodes[0]!) && ', unlikely'}{link.certainty === 'heuristic' && ', this site’s guess'}{link.certainty === 'inferred' && <span className="sr-only">, worked out by REA</span>}</span>
+                <span className="links__type">{other.type}{link.edges.length > 1 && ` ×${link.edges.length}`}{isUnlikelyEndpoint(other.nodes[0]!) && ', unlikely'}{link.certainty === 'heuristic' && ', this site’s guess'}{link.certainty === 'inferred' && <span className="sr-only">, worked out from the code</span>}</span>
                 {at && <span className="links__where code">{at.slice(at.lastIndexOf('/') + 1)}</span>}
               </button>
             </li>

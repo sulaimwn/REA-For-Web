@@ -195,8 +195,11 @@ export function lineOf(evidence: readonly Evidence[]): string | null {
 /** An address as it's shown: https is the norm and left out, anything else is worth seeing. */
 export const shownAddress = (value: string) => value.replace(/^https:\/\//u, '');
 
+/** What this site read in the app's code itself, step by step, rather than guessed from how something looks. */
+const READ_IN_CODE = new Set(['message-names']);
+
 export function certaintyOf(e: StudioEdge): Certainty {
-  if (e.origin.source !== 'rea') return 'heuristic';
+  if (e.origin.source !== 'rea') return READ_IN_CODE.has(e.origin.heuristic) ? 'inferred' : 'heuristic';
   return e.evidence.state === 'observed' ? 'observed' : 'inferred';
 }
 

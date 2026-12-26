@@ -418,9 +418,11 @@ export function packageUses(ix: ProjectIndex, parts: PartIndex): Map<string, { b
 /** Packages we can say something about come first, then the ones used in the most places. */
 const packageOrder = <T>(size: (use: T) => number) => ([a, x]: [string, T], [b, y]: [string, T]) => Number(table('node').classifyModule(a) === null) - Number(table('node').classifyModule(b) === null) || size(y) - size(x) || a.localeCompare(b);
 
-/** `node:fs`, `electron`, or a package's name. Null for relative and unreadable specifiers. */
+/** Files, and what bundlers call the pieces they cut an app into: `6560`, `chunk:mode/yaml`. Not packages. */
+const OWN_PIECE = /^[./#]|^\d+$|^(?:chunk|module|webpack|vite|data|blob|https?):/u;
+/** `node:fs`, `electron`, or a package's name. Null for the app's own pieces and unreadable specifiers. */
 function importKey(specifier: string): string | null {
-  if (!specifier || /^[./]/u.test(specifier)) return null;
+  if (!specifier || OWN_PIECE.test(specifier)) return null;
   if (specifier === 'electron' || specifier.startsWith('electron/')) return 'electron';
   // Electron's name for Node.js's own fs, without Electron's reading of .asar archives.
   if (specifier === 'original-fs') return 'node:fs';

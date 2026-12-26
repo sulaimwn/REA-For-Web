@@ -1,0 +1,399 @@
+// What an expression in an app's code stands for, as far as the text settles it: a piece of text, one of the app's own
+// functions or objects, or something from outside, such as `require('electron').shell`. Names are followed through
+// variables, imports, exports and what bundlers and compilers wrap around those. A name that isn't settled stands for
+// nothing: a parameter, something chosen while the app runs, what an unknown function gives back.
+import { children, isFunction, keyOf, type Binding, type Js, type JsFile, type Scope } from './scope.js';
+
+export type Value =
+  | { t: 'text'; text: string }
+  | { t: 'flag'; on: boolean }
+  /** `by`: the call that made it, when a function of the app's gives it back: `const save = message('save')`. */
+  | { t: 'function'; node: Js; file: JsFile; by?: Js }
+  | { t: 'class'; node: Js; file: JsFile }
+  /** Something made with `new` from one of the app's classes. */
+  | { t: 'instance'; of: Js; file: JsFile }
+  | { t: 'object'; get(name: string): Value | null; entries(): [string, Value | null][] | null }
+  | { t: 'list'; items: (Value | null)[] }
+  /** `{ module: 'electron', path: ['shell', 'openExternal'] }`. `made`: what a call to it gave back, or an object made from it. */
+  | { t: 'outside'; module: string; path: string[]; made?: true }
+  /** Something on the page's own `window`. */
+  | { t: 'page'; path: string[] };
+
+/** The files of one app that have been read, and how they import each other. */
+export interface Modules {
+  /** The file a relative import leads to, when it's one of the app's. */
+  resolve(from: JsFile, specifier: string): JsFile | null;
+}
+
+const DEEP = 24;
+/** Wrappers around an import that hand back what they're given. */
+const HANDS_BACK = /^(?:__importDefault|__importStar|__toESM|__toCommonJS|__toModule|_interop(?:Require)?(?:Default|Namespace|Wildcard)\w*|promisify|bindActionCreators)$/u;
+const text = (s: string): Value => ({ t: 'text', text: s });
+/** `node:fs` and `fs` are one module. */
+const bare = (specifier: string) => specifier.replace(/^node:/u, '');
+
+export class Values {
+  private readonly known = new Map<Js, Value | null>();
+  private readonly exported = new Map<unknown, Value>();
+  private readonly packed = new Map<JsFile, { byId: Map<string, Js>; all: Set<Js> }>();
+  /** For every name, the calls that define something on what it stands for: `__export(names, { … })`. */
+  private readonly defining = new Map<JsFile, Map<Binding | string, { node: Js; scope: Scope }[]>>();
+  private depth = 0;
+
+  constructor(private readonly modules: Modules) {}
+
+  /** What an expression stands for. */
+  of(e: Js | null | undefined, scope: Scope, file: JsFile): Value | null {
+    if (!e) return null;
+    const known = this.known.get(e);
+    if (known !== undefined) return known;
+    if (this.depth > DEEP) return null;
+    // While it's being worked out it stands for nothing, so a circle ends.
+    this.known.set(e, null);
+    this.depth++;
+    const value = this.work(e, scope, file);
+    this.depth--;
+    this.known.set(e, value);
+    return value;
+  }
+
+  private work(e: Js, scope: Scope, file: JsFile): Value | null {
+    switch (e.type) {
+      case 'Literal': return typeof e['value'] === 'string' ? text(e['value']) : typeof e['value'] === 'boolean' ? { t: 'flag', on: e['value'] } : null;
+      // Packed code writes `!0` for true.
+      case 'UnaryExpression': return e['operator'] === '!' && e['argument'].type === 'Literal' ? { t: 'flag', on: !e['argument'].value } : null;
+      case 'TemplateLiteral': {
+        let all = e['quasis'][0].value.cooked as string;
+        for (const [i, x] of e['expressions'].entries()) {
+          const part = this.of(x, scope, file);
+          if (part?.t !== 'text') return null;
+          all += part.text + e['quasis'][i + 1].value.cooked;
+        }
+        return text(all);
+      }
+      case 'BinaryExpression': {
+        if (e['operator'] !== '+') return null;
+        const [a, b] = [this.of(e['left'], scope, file), this.of(e['right'], scope, file)];
+        return a?.t === 'text' && b?.t === 'text' ? text(a.text + b.text) : null;
+      }
+      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression': return { t: 'function', node: e, file };
+      case 'ClassDeclaration': case 'ClassExpression': return { t: 'class', node: e, file };
+      case 'Identifier': return this.named(e['name'], scope, file);
+      case 'ThisExpression': {
+        const { self } = scope;
+        return self && (self.of === 'object' ? this.of(self.node, self.scope, file) : self.of === 'class' ? { t: 'class', node: self.node, file } : { t: 'instance', of: self.node, file });
+      }
+      case 'ParenthesizedExpression': case 'AwaitExpression': case 'ChainExpression': return this.of(e['expression'] ?? e['argument'], scope, file);
+      case 'SequenceExpression': return this.of(e['expressions'].at(-1), scope, file);
+      // `exports.E = E = {}`: E may be given more elsewhere.
+      case 'AssignmentExpression': return e['operator'] !== '=' ? null : (e['left'].type === 'Identifier' ? this.named(e['left'].name, scope, file) : null) ?? this.of(e['right'], scope, file);
+      case 'LogicalExpression': return this.of(e['left'], scope, file) ?? this.of(e['right'], scope, file);
+      case 'ArrayExpression': return { t: 'list', items: e['elements'].map((x: Js | null) => (x?.type === 'SpreadElement' ? null : this.of(x, scope, file))) };
+      case 'ObjectExpression': return this.object(e, scope, file);
+      case 'MemberExpression': {
+        const key = e['computed'] ? this.of(e['property'], scope, file) : text(e['property'].name);
+        return key?.t === 'text' ? this.member(this.of(e['object'], scope, file), key.text) : null;
+      }
+      case 'NewExpression': {
+        const made = this.of(e['callee'], scope, file);
+        return made?.t === 'class' ? { t: 'instance', of: made.node, file: made.file } : made?.t === 'outside' ? { ...made, made: true } : null;
+      }
+      case 'CallExpression': return this.call(e, scope, file);
+      case 'ImportExpression': return this.load(e['source'], scope, file);
+      default: return null;
+    }
+  }
+
+  private object(e: Js, scope: Scope, file: JsFile): Value {
+    /** Each value with the scope its names are looked up in: a getter's are inside its function. */
+    const parts: [string, Js, Scope][] = [];
+    const spreads: Js[] = [];
+    let open = false;
+    for (const p of e['properties'] as Js[]) {
+      const key = p.type === 'SpreadElement' ? null : keyOf(p);
+      if (p.type === 'SpreadElement') spreads.push(p['argument']);
+      else if (key === null) open = true;
+      else if (p['kind'] === 'get') {
+        const given = returned(p['value']);
+        if (given) parts.push([key, given, file.inside.get(p['value'])!]); else open = true;
+      } else parts.push([key, p['value'], scope]);
+    }
+    /** `x = { ...x, more }` goes round in a circle. */
+    let busy = false;
+    const spread = <T>(look: () => T | null): T | null => {
+      if (busy) return null;
+      busy = true;
+      try { return look(); } finally { busy = false; }
+    };
+    return {
+      t: 'object',
+      get: (name) => {
+        const own = parts.filter(([k]) => k === name).at(-1);
+        if (own) return this.of(own[1], own[2], file);
+        return spreads.length ? spread(() => { for (const s of [...spreads].reverse()) { const found = this.member(this.of(s, scope, file), name); if (found) return found; } return null; }) : null;
+      },
+      entries: () => (open ? null : spread(() => {
+        const all: [string, Value | null][] = [];
+        for (const s of spreads) { const v = this.of(s, scope, file); const more = v?.t === 'object' ? v.entries() : null; if (!more) return null; all.push(...more); }
+        return [...all, ...parts.map(([k, v, s]): [string, Value | null] => [k, this.of(v, s, file)])];
+      })),
+    };
+  }
+
+  private named(name: string, scope: Scope, file: JsFile): Value | null {
+    const b = scope.find(name);
+    if (!b) return name === 'window' || name === 'globalThis' || name === 'self' ? { t: 'page', path: [] } : name === '__dirname' ? text('.') : name === 'exports' || name === 'module' || name === 'require' || name === 'undefined' ? null : { t: 'page', path: [name] };
+    return this.bound(b, file);
+  }
+
+  bound(b: Binding, file: JsFile): Value | null {
+    if (b.kind === 'import') {
+      const whole = this.imported(b.from!, file);
+      return b.imported === '*' ? whole : b.imported === 'default' ? this.member(whole, 'default') : this.member(whole, b.imported!);
+    }
+    if (b.kind === 'param' || b.kind === 'loop' || b.kind === 'catch') return null;
+    // `const C = {}; C.Save = 'save'`, what TypeScript makes of an enum, and esbuild of `import * as names`.
+    const defined = !b.path.length && b.init?.type === 'ObjectExpression' && !b.init['properties'].length ? this.definedOn(file, b) : null;
+    if ((b.members.size && !b.path.length) || defined?.size) {
+      const base = b.init && b.writes === 0 ? this.of(b.init, b.scope, file) : null;
+      const get = (name: string): Value | null => { const [one, ...more] = (b.members.get(name) ?? []).filter((m) => !isNothing(m.value)); return one && !more.length ? this.of(one.value, one.scope, file) : defined?.get(name)?.() ?? this.member(base, name); };
+      if (base?.t === 'function' || base?.t === 'class') return base;
+      return { t: 'object', get, entries: () => { const known = base?.t === 'object' ? base.entries() : []; const own = new Set([...b.members.keys(), ...(defined?.keys() ?? [])]); return known && [...known.filter(([k]) => !own.has(k)), ...[...own].map((k): [string, Value | null] => [k, get(k)])]; } };
+    }
+    if (b.writes > 0) return null;
+    let value = b.init ? this.of(b.init, b.scope, file) : null;
+    for (const step of b.path) {
+      if (step === '…') return null;
+      value = typeof step === 'number' ? (value?.t === 'list' ? value.items[step] ?? null : null) : this.member(value, step);
+    }
+    return value;
+  }
+
+  member(of: Value | null, name: string): Value | null {
+    switch (of?.t) {
+      case 'object': {
+        const found = of.get(name);
+        // `import x from './x'` of a file that says `module.exports = x`.
+        return found ?? (name === 'default' ? of : null);
+      }
+      case 'outside': return name === 'default' ? of : { ...of, path: [...of.path, name] };
+      case 'page': return { t: 'page', path: [...of.path, name] };
+      case 'instance': return this.method(of.of, name, of.file, false);
+      case 'class': return this.method(of.node, name, of.file, true);
+      case 'function': return name === 'default' ? of : name === 'bind' ? { t: 'object', get: () => null, entries: () => null } : null;
+      default: return null;
+    }
+  }
+
+  /** What's inside an object, or an instance of one of the app's classes, by name. Null when it can't be told. */
+  entriesOf(of: Value | null): [string, Value | null][] | null {
+    if (of?.t === 'object') return of.entries();
+    if (of?.t !== 'instance') return null;
+    return (of.of['body'].body as Js[]).flatMap((m): [string, Value | null][] => { const name = m['static'] || m.type === 'StaticBlock' || m['kind'] === 'constructor' ? null : keyOf(m); return name === null ? [] : [[name, this.member(of, name)]]; });
+  }
+
+  /** A method or a field of a class, or of the one it extends. */
+  private method(cls: Js, name: string, file: JsFile, isStatic: boolean, depth = 0): Value | null {
+    const scope = file.inside.get(cls)!;
+    for (const m of cls['body'].body as Js[]) {
+      if (Boolean(m['static']) !== isStatic || m.type === 'StaticBlock' || keyOf(m) !== name) continue;
+      if (m['kind'] === 'get') { const given = returned(m['value']); return given && this.of(given, file.inside.get(m['value'])!, file); }
+      return this.of(m['value'], scope, file);
+    }
+    if (!isStatic) for (const m of cls['body'].body as Js[]) {
+      if (m.type !== 'MethodDefinition' || m['kind'] !== 'constructor') continue;
+      const inner = file.inside.get(m['value'])!;
+      for (const s of m['value'].body.body as Js[]) {
+        const a = s.type === 'ExpressionStatement' ? s['expression'] : null;
+        for (const x of a?.type === 'SequenceExpression' ? a['expressions'] : [a]) if (x?.type === 'AssignmentExpression' && x['left'].type === 'MemberExpression' && x['left'].object.type === 'ThisExpression' && x['left'].property.name === name) return this.of(x['right'], inner, file);
+      }
+    }
+    const above = cls['superClass'] && depth < 8 ? this.of(cls['superClass'], scope.parent!, file) : null;
+    return above?.t === 'class' ? this.method(above.node, name, above.file, isStatic, depth + 1) : null;
+  }
+
+  private call(e: Js, scope: Scope, file: JsFile): Value | null {
+    const callee: Js = e['callee'];
+    const first: Js | undefined = e['arguments'][0];
+    if (callee.type === 'Identifier' && callee['name'] === 'require' && !scope.find('require')) return this.load(first, scope, file);
+    if (callee.type === 'Identifier') {
+      const b = scope.find(callee['name']);
+      // `n(1234)` fetches a packed module: `n` is the third parameter of every module, and a function of its own to the first.
+      const id = first?.type === 'Literal' ? String(first['value']) : null;
+      if (b && id !== null && e['arguments'].length === 1 && ((b.kind === 'param' && b.index === 2) || (b.kind === 'function' && isLoader(b.init!, file)))) {
+        const { byId, all } = this.modulesIn(file);
+        const other = b.kind === 'function' || all.has(b.of!) ? byId.get(id) : undefined;
+        if (other) return this.packedExports(other, file);
+      }
+      // esbuild: `var require_x = __commonJS({ "x.js"(exports, module) { … } })`.
+      const lazy = b?.init?.type === 'CallExpression' && e['arguments'].length === 0 ? b.init['arguments'][0] : null;
+      const wrapped = lazy?.type === 'ObjectExpression' ? lazy['properties'][0]?.value : lazy;
+      if (isFunction(wrapped) && b!.init!['arguments'].length === 1 && wrapped['params'].length >= 1 && wrapped['params'].length <= 2) return this.packedExports(wrapped, file, wrapped['params']);
+      if (HANDS_BACK.test(callee['name'])) return this.of(first, scope, file);
+    }
+    const target = this.of(callee, scope, file);
+    if (target?.t === 'outside') return this.pathTo(target, e, scope, file) ?? { ...target, made: true };
+    if (callee.type === 'MemberExpression') {
+      const [on, name] = [this.of(callee['object'], scope, file), callee['computed'] ? null : callee['property'].name as string];
+      if (name === 'bind' && on?.t === 'function') return on;
+      if (on?.t === 'page' && on.path.length === 1 && on.path[0] === 'Object' && first) {
+        const of = this.of(first, scope, file);
+        if (name === 'freeze' || name === 'assign' || name === 'seal') return of;
+        const all = of?.t === 'object' ? of.entries() : null;
+        if (all && name === 'keys') return { t: 'list', items: all.map(([k]) => text(k)) };
+        if (all && name === 'values') return { t: 'list', items: all.map(([, v]) => v) };
+        if (all && name === 'entries') return { t: 'list', items: all.map(([k, v]) => ({ t: 'list', items: [text(k), v] })) };
+      }
+      if ((name === 'concat' || name === 'filter' || name === 'slice') && on?.t === 'list') return on;
+      // webpack's `n.n(module)` makes a function that gives the module.
+      if (name === 'n' && first && callee['object'].type === 'Identifier' && scope.find(callee['object'].name)?.kind === 'param') return this.of(first, scope, file);
+    }
+    if (target?.t === 'function') {
+      // `(() => ({ … }))()` and other functions that only give something back. What depends on their parameters isn't settled.
+      const text = returned(target.node);
+      const given = text && this.of(text, target.file.inside.get(target.node)!, target.file);
+      if (given) return given.t === 'function' ? { ...given, by: e } : given;
+    }
+    // An unknown helper around an import nearly always gives the import back.
+    const inner = e['arguments'].length <= 2 && first ? this.of(first, scope, file) : null;
+    return inner?.t === 'outside' && !inner.path.length && !inner.made && (first!.type === 'CallExpression' || first!.type === 'Identifier') ? inner : null;
+  }
+
+  /** `path.join(__dirname, 'preload.js')`, `fileURLToPath(new URL('./preload.js', import.meta.url))`: a file next to this one. */
+  private pathTo({ module, path }: Value & { t: 'outside' }, e: Js, scope: Scope, file: JsFile): Value | null {
+    const does = path.at(-1);
+    if (module === 'url' && does === 'fileURLToPath') { const [url] = e['arguments'] as Js[]; return url?.type === 'NewExpression' ? this.of(url['arguments'][0], scope, file) : null; }
+    if (module !== 'path' || (does !== 'join' && does !== 'resolve' && does !== 'normalize')) return null;
+    const out: string[] = [];
+    for (const a of e['arguments'] as Js[]) {
+      const part = this.of(a, scope, file);
+      if (part?.t !== 'text') return null;
+      for (const step of part.text.split(/[\\/]/u)) if (step === '..' && out.length && out.at(-1) !== '..') out.pop(); else if (step && step !== '.') out.push(step);
+    }
+    return text(out[0] === '..' ? out.join('/') : `./${out.join('/')}`);
+  }
+
+  private load(source: Js | undefined, scope: Scope, file: JsFile): Value | null {
+    const specifier = this.of(source, scope, file);
+    return specifier?.t === 'text' ? this.imported(specifier.text, file) : null;
+  }
+
+  private imported(specifier: string, file: JsFile): Value | null {
+    if (!/^(?:\.|\/)/u.test(specifier)) return { t: 'outside', module: bare(specifier), path: [] };
+    const other = this.modules.resolve(file, specifier);
+    return other && this.exportsOf(other);
+  }
+
+  /** Everything a file exports, by name. */
+  exportsOf(file: JsFile): Value {
+    const known = this.exported.get(file);
+    if (known) return known;
+    const own = new Map<string, () => Value | null>();
+    const passedOn: (() => Value | null)[] = [];
+    let whole: (() => Value | null) | null = null;
+    for (const { node: n, scope } of file.exports) {
+      if (n.type === 'AssignmentExpression') {
+        const { left, right } = n as Js;
+        const key: string = left.property.name ?? String(left.property.value);
+        if (left.object.type === 'Identifier' && left.object.name === 'module') whole = () => this.of(right, scope, file);
+        else if (!isNothing(right)) own.set(key, () => this.of(right, scope, file));
+      } else if (n.type === 'ExportDefaultDeclaration') own.set('default', () => this.of(n['declaration'], scope, file));
+      else if (n.type === 'ExportAllDeclaration') passedOn.push(() => this.imported(n['source'].value, file));
+      else {
+        for (const s of n['specifiers']) own.set(s.exported.name ?? s.exported.value, n['source'] ? () => this.member(this.imported(n['source'].value, file), s.local.name ?? s.local.value) : () => this.named(s.local.name, scope, file));
+        const d: Js | null = n['declaration'];
+        if (d?.type === 'VariableDeclaration') for (const x of d['declarations']) { if (x.id.type === 'Identifier') own.set(x.id.name, () => this.named(x.id.name, scope, file)); } else if (d?.['id']) own.set(d['id'].name, () => this.named(d['id'].name, scope, file));
+      }
+    }
+    if (!file.root.find('exports')) for (const [k, get] of this.definedOn(file, 'exports')) own.set(k, get);
+    const value: Value = {
+      t: 'object',
+      get: (name) => own.get(name)?.() ?? (whole ? this.member(whole(), name) : null) ?? passedOn.map((f) => this.member(f(), name)).find((v) => v !== null) ?? null,
+      entries: () => { const all = whole ? this.entriesOf(whole()) : []; return all && [...all.filter(([k]) => !own.has(k)), ...[...own].map(([k, f]): [string, Value | null] => [k, f()])]; },
+    };
+    // `module.exports = saveNote`: the file is the function.
+    const only = whole?.() ?? null;
+    const result = only && only.t !== 'object' && !own.size ? only : value;
+    this.exported.set(file, result);
+    return result;
+  }
+
+  /** `Object.defineProperty(exports, 'x', { get: () => x })`, esbuild's `__export(exports, { x: () => x })` and webpack's `n.d(t, { x: () => x })`. */
+  private definedOn(file: JsFile, on: Binding | 'exports'): Map<string, () => Value | null> {
+    let all = this.defining.get(file);
+    if (!all) {
+      this.defining.set(file, all = new Map());
+      for (const { node, scope } of file.calls) {
+        const [first, second, ...more]: Js[] = node['arguments'];
+        if (node.type !== 'CallExpression' || first?.type !== 'Identifier' || !(more.length === 1 ? second!.type === 'Literal' : more.length === 0 && second?.type === 'ObjectExpression')) continue;
+        const key = scope.find(first['name']) ?? (first['name'] === 'exports' ? 'exports' : null);
+        if (key) all.set(key, [...(all.get(key) ?? []), { node, scope }]);
+      }
+    }
+    const own = new Map<string, () => Value | null>();
+    for (const { node: c, scope } of all.get(on) ?? []) {
+      const args: Js[] = c['arguments'];
+      const late = (v: Js | undefined): (() => Value | null) | null => { const given = v && isFunction(v) ? returned(v) : null; return given ? () => this.of(given, file.inside.get(v!)!, file) : null; };
+      if (args.length === 3 && args[1]!.type === 'Literal') {
+        if (args[1]!['value'] === '__esModule') continue;
+        const how = args[2]!.type === 'ObjectExpression' ? (args[2]!['properties'] as Js[]).find((p) => keyOf(p) === 'get' || keyOf(p) === 'value') : null;
+        const get = how ? late(how['value']) ?? (() => this.of(how['value'], scope, file)) : late(args[2]);
+        if (get) own.set(String(args[1]!['value']), get);
+      } else if (args.length === 2 && args[1]!.type === 'ObjectExpression') for (const p of args[1]!['properties'] as Js[]) { const get = p.type === 'Property' ? late(p['value']) : null; const key = p.type === 'Property' ? keyOf(p) : null; if (get && key !== null) own.set(key, get); }
+    }
+    return own;
+  }
+
+  /** webpack's modules in a file, by id: `{ 1234: (e, t, n) => { … } }`. */
+  private modulesIn(file: JsFile): { byId: Map<string, Js>; all: Set<Js> } {
+    const known = this.packed.get(file);
+    if (known) return known;
+    const byId = new Map<string, Js>();
+    const fits = (n: Js | null) => isFunction(n) && n['params'].length <= 3;
+    // Their table is an object or an array with nothing but such functions in it.
+    const seen: Js[] = [file.inside.keys().next().value!];
+    while (seen.length) {
+      const n = seen.pop()!;
+      if (n.type === 'ObjectExpression' && n['properties'].length && n['properties'].every((p: Js) => p.type === 'Property' && fits(p['value'])) && n['properties'].some((p: Js) => p['value'].params.length === 3)) for (const p of n['properties']) { const id = keyOf(p); if (id !== null) byId.set(id, p['value']); }
+      else if (n.type === 'ArrayExpression' && n['elements'].length > 1 && n['elements'].every((x: Js | null) => x === null || fits(x)) && n['elements'].some((x: Js | null) => x?.['params'].length === 3)) n['elements'].forEach((x: Js | null, i: number) => { if (x) byId.set(String(i), x); });
+      for (const c of children(n)) seen.push(c);
+    }
+    const found = { byId, all: new Set(byId.values()) };
+    this.packed.set(file, found);
+    return found;
+  }
+
+  private packedExports(fn: Js, file: JsFile, params: Js[] = [fn['params'][1], fn['params'][0]]): Value {
+    const known = this.exported.get(fn);
+    if (known) return known;
+    const inner = file.inside.get(fn)!;
+    const [exportsName, moduleName] = params.map((p) => (p?.type === 'Identifier' ? p['name'] as string : null));
+    const own = new Map<string, () => Value | null>();
+    const result: Value = { t: 'object', get: (name) => own.get(name)?.() ?? (whole ? this.member(this.of(whole.value, whole.scope, file), name) : null), entries: () => { const all = whole ? this.entriesOf(this.of(whole.value, whole.scope, file)) : []; return all && [...all.filter(([k]) => !own.has(k)), ...[...own].map(([k, f]): [string, Value | null] => [k, f()])]; } };
+    const module = moduleName ? inner.names.get(moduleName) : undefined;
+    const whole = module?.members.get('exports')?.at(-1);
+    for (const [k, list] of (exportsName ? inner.names.get(exportsName)?.members : undefined) ?? []) { const last = list.filter((m) => !isNothing(m.value)).at(-1); if (last) own.set(k, () => this.of(last.value, last.scope, file)); }
+    this.exported.set(fn, result);
+    const exports = exportsName ? inner.names.get(exportsName) : undefined;
+    if (exports) for (const [k, get] of this.definedOn(file, exports)) own.set(k, get);
+    // `e.exports = require('electron')`: the module is what's outside.
+    const only = whole ? this.of(whole.value, whole.scope, file) : null;
+    if (only && only.t !== 'object' && !own.size) { this.exported.set(fn, only); return only; }
+    return result;
+  }
+}
+
+/** webpack's `function n(id) { … modules[id](m, m.exports, n); return m.exports }`. */
+const isLoader = (fn: Js, file: JsFile): boolean => fn['params'].length === 1 && fn.end - fn.start < 800 && /\.exports\b/u.test(file.code.slice(fn.start, fn.end));
+
+/** `exports.x = void 0`, which compilers write before the real thing. */
+const isNothing = (n: Js): boolean => (n.type === 'UnaryExpression' && n['operator'] === 'void') || (n.type === 'AssignmentExpression' && isNothing(n['right'] as Js));
+
+/** What a function gives back, when that's all it does: `() => x`, `function () { return x }`. */
+export function returned(fn: Js | null): Js | null {
+  if (!isFunction(fn)) return null;
+  const body: Js = fn['body'];
+  if (body.type !== 'BlockStatement') return body;
+  const [only, ...more] = body['body'] as Js[];
+  return only?.type === 'ReturnStatement' && !more.length ? only['argument'] : null;
+}

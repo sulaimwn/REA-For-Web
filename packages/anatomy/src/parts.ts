@@ -36,11 +36,12 @@ function sameThing(n: StudioNode, ownerOf: (n: StudioNode) => string | null): st
 /** The shipped file a node stands for, when it's one of the kinds that describe a file. */
 function filePath(n: StudioNode): string | null {
   switch (n.kind) {
+    // A bundler packs many modules into one file. The file is what ships, and what a reader can open.
     case 'process':
     case 'file':
-      return n.path || null;
     case 'module':
-      return n.bundler ? null : n.path || null;
+    case 'bundle-chunk':
+      return n.path || null;
     case 'package':
       return n.path.endsWith('package.json') ? n.path : null;
     default:
