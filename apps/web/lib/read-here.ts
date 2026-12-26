@@ -4,6 +4,8 @@ import type { StudioProject } from '@rea-studio/schema';
 
 export interface Job {
   app: File;
+  /** What the visitor knows it as, where the file itself had to be given an ending. */
+  name?: string;
   /** A map that REA made of this very app, to add the code to. Without one, the map is made here. */
   project?: StudioProject;
   /** The app came as a folder and was put together here. */
@@ -68,7 +70,7 @@ export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; 
 export interface Stuck { title: string; message: string; rea: boolean }
 const STUCK: Record<Unread | 'slow' | 'broken', Stuck> = {
   processor: { title: 'Your browser can’t read this one', message: 'It’s made for a processor that this site’s own reader doesn’t know. REA may.', rea: true },
-  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program: the guide below shows where to find it.', rea: false },
+  'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: false },
   damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: false },
   'too-big': { title: 'This program is too big for a browser to hold', message: 'REA can read it on your own computer.', rea: true },
   slow: { title: 'This app takes too long to read in a browser', message: 'REA can take more time over it.', rea: true },

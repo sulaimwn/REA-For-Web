@@ -16,7 +16,8 @@ const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaSc
 export default function HomePage() {
   const demos = loadDemos();
   const ours = demos.filter((d) => d.slug.startsWith('tiny-') || d.slug === 'reaforweb-site');
-  const known = demos.filter((d) => !ours.includes(d));
+  // The same release of jq, built for the Mac, looks much like the one for Windows, so it's only mentioned.
+  const known = demos.filter((d) => !ours.includes(d) && d.slug !== 'jq-macos');
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SITE_JSON_LD).replaceAll('<', '\\u003c') }} />
@@ -42,7 +43,7 @@ export default function HomePage() {
           <ul className="examples">
             {known.map((d, i) => <Example key={d.slug} demo={d} wide={i < 2} />)}
           </ul>
-          <p className="samples">We also wrote the same small notes app five times over, for{' '}
+          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app five times over, for{' '}
             {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
         </section>

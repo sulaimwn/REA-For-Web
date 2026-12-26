@@ -19,7 +19,7 @@ export interface Opened {
   hearsay: boolean;
 }
 /** An app that was looked at. `stuck`: it was read too, and why there's no map of it. */
-export interface Picked { app: Found; what: Identified; deeper: boolean; stuck?: Stuck }
+export interface Picked { app: Found; /** What it's called on the visitor's disk. */ name: string; what: Identified; deeper: boolean; stuck?: Stuck }
 /** Whether its map can be made right away, without a word from whoever picked it. */
 export const isPlain = ({ what, deeper }: Picked) => !deeper && what.verdict === 'ok' && isReadableHere(what);
 export const canMap = ({ what, stuck }: Picked) => !stuck && isReadableHere(what);
@@ -51,18 +51,20 @@ export async function look(given: InHand, signal: AbortSignal): Promise<Picked> 
   const inside = folder ? await findInDroppedFolder(folder) : null;
   if (folder && !inside) throw new ProjectFileError(`No program was found in ${folder.name}. Pick the app’s own file instead.`);
   if (Array.isArray(inside)) return {
-    app: { file: inside[0]!, missing: [] }, deeper,
+    app: { file: inside[0]!, missing: [] }, name: folder!.name, deeper,
     what: { verdict: 'fixable', id: 'several', title: `${inside.length} Android apps are in ${folder!.name}`, message: 'Which one shall it be?', fixes: inside.map((f) => ({ label: f.name, run: async () => f })) },
   };
   const first: Found = found ?? (inside ? { prepared: true, ...inside } : { file: files[0]!, missing: [] });
   // How big it may be depends on where it's read, so that's asked when it's sent.
   const { found: what, file, taken } = await openUp(first.file, { unpackedAsarSupported: true, maxBytes: Infinity, signal });
-  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, what, deeper };
+  // Programs for Linux and the Mac have no ending. The server wants one, and people don't.
+  const isRenamed = file.name.startsWith(`${first.file.name}.`);
+  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name: isRenamed ? first.file.name : file.name, what, deeper };
 }
 
 /** Its map, made here. */
-export async function mapOf({ app }: Picked, how: How): Promise<Opened> {
-  const project = await readHere({ app: app.file, folder: app.packed !== undefined }, how);
+export async function mapOf({ app, name }: Picked, how: How): Promise<Opened> {
+  const project = await readHere({ app: app.file, name, folder: app.packed !== undefined }, how);
   await prepareAnatomy(project.target.appKind);
   const lost = app.missing.length;
   return { project, title: titleOf(project), app, hearsay: false, note: `Your browser read the app by itself, without uploading it${lost ? `. It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : ''}` };

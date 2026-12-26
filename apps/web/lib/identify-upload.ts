@@ -432,7 +432,7 @@ async function inspectOther(file: File, head: DataView): Promise<Identified> {
   const tail = await read(file, file.size - Math.min(512, file.size), 512);
   if (text(tail, 0, 4) === 'koly') return stop('dmg', 'This is a macOS disk image', 'Open it, copy the app to your Applications folder, then pick the file inside it.', 'macos');
   if (/^\s*\{/u.test(start) && /"schemaVersion"/u.test(text(head, 0, 4096))) return stop('studio-json', 'This is a finished map', 'There’s nothing to upload: this site can open it as it is.', 'map');
-  return stop('unknown', 'We don’t recognize this file', 'Pick an app’s own program file. The guide below shows where to find it.');
+  return stop('unknown', 'We don’t recognize this file', 'Pick an app’s own program file, or its whole folder.');
 }
 
 const listFolder = (dir: FileSystemDirectoryEntry) => new Promise<FileSystemEntry[]>((resolve, reject) => {

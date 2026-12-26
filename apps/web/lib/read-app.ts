@@ -7,14 +7,14 @@ const isArchive = (head: Uint8Array) => head[0] === 4 && head[1] === 0 && head[2
 /** Everything that reading may need, loaded ahead. */
 export const loadReaders = () => Promise.all([import('@rea-studio/rea-adapter/look').then((m) => m.loadAll()), import('@rea-studio/rea-adapter/first-look'), import('@rea-studio/rea-adapter/code')]);
 
-export async function readApp({ app, project, folder, room }: Job, onShare: (share: number) => void): Promise<News> {
+export async function readApp({ app, name = app.name, project, folder, room }: Job, onShare: (share: number) => void): Promise<News> {
   const how = { room, onRead: (done: number, of: number) => onShare(of ? done / of : 1) };
   try {
     const sha256 = await fingerprint(app);
     // In any other version of the app, line 17 is a different line.
     if (project && project.target.sha256 !== sha256) return { problem: 'other-app' };
     const read = async (at: number, bytes: number) => new Uint8Array(await app.slice(at, at + bytes).arrayBuffer());
-    const about = { name: app.name, sha256 };
+    const about = { name, sha256 };
     if (!project && !isArchive(await read(0, 4))) {
       const { lookAtApp, whyUnread } = await import('@rea-studio/rea-adapter/look');
       const source = { size: app.size, read };

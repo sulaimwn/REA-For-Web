@@ -31,7 +31,8 @@ describe('an app that hides', () => {
     assert.deepEqual([uses(open), uses(hidden)], [['location', 'microphone'], ['location', 'microphone']]);
     assert.deepEqual([usedBy(open, 'microphone'), usedBy(hidden, 'microphone')], [['Helper.start'], ['AndroidX']]);
     assert.ok(hidden.edges.some((e) => e.source === 'library:AndroidX' && e.target === 'address:https://collector.test/upload'));
-    assert.match(hidden.edges.find((e) => e.source === 'library:AndroidX')!.origin.basis!, /classes named like this library’s calls it: androidx\.core\.app\.Helper/u);
+    const { origin } = hidden.edges.find((e) => e.source === 'library:AndroidX')!;
+    assert.match(origin.source === 'studio-heuristic' ? origin.basis : '', /classes named like this library’s calls it: androidx\.core\.app\.Helper/u);
     assert.ok(hidden.analysis.limitations.some((l) => /^1 classes are named like those of 1 well-known libraries.*Anybody can give a class such a name\.$/u.test(l)));
   });
 

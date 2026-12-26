@@ -82,7 +82,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     const abort = new AbortController();
     busy.current = abort;
     const isMine = () => busy.current === abort;
-    const name = 'again' in given ? given.again.app.file.name : nameOf(given);
+    const name = 'again' in given ? given.again.name : nameOf(given);
     const how = { signal: abort.signal, onShare: (share: number) => { if (isMine()) setReading({ name, share }); } };
     let what: Picked | null = null;
     setProblem(null);
@@ -221,12 +221,12 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
           <p className="page__lead">REA reads apps on our server, so this one has to be uploaded. The file is deleted right after, and it’s never run.</p>
         </>
       ) : heading}
-      <section aria-label={sending ? `Uploading ${picked?.app.file.name}` : forApps ? 'Pick an app' : 'Pick a map or an app'} tabIndex={-1} ref={place} className="upload">
+      <section aria-label={sending ? `Uploading ${picked?.name}` : forApps ? 'Pick an app' : 'Pick a map or an app'} tabIndex={-1} ref={place} className="upload">
         {!sending && (
           <label className={`drop${over ? ' is-over' : ''}`}>
             {/* No "accept": Mac and Linux programs have no ending, and a word on a wrong pick helps more than a greyed-out file. */}
             <input ref={picker} id={forApps ? 'app-file' : 'map-file'} type="file" multiple aria-describedby="upload-found" onChange={(e) => { void run({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
-            <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking ?? picked?.app.file.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
+            <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking ?? picked?.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
             <span className="drop__hint">{looking ? 'Having a look at it…' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'For a desktop app, its whole folder is best. Or click to pick a file.'}</span>
           </label>
         )}
@@ -276,6 +276,7 @@ function About({ picked, api, publicSiteKey, sending, onWork, forRea, anyway, fi
       {canMap && <button type="button" className={`btn${isForRea ? '' : ' btn--main'}`} onClick={anyway}>{deeper ? 'See the map my browser makes' : 'Map it anyway'}</button>}
       {!deeper && what.verdict !== 'fixable' && <button type="button" className={`btn${canMap || isForRea || (what.help === 'folder' && pickFolder) ? '' : ' btn--main'}`} onClick={pick}>Pick another file</button>}
       {what.help && !['map', 'folder', 'local'].includes(what.help) && !deeper && (guides ? <button type="button" className="act" onClick={() => showGuide(what.help!)}>Show me where to find it</button> : <a href="/upload#where-title">Where to find it</a>)}
+      {!what.help && !deeper && (stuck ? !stuck.rea : what.verdict === 'stop') && <a href={guides ? '#where-title' : '/upload#where-title'}>Where to find an app’s file</a>}
     </>
   );
   return (
