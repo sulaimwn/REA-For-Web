@@ -86,6 +86,7 @@ Details for a task go under its heading below the table.
 | T084 | **Human request.** Delivery: page weight, search and link previews, security headers, browser tests on main, CLI capture job | claude | done | T082 |
 | T085 | **Human request.** Show the app's own lines of code behind each step and part, on the map, the landing page and in Ask | claude | done | T081 |
 | T086 | **Human request.** Maps of big real apps: read what REA leaves out from the app's own code, show it as its authors wrote it, and keep hundreds of messages readable | claude | done | T085 |
+| T087 | **Human request.** A map of an Electron app right in the browser, in seconds, without an upload | claude | in progress | T086 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |
