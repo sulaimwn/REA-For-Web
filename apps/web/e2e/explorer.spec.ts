@@ -73,7 +73,8 @@ test('an app that ships its source maps shows its code as it was written, and as
   await expect(answers.locator('.source')).toContainText('ipcMain.handle(\'open-external\', async (_, path: string) => {');
   await button(answers, 'Show it as it runs').click();
   await expect(answers).toContainText('main.js:2');
-  await expect(answers.locator('.source')).toContainText('ae("open-external",async(e,t)=>{');
+  await expect(answers.locator('.source')).toHaveText(/^ae\("open-external", async \(e, t\) => \{\n {2}const n = t\.toLowerCase\(\);\n/u);
+  await expect(answers).toContainText('laid out for reading');
   await button(answers, 'Show it as written').click();
   await expect(answers).toContainText('main.ts:581');
   // Of 29 lines between two cards only the picked one is drawn next to the one that stands for them all.

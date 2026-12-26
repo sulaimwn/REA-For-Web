@@ -12,10 +12,10 @@ export function Code({ code }: { code: Snippet }) {
   const long = code.lines.filter((l) => l.hit).length > 1;
   const beside = code.lines.some((l) => !l.hit);
   return (
-    <pre className="source"><code>
+    <pre className={`source${code.laid ? ' source--laid' : ''}`}><code>
       {code.lines.map((l, i) => (
         <span key={i} className={`source__line${long && beside && l.hit ? ' is-place' : ''}`}>
-          <span className="source__number" aria-hidden="true">{l.number}</span>
+          {!code.laid && <span className="source__number" aria-hidden="true">{l.number}</span>}
           <span style={{ '--in': indent(l) } as CSSProperties}>{breakable(l.before)}{l.hit && !long ? <mark>{breakable(l.hit)}</mark> : breakable(l.hit)}{breakable(l.after)}{'\n'}</span>
         </span>
       ))}
@@ -50,6 +50,7 @@ export function CodeAt({ where, range, lines = 3 }: { where: string | null; rang
       {where && (
         <span className="place">
           <span className="code">{shipped ? `${range!.file}:${range!.start.line}` : where}</span>
+          {brief?.laid && <span className="muted" title="The app’s code is packed into endless lines. Here it’s laid out for reading: only white space was added.">laid out for reading</span>}
           {more && <button type="button" className="act" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? 'Show less' : 'Show more code'}</button>}
           {ships && <button type="button" className="act" onClick={() => setPacked(!packed)}>{shipped ? 'Show it as written' : 'Show it as it runs'}</button>}
         </span>

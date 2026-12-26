@@ -91,6 +91,7 @@ a.ref:hover { color: var(--link); text-decoration-color: currentColor; text-deco
 .source__line { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding-right: 10px; }
 .source__line > :last-child { white-space: pre-wrap; padding-left: calc((var(--in) + 2) * 1ch); text-indent: calc((var(--in) + 2) * -1ch); }
 .source__line.is-place { box-shadow: inset 3px 0 var(--message); }
+.source--laid .source__line { grid-template-columns: minmax(0, 1fr); padding: 0 10px; }
 .source__number { text-align: right; color: var(--ink-3); user-select: none; }
 .source mark { background: var(--mark); color: #14231d; border-radius: 2px; }
 .place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; font-size: 14px; color: var(--ink-3); }

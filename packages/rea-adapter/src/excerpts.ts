@@ -64,14 +64,14 @@ export async function asarFiles(readAt: ReadAt): Promise<ListedFiles> {
 }
 
 /** Characters kept in one project, and the places looked at to fill them. */
-const LIMITS = { total: 600_000, places: 2_000 };
+const LIMITS = { total: 900_000, places: 2_000 };
 /** Lines kept before and after a place, and the most lines of a place itself. */
 const AROUND = 3;
 const MAX_LINES = 12;
 /** Longer lines are minified code: only what's around the place is kept, and only so much of the place itself. */
 const LONG_LINE = 400;
 const CHARS_AROUND = 160;
-const MAX_CHARS = 600;
+const MAX_CHARS = 1_600;
 
 interface Point { line: number; column: number }
 interface Place { file: string; start: Point; end: Point; rank: number; original?: OriginalPlace | undefined }
