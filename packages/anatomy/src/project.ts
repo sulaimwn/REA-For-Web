@@ -97,7 +97,8 @@ export function shortType(fullName: string): string {
   if (fullName.startsWith('<')) return fullName;
   const i = fullName.lastIndexOf('.');
   // .NET writes `List<T>` as `List\`1`.
-  return (i === -1 ? fullName : fullName.slice(i + 1)).replace(/`([1-9])(?!\d)/gu, (_, n: string) => `<${['T', 'U', 'V', 'W'].slice(0, Number(n)).join(', ')}${Number(n) > 4 ? ', …' : ''}>`);
+  // A class inside another one is written `Outer/Inner` in the program and `Outer.Inner` in its source.
+  return (i === -1 ? fullName : fullName.slice(i + 1)).replaceAll('/', '.').replace(/`([1-9])(?!\d)/gu, (_, n: string) => `<${['T', 'U', 'V', 'W'].slice(0, Number(n)).join(', ')}${Number(n) > 4 ? ', …' : ''}>`);
 }
 
 /** A method the way C# code would write it: `Save()`, the property `Count` for `get_Count`, `new NoteStore()` for a constructor. */

@@ -242,7 +242,7 @@ function Pin({ row, className, leads, steps, picked, onPick, hover }: PinProps) 
       <span className={`pin__name${row.code ? ' code' : ''}`}>{row.code ? <Name>{row.label}</Name> : row.label}</span>
       {way ? (
         <svg className="pin__way" viewBox="0 0 18 9" fill="none" stroke="currentColor" strokeWidth="1.5" role="img" aria-label={row.detail!}><path d={way} /></svg>
-      ) : row.detail && <span className={`pin__detail${row.code && /[./:\\]/u.test(row.detail) ? ' code' : ''}`}>{row.detail}</span>}
+      ) : row.detail && <span className={`pin__detail${row.code && !row.detail.includes('“') && /[./:\\]/u.test(row.detail) ? ' code' : ''}`}>{row.detail}</span>}
       {leads && <span className="leads"> {leads}</span>}
     </>
   );

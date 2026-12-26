@@ -10,7 +10,7 @@ export const ENDPOINT_SHAPE = 'endpoint-shape';
 
 const URL_SCHEME = /^(https?|wss?):\/\/[^\s/]+/iu;
 /** Names for kinds of XML document. They look like addresses, but nothing is fetched from them. */
-const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|schemas\.[\w.-]+(?:[/#]|$)|(?:www\.)?tempuri\.org(?:\/|$)|purl\.org\/|ns\.[\w-]+\.com\/|xml\.(?:org|apache\.org)\/|xmlns\.|docs\.oasis-open\.org\/|relaxng\.org\/|(?:www\.)?topografix\.com\/GPX\/|xmlpull\.org\/)/iu;
+const XML_NAMESPACE = /^https?:\/\/(?:(?:www\.)?w3\.org\/(?:\d{4}|XML|ns|TR\/)|schemas\.[\w.-]+(?:[/#]|$)|(?:www\.)?tempuri\.org(?:\/|$)|purl\.(?:oclc\.)?org\/|ns\.[\w-]+\.com\/|xml\.(?:org|apache\.org)\/|xmlns\.|docs\.oasis-open\.org\/|relaxng\.org\/|(?:www\.)?topografix\.com\/GPX\/|xmlpull\.org\/)/iu;
 const METHOD_AND_PATH = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) \/\S*$/u;
 const PATH = /^\/[A-Za-z0-9_-]/u;
 /** `call:fetch`, `call:request`, `call:l.fetch`, `call:octokit.request`: functions that make requests. */

@@ -149,3 +149,48 @@ export function dotnetGenerated(name: string): { kind: (typeof DOTNET_GENERATED)
   for (const g of DOTNET_GENERATED) { const m = g.test.exec(name); if (m) return { kind: g.kind, says: g.says, of: m[1] || null }; }
   return null;
 }
+
+/** What a class is, by the one it builds on: `class MainWindow : Window`. `many`: what several of them are called on the map. */
+export const DOTNET_ROLES: readonly { is: string; many: string; test: RegExp }[] = [
+  { is: 'a window', many: 'windows', test: /^(?:System\.Windows\.(?:Forms\.Form|Window|Navigation\.NavigationWindow)|Avalonia\.Controls\.Window|Microsoft\.UI\.Xaml\.Window|Gtk\.(?:Window|Dialog)|Eto\.Forms\.(?:Form|Dialog)|Terminal\.Gui\.(?:Window|Toplevel))$/u },
+  { is: 'a screen', many: 'screens', test: /^(?:System\.Windows\.Controls\.Page|(?:Microsoft\.UI|Windows\.UI)\.Xaml\.Controls\.Page|(?:Microsoft\.Maui\.Controls|Xamarin\.Forms)\.(?:ContentPage|Shell|TabbedPage|FlyoutPage|NavigationPage))$/u },
+  { is: 'part of a window', many: 'parts of windows', test: /^(?:System\.Windows\.(?:Forms|Controls)\.(?:UserControl|Control|ContentControl|Panel|Button|TextBox|ListView|ListBox)|(?:Avalonia|(?:Microsoft\.UI|Windows\.UI)\.Xaml)\.Controls\.(?:UserControl|Control)|Microsoft\.Maui\.Controls\.ContentView)$/u },
+  { is: 'the app itself', many: 'apps', test: /^(?:System\.Windows\.(?:Application|Forms\.ApplicationContext)|(?:Microsoft\.UI|Windows\.UI)\.Xaml\.Application|Avalonia\.Application|(?:Microsoft\.Maui\.Controls|Xamarin\.Forms)\.Application|System\.Web\.HttpApplication|Microsoft\.VisualBasic\.ApplicationServices\.WindowsFormsApplicationBase)$/u },
+  { is: 'answers web requests', many: 'classes that answer web requests', test: /^(?:Microsoft\.AspNetCore\.Mvc\.(?:Controller|ControllerBase)|System\.Web\.(?:Mvc\.Controller|Http\.ApiController|Services\.WebService))$/u },
+  { is: 'a web page', many: 'web pages', test: /^(?:Microsoft\.AspNetCore\.Mvc\.RazorPages\.PageModel|System\.Web\.UI\.(?:Page|UserControl|MasterPage)|Microsoft\.AspNetCore\.Components\.(?:ComponentBase|LayoutComponentBase))$/u },
+  { is: 'keeps a live line to web pages', many: 'live lines to web pages', test: /^Microsoft\.AspNet(?:Core)?\.SignalR\.Hub(?:`1)?$/u },
+  { is: 'runs in the background', many: 'background jobs', test: /^(?:Microsoft\.Extensions\.Hosting\.BackgroundService|System\.ServiceProcess\.ServiceBase)$/u },
+  { is: 'a database', many: 'databases', test: /^(?:Microsoft\.EntityFrameworkCore|System\.Data\.Entity|System\.Data\.Linq)\.(?:DbContext|DataContext)$/u },
+  { is: 'a piece of a Unity game', many: 'pieces of a Unity game', test: /^UnityEngine\.(?:MonoBehaviour|ScriptableObject|StateMachineBehaviour)$/u },
+  { is: 'a game', many: 'games', test: /^Microsoft\.Xna\.Framework\.Game$/u },
+  { is: 'its settings', many: 'settings', test: /^System\.Configuration\.ApplicationSettingsBase$/u },
+];
+
+/** What a program is built with, by the libraries it refers to. The first that fits says it. */
+export const DOTNET_KITS: readonly { name: string; what: string; test: RegExp }[] = [
+  { name: 'Unity', what: 'a game engine', test: /^UnityEngine(?:\.|$)/u },
+  { name: 'MonoGame', what: 'a toolkit for games', test: /^(?:MonoGame\.Framework|Microsoft\.Xna\.Framework)/u },
+  { name: 'MAUI', what: 'Microsoft’s toolkit for apps on phones and computers', test: /^Microsoft\.Maui(?:\.|$)/u },
+  { name: 'Avalonia', what: 'a toolkit for windows on any system', test: /^Avalonia(?:\.|$)/u },
+  { name: 'WinUI', what: 'Windows’ newest toolkit for windows and buttons', test: /^(?:Microsoft\.WinUI|Microsoft\.WindowsAppSDK)/u },
+  { name: 'WPF', what: 'a Windows toolkit for windows and buttons', test: /^PresentationFramework$/u },
+  { name: 'Windows Forms', what: 'a Windows toolkit for windows and buttons', test: /^System\.Windows\.Forms$/u },
+  { name: 'ASP.NET', what: 'Microsoft’s toolkit for websites and web services', test: /^(?:Microsoft\.AspNetCore|System\.Web(?:\.Mvc|\.Http)?$)/u },
+  { name: 'Xamarin', what: 'a toolkit for phone apps', test: /^(?:Xamarin\.|Mono\.Android$)/u },
+];
+
+/** Code that build tools add to a program: bindings to Windows, notes for the compiler, unpackers. By the start of a class's full name. */
+const ADDED = /^(?:ABI\.|WinRT\.|Windows\.Win32\.|FxResources\.|XamlGeneratedNamespace\.|CompiledAvaloniaXaml|Costura\.|JetBrains\.Annotations\.|(?:std|ATL|msclr|vc\.cppcli)\.|System\.Runtime\.CompilerServices\.|System\.Diagnostics\.CodeAnalysis\.|Microsoft\.CodeAnalysis\.\w+Attribute$|ProcessedByFody$)/u;
+/** Libraries that are often packed into a program's own file, by the start of their class names. */
+const PACKED = /^(Newtonsoft\.Json|Mono\.(?:Cecil|Options|Posix)|NDesk\.Options|NuGet|MarkdownSharp|SharpCompress|ICSharpCode\.(?:SharpZipLib|AvalonEdit)|DeltaCompressionDotNet|log4net|NLog|Serilog|RestSharp|Dapper|AutoMapper|Polly|CommandLine|Ionic|ProtoBuf|Google\.(?:Protobuf|Apis)|Splat|Octokit|LibGit2Sharp|Microsoft\.(?:Win32\.TaskScheduler|WindowsAPICodePack|Owin|Practices|Expression|Xaml\.Behaviors)|Hardcodet|MahApps|MaterialDesignThemes|GalaSoft|CommunityToolkit|Autofac|Ninject|SimpleInjector|Castle|FluentValidation|MediatR|Humanizer|YamlDotNet|CsvHelper|HtmlAgilityPack|AngleSharp|NAudio|SharpDX|OpenTK|Sentry|Owin|SQLite|System\.Data\.SQLite|LiteDB|MessagePack|(?:Org\.)?BouncyCastle|JWT|Vestris|WixToolset|Caliburn|ReactiveUI|SkiaSharp|Avalonia|SevenZip|Hangfire|MimeKit|MailKit|Renci\.SshNet|DiffPlex|Jint|IronPython|Lucene\.Net|EPPlus|OfficeOpenXml|ClosedXML|PdfSharp|iTextSharp|QRCoder|ZXing)(?=\.)/u;
+
+/**
+ * Whose code a class is when it isn't the program's own: a library's, by name, or `the compiler` for what tools add.
+ * `program`: the program's own name. A library's own file is no library packed into it.
+ */
+export function dotnetOwner(fullName: string, program: string): string | null {
+  const mine = (root: string) => program.toLowerCase().startsWith(root.toLowerCase());
+  if (ADDED.test(fullName) && !mine(fullName.split('.', 1)[0]!)) return 'the compiler';
+  const library = PACKED.exec(fullName)?.[1];
+  return library && !mine(library.split('.', 1)[0]!) ? library : null;
+}

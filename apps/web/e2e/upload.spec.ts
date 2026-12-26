@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { elf } from '../tests/apps.ts';
-import { appFile, button, noErrors, ready, tiny } from './site';
+import { appFile, button, noErrors, pickForUpload, ready, tiny } from './site';
 
 const ID = '11111111-1111-4111-8111-111111111111';
-/** Not an Electron app: those are read in the browser (here.spec.ts). */
+/** A program that no browser can read (here.spec.ts has the others). */
 const APP = { name: 'notes.elf', mimeType: '', buffer: elf() };
 const pick = (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => appFile(page).setInputFiles(file);
 const ticket = { jobId: ID, jobToken: 't'.repeat(64), uploadUrl: '/bytes', headers: {}, expiresAt: '' };
@@ -38,7 +38,7 @@ test('an app goes from the picked file to its map, telling where it is on the wa
   ] });
   await page.goto('/upload');
   await expect(page.getByText('This network gets 3 uploads a day, and none are used yet.', { exact: false })).toBeVisible();
-  await pick(page, APP);
+  await pickForUpload(page, APP);
   await expect(page.getByRole('heading', { name: 'Linux program' })).toBeVisible();
   await button(page, 'Upload and map it').click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
@@ -109,7 +109,7 @@ test('once the file is there, nobody is asked whether to leave, even when the ne
   // A release went out during the upload: the small request for the next page fails, and the browser loads it whole.
   await page.route('**/jobs/**', (r) => (r.request().url().includes('_rsc') ? r.fulfill({ status: 404 }) : r.fallback()));
   await page.goto('/upload');
-  await pick(page, APP);
+  await pickForUpload(page, APP);
   await button(page, 'Upload and map it').click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
   await expect(page.getByRole('heading', { name: 'Reading your app' })).toBeVisible();
@@ -145,7 +145,7 @@ test('lost answers never send the file twice', async ({ page }) => {
   await page.unroute('**/bytes');
   await page.route('**/bytes', (r) => { calls.push('bytes'); return r.abort(); });
   await page.goto('/upload');
-  await pick(page, APP);
+  await pickForUpload(page, APP);
   await button(page, 'Upload and map it').click();
   await ready(page);
   expect(calls).toEqual(['ticket', 'bytes', 'start']);
@@ -154,7 +154,7 @@ test('lost answers never send the file twice', async ({ page }) => {
 test('when the network’s uploads are used up, it says so before anyone waits', async ({ page }) => {
   await server(page, { left: 0, by: 'network' });
   await page.goto('/upload');
-  await pick(page, APP);
+  await pickForUpload(page, APP);
   await expect(page.getByText('No uploads are left on this network today.', { exact: false })).toBeVisible();
   await expect(button(page, 'Upload and map it')).toBeDisabled();
 });
@@ -162,9 +162,9 @@ test('when the network’s uploads are used up, it says so before anyone waits',
 test('a server in trouble is said in words', async ({ page }) => {
   await server(page, { create: (r) => r.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' }) });
   await page.goto('/upload');
-  await pick(page, APP);
+  await pickForUpload(page, APP);
   await button(page, 'Upload and map it').click();
-  const alert = page.getByRole('alert').filter({ hasText: /./ });
+  const alert = page.locator('.notice[role=alert]');
   await expect(alert).toContainText('Uploads aren’t working right now.');
   await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
@@ -191,6 +191,7 @@ test('a file picked before the page has finished loading isn’t lost', async ({
   await page.goto('/upload', { waitUntil: 'commit' });
   await pick(page, { ...APP, name: 'early.elf' });
   go();
-  await expect(page.getByText('early.elf')).toBeVisible();
+  await button(page, 'Upload it instead').click();
+  await expect(page.locator('.drop__title')).toHaveText('early.elf');
   await expect(button(page, 'Upload and map it')).toBeEnabled();
 });

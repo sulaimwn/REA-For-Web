@@ -25,6 +25,10 @@
       "types": "./dist/first-look.d.ts",
       "import": "./dist/first-look.js"
     },
+    "./look": {
+      "types": "./dist/look/index.d.ts",
+      "import": "./dist/look/index.js"
+    },
     "./excerpts": {
       "types": "./dist/excerpts.d.ts",
       "import": "./dist/excerpts.js"

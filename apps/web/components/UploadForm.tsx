@@ -1,13 +1,13 @@
 'use client';
 
-// Picking an app and looking at it here first. An Electron app goes no further than the visitor's own browser, which
-// reads it on the next page. Any other goes to the server, and a visitor gets a few uploads a day, so what the file is
-// gets checked before anything leaves the browser: most first picks are an installer or a launcher.
+// Picking an app and looking at it here first. Most kinds go no further than the visitor's own browser, which reads them
+// on the next page. The others go to the server, and a visitor gets a few uploads a day, so what the file is gets checked
+// before anything leaves the browser: most first picks are an installer or a launcher.
 import type { UploadLimits } from '@rea-studio/pipeline/contracts';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { handOn, takeOver, type InHand } from '../lib/dropped';
-import { findInDroppedFolder, identifyUpload, isReadableHere, pickedFolder, type Found, type Identified, type Packed } from '../lib/identify-upload';
+import { findInDroppedFolder, isReadableHere, openUp, pickedFolder, type Found, type Identified, type Packed } from '../lib/identify-upload';
 import { saveFile } from '../lib/save-file';
 import { sendApp, type SendStage } from '../lib/send-app';
 import { megabytes, timeLeft } from '../lib/sizes';
@@ -95,12 +95,12 @@ export function UploadForm({ api, publicSiteKey }: Props) {
     try {
       const got = await get();
       if (turn.current !== mine) return;
-      if (!got) { setProblem(said(`There’s no app.asar in ${name}, so it’s probably not an Electron app. Pick the program file itself.`)); return; }
+      if (!got) { setProblem(said(`No program was found in ${name}. Pick the app’s own file instead.`)); return; }
       const { file, missing, packed } = got instanceof File ? { file: got, missing: [] } : got;
-      const found = await identifyUpload(file, { unpackedAsarSupported: await readsPartial.current });
+      const { found, file: inside, taken } = await openUp(file, { unpackedAsarSupported: await readsPartial.current });
       if (turn.current !== mine) return;
-      const next: Picked = { file: found.file ?? file, found, missing, packed, prepared: prepared || (found.file !== undefined && found.file !== file) };
-      // A finished map needs no reading, and an Electron app no server: the next page does both, in this browser.
+      const next: Picked = { file: inside, found, missing, packed, prepared: prepared || taken };
+      // A finished map needs no reading, and most apps need no server: the next page does both, in this browser.
       if (!deeper && (found.help === 'map' || (isReadableHere(found) && found.verdict !== 'warn'))) {
         handOn(found.help === 'map' ? { folder: null, files: [file] } : inHand(next));
         router.push('/open');
@@ -249,9 +249,9 @@ export function UploadForm({ api, publicSiteKey }: Props) {
       {/* This line has its place before the server has answered. */}
       <p className={none ? 'notice upload__problem' : 'upload__limits'}>
         {service === 'asking' ? 'Checking how many uploads are left…'
-          : service === 'closed' ? <>Electron apps are read in your browser. Uploads are closed on this copy of the site, so for anything else, <a href="/open">analyze it on your own computer</a>.</>
-            : service === 'apart' ? <>Electron apps are read in your browser. For now, other files are sent from another address, {new URL(api!).host}. Check yours here first, then pick it once more there.</>
-              : words && <>Electron apps are read in your browser, as many as you like. Others are uploaded. {words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</>}
+          : service === 'closed' ? <>Desktop programs are read in your browser. Uploads are closed on this copy of the site, so for an Android app, <a href="/open">analyze it on your own computer</a>.</>
+            : service === 'apart' ? <>Desktop programs are read in your browser. For now, Android apps are sent from another address, {new URL(api!).host}. Check yours here first, then pick it once more there.</>
+              : words && <>Desktop programs are read in your browser, as many as you like. Android apps are uploaded. {words}{none && <> You can also <a href="/open">analyze it on your own computer</a>, as often as you like.</>}</>}
       </p>
       <div id="upload-found" aria-live="polite">
         {picked && found && (
@@ -260,7 +260,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
             <p>{found.message}</p>
             {picked.missing.length > 0 && <p>The app lists {picked.missing.length === 1 ? 'a file that wasn’t' : `${picked.missing.length} files that weren’t`} in the folder, so the map can’t show {picked.missing.length === 1 ? 'it' : 'them'}: <span className="code">{picked.missing.slice(0, 3).join(', ')}{picked.missing.length > 3 && '…'}</span></p>}
             {picked.packed && <PackedList packed={picked.packed} />}
-            {readable && canSend && <p>REA reads all of it, the packages inside too, and records how every file loads the others.</p>}
+            {found.id.startsWith('asar') && canSend && <p>REA reads all of it, the packages inside too, and records how every file loads the others.</p>}
             {canSend && isOpen && <p className="muted">Your file is deleted from the server once it’s been read. Only this browser tab can open the map, for a day, so save it if you want to keep it. {usualWait(found.id)}</p>}
             {canSend && service === 'apart' && <Handover api={api!} picked={picked} />}
             <div className="go">

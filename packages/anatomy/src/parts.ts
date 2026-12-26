@@ -58,10 +58,12 @@ const RUNTIME_FUNCTION = new RegExp([
   '^_*(mingw_|w64_mingw|pei386|libc_csu|scrt_|GSHandler|acrt_|vcrt_|do_global_)',
   '^_+(gcc_|gnu_|dyn_tls|tls_|security_|report_|configure_|initialize_|lock$|unlock$)',
   '^__main$',
+  '^(?:std|stdext|type_info|Concurrency|__crt\\w*|__cxxabiv1|__gnu_cxx)::',
   '^_*(ValidateImageBase|FindPESection\\w*|GetPEImageBase|IsNonwritableInCurrentImage|matherr|setargv|wsetargv|fpreset|onexit|atexit|at_quick_exit|amsg_exit|initterm(_e)?|p__\\w+|iob_func|tlregdtor|tmainCRTStartup|cexit|c_exit|get_initial_\\w+_environment|raise_securityfailure|C_specific_handler|except_handler\\w*|chkstk\\w*|alloca_probe\\w*)$',
-  '^(pre_c_init|pre_cpp_init|mark_section_writable|frame_dummy|register_tm_clones|deregister_tm_clones|tls_callback_\\d+|entry|_start|_init|_fini|atexit|my_lconv_init|duplicate_ppstrings|check_managed_app|mainCRTStartup|WinMainCRTStartup|wmainCRTStartup|wWinMainCRTStartup|DllMainCRTStartup|_DllMainCRTStartup|DllEntryPoint)$',
+  '^(pre_c_init|pre_cpp_init|register_frame_ctor|_get_invalid_parameter_handler|_set_invalid_parameter_handler|_get_startup_wideargs|mark_section_writable|frame_dummy|register_tm_clones|deregister_tm_clones|tls_callback_\\d+|entry|_start|_init|_fini|atexit|my_lconv_init|duplicate_ppstrings|check_managed_app|mainCRTStartup|WinMainCRTStartup|wmainCRTStartup|wWinMainCRTStartup|DllMainCRTStartup|_DllMainCRTStartup|DllEntryPoint)$',
 ].join('|'), 'u');
-export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name);
+/** `.part.0`, `.cold`: GCC splits functions, and names the pieces after the whole. */
+export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name.replace(/(?:\.(?:part|cold|constprop|isra|lto_priv)(?:\.\d+)?)+$/u, ''));
 
 /** The package a file is kept in: `node_modules/react/index.js` is React's. */
 const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(path)?.[1] ?? null;
@@ -83,9 +85,16 @@ function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
   }
   if (kind === 'dotnet') {
     const generated = new Set(nodesOf(ix, 'managed-type').filter((t) => t.compilerGenerated).map((t) => t.fullName));
+    const program = nodesOf(ix, 'assembly')[0]?.name ?? '';
+    // Classes that a design tool wrote to hold an app's texts and pictures: a property for each, and one for all of them.
+    for (const m of nodesOf(ix, 'managed-method')) if (m.name === 'get_ResourceManager') generated.add(m.declaringType);
+    const owners = new Map<string, string | null>();
     return (n) => {
       const type = n.kind === 'managed-type' ? n.fullName : n.kind === 'managed-method' ? n.declaringType : null;
-      return type !== null && (generated.has(type) || isGeneratedType(type)) ? 'the compiler' : null;
+      if (type === null) return null;
+      let owner = owners.get(type);
+      if (owner === undefined) owners.set(type, owner = generated.has(type) || isGeneratedType(type) ? 'the compiler' : table('dotnet').dotnetOwner(type, program));
+      return owner;
     };
   }
   if (kind === 'native') return (n) => (n.kind === 'native-function' && isRuntimeFunction(n.name) ? 'the C runtime' : null);

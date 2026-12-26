@@ -93,6 +93,7 @@ function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
     case 'managed-method':
       return [['Class', n.declaringType], ['Size', n.ilSize ? `${n.ilSize} bytes of .NET code` : null], ['Hands over to native code', n.pinvoke ? 'yes' : null], [appKind === 'android' ? 'Probably runs when the app opens' : 'Starts the program', n.entryPoint ? 'yes' : null]];
     case 'native-function':
+      if (n.texts?.length) return [...nodeFacts({ ...n, texts: [] }, appKind, reader), ['Texts it names', n.texts.map((t) => `“${t}”`).join('\n')]];
       return [['Address', n.address], ['Looks like an entry point', n.entryPoint ? 'yes, judging by its name' : null]];
     case 'android-component':
       return [['Class', n.className], ['Open to other apps', n.exported === null ? 'the manifest doesn’t say' : !n.exported ? 'no' : n.permission === null ? 'yes, to every app' : n.permission ? 'only with a permission' : 'yes, though it may ask for a permission'], ['Permission needed', n.permission], ['Opens', n.opens?.join(', ') || null], ['On the home screen', n.launcher ? 'yes' : null], ['Responds to', [...new Set(n.intentActions)].join(', ') || null], ['Data address', n.authorities]];

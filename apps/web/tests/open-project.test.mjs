@@ -136,7 +136,8 @@ describe('a map made in the browser alone', () => {
     assert.deepEqual([again.nodes.length, again.edges.length, again.excerpts.length], [made.nodes.length, made.edges.length, made.excerpts.length]);
   });
   it('says what’s wrong with an app that can’t be read', async () => {
-    assert.deepEqual(await readApp({ app: new File(['nonsense'], 'app.asar') }, () => {}), { problem: 'unreadable' });
+    assert.deepEqual(await readApp({ app: new File(['nonsense'], 'app.asar') }, () => {}), { problem: 'other-kind' });
+    assert.deepEqual(await readApp({ app: new File([new Uint8Array([4, 0, 0, 0, 9, 9, 9, 9])], 'app.asar') }, () => {}), { problem: 'unreadable' });
     assert.deepEqual(await readApp({ app: app({ 'package.json': '{}', 'a.txt': 'x' }) }, () => {}), { problem: 'no-code' });
   });
 });
