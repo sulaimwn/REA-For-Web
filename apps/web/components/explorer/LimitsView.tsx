@@ -1,6 +1,6 @@
 import { displayName, nodesOf, pushTo, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
-import { CATEGORY, foundWords, notFound } from '../../lib/findings';
+import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings';
 import { groupNotes, reasonWords } from '../../lib/notes';
 
 /** What REA couldn't see, so nobody mistakes a blank for a "no". */
@@ -58,7 +58,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
       <details className="limits__gap">
         <summary>The analyzer’s own notes, word for word</summary>
         <ul className="bullets small">
-          <li>Analyzed with {a.engine.package} {a.engine.version}, operation <span className="code">{a.engine.operation}</span>.</li>
+          <li>Analyzed with {engineWords(a)}, operation <span className="code">{a.engine.operation}</span>.</li>
           {a.coverage.truncated && <li>Collection stopped early because it reached a limit.</li>}
           {a.coverage.limits.map((l) => <li key={l.name}><span className="code">{l.name}</span>: {l.value.toLocaleString('en-US')} {l.unit}</li>)}
           {groupNotes(a.limitations).map((g) => <li key={g.text}>{g.text}{g.count > 1 && <strong> ({(g.count - 1).toLocaleString('en-US')} more like this, about other files)</strong>}</li>)}

@@ -29,3 +29,6 @@ export function notFound(ix: ProjectIndex): string | null {
   const blanks = ix.project.findings.filter((f) => f.status !== 'found').map((f) => CATEGORY[f.category].toLowerCase());
   return blanks.length ? `Looked for, but not found: ${blanks.join(', ')}. There may still be some.` : null;
 }
+
+/** The analyzer and its release. REA's own files don't record which release wrote them. */
+export const engineWords = ({ engine }: ProjectIndex['project']['analysis']): string => `${engine.package}${/^\d/u.test(engine.version) ? ` ${engine.version}` : ', release not recorded'}`;

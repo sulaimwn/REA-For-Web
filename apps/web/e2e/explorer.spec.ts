@@ -131,7 +131,7 @@ test('a map from this computer stays off the address bar, and Back still works',
   const sent: string[] = [];
   page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
   await page.goto('/open');
-  await page.getByLabel('Choose a .studio.json file').setInputFiles(TINY_FILE);
+  await page.getByLabel('Choose a map file').setInputFiles(TINY_FILE);
   await ready(page);
   await onMap(page, 'window.notesApi').click();
   await expect(details(page).locator('.part__name')).toHaveText('window.notesApi');
@@ -139,6 +139,18 @@ test('a map from this computer stays off the address bar, and Back still works',
   await page.goBack();
   await expect(details(page).locator('.part__name')).toHaveCount(0);
   await expect(page).toHaveURL(/\/open$/);
+  expect(sent).toEqual([]);
+});
+
+test('the file REA’s own command writes opens as a map, without leaving the browser', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()); });
+  await page.goto('/open');
+  const result = readFileSync('../../fixtures/samples/tiny-electron.asar.rea-7.2.0.json', 'utf8');
+  await page.getByLabel('Choose a map file').setInputFiles({ name: 'my-app.rea.json', mimeType: 'application/json', buffer: Buffer.from(`{"evidence_format":2,"records":[${result}]}`) });
+  await ready(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'tiny-electron' })).toBeVisible();
+  await expect(button(page, 'notesApi.save()')).toBeVisible();
   expect(sent).toEqual([]);
 });
 

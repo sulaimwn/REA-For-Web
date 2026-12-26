@@ -225,7 +225,7 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
           </div>
           <p className="credits">
             {note && <>{note}. </>}
-            Read by <a href={REA_REPO_URL}>REA</a> {project.analysis.engine.version}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>. You can <a href="/upload">upload an app of your own</a>.
+            Read by <a href={REA_REPO_URL}>REA</a>{/^\d/u.test(project.analysis.engine.version) && ` ${project.analysis.engine.version}`}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>. You can <a href="/upload">upload an app of your own</a>.
           </p>
         </main>
 

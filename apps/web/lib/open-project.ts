@@ -57,26 +57,34 @@ const origin = (v: unknown) => object(v) && text(v['source']);
 const goodNode = (n: unknown): n is StudioNode => object(n) && text(n['id']) && n['id'] !== '' && text(n['label']) && (NODE_KINDS as readonly unknown[]).includes(n['kind']) &&
   Array.isArray(n['evidence']) && n['evidence'].every(evidence) && origin(n['origin']) &&
   Object.entries(SHAPES[n['kind'] as StudioNode['kind']]).every(([field, check]) => check(n[field] === undefined ? null : n[field]) || check(n[field]));
-const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && text(e['source']) && text(e['target']) && (RELATIONS as readonly unknown[]).includes(e['relation']) && evidence(e['evidence']) && origin(e['origin']) && object(e['details']);
+/** A link's details are all text, except a count and the list of functions on the way. */
+const step = listOf((s) => words(s['name'] ?? null) && text(s['file']) && number(s['line']));
+const details = (v: unknown) => object(v) && Object.entries(v).every(([k, x]) => x === null || (k === 'via' ? step(x) : k === 'callSites' ? number(x) : text(x)));
+
+const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && text(e['source']) && text(e['target']) && (RELATIONS as readonly unknown[]).includes(e['relation']) && evidence(e['evidence']) && origin(e['origin']) && details(e['details']);
 
 const REMAKE = 'This map file is damaged or incomplete. Make it again with the analyze command.';
+
+function parseJson(source: string): unknown {
+  try {
+    return JSON.parse(source);
+  } catch {
+    throw new ProjectFileError('This isn’t a map file: it isn’t valid JSON. Pick the file that one of the commands below wrote.');
+  }
+}
 
 /**
  * Checks everything the site relies on. A file made by hand or by a newer version can hold parts this site can't
  * draw: those are left out and counted, so one bad part doesn't lose the whole map.
  */
-export function parseStudioProject(source: string): StudioProject {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(source);
-  } catch {
-    throw new ProjectFileError('This isn’t a map file: it isn’t valid JSON. Pick the .studio.json file that the analyze command wrote.');
-  }
-  if (!object(raw)) throw new ProjectFileError('This isn’t a map file. Pick the .studio.json file that the analyze command wrote.');
-  if ('normalized_result' in raw || 'project_managed_application_graph' in raw || 'binary_overview' in raw || 'inspect_android_package' in raw)
-    throw new ProjectFileError('This is raw REA output, not a map yet. Run the analyze command below on the app: it writes a .studio.json file you can open here.');
+export const parseStudioProject = (source: string): StudioProject => checkProject(parseJson(source));
+
+function checkProject(raw: unknown): StudioProject {
+  if (!object(raw)) throw new ProjectFileError('This isn’t a map file. Pick the file that one of the commands below wrote.');
+  if ('project_managed_application_graph' in raw || 'binary_overview' in raw || 'inspect_android_package' in raw)
+    throw new ProjectFileError('This is a piece of REA’s output, not a map yet. Run this project’s own command below on the app: it writes a .studio.json file you can open here.');
   if (raw['schemaVersion'] !== STUDIO_SCHEMA_VERSION) {
-    throw new ProjectFileError(raw['schemaVersion'] === undefined ? 'This is some other JSON file, not a map. Pick the .studio.json file that the analyze command wrote.'
+    throw new ProjectFileError(raw['schemaVersion'] === undefined ? 'This is some other JSON file, not a map. Pick the file that one of the commands below wrote.'
       : `This map file has version ${String(raw['schemaVersion'])}, and this site reads version ${STUDIO_SCHEMA_VERSION}. Make it again with the matching version of the tool.`);
   }
   const { target, analysis: a, nodes, edges, findings, ipcSummary } = raw;
@@ -100,7 +108,18 @@ export function parseStudioProject(source: string): StudioProject {
   };
 }
 
+/** A finished map, or the file REA's own command wrote, which becomes one here. */
 export async function readProjectFile(file: File): Promise<StudioProject> {
   if (file.size > MAX_PROJECT_BYTES) throw new ProjectFileError('This file is too large to open in the browser.');
-  return parseStudioProject(await file.text());
+  const raw = parseJson(await file.text());
+  if (object(raw) && raw['schemaVersion'] !== undefined) return checkProject(raw);
+  // Only files from REA itself need the code that reads its output.
+  const { isReaFile, projectFromReaFile } = await import('@rea-studio/rea-adapter/rea-file');
+  if (!isReaFile(raw)) return checkProject(raw);
+  try {
+    return checkProject(projectFromReaFile(raw));
+  } catch (e) {
+    if (e instanceof ProjectFileError) throw e;
+    throw new ProjectFileError(`REA wrote this file, but there’s no map to make from it. ${e instanceof Error ? e.message : ''}`.trim());
+  }
 }

@@ -62,18 +62,24 @@ To keep an app entirely to yourself, analyze it on your own computer.
 
 ## On your own computer
 
-You need Git and [Node.js](https://nodejs.org) 24.22.1 or newer (22.23.4 or newer in the 22 line also works).
+You need [Node.js](https://nodejs.org) 24.22.1 or newer (22.23.4 or newer in the 22 line also works). For an Electron app, REA's own command is enough:
+
+```sh
+npx rea-agents@7.2.0 analyze-javascript-application "path/to/app.asar" --detail summary --evidence_output my-app.rea.json --no-retain
+```
+
+Drop the file it writes on [reaforweb.com/open](https://reaforweb.com/open). Your browser reads it, and nothing is uploaded.
+
+For any other app, and to get more out of very large Electron apps, use this project's tool:
 
 ```sh
 git clone https://github.com/sulaimwn/REA-For-Web.git
 cd REA-For-Web
 npm ci --ignore-scripts
-npm run analyze -w rea-studio -- "path/to/app.asar"
+npm run analyze -w rea-studio -- "path/to/app.exe"
 ```
 
-Drop the `.studio.json` file it writes on [reaforweb.com/open](https://reaforweb.com/open). Your browser reads it, and nothing is uploaded.
-
-Electron and .NET apps need nothing else. For the rest:
+It writes a `.studio.json` file for the same page. .NET apps need nothing else. For the rest:
 
 | Kind of app | Also needs |
 | --- | --- |

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { buildAnatomy, prepareAnatomy } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
-import { parseStudioProject, ProjectFileError } from '../lib/open-project.ts';
+import { parseStudioProject, ProjectFileError, readProjectFile } from '../lib/open-project.ts';
 
 const raw = (file) => JSON.parse(readFileSync(new URL(`../../../fixtures/samples/${file}`, import.meta.url), 'utf8'));
 const project = (file) => toStudioProject(raw(file), { reaVersion: /rea-([\d.]+)\.json/u.exec(file)[1] });
@@ -25,12 +25,35 @@ describe('a file that isn’t a map', () => {
     ['is cut short', '{', /isn’t valid JSON/u],
     ['is some other JSON', { hello: 1 }, /some other JSON file/u],
     ['is a list', '[1]', /isn’t a map file/u],
-    ['is what REA wrote', raw('tiny-dotnet.rea-7.2.0.json'), /raw REA output/u],
+    ['is a piece of an analysis', raw('tiny-dotnet.rea-7.2.0.json'), /piece of REA’s output/u],
     ['is from a later version', { ...tiny, schemaVersion: '9.0.0' }, /version 9\.0\.0, and this site reads/u],
     ['has no target', { ...tiny, target: {} }, /damaged or incomplete/u],
     ['has no analysis', { ...tiny, analysis: {} }, /damaged or incomplete/u],
     ['has nothing readable in it', { ...tiny, nodes: [null, 1, { id: 'x' }] }, /damaged or incomplete/u],
   ]) it(`${what}: it says so`, () => assert.throws(() => open(value), (e) => e instanceof ProjectFileError && says.test(e.message)));
+});
+
+describe('the file REA’s own command writes', () => {
+  const file = (value) => new File([JSON.stringify(value)], 'my-app.rea.json');
+  const result = raw('tiny-electron.asar.rea-7.2.0.json');
+  /** As `--evidence_output` saves it. */
+  const bundle = { evidence_format: 2, artifacts: [], providers: [], records: [{ operation: 'something_else' }, result], unknowns: [] };
+
+  it('becomes the same map as this project’s own tool makes', async () => {
+    for (const value of [bundle, result]) {
+      const opened = await readProjectFile(file(value));
+      assert.equal(opened.nodes.length, tiny.nodes.length);
+      assert.equal(opened.edges.length, tiny.edges.length);
+      assert.equal(opened.target.name, 'tiny-electron');
+      assert.equal(opened.analysis.engine.version, 'unknown', 'the file doesn’t say');
+      assert.ok(!JSON.stringify(opened).includes('sample-apps'), 'no paths from the computer that made it');
+    }
+  });
+  it('says so when there’s no app in it', async () => {
+    for (const value of [{ evidence_format: 2, records: [] }, { normalized_result: {}, operation: 'inspect_artifact' }, { evidence_format: 2, records: [{ operation: 'analyze_javascript_application', normalized_result: {} }] }])
+      await assert.rejects(readProjectFile(file(value)), (e) => e instanceof ProjectFileError && /REA wrote this file, but there’s no map to make from it/u.test(e.message));
+    await assert.rejects(readProjectFile(file({ hello: 1 })), /some other JSON file/u);
+  });
 });
 
 it('leaves out parts it can’t draw, says so, and keeps the rest', () => {

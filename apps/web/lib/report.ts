@@ -2,7 +2,7 @@
 import { displayName, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
 import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
-import { CATEGORY, foundWords, notFound } from './findings.ts';
+import { CATEGORY, engineWords, foundWords, notFound } from './findings.ts';
 import { groupNotes } from './notes.ts';
 import { saveFile } from './save-file.ts';
 
@@ -27,7 +27,7 @@ export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string
     ['Notes', records.bookmarks.map((b) => [describe(b.id), b.note].filter(Boolean).join('\n')).join('\n\n')],
     ['Kept answers', records.answers.map((x) => [x.question, plainAnswer(x.answer), x.footnote, x.truncated && 'This answer was cut short.',
       ...citedNodeIds(x.answer, ix).map(describe)].filter(Boolean).join('\n\n')).join('\n\n---\n\n')],
-    ['About this report', [`Analyzed with ${a.engine.package} ${a.engine.version}, which reads an app’s files without running them.`, `File fingerprint (SHA-256): ${target.sha256}`, 'Something missing here isn’t proof that the app doesn’t have it.'].join('\n')],
+    ['About this report', [`Analyzed with ${engineWords(a)}, which reads an app’s files without running them.`, `File fingerprint (SHA-256): ${target.sha256}`, 'Something missing here isn’t proof that the app doesn’t have it.'].join('\n')],
   ] as const;
 }
 
