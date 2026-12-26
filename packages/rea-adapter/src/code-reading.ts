@@ -20,7 +20,7 @@ import { Originals } from './originals.js';
 
 export const CODE_READING = 'code-reading';
 /** An app can have thousands, most of them made by a generator. A map of that many tells nobody anything. */
-const MOST = { messages: 1_500, settings: 400, addresses: 400, bridge: 400 };
+const MOST = { messages: 4_000, settings: 400, addresses: 400, bridge: 4_000 };
 
 /** Names kept for examples, and what people write in their place. */
 const PLACEHOLDER = /^\w+:\/\/(?:[\w-]+\.)*(?:example\.(?:com|org|net|edu)|(?:my-?(?:app|site|domain|server|company|api)|your-?\w+|foo|bar|foobar|domain|website|some-?\w+)\.\w+)(?=[:/?#]|$)/iu;
@@ -154,7 +154,7 @@ class Merge {
       const file = this.fileId.get(b.at.file);
       if (!file || !this.belongs(b.at.file, 'renderer') || this.bridgeId(b.key)) continue;
       const basis = `The code calls contextBridge.exposeInMainWorld with ${quoted(b.key)}.`;
-      const node = this.add({ id: `read:bridge:${b.key}`, kind: 'bridge-api', label: b.key, apiKey: b.key, world: 'main', members: b.members.slice(0, MOST.bridge), unknownMemberCount: b.value === null ? 1 : Math.max(0, b.members.length - MOST.bridge), evidence: [seenAt(b.at)], origin: readOrigin(basis) });
+      const node = this.add({ id: `read:bridge:${b.key}`, kind: 'bridge-api', label: b.key, apiKey: b.key, world: 'main', members: b.members.slice(0, MOST.bridge), unknownMemberCount: Math.max(b.open ? 1 : 0, b.members.length - MOST.bridge), evidence: [seenAt(b.at)], origin: readOrigin(basis) });
       this.link(file, 'exposes', node.id, b.at, basis);
     }
     for (const c of this.read.bridgeCalls) {

@@ -6,12 +6,12 @@ import type { StudioEdge, StudioNode } from '@rea-studio/schema';
 import { knownPurpose, knownRank } from './known.js';
 import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { MapBuilder } from './map.js';
-import { drawMessages, direction, messagesOf, type Message } from './messages.js';
+import { drawMessages, direction, messagesOf, themesOf, type Message } from './messages.js';
 import { memberDoing } from './members.js';
 import type { Built } from './built.js';
 import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
-import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, onWindow, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import { topicsOf } from './topics.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Row, Sentence } from './types.js';
@@ -178,19 +178,23 @@ function bridges(ix: ProjectIndex, b: MapBuilder, lane: Lane, s: Sides) {
     const apis = [...new Set(edgesFrom(ix, p).filter((e) => e.relation === 'exposes').map((e) => ix.byId.get(e.target)))].filter((n): n is NodeOf<'bridge-api'> => n?.kind === 'bridge-api');
     const only = apis.length === 1 ? apis[0]! : null;
     if (only && bridgeFunctions(only).length > 0) {
-      const card = b.card(lane, { id: only.id, title: `window.${only.apiKey ?? '?'}`, note: `set up by ${spotIn(p.name, only.evidence)}`, ids: [only.id, ...idsOf(p)], code: true, family: 'boundary', gap: issueOf(ix, p) });
+      const card = b.card(lane, { id: only.id, title: onWindow(only.apiKey), note: `set up by ${spotIn(p.name, only.evidence)}`, ids: [only.id, ...idsOf(p)], code: true, family: 'boundary', gap: issueOf(ix, p) });
       bridgeRows(b, card, only, '');
       if (only.unknownMemberCount && !only.readMembers) b.row(card, { id: `${only.id}#?`, label: `${only.unknownMemberCount} not resolved`, ids: [only.id], code: false, unresolved: true });
       continue;
     }
     const card = b.card(lane, { id: p.id, title: p.name, note: p.owner ? `preload script in ${p.owner}` : 'preload script', ids: idsOf(p), code: true, family: 'boundary', quiet: p.owner !== null, gap: issueOf(ix, p) });
     for (const api of apis) {
-      b.row(card, { id: api.id, label: `window.${api.apiKey ?? '?'}`, detail: bridgeFunctions(api).length === 0 && api.unknownMemberCount ? 'functions not read' : null, ids: [api.id] });
+      b.row(card, { id: api.id, label: onWindow(api.apiKey), detail: bridgeFunctions(api).length === 0 && api.unknownMemberCount ? 'functions not read' : null, ids: [api.id] });
       bridgeRows(b, card, api, `${api.apiKey ?? '?'}.`);
     }
   }
 }
 
+/** With more bridges than this, only the biggest are named. */
+const MANY_BRIDGES = 3;
+/** With more messages than this, their topics say more than a few of their names. */
+const MANY_NAMED = 40;
 const MANY_HANDLERS = 8;
 /** After everything that `reachWords` ranks. */
 const LEAST = 10;
@@ -485,7 +489,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     const certainty: Certainty = id === sent ? certaintyOf(e) : 'heuristic';
     return [{
       from: b.at(id), at: b.at(h.id), ids: [h.id, ...(file ? idsOf(file) : [])], ...seenAt(h.evidence), certainty,
-      text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(m.name ?? 'it', [h.id])}`,
+      text: say`${file ? ref(file.name, idsOf(file)) : 'The main process'} answers ${ref(m.short ?? 'it', [h.id])}`,
     }, ...reachSteps(ix, parts, b, h, main)];
   }));
   const covered = new Set<Message>();
@@ -513,7 +517,7 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
         })) : []),
         ...sends.flatMap(({ e, message }): PathStep[] => [{
           from: spot, at: b.at(e.target), ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e),
-          text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.name ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
+          text: say`${setBy ? ref(setBy.name, idsOf(setBy)) : 'The preload script'} sends ${ref(message.short ?? 'a message', [e.target])}${e.details.variant === 'send-to-host' ? ' to the page around this one' : e.details.operation === 'invoke' || e.details.operation === 'send-sync' ? ' and waits for the answer' : ''}`,
         }, ...answerSteps(message, e.target, e.details.operation === 'invoke')]),
         ...does.filter(({ e }) => e.relation === 'handles').flatMap(({ e, message }) => listeningSteps(ix, parts, b, api, member, message, e, sends.length ? [] : callers)),
       ];
@@ -530,9 +534,9 @@ function messagePaths(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     const sends = new Map<string, PathStep>();
     for (const e of senders) {
       const file = parts.partOf.get(e.source)!;
-      if (!sends.has(file.id)) sends.set(file.id, { from: b.at(file.id), at: b.at(e.target), ids: [...idsOf(file), e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(m.name, [e.target])}` });
+      if (!sends.has(file.id)) sends.set(file.id, { from: b.at(file.id), at: b.at(e.target), ids: [...idsOf(file), e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(file.name, idsOf(file))} sends ${ref(m.short!, [e.target])}` });
     }
-    paths.push({ id: m.id, title: m.name, code: true, steps: [...sends.values(), ...replies] });
+    paths.push({ id: m.id, title: m.short!, code: true, steps: [...sends.values(), ...replies] });
   }
   return paths;
 }
@@ -561,8 +565,8 @@ function listeningSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, api: 
     if ((x.relation === 'sends' || x.relation === 'invokes') && x.details.side === 'main' && !senders.has(file.id)) senders.set(file.id, { x, file });
   }
   return [
-    ...[...senders.values()].map(({ x, file }): PathStep => ({ from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], ...seenAt(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.name ?? 'a message', [x.target])} to the page` })),
-    { from: b.at(e.target), at, ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.name ?? 'a message', [e.target])}` },
+    ...[...senders.values()].map(({ x, file }): PathStep => ({ from: b.at(file.id), at: b.at(x.target), ids: [...idsOf(file), x.target], ...seenAt(x.evidence), certainty: certaintyOf(x), text: say`${ref(file.name, idsOf(file))} sends ${ref(message.short ?? 'a message', [x.target])} to the page` })),
+    { from: b.at(e.target), at, ids: [api.id, e.target], ...seenAt(e.evidence), certainty: certaintyOf(e), text: say`${ref(name, [api.id])} listens for ${ref(message.short ?? 'a message', [e.target])}` },
     ...callers.map(({ c, file }): PathStep => ({ from: at, at: b.at(file.id), ids: [...idsOf(file), api.id], ...seenAt(c.evidence), certainty: certaintyOf(c), text: say`${ref(file.name, idsOf(file))} is told, because it called ${ref(name, [api.id])}` })),
   ];
 }
@@ -668,17 +672,22 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   // A bridge in the preload script's own world is out of the page's sight.
   const apis = nodesOf(ix, 'bridge-api').filter((a) => parts.partOf.get(a.id)!.owner === null && a.world !== 'isolated');
   const readable = apis.filter((a) => bridgeFunctions(a).length > 0);
-  const unread = apis.filter((a) => !readable.includes(a));
-  if (readable.length) {
+  // One that's known to hold nothing to call is only some value.
+  const unread = apis.filter((a) => !readable.includes(a) && (a.unknownMemberCount > 0 || !readable.length));
+  const missed = unread.length ? say` ${capital(ix.reader)} couldn’t read what’s in ${list(unread.map((a) => ref(onWindow(a.apiKey), [a.id])), 3)}.` : '';
+  if (readable.length > MANY_BRIDGES) {
+    const most = readable.map((a) => ({ a, n: bridgeFunctions(a).length })).sort((x, y) => y.n - x.n);
+    out.push(say`The page asks the app for things through ${ref(count(readable.length, 'object'), readable.map((a) => a.id), false)} on its window. The biggest are ${list(most.slice(0, 3).map(({ a, n }) => say`${ref(a.apiKey ?? '?', [a.id])} with ${count(n, 'function')}`), 3)}.${missed}`);
+  } else if (readable.length) {
     const [first, ...more] = readable;
     // In the order the map has them, which is the order of the messages they send.
     const at = new Map([...drawn].map((id, i) => [id, i]));
     const functions = bridgeFunctions(first!).sort((x, y) => (at.get(`${first!.id}#${x}`) ?? 0) - (at.get(`${first!.id}#${y}`) ?? 0));
     const about = functions.length > MANY_FUNCTIONS ? topicsOf(functions, (m) => m, 2).topics.filter((t) => t.title.endsWith('.')) : [];
     const offers = about.length > 2 ? say`${count(functions.length, 'function')}, for ${list(about.map((t) => ref(t.title.slice(0, -1), [first!.id])), 6)}` : list(functions.map((m) => ref(`${m}()`, [first!.id])), 5);
-    out.push(say`The page asks the app for things through ${ref(`window.${first!.apiKey ?? '?'}`, [first!.id])}, which offers ${offers}${more.length ? say`. It also gets ${list(more.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}` : ''}.${unread.length ? say` ${capital(ix.reader)} couldn’t read what’s in ${list(unread.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id])), 3)}.` : ''}`);
+    out.push(say`The page asks the app for things through ${ref(onWindow(first!.apiKey), [first!.id])}, which offers ${offers}${more.length ? say`. It also gets ${list(more.map((a) => ref(onWindow(a.apiKey), [a.id])), 3)}` : ''}.${missed}`);
   } else if (apis.length) {
-    out.push(say`Preload scripts hand the page ${list(uniqueRefs(apis.map((a) => ref(`window.${a.apiKey ?? '?'}`, [a.id]))), 4)}. ${capital(ix.reader)} couldn’t read which functions are inside.`);
+    out.push(say`Preload scripts hand the page ${list(uniqueRefs(apis.map((a) => ref(onWindow(a.apiKey), [a.id]))), 4)}. ${capital(ix.reader)} couldn’t read which functions are inside.`);
   }
   if (!apis.length && s.preloads.length) {
     const own = s.preloads.filter((p) => p.owner === null);
@@ -690,14 +699,17 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const unnamed = channels.length - named.length;
   if (named.length) {
     const answered = named.filter((m) => m.ids.some((id) => (ix.incoming.get(id) ?? []).some((e) => { const h = ix.byId.get(e.source); return e.relation === 'handles' && h?.kind === 'ipc-handler' && h.side === 'main'; }))).length;
-    out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process: ${list(named.map((c) => ref(c.name!, [c.id])), 4)}.${answered && answered === named.length ? ` ${capital(ix.reader)} found the code that answers each one.` : ''}`);
+    // Four names out of 200 say little. What their names start with says what the app is made of.
+    const themes = named.length > MANY_NAMED ? themesOf(named) : [];
+    const told = themes.length > 4 ? say`. Going by how their names start, the biggest groups are ${list(themes.slice(0, 5).map((t) => say`${ref(t.title, t.items.flatMap((m) => m.ids))} (${String(t.items.length)})`), 5)}` : say`: ${list(named.map((c) => ref(c.short!, [c.id])), 4)}`;
+    out.push(say`${capital(count(named.length, 'named message'))} ${named.length === 1 ? 'crosses' : 'cross'} between the page and the main process${told}.${answered && answered === named.length ? ` ${capital(ix.reader)} found the code that answers each one.` : ''}`);
     // What they're for, which their names only hint at: one example of each thing.
     const said = new Set<string>();
     const does = named.flatMap((m) => {
       const best = m.ids.flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => e.relation === 'handles')).flatMap((e) => reachesOf(ix, parts, ix.byId.get(e.source)!)).filter((r) => r.rank < MINOR).sort((x, y) => x.rank - y.rank)[0];
       return best ? [{ m, best }] : [];
     }).sort((x, y) => x.best.rank - y.best.rank).filter(({ best }) => !said.has(plainText(best.short)) && said.add(plainText(best.short)));
-    if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.name!, m.ids)} ${best.short}`), 3)}.`);
+    if (does.length) out.push(say`${named.length > does.length || does.length > 3 ? 'For example, ' : ''}${list(does.slice(0, 3).map(({ m, best }) => say`${ref(m.short!, m.ids)} ${best.short}`), 3)}.`);
   }
   if (unnamed && named.length) out.push(say`${capital(count(unnamed, 'more message'))} ${unnamed === 1 ? 'has a name' : 'have names'} ${ix.reader} couldn’t read, because the code passes ${unnamed === 1 ? 'it' : 'them'} along in ${unnamed === 1 ? 'a variable' : 'variables'}.`);
   else if (unnamed) out.push(say`The page and the main process exchange ${ref('messages', channels.map((c) => c.id), false)}, but ${ix.reader} couldn’t read their names, because the code passes them along in variables.`);
@@ -746,7 +758,8 @@ function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null && own(x));
   const databases = stored.filter((x) => x.storageKind === 'sqlite');
   if (databases.length) out.push(say`It keeps data in ${databases.length === 1 ? 'the database' : 'the databases'} ${list(databases.map((x) => ref(x.name!, [x.id])), 3)}.`);
-  const settings = stored.filter((x) => x.storageKind !== 'sqlite');
+  // Names in underscores are how libraries find out whether a page may keep anything.
+  const settings = stored.filter((x) => x.storageKind !== 'sqlite').sort((x, y) => Number(x.name!.startsWith('_')) - Number(y.name!.startsWith('_')));
   if (settings.length) out.push(say`It keeps ${count(settings.length, 'named setting')} in local storage${settings.length > 3 ? ', such as ' : ': '}${list(settings.slice(0, 3).map((x) => ref(x.name!, [x.id])), 3)}.`);
   const opened = nodesOf(ix, 'link-scheme').filter((l) => l.scheme !== '' && l.roles?.includes('os-default-client') && parts.partOf.get(l.id)!.owner === null);
   if (opened.length) out.push(say`It asks the system to open links that start with ${list(opened.map((l) => ref(displayName(l), [l.id])), 3)}, so a web page or another program can start it that way.`);

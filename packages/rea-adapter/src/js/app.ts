@@ -6,10 +6,14 @@ import type { Modules } from './values.js';
 
 /** Reading takes about a third of a second and 60 MB for every million characters, and `room` is how many there are. `looked`: characters of files that are only looked through. */
 export const LIMITS = { room: 14_000_000, files: 8_000, looked: 200_000_000, addresses: 400, addressesOfOne: 20 };
+/** Ten mentions in a million characters: less isn't an app's own code for windows and messages. */
+const LITTLE = 1e-5;
 /** What a file has to mention to be worth reading: first the messages between page and app, then the rest, and modules that others share. */
-const TELLS = [/\b(?:ipcRenderer|ipcMain|webContents|exposeInMainWorld|exposeInIsolatedWorld|BrowserWindow)\b|\.ipc\.(?:handle|on)\(/u, /\b(?:localStorage|electron|electron-store|WebSocket|EventSource|fetch)\b|\bhttps?:\/\/|\bexports\.modules\s*=|\bwebpackChunk/u];
+const TELLS = [/\b(?:ipcRenderer|ipcMain|webContents|exposeInMainWorld|exposeInIsolatedWorld|BrowserWindow)\b|\.ipc\.(?:handle|on)\(/gu, /\b(?:localStorage|electron|electron-store|WebSocket|EventSource|fetch)\b|\bhttps?:\/\/|\bexports\.modules\s*=|\bwebpackChunk/u];
 const EXPOSES = /\bexposeIn(?:MainWorld|IsolatedWorld)\(\s*(?:\d+\s*,\s*)?["'`]([\w$]+)["'`]/gu;
 const IS_SCRIPT = /\.[cm]?js$/iu;
+/** Names that scripts use anyway. A bridge that's called like one is only meant after `window.`. */
+const EVERYWHERE = /^(?:process|console|navigator|document|location|performance|crypto|history|screen|event|global|module|exports|require|electron|chrome)$/u;
 
 /** A path as it's written in a file, from the app's own folder. Null when it leaves the app. */
 export function pathIn(from: string, written: string): string | null {
@@ -23,6 +27,12 @@ export function pathIn(from: string, written: string): string | null {
 export function resolveIn(paths: ReadonlySet<string>, from: string, specifier: string): string | null {
   const base = pathIn(from, specifier);
   return base === null ? null : [base, ...['.js', '.cjs', '.mjs', '/index.js', '/index.cjs', '/index.mjs'].map((end) => base + end)].find((p) => paths.has(p) && IS_SCRIPT.test(p)) ?? null;
+}
+
+/** Translations and the like, which some apps keep as JSON in files called `.js`. */
+function isData(text: string): boolean {
+  if (!/^\s*[[{]/u.test(text)) return false;
+  try { JSON.parse(text); return true; } catch { return false; }
 }
 
 const isRelative = (specifier: string) => /^\.{0,2}\//u.test(specifier);
@@ -51,6 +61,8 @@ function* writtenIn(path: string, text: string, seen: Map<string, number>, known
   let place: ReturnType<typeof placesIn> | null = null;
   for (const m of text.matchAll(WRITTEN)) {
     if (known.size >= LIMITS.addresses) return;
+    // `new URL(path, 'http://s.io').search` only needs some address in front to take a path apart.
+    if (/\bnew URL\([^;]{1,80},\s*$/u.test(text.slice(Math.max(0, m.index - 90), m.index)) && /^\)\.(?:search|pathname|hash)/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 16))) continue;
     const isOpen = m[2] !== m[0][0];
     // What's asked for can be a key, and says nothing about whom the app talks to.
     const value = `${m[1]!.replace(/\$$/u, '').replace(/[?#].*$/su, '')}${isOpen ? '…' : ''}`;
@@ -73,24 +85,26 @@ export interface Reading { room?: number | undefined; onRead?: ((done: number, o
 export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), room = LIMITS.room, onRead }: { bridges?: readonly string[]; starts?: ReadonlySet<string> } & Reading = {}): Promise<Finder> {
   // One file may take most of it: that's often the main process.
   const longest = room * 0.75;
+  // Only messages, windows and bridges are worth more than the usual room, where a computer has it.
+  const usual = Math.min(room, LIMITS.room);
   const all = new Set(paths);
   const read = new Map<string, JsFile | null>();
   const [skipped, odd] = [new Set<string>(), new Set<string>()];
   const pause = pauses();
   let total = 0;
-  const add = async (path: string, text: string | null): Promise<JsFile | null> => {
+  const add = async (path: string, text: string | null, most = room): Promise<JsFile | null> => {
     if (read.size >= LIMITS.files) { skipped.add(path); return null; }
     // What doesn't fit now never will. A hundred other files may import it, and each would have it read again.
-    if (text === null || text.length > longest || total + text.length > room) { skipped.add(path); read.set(path, null); return null; }
+    if (text === null || text.length > longest || total + text.length > most) { skipped.add(path); read.set(path, null); return null; }
     total += text.length;
     const file = readFile(path, text);
-    if (!file) odd.add(path);
+    if (!file && !isData(text)) odd.add(path);
     read.set(path, file);
     await pause();
     return file;
   };
   // Every file is looked through first, and read again when its turn comes: only then is it known which ones matter most.
-  const found: { path: string; size: number; rank: number }[] = [];
+  const found: { path: string; size: number; rank: number; /** How often it mentions what it's read for, for its size. */ worth: number }[] = [];
   const keys = new Set(bridges);
   const quiet: string[] = [];
   const named: NamedAddress[] = [];
@@ -106,9 +120,12 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
     await pause();
     if (text === null || text.length > longest) { if (text !== null || starts.has(path)) skipped.add(path); } else {
       for (const [, name] of text.matchAll(EXPOSES)) keys.add(name!);
-      const rank = starts.has(path) ? 0 : TELLS[0]!.test(text) ? 1 : TELLS[1]!.test(text) ? 3 : null;
+      const told = text.match(TELLS[0]!)?.length ?? 0;
+      // A page can start with megabytes that say nothing about the app around it, and a library may mention windows once.
+      const worth = told / text.length;
+      const rank = starts.has(path) ? (told ? 0 : 2) : worth > LITTLE ? 1 : told ? 3 : TELLS[1]!.test(text) ? 4 : null;
       if (rank !== 0 && rank !== 1) quiet.push(path);
-      if (rank !== null) found.push({ path, size: text.length, rank });
+      if (rank !== null) found.push({ path, size: text.length, rank, worth });
     }
     if (looked > LIMITS.looked) break;
   }
@@ -117,21 +134,22 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
   const names = [...keys].filter((b) => /^[\w$]{2,}$/u.test(b)).map((b) => b.replaceAll('$', '\\$'));
   if (names.length) {
     // `window.api`, `api.save`, `{ api } = window`. A word that only happens to be the same says nothing.
-    const key = `(?:${names.join('|')})(?![\\w$])`;
-    const calls = new RegExp(`(?:window|globalThis|self)\\??\\.${key}|(?<![\\w$.])${key}\\s*\\??\\.|\\b${key}[^;]{0,80}\\}\\s*=\\s*(?:window|globalThis)\\b`, 'u');
+    const key = (all: string[]) => `(?:${all.join('|')})(?![\\w$])`;
+    const special = names.filter((n) => !EVERYWHERE.test(n));
+    const calls = new RegExp([`(?:window|globalThis|self)\\??\\.${key(names)}`, ...(special.length ? [`(?<![\\w$.])${key(special)}\\s*\\??\\.|\\b${key(special)}[^;]{0,80}\\}\\s*=\\s*(?:window|globalThis)\\b`] : [])].join('|'), 'u');
     for await (const [path, text] of textsOf(files, quiet)) {
       if (text === null || !calls.test(text)) continue;
       const known = found.find((f) => f.path === path);
-      if (known) known.rank = 2; else found.push({ path, size: text.length, rank: 2 });
+      if (known) known.rank = Math.min(known.rank, 2); else found.push({ path, size: text.length, rank: 2, worth: 0 });
     }
   }
-  // Small files first: they're cheap, and a huge one that doesn't fit takes nothing from them.
-  const wanted = Math.min(room, found.reduce((sum, f) => sum + f.size, 0));
+  // What says the most for its size comes first: the main process may be one huge file among hundreds of small ones.
+  // Among those that say as much, small ones: they're cheap, and a huge one that doesn't fit takes nothing from them.
   const first: string[] = [];
   let sum = 0;
-  for (const { path, size } of found.sort((a, b) => a.rank - b.rank || a.size - b.size)) if (sum + size <= room) { first.push(path); sum += size; } else { skipped.add(path); read.set(path, null); }
-  for await (const [path, text] of textsOf(files, first)) { onRead?.(Math.min(total, wanted), wanted); await add(path, text); }
-  onRead?.(wanted, wanted);
+  for (const { path, size, rank } of found.sort((a, b) => a.rank - b.rank || b.worth - a.worth || a.size - b.size)) if (sum + size <= (rank < 3 ? room : usual)) { first.push(path); sum += size; } else { skipped.add(path); read.set(path, null); }
+  for await (const [path, text] of textsOf(files, first)) { onRead?.(Math.min(total, sum), sum); await add(path, text); }
+  onRead?.(sum, sum);
   // The functions and names they import, one step after another.
   for (let next = [...read.values()], step = 0; next.length && step < 4; step++) {
     const more = new Set<string>();
@@ -140,7 +158,7 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
       if (path !== null && !read.has(path)) more.add(path);
     }
     next = [];
-    for await (const [path, text] of textsOf(files, [...more])) next.push(await add(path, text));
+    for await (const [path, text] of textsOf(files, [...more])) next.push(await add(path, text, usual));
   }
   const texts = [...read.values()].filter((f) => f !== null);
   const folder = (f: JsFile) => f.path.slice(0, f.path.lastIndexOf('/') + 1);

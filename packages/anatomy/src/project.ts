@@ -80,6 +80,9 @@ function scriptName(address: string): string {
   return /\.\w{1,5}$/u.test(basename(plain)) && plain.includes('/') ? basename(plain) : plain;
 }
 
+/** What a page finds a bridge under: `window.notesApi`, `window["notes.api"]`. */
+export const onWindow = (key: string | null): string => (key === null ? 'window.?' : /^[\w$]+$/u.test(key) ? `window.${key}` : `window["${key}"]`);
+
 /** What a page can call on a bridge. REA also lists the groups functions are kept in, such as `files` for `files.save`. */
 export function bridgeFunctions(api: Pick<NodeOf<'bridge-api'>, 'members' | 'readMembers'>): string[] {
   const all = api.readMembers ?? api.members;
@@ -159,7 +162,7 @@ export function displayName(n: StudioNode): string {
     case 'process':
       return basename(n.path) || n.path;
     case 'bridge-api':
-      return `window.${n.apiKey ?? '?'}`;
+      return onWindow(n.apiKey);
     case 'storage':
       return n.name ?? 'key not resolved';
     case 'worker':

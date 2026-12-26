@@ -28,7 +28,7 @@ export class ReadHereError extends Error {
 /** Nobody waits longer than this for something that usually takes seconds. */
 const PATIENCE_MS = 3 * 60_000;
 /** Every million characters take about 60 MB. Browsers that don't say how much there is get the usual room. */
-const roomHere = (): number | undefined => ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8 ? 6_000_000 : undefined;
+const roomHere = (): number | undefined => { const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8; return memory < 8 ? 6_000_000 : memory < 16 ? undefined : 24_000_000; };
 
 const start = () => new Worker(new URL('./read-here.worker.ts', import.meta.url), { type: 'module' });
 let waiting: Worker | null = null;
