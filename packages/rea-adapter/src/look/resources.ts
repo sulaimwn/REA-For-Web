@@ -5,6 +5,14 @@
 export const VALUE = { reference: 1, text: 3, float: 4, whole: 0x10, hex: 0x11, yesNo: 0x12 } as const;
 export interface Value { type: number; data: number; text: string | null }
 export interface Xml { name: string; attributes: Map<string, Value>; children: Xml[] }
+/** What each resource number stands for. */
+export interface Table {
+  /** `string/app_name`. */
+  name(id: number): string | null;
+  value(id: number): Value | null;
+  /** What a value comes down to, once every reference in it is followed. */
+  settle(value: Value | undefined): Value | null;
+}
 
 const MOST = { depth: 64, elements: 200_000, texts: 2_000_000, entries: 65_536 };
 
@@ -100,7 +108,7 @@ export function readXml(bytes: Uint8Array): Xml | null {
 export function* everyElement(x: Xml): Generator<Xml> { yield x; for (const c of x.children) yield* everyElement(c); }
 
 /** What each resource number stands for. Of the many versions of a text, the one for any language, or else the English one. */
-export class Resources {
+export class Resources implements Table {
   private readonly texts: Texts;
   /** By package and kind: where the lists for each kind of phone and language are, the plainest first. */
   private readonly lists = new Map<number, { at: number; rank: number }[]>();
@@ -149,7 +157,6 @@ export class Resources {
     }
   }
 
-  /** `string/app_name`. */
   name(id: number): string | null {
     const names = this.kinds.get(id >>> 24);
     const entry = this.entry(id);
@@ -194,7 +201,6 @@ export class Resources {
     } catch { return null; }
   }
 
-  /** What a value comes down to, once every reference in it is followed. */
   settle(value: Value | undefined, depth = 0): Value | null {
     if (!value) return null;
     return value.type === VALUE.reference && depth < 8 ? this.settle(this.value(value.data) ?? undefined, depth + 1) : value;
@@ -202,7 +208,7 @@ export class Resources {
 }
 
 /** A value as it would be written in the XML it came from. */
-export function written(value: Value | undefined, resources: Resources | null): string | null {
+export function written(value: Value | undefined, resources: Table | null): string | null {
   const v = (resources ? resources.settle(value) : null) ?? value;
   if (!v) return null;
   switch (v.type) {

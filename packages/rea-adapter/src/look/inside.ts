@@ -47,6 +47,18 @@ function* runsOf(bytes: Uint8Array): Generator<string> {
   }
 }
 
+/** The module that a Go program itself is: `mod\tgithub.com/cli/cli/v2\tv2.60.0`. */
+export function goModule(image: Image): Inside | null {
+  const mark = new TextEncoder().encode('\nmod\t');
+  for (const { bytes, runs } of image.areas) {
+    const at = runs ? -1 : indexOfBytes(bytes, mark);
+    if (at === -1) continue;
+    const [name, version] = new TextDecoder().decode(bytes.subarray(at + mark.length, at + mark.length + 400)).split('\n')[0]!.split('\t');
+    if (name && /^[\w.~/-]+$/u.test(name)) return { name, version: version && /^v\d/u.test(version) ? version : null };
+  }
+  return null;
+}
+
 /** Go writes down every module a program was made from: `dep\tgithub.com/spf13/cobra\tv1.8.0`. */
 function* goModules(bytes: Uint8Array): Generator<Inside> {
   const mark = Uint8Array.of(0x0a, 0x64, 0x65, 0x70, 0x09); // a new line, "dep" and a tab

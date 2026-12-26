@@ -2,15 +2,16 @@
 
 A second hand-written Android app, for what `tiny-android` doesn't have: a resource table, code spread over helper
 classes, a fragment, a class that runs first, and stand-ins for a tracking library and for Retrofit. `build.mjs` makes
-it twice from the same sources:
+it three times from the same sources:
 
 - `field-notes.apk`, as written;
 - `field-notes.cut.apk`, put through R8, which cuts the names of everything Android doesn't need and folds small
-  functions into their callers. Most apps in the store look like this.
+  functions into their callers. Most apps in the store look like this;
+- `field-notes.aab`, the bundle that developers send to Google Play. It holds the same code as the first.
 
 Neither is signed, installed or run.
 
-What a complete reading should find in both:
+What a complete reading should find in each:
 
 | Fact | Value |
 |---|---|

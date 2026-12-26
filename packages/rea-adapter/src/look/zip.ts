@@ -37,6 +37,13 @@ export class Zip {
     return zip;
   }
 
+  /** The same ZIP with some of its files under other names, and without the rest. */
+  within(nameOf: (name: string) => string | null): Zip {
+    const zip = new Zip(this.source);
+    for (const [name, entry] of this.files) { const as = nameOf(name); if (as !== null && !zip.files.has(as)) zip.files.set(as, entry); }
+    return zip;
+  }
+
   /** What's in a file. Null when it isn't there, is bigger than that, or can't be unpacked. */
   async read(name: string, most = 256 * 1024 * 1024): Promise<Uint8Array | null> {
     const f = this.files.get(name);

@@ -110,6 +110,12 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     }
   };
   roleCard(true);
+  // React Native, Flutter, Unity and the like keep the app's own code in a file that Android knows nothing of.
+  const elsewhere = nodesOf(ix, 'file').filter((f) => f.ownCode !== undefined);
+  if (elsewhere.length) {
+    const card = b.card(behind, { id: 'own-code', title: 'Its own code', note: `${[...new Set(elsewhere.map((f) => f.ownCode!))].join(' and ')}, kept apart from Android’s`, family: 'runtime' });
+    for (const f of elsewhere) { const n = (ix.outgoing.get(f.id) ?? []).filter((e) => ix.byId.get(e.target)?.kind === 'endpoint').length; b.row(card, { id: f.id, label: basename(f.path), detail: n ? `names ${count(n, 'address', 'addresses')}` : 'only its texts were read', ids: [f.id] }); }
+  }
   const first = types.find((t) => t.runsFirst);
   if (first) b.card(behind, { id: first.id, title: first.renamed ? 'Start-up class' : shortType(first.fullName), note: 'runs first, before any part of the app does', ids: [first.id], code: !first.renamed, family: 'runtime' });
   for (const [type, title, note] of [['service', 'service', 'for work in the background'], ['receiver', 'receiver', 'for when something happens'], ['provider', 'data provider', 'for sharing the app’s data']] as const) {
@@ -238,7 +244,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     const card = b.card(reach, { id: 'pages', title: 'Web pages inside', note: 'shown in the app', family: 'system' });
     for (const f of pages) b.row(card, { id: f.id, label: f.path, ids: [f.id] });
   }
-  const machine = files.filter((f) => f.path.startsWith('lib/'));
+  const machine = files.filter((f) => f.path.startsWith('lib/') && f.ownCode === undefined);
   if (machine.length) {
     const card = b.card(reach, { id: 'machine-code', title: 'Machine code inside', note: 'made for the phone’s processor; not read here', family: 'code', quiet: machine.length > 6 });
     for (const f of machine) b.row(card, { id: f.id, label: basename(f.path), detail: nativeFileWords(basename(f.path)), ids: [f.id] });
@@ -270,8 +276,8 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
       if (e.relation === 'contains' || !to) continue;
       if (to.kind === 'android-component') b.wire(b.at(from), b.at(to.id), 'call', certaintyOf(e));
       else if (ix.byId.get(e.source)?.kind === 'bridge-api') b.wire(b.at(e.source), b.at(holder(e.target)), 'use', certaintyOf(e));
-      // Nothing seen leads to this class from a part, so the class itself is where it starts.
-      else if (to.kind !== 'managed-method' && !out.to.has(to.id)) b.wire(b.at(from), b.at(to.id), 'use', certaintyOf(e));
+      // Nothing seen leads to this class from a part, so the class itself is where it starts. Files of code have no parts.
+      else if (to.kind !== 'managed-method' && (!out.to.has(to.id) || ix.byId.get(e.source)?.kind === 'file')) b.wire(b.at(from), b.at(to.id), 'use', certaintyOf(e));
     }
     const goesWith = new Map<string, Set<string>>();
     for (const u of used) for (const name of u.words.needs ?? []) {
@@ -395,7 +401,11 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, byName, opens
   const { madeWith } = ix.project.target;
   const elsewhere = ownCodeElsewhere(madeWith);
   if (launchers[0]?.className === 'android.app.NativeActivity') out.push(say`Its screen is drawn by machine code in ${list(nodesOf(ix, 'file').filter((f) => f.path.startsWith('lib/')).map((f) => ref(basename(f.path), [f.id])), 3)}, which isn’t on this map: what’s here is the Android side of it.`);
-  else if (elsewhere) out.push(say`It was made with ${madeWith!}. Its own code is ${elsewhere}, which isn’t on this map: what’s here is the Android side of it.`);
+  else if (elsewhere) {
+    const read = nodesOf(ix, 'file').filter((f) => f.ownCode !== undefined);
+    const named = new Set(read.flatMap((f) => ix.outgoing.get(f.id) ?? []).map((e) => e.target).filter((id) => ix.byId.get(id)?.kind === 'endpoint'));
+    out.push(say`It was made with ${madeWith!}. Its own code is ${elsewhere}. ${read.length ? say`This map shows the Android side of it, and ${named.size ? ref(`the ${count(named.size, 'web address', 'web addresses')}`, [...named].slice(0, 200), false) : 'no web address'} that code names.` : 'It isn’t on this map: what’s here is the Android side of it.'}`);
+  }
   else if (madeWith) out.push(say`It’s written in ${madeWith}.`);
   const first = launchers[0];
   if (first) {

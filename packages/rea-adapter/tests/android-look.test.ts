@@ -18,7 +18,7 @@ const at = (path: string) => new URL(`../../../../fixtures/${path}`, import.meta
 const bytes = (path: string) => new Uint8Array(readFileSync(at(`sample-apps/${path}`)));
 const source = (b: Uint8Array): Source => ({ size: b.length, read: async (from, n) => b.slice(from, from + n) });
 const look = async (b: Uint8Array) => lookAtApp(source(b), { name: 'app.apk', sha256: 'a'.repeat(64) });
-const [TINY, NOTES, CUT] = ['tiny-android/tiny-notes.apk', 'field-notes/field-notes.apk', 'field-notes/field-notes.cut.apk'];
+const [TINY, NOTES, CUT, BUNDLE] = ['tiny-android/tiny-notes.apk', 'field-notes/field-notes.apk', 'field-notes/field-notes.cut.apk', 'field-notes/field-notes.aab'];
 const ofKind = <K extends StudioNodeKind>(p: StudioProject, kind: K) => p.nodes.filter((n): n is Extract<StudioNode, { kind: K }> => n.kind === kind);
 const short = (name: string) => name.split('.').pop()!;
 const name = (n: StudioNode): string => {
@@ -84,6 +84,13 @@ describe('an Android app', () => {
     const camera = ofKind(p, 'external-member').find((m) => m.name === 'startPreview')!;
     assert.equal(name(p.nodes.find((n) => n.id === back.get(back.get(camera.id)!))!), 'MainActivity.onCreate');
     assert.equal(p.target.madeWith, undefined, 'nothing says which language it was');
+  });
+
+  it('is the same in the bundle that goes to Google Play', async () => {
+    const [bundle, app] = await Promise.all([BUNDLE, NOTES].map(async (path) => (await look(bytes(path)))!));
+    const plain = (p: StudioProject) => p.nodes.filter((n) => n.id !== 'apk').map((n) => JSON.stringify(n)).sort();
+    assert.deepEqual(plain(bundle!), plain(app!));
+    assert.deepEqual([...links(bundle!).keys()].sort(), [...links(app!).keys()].sort());
   });
 
   it('is told apart from the libraries inside it, and from the pieces a compiler makes', () => {

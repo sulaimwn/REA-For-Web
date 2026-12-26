@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { Evidence, StudioEdge, StudioNode, StudioProject, TargetInfo } from '@rea-studio/schema';
-import { plainText, type Anatomy, type Path } from '../src/index.js';
+import { plainText, purposeOf, type Anatomy, type Path } from '../src/index.js';
 import { draw, project, type App } from './apps.js';
 
 const seen: Evidence = { state: 'observed', confidence: 'exact', authority: 'artifact-bytes', extractor: 'first-look', location: { kind: 'artifact-path', file: 'app.exe' }, limitations: [] };
@@ -43,6 +43,38 @@ describe('a .NET program with windows', () => {
     assert.deepEqual(steps(anatomy.paths[0]), ['On the event Click, MainWindow runs Save_Click()', 'MainWindow.Save_Click() calls Store.Write()', 'Files: it calls File.WriteAllText()']);
     assert.equal(anatomy.paths[0]!.title, 'MainWindow.Save_Click()');
     assert.ok(!anatomy.paths.some((p) => steps(p)!.some((s) => /InitializeComponent\(\) calls MainWindow\.Save_Click/u.test(s))), 'handing a method over isn’t calling it');
+  });
+});
+
+describe('a Go program', () => {
+  const HOME = 'github.com/example/notes';
+  let next = 0x1000;
+  const fn = (pack: string, name: string, more: object = {}): Made => ({ id: `${pack} ${name}`, kind: 'native-function', address: `0x${(next += 16).toString(16)}`, name: `${pack.split('/').at(-1)}.${name}`, package: pack, entryPoint: false, ...more });
+  const module: Made = { id: 'module', kind: 'package', name: HOME, version: 'v1.2.0', path: '', main: 'main.main' };
+  const lib = (name: string, version: string): Made => ({ id: name, kind: 'package', name, version, path: '', main: null });
+
+  it('is told by its packages, by what each uses of Go’s library, and by the libraries it calls', async () => {
+    const { anatomy, ix, project: made } = await app('tiny-native.rea-7.2.0.json', { madeWith: 'Go 1.26.8' }, [
+      { id: 'program', kind: 'file', path: '', fileKind: 'other', bytes: 1, parseStatus: null, analysisIssue: null }, module, lib('github.com/spf13/cobra', 'v1.10.2'), lib('golang.org/x/sys', 'v0.30.0'),
+      fn('main', 'main'), fn('main', 'main.func1'), fn('main', 'run'), fn(`${HOME}/internal/store`, 'Store.Save'), fn(`${HOME}/internal/store`, 'Store.path'), fn(`${HOME}/internal/sync`, 'Push'), fn(`${HOME}/internal/sync`, 'Push.Load.func1'),
+      fn('os', 'WriteFile'), fn('os', 'UserHomeDir'), fn('os', 'underlyingErrorIs'), fn('os', 'File.Write'), fn('net/http', 'Client.Do'), fn('net/http', 'Header.Get'), fn('os/exec', 'Cmd.Run'), fn('fmt', 'Println'), fn('runtime', 'gopanic'), fn('github.com/spf13/cobra', 'Command.Execute'),
+    ], [
+      link('main main', 'main main.func1', { mechanism: 'address' }), link('main main.func1', 'main run'), link('main run', `${HOME}/internal/store Store.Save`), link('main run', 'github.com/spf13/cobra Command.Execute'), link('main run', 'fmt Println'), link('main run', 'runtime gopanic'),
+      link(`${HOME}/internal/store Store.Save`, 'os WriteFile'), link(`${HOME}/internal/store Store.Save`, `${HOME}/internal/store Store.path`), link(`${HOME}/internal/store Store.path`, 'os UserHomeDir'), link(`${HOME}/internal/store Store.Save`, 'os underlyingErrorIs'), link('main run', 'os File.Write'),
+      link('main run', `${HOME}/internal/sync Push`), link(`${HOME}/internal/sync Push`, `${HOME}/internal/sync Push.Load.func1`), link(`${HOME}/internal/sync Push.Load.func1`, 'net/http Client.Do'), link(`${HOME}/internal/sync Push`, 'net/http Header.Get'), link(`${HOME}/internal/sync Push`, 'os/exec Cmd.Run'),
+    ]);
+    assert.match(said(anatomy), /^It’s written in Go 1\.26\.8, which keeps the names of all \d+ functions\.\nIt starts in main\(\) and has two packages of its own: internal\/(?:store|sync) and internal\/(?:store|sync)\.\n/u);
+    assert.match(said(anatomy), /internal\/store reads or writes files and reads system details \(Store\.(?:Save|path)\(\) and Store\.(?:Save|path)\(\)\)\./u);
+    assert.match(said(anatomy), /internal\/sync uses the network and starts or controls other programs \(Push\(\)\)\./u);
+    assert.match(said(anatomy), /Its own code calls one library: github\.com\/spf13\/cobra\./u);
+    assert.deepEqual(card(anatomy, 'internal/sync')!.rows.map((r) => [r.label, r.detail, r.ids.length]), [['Push()', 'network, other programs', 2]], 'with the small functions inside it');
+    assert.deepEqual(card(anatomy, 'Files')!.rows.map((r) => r.label), ['os.WriteFile()'], 'what goes through an open file, or came along from inside, proves nothing');
+    assert.deepEqual(card(anatomy, 'One library')!.rows.map((r) => [r.label, r.detail]), [['spf13/cobra', 'v1.10.2']]);
+    assert.deepEqual(card(anatomy, '1 more inside')!.rows.map((r) => r.label), ['golang.org/x/sys']);
+    assert.ok(!anatomy.lanes.flatMap((l) => l.cards).flatMap((c) => c.rows).some((r) => r.label.includes('gopanic')));
+    assert.deepEqual(steps(anatomy.paths.find((p) => p.title === 'store.Store.Save()')), ['main.main() calls main.run()', 'main.run() calls store.Store.Save()', 'Files: it calls os.WriteFile()']);
+    const words = (id: string) => purposeOf(ix, made.nodes.find((n) => n.id === id)!);
+    assert.deepEqual([words('os WriteFile'), words('runtime gopanic'), words('main run')], ['It’s one of the functions of Go’s own library for files.', 'Every Go program has it, whoever wrote it.', null]);
   });
 });
 

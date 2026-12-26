@@ -4,7 +4,8 @@ import type { Evidence, StudioEdge, StudioNode } from '@rea-studio/schema';
 
 const URL_STRING = /^(https?|wss?):\/\/\S+$/u;
 const REGISTRY_STRING = /^(Software|SOFTWARE|HKEY_[A-Z_]+|System|SYSTEM)\\\S/u;
-const FILE_STRING = /^[\w .-]+\.(txt|json|db|sqlite|ini|log|cfg|xml|dat)$/iu;
+/** `math.Log` is a function: an ending is in small letters or in capitals. */
+const FILE_STRING = /^[\w .-]+\.(?:txt|json|db|sqlite|ini|log|cfg|xml|dat|TXT|JSON|DB|SQLITE|INI|LOG|CFG|XML|DAT)$/u;
 /** `System.Xml` and `Newtonsoft.Json` are .NET libraries. */
 const LIBRARY_NAME = /^(?:[A-Z]\w*\.)+(?:Json|Xml)$/u;
 

@@ -57,7 +57,7 @@ describe('an Android app read by this site', () => {
   it('owns up when the app’s own code is somewhere else', async () => {
     const p = await look('field-notes/field-notes.apk');
     const { anatomy } = await draw({ ...p, target: { ...p.target, madeWith: 'Flutter' } });
-    assert.match(said(anatomy), /^It was made with Flutter\. Its own code is compiled Dart code in libapp\.so, which isn’t on this map: what’s here is the Android side of it\./u);
+    assert.match(said(anatomy), /^It was made with Flutter\. Its own code is compiled Dart code in libapp\.so\. It isn’t on this map: what’s here is the Android side of it\./u);
   });
 
   it('has words for every feature and library that the reader knows', async () => {

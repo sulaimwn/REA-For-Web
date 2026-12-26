@@ -228,7 +228,7 @@ export function UploadForm({ api, publicSiteKey }: Props) {
   const isOpen = service === 'direct' || service === 'asking';
   /** The browser can make a map of it, or has. */
   const readable = found !== undefined && isReadableHere(found);
-  const canSend = found?.verdict === 'ok' || (found?.verdict === 'warn' && !readable);
+  const canSend = (found?.verdict === 'ok' && found.id !== 'aab') || (found?.verdict === 'warn' && !readable);
   const seeHere = () => { if (picked) { handOn(inHand(picked)); router.push('/open'); } };
   return (
     <section aria-label="Pick an app" tabIndex={-1} ref={place} className="upload">

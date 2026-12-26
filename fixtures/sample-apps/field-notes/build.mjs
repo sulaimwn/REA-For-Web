@@ -1,4 +1,4 @@
-// Builds field-notes.apk, and field-notes.cut.apk with its names cut, without Gradle. Needs the Android SDK (build-tools
+// Builds field-notes.apk, field-notes.cut.apk with its names cut, and field-notes.aab for Google Play, without Gradle. Needs the Android SDK (build-tools
 // 36.0.0, platform android-36) and a JDK: node build.mjs [path to the JDK]. The apps are only ever read. They aren't
 // signed, so no phone would install them.
 import { execFileSync } from 'node:child_process';
@@ -20,6 +20,7 @@ writeFileSync(join(out, 'lib/arm64-v8a/libfieldnotes.so'), 'not really a library
 
 run(join(tools, 'aapt2'), 'compile', '--dir', 'res', '-o', 'out/res.zip');
 run(join(tools, 'aapt2'), 'link', '-o', 'out/base.apk', '-I', platform, '--manifest', 'AndroidManifest.xml', '-A', 'assets', '--java', 'out/gen', '--min-sdk-version', '24', '--target-sdk-version', '36', 'out/res.zip');
+run(join(tools, 'aapt2'), 'link', '--proto-format', '-o', 'out/proto.apk', '-I', platform, '--manifest', 'AndroidManifest.xml', '--min-sdk-version', '24', '--target-sdk-version', '36', 'out/res.zip');
 run(join(jdk, 'bin/javac'), '--release', '11', '-Xlint:-options', '-classpath', platform, '-d', 'out/classes', ...files('src', '.java'), ...files('out/gen', '.java'));
 const java = (main, ...args) => run(join(jdk, 'bin/java'), '-cp', join(tools, 'lib/d8.jar'), main, ...args);
 java('com.android.tools.r8.D8', '--release', '--min-api', '24', '--lib', platform, '--output', 'out/plain', ...files('out/classes', '.class'));
@@ -75,4 +76,10 @@ function zip(entries) {
 const base = unzip(readFileSync(join(out, 'base.apk')));
 const native = ['lib/arm64-v8a/libfieldnotes.so', readFileSync(join(out, 'lib/arm64-v8a/libfieldnotes.so'))];
 for (const [folder, file] of [['plain', 'field-notes.apk'], ['cut', 'field-notes.cut.apk']]) writeFileSync(join(here, file), zip([...base, native, ['classes.dex', readFileSync(join(out, folder, 'classes.dex'))]]));
+// A bundle keeps the same things in other places, and its manifest and texts in another format.
+const proto = new Map(unzip(readFileSync(join(out, 'proto.apk'))));
+writeFileSync(join(here, 'field-notes.aab'), zip([
+  ['BundleConfig.pb', Buffer.from([10, 0])], ['base/manifest/AndroidManifest.xml', proto.get('AndroidManifest.xml')], ['base/resources.pb', proto.get('resources.pb')], ['base/dex/classes.dex', readFileSync(join(out, 'plain/classes.dex'))],
+  ...base.filter(([name]) => name.startsWith('assets/')).map(([name, body]) => [`base/${name}`, body]), [`base/${native[0]}`, native[1]],
+]));
 rmSync(out, { recursive: true, force: true });

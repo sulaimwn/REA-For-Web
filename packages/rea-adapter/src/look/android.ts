@@ -5,10 +5,12 @@ import { manifestComponents, permissionLimits } from '../android-manifest.js';
 import { assessEndpoint } from '../heuristics.js';
 import { featureOf, featureOfField, featureOfText } from './android-features.js';
 import { libraryOf } from './android-libraries.js';
+import { codeInside } from './android-inside.js';
+import { BundleResources, readBundleXml } from './bundle.js';
 import { DexApp, type Known, type Spot, type Watch } from './dex-app.js';
 import { Dex, FLAG } from './dex.js';
 import { Draft, found, seenBy, type LookedAt } from './program.js';
-import { everyElement, readXml, Resources, VALUE, written, type Xml } from './resources.js';
+import { everyElement, readXml, Resources, VALUE, written, type Table, type Xml } from './resources.js';
 import { Zip, type Source } from './zip.js';
 
 const MB = 1024 * 1024;
@@ -41,11 +43,15 @@ const dotted = (name: string) => name.replaceAll('$', '.');
 
 /** Null when it isn't an Android app, or holds no code. */
 export async function lookAtAndroid(source: Source, app: LookedAt): Promise<StudioProject | null> {
-  const zip = await Zip.open(source);
-  const packed = await zip?.read('AndroidManifest.xml', 16 * MB);
-  const manifest = packed && readXml(packed);
-  if (!zip || !manifest || manifest.name !== 'manifest') return null;
-  const table = await zip.read('resources.arsc', 200 * MB).then((b) => b && Resources.open(b));
+  const outer = await Zip.open(source);
+  if (!outer) return null;
+  // What developers send to Google Play keeps the same things in other places, and the manifest in another format.
+  const isBundle = outer.files.has('base/manifest/AndroidManifest.xml');
+  const zip = isBundle ? outer.within((name) => /^base\/(?:manifest|dex|root)\/(.+)$/u.exec(name)?.[1] ?? /^base\/((?:assets|lib|res|resources\.pb).*)$/u.exec(name)?.[1] ?? null) : outer;
+  const packed = await zip.read('AndroidManifest.xml', 16 * MB);
+  const manifest = packed && (isBundle ? readBundleXml(packed) : readXml(packed));
+  if (!manifest || manifest.name !== 'manifest') return null;
+  const table: Table | null = await zip.read(isBundle ? 'resources.pb' : 'resources.arsc', 200 * MB).then((b) => b && (isBundle ? BundleResources : Resources).open(b));
   const files = [...zip.files.keys()];
   const dexes: Dex[] = [];
   let size = 0;
@@ -62,7 +68,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const elements = [...everyElement(manifest)];
   const one = (name: string) => manifest.children.find((e) => e.name === name);
   const [application, sdk] = [one('application'), one('uses-sdk')];
-  const id = said(manifest, 'package') ?? app.name.replace(/\.apk$/iu, '');
+  const id = said(manifest, 'package') ?? app.name.replace(/\.a(?:pk|ab)$/iu, '');
   const full = (name: string) => (name.startsWith('.') ? `${id}${name}` : name.includes('.') ? name : `${id}.${name}`);
   const text = asText(manifest, table);
   const components = manifestComponents(text, id);
@@ -401,6 +407,27 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     lead(at.fn);
   }
 
+  // --- the app's own code in other languages: only what it names
+  for (const { path, name, language, texts, libraries: brings } of await codeInside(zip)) {
+    const key = `file:${name ? `${path}/${name}` : path}`;
+    const known = d.nodes.find((n) => n.id === key);
+    if (known?.kind === 'file') known.ownCode = language;
+    else { d.nodes.push({ ...seen, id: key, kind: 'file', label: name ?? path.split('/').pop()!, path: key.slice(5), fileKind: 'other', bytes: zip.files.get(path)?.size ?? null, parseStatus: null, analysisIssue: null, ownCode: language }); d.link('app', 'contains', key, 'It’s in the app.'); }
+    const inFile: Evidence = { ...d.seen, location: { kind: 'artifact-path', file: path } };
+    let named = 0;
+    for (const text of new Set(texts)) {
+      const value = text.trim();
+      if (!WEB.test(value) || /\s/u.test(value) || value.length > 500 || named > MOST.addresses) continue;
+      const assessment = assessEndpoint({ value, mechanism: 'string-literal' });
+      if (assessment.verdict === 'unlikely') continue;
+      named++;
+      const address = `address:${value}`;
+      if (!made.has(address)) { made.add(address); d.nodes.push({ ...seen, evidence: [inFile], id: address, kind: 'endpoint', label: value, endpointKind: 'network', value, mechanism: 'string-literal', assessment }); }
+      d.link(key, 'calls', address, 'The code in this file has this address in it.', { mechanism: 'string-literal' }, inFile);
+    }
+    for (const lib of brings ?? []) if (!inside.has(lib)) { inside.set(lib, 0); d.nodes.push({ evidence: [inFile], origin: seenBy('Flutter lists it among the licenses.'), id: `library:${lib}`, kind: 'package', label: lib, name: lib, version: null, path: '', main: null }); d.link('app', 'contains', `library:${lib}`, 'It’s in the app.'); }
+  }
+
   const all = own.length;
   const cut = [...code.classes()].filter((t) => isCut(code.types[t]!)).length;
   const isCutApp = cut > all;
@@ -450,7 +477,7 @@ function* allPieces(code: DexApp, own: readonly number[], typeHome: (t: number) 
 }
 
 /** The manifest as REA's words for it are read, so that both are understood by the same rules. */
-function asText(x: Xml, table: Resources | null, depth = 0): string {
+function asText(x: Xml, table: Table | null, depth = 0): string {
   if (!/^[\w.:-]+$/u.test(x.name) || depth > 32) return '';
   const safe = (s: string) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const attributes = [...x.attributes].map(([name, v]) => { const text = written(v, table); return /^\w+$/u.test(name) && text !== null ? ` android:${name}="${safe(text)}"` : ''; }).join('');

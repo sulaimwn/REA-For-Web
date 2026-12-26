@@ -158,6 +158,16 @@ export class Clr {
     for (let i = 0; i + 1 < Math.min(bytes.length, 4_096); i += 2) out += String.fromCharCode(bytes[i]! | (bytes[i + 1]! << 8));
     return out;
   }
+  assemblyName(): string | null { return this.rows(T.Assembly) ? this.text(T.Assembly, 1, 7) || null : null; }
+  /** Every text that any of its code loads, in the order it was written. */
+  *userStrings(): Generator<string> {
+    const heap = this.heaps.get('#US');
+    for (let at = 1; heap && at < heap.size;) {
+      const [length, from] = this.length(heap.at + at);
+      if (length > 1) yield this.userString(at);
+      at = from - heap.at + length;
+    }
+  }
   guid(at: number): string | null {
     const heap = this.heaps.get('#GUID');
     if (!heap || at < 1 || at * 16 > heap.size) return null;

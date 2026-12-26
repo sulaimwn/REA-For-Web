@@ -184,6 +184,11 @@ export interface FileNode extends NodeBase<'file'> {
   parseStatus: 'complete' | 'partial' | null;
   /** Set when REA dropped this file's relationships (e.g. shared result budget). */
   analysisIssue: AnalysisFailure | null;
+  /**
+   * Android: the language of the app's own code in this file, when that's not one of Android's: `JavaScript` for React
+   * Native, `Dart` for Flutter, `C#` for Unity and .NET. Only its texts were read. Only in maps made without REA.
+   */
+  ownCode?: string;
 }
 
 /**
@@ -472,6 +477,8 @@ export interface NativeFunctionNode extends NodeBase<'native-function'> {
   texts?: string[];
   /** Why this is probably where the program's own code starts, when no name says so. Only in maps made without REA. */
   startsHere?: string;
+  /** Go: the package it's in, e.g. `net/http`. Its name then starts with the last part: `http.Client.Do`. Only in maps made without REA. */
+  package?: string;
 }
 
 /**

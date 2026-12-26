@@ -4,6 +4,7 @@
 // program carries start-up code the compiler added. So the map finds where the program's own code begins,
 // folds the start-up code away, and describes nameless functions by the system functions they call.
 import type { StudioNode } from '@rea-studio/schema';
+import { buildGo, isGo } from './go.js';
 import { MapBuilder } from './map.js';
 import { isRuntimeFunction, type PartIndex } from './parts.js';
 import { basename, certaintyOf, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
@@ -121,6 +122,7 @@ export const directPurposes = (g: CallGraph, id: string): PurposeGroup<Import>[]
 const titles = (list: PurposeGroup<Import>[], max = 2) => list.slice(0, max).map((p) => p.words.noun.replace(/^the /u, '')).join(', ');
 
 export function buildNative(ix: ProjectIndex, parts: PartIndex): Built {
+  if (isGo(ix)) return buildGo(ix);
   const b = new MapBuilder();
   const g = callGraph(ix);
   const main = findMain(ix, g);

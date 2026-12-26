@@ -34,6 +34,13 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       const p = all.get(n.id);
       return !p || p.purpose === 'other' ? null : p.runtime ? 'Nearly every program has it, whoever wrote it.' : `By its name, it’s one of the functions for ${PURPOSE.get(p.purpose)!.noun}.`;
     }
+    case 'native-function': {
+      if (!n.package) return null;
+      const { classifyGo, isGoLibrary } = table('go');
+      if (!isGoLibrary(n.package)) return null;
+      const p = classifyGo(n.package, n.name.slice(n.name.indexOf('.') + 1));
+      return p.runtime ? 'Every Go program has it, whoever wrote it.' : p.weak ? 'It’s part of Go’s own library.' : `It’s one of the functions of Go’s own library for ${PURPOSE.get(p.purpose)!.noun}.`;
+    }
     case 'external-member': {
       if (n.feature !== undefined) { const f = table('androidParts').ANDROID_FEATURES[n.feature]; return f ? `An app calls it when it ${f.does}.` : null; }
       if (kind !== 'dotnet') return null;

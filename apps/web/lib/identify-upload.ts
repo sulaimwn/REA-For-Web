@@ -62,7 +62,7 @@ const withExtension = (file: File, allowed: RegExp, extension: string) =>
 const count = (n: number) => n.toLocaleString('en-US');
 
 /** A kind of app that the visitor's own browser can read: see read-here.ts. */
-export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => /^(?:asar|asar-unpacked|asar-discord-bootstrap|dotnet|updater|windows-program|installer-name|linux-program|macos-program|apk)$/u.test(id);
+export const isReadableHere = ({ id }: Pick<Identified, 'id'>): boolean => /^(?:asar|asar-unpacked|asar-discord-bootstrap|dotnet|updater|windows-program|installer-name|linux-program|macos-program|apk|aab)$/u.test(id);
 
 /** What a picked file comes down to: itself, or an app inside it that can be read here, taken out. */
 export async function openUp(file: File, options: IdentifyOptions = {}): Promise<{ file: File; found: Identified; taken: boolean }> {
@@ -379,7 +379,7 @@ async function inspectZip(file: File): Promise<Identified> {
     return { verdict: 'fixable', id: 'apk-bundle', title: 'This holds an Android app in several parts', message: `The code is in ${main.name}. We can take it out for you.`, help: 'android', fixes: [{ label: `Use ${main.name}`, run: () => extract(file, main, main.name === 'base.apk' ? `${base}.apk` : main.name) }] };
   }
   if (has('BundleConfig.pb'))
-    return { verdict: 'stop', id: 'aab', title: 'This is an Android App Bundle', message: 'It’s what developers send to Google Play. Build or download the APK and pick that.', help: 'android' };
+    return { verdict: 'ok', id: 'aab', file: withExtension(file, /\.aab$/iu, 'aab'), title: 'Android App Bundle', message: 'It’s what developers send to Google Play. The app’s own code is in it.' };
   const asars = entries.filter((e) => /(?:^|\/)resources\/app\.asar$/iu.test(e.name));
   const asar = asars[0];
   if (asar)
