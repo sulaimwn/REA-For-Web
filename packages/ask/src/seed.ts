@@ -1,7 +1,7 @@
 // The obvious lookups for a question, done in the browser before the model is asked. The free model rarely
 // looks anything up by itself, and lookups here cost none of its allowance.
 import { isUnlikelyEndpoint, isUnnamedFunction, whereOf, type IdCodec, type Part, type PartIndex, type PartLink } from '@rea-studio/anatomy';
-import { cleanLabel } from './brief.js';
+import { cleanLabel, stem } from './brief.js';
 
 /** Words that say nothing about which part is meant. */
 const FILLER = new Set(('a about all an and any anywhere app application are as at be by can click could did do does for each from get give happen happens has have how i if in into is it its it’s '
@@ -15,7 +15,6 @@ const ALSO: Record<string, string[]> = {
   administrator: ['admin', 'sudo', 'elevated'], command: ['exec', 'spawn', 'child_process', 'shell'], print: ['printer'], update: ['updater'], picture: ['image', 'photo'], notification: ['notify'], scan: ['scan', 'barcode', 'decode'],
 };
 
-const stem = (w: string) => (w.length > 4 ? w.replace(/(?:ing|ed|es|s|e)$/u, '') : w);
 /** `elementPicked` gives element and picked, and the whole name too, so `GitHub` still matches github. */
 function nameWords(name: string): string[] {
   const whole = name.toLowerCase().split(/[^\p{L}\p{N}_]+/u);
@@ -52,7 +51,7 @@ export function seedLookups(parts: PartIndex, ids: Pick<IdCodec, 'short'>, quest
     if (useless(p)) continue;
     const have = nameWords(namesOf(p));
     let score = 0;
-    for (const [w, weight] of wanted) if (have.some((h) => h === w || (w.length > 3 && h.startsWith(w)))) score += weight;
+    for (const [w, weight] of wanted) if (have.some((h) => stem(h) === w || (w.length > 3 && h.startsWith(w)))) score += weight;
     if (score) found.push({ p, score: score * 10 + Math.min(linksOf(p), 5) - (p.owner ? 12 : 0) });
   }
   const link = (p: Part) => `[${cleanLabel(p.name, 80)}](node:${ids.short(p.id)})`;

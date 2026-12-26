@@ -21,7 +21,7 @@ describe('/api/ask/free', () => {
     const AI = fakeAI({ response: '', tool_calls: [{ name: 'project_overview', arguments: {} }, { name: 'search_nodes', arguments: '{"query":"save","kind":"any"}' }] });
     const res = await handleFreeAsk(post(question), { AI });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { response: '', tool_calls: [{ name: 'project_overview', arguments: {} }, { name: 'search_nodes', arguments: { query: 'save', kind: 'any' } }] });
+    assert.deepEqual(await res.json(), { response: '', tool_calls: [{ name: 'project_overview', arguments: {} }, { name: 'search_nodes', arguments: { query: 'save', kind: 'any' } }], cut: false });
     const { model, input } = AI.calls[0];
     assert.equal(model, FREE_ASK_MODEL);
     assert.equal(input.messages[0].role, 'system');
@@ -176,9 +176,23 @@ describe('/api/ask/free', () => {
     assert.equal(env.AI.calls.length, 0);
   });
 
-  it('normalizes odd replies safely', () => {
-    assert.deepEqual(normalizeFreeReply(null), { response: '', tool_calls: [] });
-    assert.deepEqual(normalizeFreeReply({ response: 'a', tool_calls: [{ name: 'x'.repeat(65) }, { name: 'get_node', arguments: '{bad' }] }),
-      { response: 'a', tool_calls: [{ name: 'get_node', arguments: {} }] });
+  it('reads both shapes models answer in, lookups written as text, and odd replies', () => {
+    const call = [{ name: 'search_nodes', arguments: { query: 'save', kind: 'any' } }];
+    const reply = (raw) => { const { response, tool_calls } = normalizeFreeReply(raw); return { response, tool_calls }; };
+    assert.deepEqual(reply({ response: 'Hi.', tool_calls: [] }), { response: 'Hi.', tool_calls: [] });
+    assert.deepEqual(reply({ choices: [{ message: { content: 'Hi.' } }] }), { response: 'Hi.', tool_calls: [] });
+    assert.deepEqual(reply({ choices: [{ message: { content: null, tool_calls: [{ id: '1', type: 'function', function: { name: 'search_nodes', arguments: '{"query":"save","kind":"any"}' } }] } }] }).tool_calls, call);
+    assert.deepEqual(reply({ response: '{"type": "function", "name": "search_nodes", "parameters": {"query": "save", "kind": "any"}}' }), { response: '', tool_calls: call });
+    assert.deepEqual(reply({ response: { name: 'search_nodes', parameters: { query: 'save', kind: 'any' } } }).tool_calls, call);
+    assert.deepEqual(reply({ response: '{"name":"rm","parameters":{}}' }).tool_calls, [], 'not one of our lookups');
+    assert.deepEqual(reply({ response: 'It sends {"name":"search_nodes"} to the page.' }).tool_calls, [], 'an answer that quotes JSON');
+    assert.deepEqual(reply(null), { response: '', tool_calls: [] });
+    assert.deepEqual(reply({ response: 'a', tool_calls: [{ name: 'x'.repeat(65) }, { name: 'get_node', arguments: '{bad' }] }), { response: 'a', tool_calls: [{ name: 'get_node', arguments: {} }] });
+  });
+
+  it('says when a reply ran into its length limit', () => {
+    assert.equal(normalizeFreeReply({ response: 'It reads and', usage: { completion_tokens: FREE_ASK_LIMITS.maxAnswerTokens } }).cut, true);
+    assert.equal(normalizeFreeReply({ choices: [{ message: { content: 'It reads and' }, finish_reason: 'length' }] }).cut, true);
+    assert.equal(normalizeFreeReply({ response: 'Done.', usage: { completion_tokens: 12 } }).cut, false);
   });
 });

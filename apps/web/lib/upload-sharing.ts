@@ -1,31 +1,19 @@
-// Who may use this server's upload API from a browser: its own pages, and on the public upload server the main site,
-// which has the newest pages and sends files here directly. Everyone else is refused, as before.
-import { SITE_URL } from './site';
-import { uploads } from './uploads-server';
+// Who may use an upload server's API from a browser: its own pages, and on the public upload server the main site,
+// which has the newest pages and sends files there directly. Everyone else is refused.
+import { SITE_URL } from './site.ts';
 
-export function mayUpload(origin: string | null): boolean {
-  const { config } = uploads();
-  return origin !== null && (origin === config.origin || (config.publicUploads === true && origin === SITE_URL));
-}
+export interface UploadServer { origin: string; publicUploads?: boolean | undefined }
 
-/** Lets the main site read an answer. Tokens travel in headers, never cookies, so no credentials are allowed. */
-export function shared(request: Request, response: Response): Response {
-  const origin = request.headers.get('Origin');
-  response.headers.append('Vary', 'Origin');
-  if (origin === SITE_URL && mayUpload(origin)) {
-    response.headers.set('Access-Control-Allow-Origin', origin);
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
-    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-REA-Turnstile-Token');
-    response.headers.set('Access-Control-Max-Age', '600');
-  }
-  return response;
-}
+export const mayUpload = (origin: string | null, { origin: own, publicUploads }: UploadServer): boolean =>
+  origin !== null && (origin === own || (publicUploads === true && origin === SITE_URL));
 
-/** The browser's question before a cross-site request. */
-export function preflight(request: Request): Response {
-  try {
-    return shared(request, new Response(null, { status: 204 }));
-  } catch {
-    return new Response(null, { status: 503 }); // uploads aren't set up on this server
-  }
+/** What lets the main site read an answer. Tokens travel in headers, never in cookies, so credentials aren't allowed. */
+export function sharingHeaders(origin: string | null, server: UploadServer): Record<string, string> {
+  if (origin !== SITE_URL || !mayUpload(origin, server)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-REA-Turnstile-Token',
+    'Access-Control-Max-Age': '600',
+  };
 }

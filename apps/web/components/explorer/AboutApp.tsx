@@ -13,6 +13,17 @@ const PATHS_TITLE: Record<Anatomy['appKind'], string> = {
   electron: 'Follow a message', javascript: 'Follow a path', native: 'Follow a function', dotnet: 'Follow a method', android: 'Follow what happens', web: 'Follow a path',
 };
 
+/** Above the map on small screens, where the panel is out of sight. */
+export function AppIntro({ title, summary, onMore }: { title: string; summary: Anatomy['summary']; onMore?: () => void }) {
+  return (
+    <div className="about">
+      <h2 className="panel__title">{title}, in short</h2>
+      {summary.slice(0, 2).map((s, i) => <p key={i} className="about__line"><Words text={s} /></p>)}
+      {onMore && <button type="button" className="act" onClick={onMore}>{summary.length > 2 ? 'Read the rest' : 'More about it'}</button>}
+    </div>
+  );
+}
+
 /** The app in plain words: what it is, what to look at, and paths to follow through it. */
 export function AboutApp({ title, anatomy, following, onFollow, onAsk }: Props) {
   const { summary, checks, paths, questions, appKind } = anatomy;

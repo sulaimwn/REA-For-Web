@@ -50,6 +50,8 @@ function electronChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
     const open = (ix.outgoing.get(api.id) ?? []).map((e) => ix.byId.get(e.target)).find((n) => n?.kind === 'ipc-channel' && n.channel === null);
     if (open && parts.partOf.get(api.id)!.owner === null) out.push({ id: `open-bridge:${api.id}`, title: 'A bridge function may send any message', ids: [api.id, open.id], text: say`${ref(`window.${api.apiKey ?? '?'}`, [api.id])} has a function that sends a ${ref('message whose name isn’t fixed', [open.id], false)}. It’s worth checking that it only accepts names it knows.` });
   }
+  const links = nodesOf(ix, 'link-scheme').filter((l) => l.scheme !== '' && l.roles?.includes('os-default-client') && parts.partOf.get(l.id)!.owner === null);
+  if (links.length) out.push({ id: 'links', title: 'A link can open it', ids: links.map((l) => l.id), text: say`It registers itself for links that start with ${list(links.map((l) => ref(displayName(l), [l.id])), 3)}. Any website can offer such a link, so whatever comes after that part is input from outside.` });
   const sources = nodesOf(ix, 'source-file').filter((s) => s.contentAvailable && parts.partOf.get(s.id)!.owner === null);
   if (sources.length > 5) out.push({ id: 'sources', title: 'Its original source code is inside', ids: sources.slice(0, 200).map((s) => s.id), text: say`The app ships source maps that hold the code of ${ref(count(sources.length, 'file'), sources.slice(0, 200).map((s) => s.id), false)} as its authors wrote it.` });
   return out;
@@ -90,8 +92,13 @@ export function buildChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const plain = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && /^(http|ws):\/\//iu.test(e.value) && !/^(http|ws):\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0|www\.w3\.org|schemas\.)/iu.test(e.value));
   if (plain.length) out.push({ id: 'http', title: 'Addresses without encryption', ids: plain.map((e) => e.id), text: say`${list(plain.map((e) => ref(e.value, [e.id])), 3)} ${plain.length === 1 ? 'starts' : 'start'} with http:// rather than https://. Anything sent there could be read on the way.` });
 
-  const components = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher && parts.partOf.get(c.id)!.owner === null);
-  if (components.length) out.push({ id: 'exported', title: 'Parts other apps can open', ids: components.map((c) => c.id), text: say`${capital(count(components.length, 'part'))} of this app ${components.length === 1 ? 'is' : 'are'} marked as open to other apps: ${list(components.map((c) => ref(displayName(c), [c.id])), 4)}. The manifest may still ask callers for a permission.` });
+  const exported = nodesOf(ix, 'android-component').filter((c) => c.exported === true && !c.launcher && parts.partOf.get(c.id)!.owner === null);
+  // A part that asks its callers for a permission is only as open as that permission.
+  const guarded = exported.filter((c) => typeof c.permission === 'string');
+  const components = exported.filter((c) => !guarded.includes(c));
+  const sure = components.every((c) => c.permission === null);
+  const asks = guarded.length ? say` ${capital(count(guarded.length, components.length ? 'other part' : 'part'))} ${guarded.length === 1 ? 'asks' : 'ask'} the caller for a permission first: ${list(guarded.map((c) => ref(displayName(c), [c.id])), 3)}.` : '';
+  if (components.length) out.push({ id: 'exported', title: 'Parts any app can open', ids: exported.map((c) => c.id), text: say`${capital(count(components.length, 'part'))} of this app ${components.length === 1 ? 'is' : 'are'} open to every other app on the phone: ${list(components.map((c) => ref(displayName(c), [c.id])), 4)}.${sure ? '' : ' The manifest may still ask callers for a permission.'}${asks}` });
   const strong = nodesOf(ix, 'android-permission').filter((p) => /\.(SYSTEM_ALERT_WINDOW|MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|PACKAGE_USAGE_STATS|QUERY_ALL_PACKAGES|ACCESS_BACKGROUND_LOCATION|READ_SMS|READ_CALL_LOG|WRITE_SETTINGS)$/u.test(p.name));
   if (strong.length) out.push({ id: 'permissions', title: 'Far-reaching permissions', ids: strong.map((p) => p.id), text: say`It asks for ${list(strong.map((p) => ref(permissionMeaning(p.name)?.label ?? displayName(p), [p.id], false)), 4)}. Few apps need ${strong.length === 1 ? 'this' : 'these'}.` });
 

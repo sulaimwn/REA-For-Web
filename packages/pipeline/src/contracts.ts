@@ -30,16 +30,22 @@ export type UploadLimits = {
   /** The bot check's public key, when the server uses one. */
   siteKey: string | null;
 };
+/** Why an analysis stopped. `server` is anything that's this service's fault and not the file's. */
+export type FailureCode =
+  | 'timeout' | 'invalid_input' | 'input_limit_exceeded' | 'output_limit_exceeded' | 'out_of_memory'
+  | 'analysis_failed' | 'upload_expired' | 'storage_unavailable' | 'progress_unavailable' | 'server';
 export type JobStatus = {
   jobId: string;
   /** The authorized job's own filename; never taken from the shared result cache. */
   uploadName?: string;
   status: 'awaiting-upload' | 'queued' | 'running' | 'succeeded' | 'failed';
   progress?: { phase: string; message: string };
+  /** While queued: how many apps are read before this one, the one being read now included. */
+  ahead?: number;
   projectId?: string;
   cacheHit?: boolean;
   error?: string;
-  errorCode?: 'timeout';
+  errorCode?: FailureCode;
 };
 export class PipelineError extends Error {
   constructor(

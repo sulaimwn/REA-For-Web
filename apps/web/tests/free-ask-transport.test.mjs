@@ -20,9 +20,9 @@ describe('Free Ask browser transport', () => {
     const calls = [];
     const chat = createFreeChat('https://uploads.reaforweb.com', async (url, init) => {
       calls.push({ url, init });
-      return Response.json({ response: 'Answer.', tool_calls: [] });
+      return Response.json({ response: 'Answer.', tool_calls: [], cut: true });
     });
-    assert.deepEqual(await chat(request, controller.signal), { response: 'Answer.', tool_calls: [] });
+    assert.deepEqual(await chat(request, controller.signal), { response: 'Answer.', tool_calls: [], cut: true });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, 'https://reaforweb.com/api/ask/free');
     assert.equal(calls[0].init.credentials, 'omit');

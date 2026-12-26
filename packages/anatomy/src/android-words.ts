@@ -49,6 +49,13 @@ export function permissionMeaning(name: string): PermissionMeaning | null {
   return { label: mine?.label ?? listed.to, sensitive: listed.grant === 'asks' || listed.grant === 'settings', reserved: listed.grant === 'system' };
 }
 
+const VERSIONS: Record<number, string> = {
+  14: '4.0', 15: '4.0', 16: '4.1', 17: '4.2', 18: '4.3', 19: '4.4', 20: '4.4', 21: '5.0', 22: '5.1', 23: '6', 24: '7.0', 25: '7.1', 26: '8.0', 27: '8.1',
+  28: '9', 29: '10', 30: '11', 31: '12', 32: '12L', 33: '13', 34: '14', 35: '15', 36: '16',
+};
+/** `up to Android 9`, for a permission the app only asks for on older phones. */
+export const upTo = (maxSdkVersion: number | null | undefined): string | null => (maxSdkVersion === null || maxSdkVersion === undefined ? null : `up to Android ${VERSIONS[maxSdkVersion] ?? `API ${maxSdkVersion}`}`);
+
 const ACTIONS: Record<string, string> = {
   'android.intent.action.VIEW': 'open a link or file', 'android.intent.action.SEND': 'share something', 'android.intent.action.SEND_MULTIPLE': 'share several things', 'android.intent.action.SENDTO': 'write to someone',
   'android.intent.action.PICK': 'pick something', 'android.intent.action.GET_CONTENT': 'choose a file', 'android.intent.action.EDIT': 'edit something', 'android.intent.action.INSERT': 'add something', 'android.intent.action.SEARCH': 'search',

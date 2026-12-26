@@ -1,7 +1,7 @@
 // Android apps, from REA's JADX provider: the manifest says what can start the app and what it asks for;
 // the decompiled code says which screens open which, and what they store and contact.
 import type { StudioNode } from '@rea-studio/schema';
-import { actionMeaning, eventMeaning, permissionMeaning, shortAction } from './android-words.js';
+import { actionMeaning, eventMeaning, permissionMeaning, shortAction, upTo } from './android-words.js';
 import type { Built } from './electron.js';
 import { MapBuilder } from './map.js';
 import type { PartIndex } from './parts.js';
@@ -11,6 +11,7 @@ import { capital, count, list, ref, say } from './words.js';
 
 type Component = NodeOf<'android-component'>;
 const MAIN = 'android.intent.action.MAIN';
+const OPENS_THINGS = new Set(['VIEW', 'SEND', 'SEND_MULTIPLE', 'SENDTO', 'EDIT'].map((a) => `android.intent.action.${a}`));
 
 /** The class a method or inner class belongs to, up to the component if there is one. */
 function holderFinder(ix: ProjectIndex): (id: string) => string {
@@ -86,7 +87,9 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
   if (doors.size || byName.length) {
     const card = b.card(ways, { id: 'way:apps', title: 'Other apps', note: 'may ask it to…', family: 'boundary' });
     for (const [action, list] of doors) {
-      b.row(card, { id: `door:${action}`, label: actionMeaning(action) ?? shortAction(action), detail: null, ids: list.map((c) => c.id), code: actionMeaning(action) === null });
+      // Which links and file types, for the doors that are about opening something.
+      const what = OPENS_THINGS.has(action) ? [...new Set(list.flatMap((c) => c.opens ?? []))].map(shownAddress) : [];
+      b.row(card, { id: `door:${action}`, label: actionMeaning(action) ?? shortAction(action), detail: what.length ? `${what.slice(0, 2).join(', ')}${what.length > 2 ? ` and ${what.length - 2} more` : ''}` : null, ids: list.map((c) => c.id), code: actionMeaning(action) === null });
       for (const c of list) b.wire(`door:${action}`, b.at(c.id), 'call', 'observed');
     }
     if (byName.length) {
@@ -134,7 +137,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     const found = permissions.filter(({ m }) => grant(m) === id);
     if (!found.length) continue;
     const card = b.card(asks, { id: `asks:${id}`, title, note, family: 'system', quiet: id !== 'sensitive' && permissions.some(({ m }) => m?.sensitive) });
-    for (const { p, m } of found) b.row(card, { id: p.id, label: m?.label ?? displayName(p), detail: null, ids: [p.id], code: m === null });
+    for (const { p, m } of found) b.row(card, { id: p.id, label: m?.label ?? displayName(p), detail: upTo(p.maxSdkVersion), ids: [p.id], code: m === null });
   }
 
   for (const e of ix.project.edges) {
@@ -206,8 +209,9 @@ function androidSummary(
   }
   if (permissions.length) {
     const sensitive = permissions.filter(({ m }) => m?.sensitive);
-    const shown = sensitive.length ? sensitive : permissions;
-    out.push(say`It asks for ${count(permissions.length, 'permission')}. ${sensitive.length ? 'The ones Android checks with the user are' : 'They include'} ${list(shown.map(({ p, m }) => ref(m?.label ?? displayName(p), [p.id], m === null)), 6)}.`);
+    // Ones for old phones only say little about the app on this one, so they come last and say so.
+    const shown = [...(sensitive.length ? sensitive : permissions)].sort((x, y) => Number(x.p.maxSdkVersion != null) - Number(y.p.maxSdkVersion != null));
+    out.push(say`It asks for ${count(permissions.length, 'permission')}. ${sensitive.length ? 'The ones Android checks with the user are' : 'They include'} ${list(shown.map(({ p, m }) => { const max = upTo(p.maxSdkVersion); return say`${ref(m?.label ?? displayName(p), [p.id], m === null)}${max ? ` (${max})` : ''}`; }), 6)}.`);
   }
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
   const stored = nodesOf(ix, 'storage');

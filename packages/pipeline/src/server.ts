@@ -25,6 +25,7 @@ import {
   type UploadTicket,
   type JobStatus,
   type UploadLimits,
+  type FailureCode,
 } from './contracts.js';
 export { PipelineError, LocalStore };
 
@@ -55,6 +56,24 @@ export type PipelineConfig = {
   publicUploads?: boolean;
   publicChallenge?: PublicChallenge;
 };
+/** What a failed job says. The page picks its own words by code; the text is for clients that only show `error`. */
+const FAILURES: Partial<Record<FailureCode, string>> = {
+  timeout: 'This app exceeded the analysis time limit. Its upload has been removed; upload it again to retry.',
+  progress_unavailable: 'Analysis lost its queue connection. Its upload has been removed; upload it again to retry.',
+  storage_unavailable: 'Analysis lost its storage connection. Its upload has been removed; upload it again to retry.',
+  input_limit_exceeded: 'This app is larger than this server accepts: too many files, or too large once unpacked. It wasn’t analyzed, and its upload has been removed.',
+  out_of_memory: 'This app needed more memory than one analysis is allowed. Its upload has been removed.',
+  output_limit_exceeded: 'This app’s map came out larger than the result limit. Its upload has been removed.',
+  invalid_input: 'This file couldn’t be read. It may be damaged, or a different kind of file than its name says.',
+  analysis_failed: 'The analyzer couldn’t finish this app.',
+  upload_expired: 'This upload waited too long to be analyzed and was removed. Upload it again.',
+};
+function failure(reason: string | undefined): { error: string; errorCode: FailureCode } {
+  const code = /^Analysis failed \(([a-z_]+)\)\.$/u.exec(reason ?? '')?.[1] as FailureCode | undefined;
+  const error = code && Object.hasOwn(FAILURES, code) ? FAILURES[code] : undefined;
+  // Anything else is this service's own trouble: its sandbox, a restart, a failed cleanup.
+  return error ? { error, errorCode: code! } : { error: 'The analysis stopped because of a problem on the server.', errorCode: 'server' };
+}
 function required(env: NodeJS.ProcessEnv, name: string) {
   const value = env[name];
   if (!value)
@@ -328,30 +347,21 @@ return 1
         status: 'failed',
         uploadName: record.name,
         ...(progress ? { progress } : {}),
-        ...(job.failedReason === 'Analysis failed (timeout).'
-          ? {
-              errorCode: 'timeout' as const,
-              error:
-                'This app exceeded the analysis time limit. Its upload has been removed; upload it again to retry.',
-            }
-          : job.failedReason === 'Analysis failed (progress_unavailable).'
-            ? { error: 'Analysis lost its queue connection. Its upload has been removed; upload it again to retry.' }
-            : job.failedReason === 'Analysis failed (storage_unavailable).'
-              ? { error: 'Analysis lost its storage connection. Its upload has been removed; upload it again to retry.' }
-            : job.failedReason === 'Analysis failed (input_limit_exceeded).'
-              ? { error: 'This app is larger than this server accepts: too many files, or too large once unpacked. It wasn’t analyzed, and its upload has been removed.' }
-            : job.failedReason === 'Analysis failed (out_of_memory).'
-              ? { error: 'This app needed more memory than one analysis is allowed. Its upload has been removed.' }
-            : job.failedReason === 'Analysis failed (output_limit_exceeded).'
-              ? { error: 'This app’s map came out larger than the result limit. Its upload has been removed.' }
-            : { error: job.failedReason }),
+        ...failure(job.failedReason),
       };
-    return {
-      jobId: id,
-      status: state === 'active' ? 'running' : 'queued',
-      uploadName: record.name,
-      ...(progress ? { progress } : {}),
-    };
+    if (state === 'active') return { jobId: id, status: 'running', uploadName: record.name, ...(progress ? { progress } : {}) };
+    const ahead = await this.ahead(id);
+    return { jobId: id, status: 'queued', uploadName: record.name, ...(ahead === undefined ? {} : { ahead }) };
+  }
+  /** New jobs join at the head of the waiting list and are taken from its tail. Only a count leaves here. */
+  private async ahead(id: string): Promise<number | undefined> {
+    try {
+      const waiting = this.queue.toKey('wait');
+      const [at, length, active] = await Promise.all([this.redis.lpos(waiting, id), this.redis.llen(waiting), this.queue.getActiveCount()]);
+      return at === null ? undefined : length - 1 - at + active;
+    } catch {
+      return undefined; // it's a nicety; the status itself is known
+    }
   }
   async project(id: string, token: string) {
     await this.authorize(id, token);

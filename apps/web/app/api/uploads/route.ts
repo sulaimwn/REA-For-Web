@@ -1,6 +1,7 @@
-import { preflight, shared } from '../../../lib/upload-sharing';
 import {
   authorizeAdmission,
+  preflight,
+  shared,
   uploadError,
   uploadIdentity,
   uploadJson,

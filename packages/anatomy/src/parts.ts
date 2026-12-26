@@ -18,7 +18,7 @@ export interface PartIndex {
 }
 
 /** Which node speaks for a part when several describe it. */
-const MAIN_NODE_ORDER = ['process:main', 'process:preload', 'process:renderer', 'package', 'file', 'module'];
+const MAIN_NODE_ORDER = ['process:main', 'process:preload', 'process:renderer', 'process:utility', 'package', 'file', 'module'];
 function mainNodeRank(n: StudioNode): number {
   const i = MAIN_NODE_ORDER.indexOf(n.kind === 'process' ? `process:${n.role}` : n.kind);
   return i === -1 ? MAIN_NODE_ORDER.length : i;
@@ -103,7 +103,7 @@ function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {
     if ('path' in n && typeof n.path === 'string') return ofPath(n.path);
     if (n.kind === 'window') return ofPath(n.sourcePath);
     const file = n.evidence.find((e) => e.location)?.location?.file;
-    return file && (n.kind === 'ipc-channel' || n.kind === 'ipc-handler' || n.kind === 'bridge-api' || n.kind === 'storage' || n.kind === 'worker' || n.kind === 'endpoint') ? ofPath(file) : null;
+    return file && (n.kind === 'ipc-channel' || n.kind === 'ipc-handler' || n.kind === 'bridge-api' || n.kind === 'storage' || n.kind === 'worker' || n.kind === 'endpoint' || n.kind === 'link-scheme') ? ofPath(file) : null;
   };
 }
 

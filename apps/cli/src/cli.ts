@@ -127,6 +127,12 @@ function parseArgs(argv: string[]): Options {
   return { target: abs, kind, out: resolve(cwd, out ?? `${name}.studio.json`), maxHeapMb, recover };
 }
 
+/** In .NET Core and later, `Name.exe` is a small native starter for `Name.dll`. The settings file tells them from other pairs. */
+function startedLibrary(program: string): string | null {
+  const stem = program.slice(0, -extname(program).length);
+  return /^\.exe$/iu.test(extname(program)) && existsSync(`${stem}.dll`) && existsSync(`${stem}.runtimeconfig.json`) ? `${stem}.dll` : null;
+}
+
 function reaInstall(): { script: string; version: string } {
   const require = createRequire(import.meta.url);
   const pkgPath = require.resolve('rea-agents/package.json');
@@ -303,7 +309,10 @@ async function main() {
         projection: join(work, 'managed-graph.json'),
       };
       await runRea(rea.script, ['inspect-managed-artifact', opts.target], files.artifact);
-      if (!(await isManagedArtifactFile(files.artifact, MAX_REA_OUTPUT_BYTES)) && ghidraConfigured()) {
+      const managed = await isManagedArtifactFile(files.artifact, MAX_REA_OUTPUT_BYTES);
+      const starts = managed ? null : startedLibrary(opts.target);
+      if (starts) throw new CliError(`${basename(opts.target)} only starts the program. Its code is in ${basename(starts)}, next to it. Run this again with that file:\n  ${starts}`);
+      if (!managed && ghidraConfigured()) {
         // A native program: REA's Ghidra provider maps its functions, imports, calls and strings.
         process.stderr.write('  native program: analyzing with Ghidra through REA\n');
         const bundle = join(work, 'native-bundle.json');

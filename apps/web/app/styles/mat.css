@@ -37,7 +37,8 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
 }
 .pin:last-child { border-radius: 0 0 var(--radius) var(--radius); }
 .pin__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; }
-.pin__detail { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--card-ink-2); }
+.pin__detail { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 14px; line-height: 1.3; color: var(--card-ink-2); }
+.pin__detail.code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pin--way { flex-wrap: nowrap; }
 .pin--unread .pin__name { color: var(--card-ink-2); }
 .pin--more { color: #0a5a45; font-weight: 600; font-size: 14.5px; }
@@ -101,6 +102,8 @@ button.label__head:hover, button.pin:hover { background: #eef6f2; }
   .mat.is-tracing .label:not(.is-lit) .pin__leads { color: inherit; }
   .pin__step { display: grid; flex: none; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--message); font-size: 14px; font-weight: 750; }
   .pin__step + .pin__name { flex: 1; }
+  /* There are no lines to follow here, so what's on the path is shown by itself, in order down the page */
+  .mat:is(.is-following, .is-citing) :is(.label:not(.is-lit), .lane:not(:has(.is-lit)), .label__head:not(.is-lit) ~ .pin:not(.is-lit)) { display: none; }
 }
 @media (forced-colors: active) {
   .label, .mat { border: 1px solid; }

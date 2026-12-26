@@ -158,8 +158,9 @@ function read(app: AppIndex, p: Part, ids: IdCodec) {
   };
 }
 
+const isInside = (l: PartLink) => l.verb === 'contains' || l.verb === 'has';
 /** Bookkeeping links come after ones that say what the app does. */
-const linkWeight = (l: PartLink) => (/^(contains|inside|part of|has)$/u.test(l.verb) ? 2 : /source map/u.test(l.verb) ? 1 : 0);
+const linkWeight = (l: PartLink) => (isInside(l) ? 2 : /source map/u.test(l.verb) ? 1 : 0);
 
 function joined(app: AppIndex, p: Part, direction: string, ids: IdCodec) {
   const links = [
@@ -197,6 +198,8 @@ function pathBetween(app: AppIndex, from: Part, to: Part, ids: IdCodec) {
     for (const l of [...(app.parts.outgoing.get(at) ?? []), ...(app.parts.incoming.get(at) ?? [])]) {
       const next = l.from === at ? l.to : l.from;
       if (next === app.parts.rootId) continue;
+      // Up into a folder or program and down again: two things in one place, which doesn't join them.
+      if (isInside(l) && l.from === at && here.via && isInside(here.via.link) && here.via.link.to === here.via.part) continue;
       // Going against a link is allowed, but a path along the arrows reads better.
       const cost = here.cost + hopCost(l) + (l.from === at ? 0 : 0.6);
       const known = best.get(next);

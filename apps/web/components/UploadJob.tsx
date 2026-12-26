@@ -6,7 +6,7 @@ import { prepareAnatomy } from '@rea-studio/anatomy';
 import type { JobStatus } from '@rea-studio/pipeline/contracts';
 import type { StudioProject } from '@rea-studio/schema';
 import { useEffect, useRef, useState } from 'react';
-import { failureWords, progressWords } from '../lib/job-words';
+import { doing, failureWords, queueWords, type Doing } from '../lib/job-words';
 import { saveProject } from '../lib/save-project';
 import { startAnalysis } from '../lib/send-app';
 import { projectForUpload } from '../lib/upload-project';
@@ -22,6 +22,8 @@ const read = (key: string) => { try { return sessionStorage.getItem(key); } catc
 /** `api`: the upload server's address, empty when it's this site. */
 export function UploadJob({ id, api }: { id: string; api: string }) {
   const [status, setStatus] = useState<JobStatus | null>(null);
+  /** The last step worth telling. Some of the analyzer's lines aren't. */
+  const [step, setStep] = useState<Doing | null>(null);
   const [project, setProject] = useState<StudioProject | null>(null);
   const [gone, setGone] = useState<Gone | null>(null);
   /** Checks in a row that got no answer. */
@@ -65,6 +67,7 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
           return stop();
         }
         setStatus(state);
+        setStep((was) => doing(state.progress) ?? was);
         if (state.status === 'failed') return stop();
         misses = 0;
         setLost(0);
@@ -126,7 +129,7 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
         <h1>{heading}</h1>
         {name && <p className="upload__name code">{name}</p>}
         <p className="page__lead" role="alert">{text}</p>
-        {status.progress && <p className="muted">It got as far as: {progressWords(status.progress).replace(/…$/u, '')}.</p>}
+        {step && <p className="muted">It got as far as this step: {step.words}.</p>}
         <div className="go"><a className="btn btn--main" href="/upload">Upload another file</a>{tryLocal && <a href="/open">Analyze it on your own computer</a>}</div>
       </Page>
     );
@@ -137,7 +140,8 @@ export function UploadJob({ id, api }: { id: string; api: string }) {
       <h1>Reading your app</h1>
       {name && <p className="upload__name code">{name}</p>}
       <Stages at={reading ? 'read' : 'wait'}>
-        <p role="status">{lost > 1 ? 'Can’t reach the site right now. Your app is still being read; trying again…' : status?.status === 'succeeded' ? 'Done. Fetching the map…' : reading ? progressWords(status?.progress) : status ? 'One app is read at a time, so there may be one ahead of yours…' : 'Checking on it…'}</p>
+        <p role="status">{lost > 1 ? 'Can’t reach the site right now. Your app is still being read; trying again…' : status?.status === 'succeeded' ? 'Done. Fetching the map…' : reading ? `${step?.words ?? 'Starting'}…` : status ? queueWords(status.ahead) : 'Checking on it…'}</p>
+        {reading && step?.of && <progress className="meter" value={step.done} max={step.of} aria-label="This step" />}
         {started > 0 && <p className="muted"><Elapsed since={started} /> so far</p>}
         {lost > 1 && <button type="button" className="act" onClick={() => checkNow.current()}>Try now</button>}
       </Stages>

@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { MAX_CITES, searchFromView, START, type Tab, type View } from '../../lib/view';
 import { Mat } from '../Mat';
 import { Mark, REA_REPO_URL, REPO_URL } from '../site/Chrome';
+import { tabId, Tabs } from '../Tabs';
 import { ThemeSwitch } from '../ThemeSwitch';
 import { useView } from '../useView';
 import { useWorkspace } from '../useWorkspace';
-import { AboutApp } from './AboutApp';
+import { AboutApp, AppIntro } from './AboutApp';
 import { AskPanel } from './AskPanel';
 import { EverythingView } from './EverythingView';
 import { FilesView } from './FilesView';
@@ -48,6 +49,8 @@ export function ExplorerHead({ title, version, appKind, tools }: HeadProps) {
 
 const TABS: [Tab, string][] = [['map', 'Map'], ['parts', 'Everything'], ['files', 'Files'], ['limits', 'What REA couldn’t see']];
 type Side = 'about' | 'ask' | 'notes';
+/** Where the panel is a sheet over the page instead of a column beside the map. The same width as in explorer.css. */
+const isNarrow = () => window.matchMedia('(max-width: 1200px)').matches;
 
 interface Props {
   project: StudioProject;
@@ -76,6 +79,8 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
   const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
   const [everAsked, setEverAsked] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
+  /** What had the keyboard's focus before the sheet took it. */
+  const cameFrom = useRef<HTMLElement | null>(null);
 
   const part = view.part ? parts.partOf.get(view.part) ?? null : null;
   const aroundPart = view.around ? parts.partOf.get(view.around) ?? null : null;
@@ -92,8 +97,14 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
   const picked = part ? (anchor && places.size && [...part.nodes].some((n) => places.get(n.id) === anchor || anchor.startsWith(`${n.id}#`)) ? anchor : placed(part.id) ?? null) : null;
 
   const reveal = useCallback(() => {
-    setSheet(true);
     panel.current?.scrollTo({ top: 0 });
+    if (!isNarrow()) return;
+    if (!panel.current?.contains(document.activeElement)) cameFrom.current = document.activeElement as HTMLElement | null;
+    setSheet(true);
+  }, []);
+  const shut = useCallback(() => {
+    setSheet(false);
+    cameFrom.current?.focus({ preventScroll: true });
   }, []);
   const openPart = useCallback((id: string) => {
     setSide('about');
@@ -121,9 +132,11 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
   }, [ix, parts, openPart, visit, address]);
   /** On small screens the panel covers the map. Anything that changes the map has to bring it back into view. */
   const showMap = useCallback(() => {
-    if (!window.matchMedia('(max-width: 1200px)').matches) return;
+    if (!isNarrow()) return;
     setSheet(false);
-    document.getElementById('view')?.scrollIntoView({ block: 'start' });
+    const map = document.getElementById('view');
+    map?.focus({ preventScroll: true });
+    map?.scrollIntoView({ block: 'start' });
   }, []);
   // An answer marks its parts on the map by itself, but only there: it never closes or moves what someone is reading.
   const cite = useCallback((ids: string[], arrived = false) => {
@@ -139,18 +152,23 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
     setAsked((q) => ({ text, n: (q?.n ?? 0) + 1 }));
     reveal();
   }, [reveal]);
-  const openSide = (s: Side) => {
+  const turnTo = (s: Side) => {
     setSide(s);
     if (s === 'ask') setEverAsked(true);
+    panel.current?.scrollTo({ top: 0 });
+  };
+  const openSide = (s: Side) => {
+    turnTo(s);
     reveal();
   };
 
   useEffect(() => {
     if (!sheet) return;
-    const press = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setSheet(false); };
+    panel.current?.focus({ preventScroll: true });
+    const press = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) shut(); };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
-  }, [sheet]);
+  }, [sheet, shut]);
 
   const copy = useCopy();
   const tools: Action[] = [
@@ -162,10 +180,11 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
     { name: 'Notes and report', run: () => openSide('notes') },
     ...(part ? [{ name: `Show what’s around ${part.name}`, run: () => visit({ tab: 'map', around: part.id }) }] : []),
   ];
-  const about = (compact: boolean) => (
-    <AboutApp title={title} anatomy={compact ? { ...anatomy, paths: [], checks: [], questions: [] } : anatomy} following={view.path}
-      {...(compact ? {} : { onFollow: (path: string | null) => { visit({ tab: 'map', around: null, part: null, cites: [], path }); if (path) showMap(); }, onAsk: ask })} />
-  );
+  const follow = (path: string | null) => {
+    visit({ tab: 'map', around: null, part: null, cites: [], path });
+    if (path) showMap();
+  };
+  const kept = workspace.records.bookmarks.length + workspace.records.answers.length;
   const partial = project.analysis.coverage.status !== 'complete' || project.analysis.coverage.truncated;
 
   return (
@@ -179,23 +198,10 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
       </>} />
       <div className="explorer__body">
         <main id="explorer-main" className="explorer__main">
-          <div className="explorer__intro">{about(true)}</div>
-          <div className="tabs" role="tablist" aria-label="Views">
-            {TABS.map(([id, label]) => (
-              <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={view.tab === id} aria-controls="view" tabIndex={view.tab === id ? 0 : -1} className="tabs__tab"
-                onClick={() => visit({ tab: id })}
-                onKeyDown={(e) => {
-                  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-                  if (!step) return;
-                  const next = TABS[(TABS.findIndex(([t]) => t === id) + step + TABS.length) % TABS.length]![0];
-                  visit({ tab: next });
-                  document.getElementById(`tab-${next}`)?.focus();
-                }}>
-                {label}{id === 'limits' && partial && <span className="tabs__flag" title="This app was only read in part"> partly read</span>}
-              </button>
-            ))}
-          </div>
-          <div id="view" role="tabpanel" aria-labelledby={`tab-${view.tab}`}>
+          <div className="explorer__intro"><AppIntro title={title} summary={anatomy.summary} onMore={() => openSide('about')} /></div>
+          <Tabs name="Views" panel="view" at={view.tab} onGo={(tab) => visit({ tab })}
+            tabs={TABS.map(([id, label]) => [id, id === 'limits' && partial ? <>{label}<span className="tabs__flag" title="This app was only read in part"> partly read</span></> : label] as const)} />
+          <div id="view" role="tabpanel" aria-labelledby={tabId('view', view.tab)} tabIndex={-1}>
             {view.tab === 'map' && (
               <>
                 {around ? (
@@ -219,24 +225,25 @@ export function Explorer({ project, title, note = null, actions, address }: Prop
           </div>
           <p className="credits">
             {note && <>{note}. </>}
-            Read by <a href={REA_REPO_URL}>REA</a> {project.analysis.engine.version}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>.
+            Read by <a href={REA_REPO_URL}>REA</a> {project.analysis.engine.version}, which finds things without running the app. Drawn by <a href={REPO_URL}>REA for Web</a>. You can <a href="/upload">upload an app of your own</a>.
           </p>
         </main>
 
         <aside className={`panel${sheet ? ' is-open' : ''}`} aria-label="Details">
-          <div className="panel__tabs" role="tablist" aria-label="Details">
-            {([['about', part ? 'Details' : 'About'], ['ask', 'Ask'], ['notes', 'Notes']] as const).map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={side === id} className="tabs__tab" onClick={() => openSide(id)}>{label}{id === 'notes' && workspace.records.bookmarks.length + workspace.records.answers.length > 0 && <span className="muted num"> {workspace.records.bookmarks.length + workspace.records.answers.length}</span>}</button>
-            ))}
-            <button type="button" className="btn btn--small panel__shut" onClick={() => setSheet(false)}>Close</button>
+          {/* On wide screens the panel changes beside the map while the focus stays on it. */}
+          <p className="sr-only" role="status">{part && !sheet ? `Details of ${part.name} are in the panel.` : ''}</p>
+          <div className="panel__tabs">
+            <Tabs name="Details, questions and notes" panel="panel" at={side} onGo={turnTo}
+              tabs={[['about', part ? 'Details' : 'About'], ['ask', 'Ask'], ['notes', kept ? <>Notes <span className="muted num">{kept}</span></> : 'Notes']]} />
+            <button type="button" className="btn btn--small panel__shut" onClick={shut}>Close</button>
           </div>
-          <div className="panel__body" ref={panel}>
+          <div className="panel__body" id="panel" role="tabpanel" aria-labelledby={tabId('panel', side)} tabIndex={-1} ref={panel}>
             {workspace.error && <p role="alert" className="notice notice--bad">{workspace.error}</p>}
             {side === 'about' && (part ? (
               <PartDetails key={`${part.id} ${anchor}`} part={part} parts={parts} anatomy={anatomy} appKind={project.target.appKind} anchor={anchor} around={aroundPart === part} onPart={openPart}
-                onAround={(on) => { visit({ tab: 'map', around: on ? part.id : null, path: null, cites: [] }); showMap(); }} onClose={() => { setAnchor(null); visit({ part: null, around: null }); setSheet(false); }}
+                onAround={(on) => { visit({ tab: 'map', around: on ? part.id : null, path: null, cites: [] }); showMap(); }} onClose={() => { setAnchor(null); visit({ part: null, around: null }); if (sheet) shut(); }}
                 note={<NoteEditor key={part.id} workspace={workspace} part={part} />} />
-            ) : about(false))}
+            ) : <AboutApp title={title} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} />)}
             {everAsked && <div hidden={side !== 'ask'}><AskPanel ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} asked={asked} onCite={cite} /></div>}
             {side === 'notes' && <Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={cite} />}
           </div>
@@ -281,7 +288,7 @@ export function Preview({ anatomy, title, version, children }: { anatomy: Pick<A
       <ExplorerHead title={title} version={version} appKind={anatomy.appKind} />
       <div className="explorer__body">
         <main className="explorer__main">
-          <div className="explorer__intro"><AboutApp title={title} anatomy={{ ...anatomy, checks: [], paths: [], questions: [] }} following={null} /></div>
+          <div className="explorer__intro"><AppIntro title={title} summary={anatomy.summary} /></div>
           <div className="tabs" aria-hidden="true">{TABS.map(([id, label]) => <span key={id} className="tabs__tab" aria-selected={id === 'map'}>{label}</span>)}</div>
           <Mat name={`Map of ${title}`} lanes={anatomy.lanes} wires={anatomy.wires} />
           {children}

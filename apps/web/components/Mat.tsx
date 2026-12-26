@@ -104,12 +104,12 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
     return () => watch.disconnect();
   }, [measure]);
 
-  const names = useMemo(() => new Map(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c.title] as const, ...c.rows.map((r) => [r.id, r.label] as const)]))), [lanes]);
+  const names = useMemo(() => new Map(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c.title] as const, ...c.rows.map((r) => [r.id, r.alone ?? r.label] as const)]))), [lanes]);
   const leads = useMemo(() => {
     const out = new Map<string, string[]>();
     for (const w of wires) {
       const to = names.get(w.to);
-      if (to) out.set(w.from, [...(out.get(w.from) ?? []), to]);
+      if (to) out.set(w.from, [...new Set([...(out.get(w.from) ?? []), to])]);
     }
     return out;
   }, [wires, names]);
@@ -137,7 +137,7 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
   // Lanes with nothing in them give their room to the others.
   const columns = lanes.map((l) => (l.cards.length ? 'minmax(0, 1fr)' : 'minmax(118px, 0.62fr)')).join(' ');
   return (
-    <section className={`mat${chosen ? ' is-tracing' : lit ? ' is-hinting' : ''}${hops.length ? ' is-following' : ''}${wires.length > MANY_WIRES ? ' mat--busy' : ''}`} aria-label={name} style={{ '--lanes': lanes.length } as CSSProperties}>
+    <section className={`mat${chosen ? ' is-tracing' : lit ? ' is-hinting' : ''}${hops.length ? ' is-following' : ''}${cited?.length ? ' is-citing' : ''}${wires.length > MANY_WIRES ? ' mat--busy' : ''}`} aria-label={name} style={{ '--lanes': lanes.length } as CSSProperties}>
       <div className="mat__scroll">
         <div className="mat__lanes" ref={box} style={{ gridTemplateColumns: columns }}>
           <svg className="mat__wires" aria-hidden="true">

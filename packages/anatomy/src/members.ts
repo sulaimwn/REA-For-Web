@@ -56,6 +56,7 @@ const ROWS: Row[] = [
 
 /** Null for calls that say nothing worth a sentence, such as `path.join`. */
 export function memberDoing(module: string, member: string): Doing | null {
-  const row = ROWS.find(([m, name]) => m.test(module) && name.test(member));
+  const plain = member.replace(/^promises\./u, '');
+  const row = ROWS.find(([m, name]) => m.test(module) && name.test(plain));
   return row ? { does: row[2], rank: row[3] } : null;
 }

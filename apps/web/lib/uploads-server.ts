@@ -7,7 +7,7 @@ import {
   UPLOAD_BUSY_MESSAGE,
   verifyChallenge,
 } from '@rea-studio/pipeline/server';
-import { mayUpload } from './upload-sharing';
+import { mayUpload, sharingHeaders } from './upload-sharing';
 export { PipelineError };
 let control: UploadControl | undefined;
 export function uploads() {
@@ -17,9 +17,21 @@ export function publicUploadSiteKey() {
   return process.env.PIPELINE_PUBLIC_UPLOADS === '1' ? configFromEnv().publicChallenge?.siteKey : undefined;
 }
 export function authorizeOrigin(request: Request) {
-  if (!mayUpload(request.headers.get('Origin')))
+  if (!mayUpload(request.headers.get('Origin'), uploads().config))
     throw new PipelineError(403, 'Upload request origin is not allowed.');
 }
+/** Adds what the main site's pages need to read this answer. */
+export function shared(request: Request, response: Response): Response {
+  response.headers.append('Vary', 'Origin');
+  try {
+    for (const [name, value] of Object.entries(sharingHeaders(request.headers.get('Origin'), uploads().config))) response.headers.set(name, value);
+  } catch {
+    // Uploads aren't set up on this server, and the answer already says so.
+  }
+  return response;
+}
+/** The browser's question before a cross-site request. */
+export const preflight = (request: Request) => shared(request, new Response(null, { status: 204 }));
 function ownerKey(request: Request) {
     const actual = request.headers.get('X-REA-Access-Key') ?? '';
     const expected = process.env.PIPELINE_ACCESS_KEY ?? '';

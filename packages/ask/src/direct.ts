@@ -116,7 +116,7 @@ function messageAnswer(app: AppIndex, question: string): string | null {
   const { ix, anatomy } = app;
   if (ix.project.target.appKind !== 'electron') return null;
   const lookup = /\b(?:which|what)\s+(?:(?:ipc|source|main|process|main-process)\s+)*(?:channel|message|file|handler)\b/iu;
-  const registration = /\b(?:where (?:is|does)|who (?:handles|answers)|locate|find|identify|trace)\b.*\b(?:ipc|channel|message|handles?|handler|answers?|registered)\b/iu;
+  const registration = /\b(?:where (?:is|does)|who (?:handles|answers)|locate|find|identify|trace)\b.*\b(?:ipc|channel|message|handle[ds]?|handler|answer(?:s|ed)?|received|registered)\b/iu;
   if ((!lookup.test(question) && !registration.test(question)) || /\b(?:compare|contrast|versus|vs|why|how|explain|behavior|payload|writes?|returns?|stores?)\b/iu.test(question)) return null;
   const said = new Set(question.match(/[\w$]+(?:[.:\-/][\w$]+)*/gu) ?? []);
   const named = nodesOf(ix, 'ipc-channel').filter((c) => c.resolution === 'literal' && c.channel !== null && said.has(c.channel) && /[:./-]/u.test(c.channel));

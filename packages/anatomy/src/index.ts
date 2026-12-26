@@ -15,7 +15,7 @@ export * from './project.js';
 export { buildParts, partRank, type PartIndex } from './parts.js';
 export { buildAround, type Around } from './around.js';
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName } from './words.js';
-export { permissionMeaning } from './android-words.js';
+export { permissionMeaning, upTo } from './android-words.js';
 export { knownPurpose } from './known.js';
 export { PURPOSES, type Purpose } from './purposes.js';
 export { prepareAnatomy } from './tables.js';

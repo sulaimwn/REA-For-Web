@@ -7,7 +7,7 @@ import { knownPurpose, knownRank } from './known.js';
 import { MapBuilder } from './map.js';
 import { memberDoing } from './members.js';
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
-import { basename, certaintyOf, dirname, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, shownAddress, whereOf, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Sentence } from './types.js';
 import { builtinName, capital, count, isNodeBuiltin, list, ref, say } from './words.js';
@@ -59,6 +59,8 @@ interface Sides {
   main: Part | null;
   mainFiles: Part[];
   preloads: Part[];
+  /** Programs of its own that the app starts with `utilityProcess.fork`. */
+  helpers: Part[];
   pages: Part[];
   pageScripts: Map<string, Part[]>;
   /** Own scripts REA didn't tie to any process. */
@@ -75,7 +77,8 @@ function sidesOf(ix: ProjectIndex, parts: PartIndex): Sides {
   const exposing = nodesOf(ix, 'bridge-api').flatMap((b) => (ix.incoming.get(b.id) ?? []).filter((e) => e.relation === 'exposes').map((e) => parts.partOf.get(e.source)!));
   const preloads = [...new Set([...partsWith('preload'), ...exposing])].filter((p) => p !== main);
   const pages = partsWith('renderer');
-  const taken = new Set([...preloads, ...pages].map((p) => p.id));
+  const helpers = partsWith('utility').filter((p) => p !== main);
+  const taken = new Set([...preloads, ...pages, ...helpers].map((p) => p.id));
   const mainFiles = main ? spread(parts, [main], taken) : [];
   const pageScripts = new Map<string, Part[]>();
   for (const page of pages) {
@@ -85,9 +88,10 @@ function sidesOf(ix: ProjectIndex, parts: PartIndex): Sides {
   const roots = [...pageScripts.values()].flat().filter((p) => p.owner === null);
   for (const p of spread(parts, roots, taken)) pushTo(pageScripts, pages.find((page) => page.owner === null)?.id ?? '', p);
   spread(parts, preloads, taken);
+  spread(parts, helpers, taken);
   const loose = parts.parts.filter((p) => p.owner === null && isScript(p) && !taken.has(p.id));
   const sources = parts.parts.filter((p) => p.owner === null && isCode(p) && isTypeScript(p));
-  return { main, mainFiles, preloads, pages, pageScripts, loose, sources };
+  return { main, mainFiles, preloads, helpers, pages, pageScripts, loose, sources };
 }
 
 function windowsAndPages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, s: Sides) {
@@ -109,7 +113,8 @@ function windowsAndPages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane
   const workers = nodesOf(ix, 'worker');
   if (workers.length) {
     const card = b.card(lane, { id: 'workers', title: capital(count(workers.length, 'background worker')), note: 'runs on its own thread', family: 'runtime' });
-    for (const w of workers) b.row(card, { id: w.id, label: parts.partOf.get(w.id)!.name, detail: lineOf(w.evidence), ids: [w.id], unresolved: w.resolvedPath === null });
+    const service = (w: StudioNode) => (ix.incoming.get(w.id) ?? []).some((e) => e.details.linkKind === 'service-worker');
+    for (const w of workers) b.row(card, { id: w.id, label: parts.partOf.get(w.id)!.name, detail: service(w) ? 'service worker' : lineOf(w.evidence), ids: [w.id], unresolved: w.resolvedPath === null });
   }
   const foreign = s.pages.filter((p) => p.owner !== null);
   if (foreign.length) {
@@ -155,7 +160,7 @@ function bridges(ix: ProjectIndex, b: MapBuilder, lane: Lane, s: Sides) {
   }
 }
 
-const acts = (m: Message) => [...new Set(m.nodes.flatMap((n) => n.usages).map((u) => ACTS[u.operation]))].join(', ');
+const acts = (m: Message) => [...new Set(m.nodes.flatMap((n) => n.usages).map((u) => (u.variant === 'send-to-host' ? 'sends to the page around it' : ACTS[u.operation])))].join(', ');
 const ACTS: Record<NodeOf<'ipc-channel'>['usages'][number]['operation'], string> = { send: 'sends', 'send-sync': 'asks', invoke: 'asks', on: 'listens', handle: 'answers' };
 
 /** `vscode:browserView:setTheme` → `vscode:browserView:`. Null when the name has no such structure. */
@@ -173,7 +178,8 @@ export function messagesOf(ix: ProjectIndex, parts: PartIndex): Message[] {
 }
 
 function direction(m: Message): 'to app' | 'to page' | 'both ways' | null {
-  const usages = m.nodes.flatMap((n) => n.usages);
+  // A page inside a page can message the one around it. That never reaches the main process.
+  const usages = m.nodes.flatMap((n) => n.usages).filter((u) => u.variant !== 'send-to-host');
   const up = usages.some((u) => (u.side === 'renderer' && u.operation !== 'on') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
   const down = usages.some((u) => (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
   return up && down ? 'both ways' : up ? 'to app' : down ? 'to page' : null;
@@ -187,7 +193,7 @@ function messages(all: Message[], b: MapBuilder, lane: Lane) {
   const rest = named.length > FEW_CHANNELS ? [...groups].filter(([prefix, list]) => prefix === '' || list.length < 3).flatMap(([, list]) => list) : named;
   for (const [prefix, list] of [...groups].filter(([p, l]) => p !== '' && l.length >= 3).sort((x, y) => y[1].length - x[1].length)) {
     const card = b.card(lane, { id: `messages:${prefix}`, title: prefix, note: count(list.length, 'message'), code: true, family: 'boundary' });
-    for (const c of list) b.row(card, { id: c.id, label: c.name.slice(prefix.length), detail: direction(c), ids: c.ids });
+    for (const c of list) b.row(card, { id: c.id, label: c.name.slice(prefix.length), alone: c.name, detail: direction(c), ids: c.ids });
   }
   if (rest.length) {
     const card = b.card(lane, { id: 'messages', title: lane.cards.length ? 'Other messages' : capital(count(rest.length, 'message')), family: 'boundary' });
@@ -196,7 +202,7 @@ function messages(all: Message[], b: MapBuilder, lane: Lane) {
   const unnamed = own.filter((c) => c.name === null);
   if (unnamed.length) {
     const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the name is set while the app runs', family: 'gap' });
-    for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', detail: acts(c), ids: c.ids, unresolved: true });
+    for (const c of unnamed) b.row(card, { id: c.id, label: whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', alone: 'a message without a name', detail: acts(c), ids: c.ids, unresolved: true });
   }
   const byOwner = new Map<string, Message[]>();
   for (const c of all) if (c.owner !== null) pushTo(byOwner, c.owner, c);
@@ -221,7 +227,8 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
   }
   const addHandlers = (card: Card, list: NodeOf<'ipc-handler'>[]) => {
     for (const h of [...list].sort((x, y) => startLine(x) - startLine(y))) {
-      b.row(card, { id: h.id, label: h.channel ?? `${h.operation}(${h.channelExpression ?? '…'})`, detail: lineOf(h.evidence), ids: [h.id], unresolved: h.channel === null });
+      // On its card the message is what tells rows apart. From the message itself, the place is.
+      b.row(card, { id: h.id, label: h.channel ?? `${h.operation}(${h.channelExpression ?? '…'})`, alone: `${card.title}${lineOf(h.evidence) ?? ''}`, detail: lineOf(h.evidence), ids: [h.id], unresolved: h.channel === null });
     }
   };
   if (s.main) {
@@ -232,6 +239,10 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
     if (file === s.main) continue;
     const card = b.card(lane, { id: file.id, title: file.name, note: file.owner ? `answers messages, in ${file.owner}` : 'answers messages', ids: idsOf(file), code: true, family: 'code', quiet: file.owner !== null });
     addHandlers(card, list);
+  }
+  if (s.helpers.length) {
+    const card = b.card(lane, { id: 'helpers', title: capital(count(s.helpers.length, 'helper process', 'helper processes')), note: 'separate programs it starts', family: 'runtime' });
+    for (const p of s.helpers) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
   }
   const others = s.mainFiles.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (others.length) {
@@ -261,13 +272,18 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'addresses', title: 'Web addresses', note: 'named in the code', family: 'system' });
     for (const e of addresses) b.row(card, { id: e.id, label: shownAddress(e.value), ids: [e.id] });
   }
+  const links = nodesOf(ix, 'link-scheme').filter((l) => parts.partOf.get(l.id)!.owner === null);
+  if (links.length) {
+    const card = b.card(lane, { id: 'links', title: links.length === 1 ? 'Its own kind of link' : 'Its own kinds of link', note: 'registered by the app', family: 'boundary' });
+    for (const l of links) b.row(card, { id: l.id, label: displayName(l), detail: l.roles?.includes('os-default-client') ? 'opens the app' : l.roles?.includes('interceptor') ? 'answered by the app' : l.roles?.includes('handler') ? 'for its own pages' : null, ids: [l.id], unresolved: l.scheme === '' });
+  }
   const stored = nodesOf(ix, 'storage');
   if (stored.length) {
     const named = stored.filter((x) => x.name !== null);
     const card = b.card(lane, { id: 'storage', title: 'Saved settings', note: 'in the page’s local storage', family: 'system' });
     for (const x of named) b.row(card, { id: x.id, label: x.name!, ids: [x.id] });
     const unread = stored.filter((x) => x.name === null);
-    if (unread.length) b.row(card, { id: 'storage:unread', label: 'more, with names set while running', ids: unread.map((x) => x.id), code: false, unresolved: true });
+    if (unread.length) b.row(card, { id: 'storage:unread', label: 'more, with names set while running', alone: 'settings without a name', ids: unread.map((x) => x.id), code: false, unresolved: true });
   }
 
   // Imports by the app's own code: Node.js, Electron and packages.
@@ -322,7 +338,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
           const name = e.details.importedName;
           if (name && features.has(name)) b.wire(from, `electron:${name}`, 'use', certaintyOf(e));
         } else if (key) b.wire(from, key.startsWith('node:') ? key : `package:${key}`, 'use', certaintyOf(e));
-      } else if (to.kind === 'storage' || to.kind === 'endpoint' || to.kind === 'native-addon' || to.kind === 'worker') {
+      } else if (to.kind === 'storage' || to.kind === 'endpoint' || to.kind === 'native-addon' || to.kind === 'worker' || to.kind === 'link-scheme') {
         b.wire(from, to.kind === 'storage' && to.name === null ? 'storage:unread' : to.id, 'use', certaintyOf(e));
       }
     }
@@ -539,8 +555,6 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   else if (pages.length) out.push(say`It has ${count(pages.length, 'page')}: ${list(pages.map(file), 3)}.`);
 
   const apis = nodesOf(ix, 'bridge-api').filter((a) => parts.partOf.get(a.id)!.owner === null);
-  const folders = sourceFolders(ix);
-  if (folders.length > 1) out.push(say`Its authors kept the code in folders such as ${list(folders.slice(0, 4).map((f) => ref(f.folder, f.files.slice(0, 40).map((x) => x.id))), 4)}.`);
   const readable = apis.filter((a) => a.members.length > 0);
   if (readable.length) {
     const [first, ...more] = readable;
@@ -584,6 +598,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const packages = packageUses(ix, parts);
   if (packages.size) out.push(say`Its own code builds on ${count(packages.size, 'package')} by other people, including ${list([...packages].sort(packageOrder((u) => u.by.length)).map(([name, use]) => ref(name, use.ids)), 3)}.`);
   out.push(...reachSentences(ix, parts));
+  const folders = sourceFolders(ix);
+  if (folders.length > 1) out.push(say`Its authors kept the code in folders such as ${list(folders.slice(0, 4).map((f) => ref(f.folder, f.files.slice(0, 40).map((x) => x.id))), 4)}.`);
   return out;
 }
 
@@ -600,6 +616,8 @@ function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
   const settings = nodesOf(ix, 'storage').filter((x) => x.name !== null);
   if (settings.length) out.push(say`It keeps ${count(settings.length, 'named setting')} in local storage, such as ${list(settings.slice(0, 3).map((x) => ref(x.name!, [x.id])), 3)}.`);
+  const opened = nodesOf(ix, 'link-scheme').filter((l) => l.scheme !== '' && l.roles?.includes('os-default-client') && parts.partOf.get(l.id)!.owner === null);
+  if (opened.length) out.push(say`It asks the system to open links that start with ${list(opened.map((l) => ref(displayName(l), [l.id])), 3)}, so a web page or another program can start it that way.`);
   const addons = nodesOf(ix, 'native-addon');
   if (addons.length) {
     const ownFirst = [...addons].sort((a, b) => Number(parts.partOf.get(a.id)!.owner !== null) - Number(parts.partOf.get(b.id)!.owner !== null));

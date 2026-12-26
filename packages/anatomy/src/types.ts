@@ -62,6 +62,8 @@ export type Sentence = Phrase[];
 export interface Row {
   id: string;
   label: string;
+  /** What to call it away from its card, when the label only makes sense under the card's title. */
+  alone?: string;
   detail: string | null;
   /** Node ids; empty when the row only explains something. */
   ids: string[];

@@ -1,6 +1,6 @@
 // What REA recorded about a part, as label and value pairs in plain words.
 import type { Part } from '@rea-studio/anatomy';
-import { isNodeBuiltin } from '@rea-studio/anatomy';
+import { isNodeBuiltin, upTo } from '@rea-studio/anatomy';
 import type { StudioNode } from '@rea-studio/schema';
 
 export type Fact = [label: string, value: string];
@@ -11,6 +11,12 @@ const yes = (v: boolean | null, no = 'no') => (v === null ? null : v ? 'yes' : n
 const FOUND_BY: Record<string, string> = {
   'package.json:main': 'package.json names it as the starting file', 'html-script-entrypoint': 'an HTML page in the app loads scripts',
   'BrowserWindow:webPreferences.preload': 'a window names it as its preload script', 'property:preload': 'code names it as a preload script',
+};
+const VARIANTS: Record<string, string> = {
+  once: 'listens for it, one time', 'handle-once': 'answers it, one time', 'post-message': 'sends it, and can pass a private line along', 'send-to-host': 'sends it to the page around this one, not to the app',
+};
+const ROLES: Record<string, string> = {
+  'os-default-client': 'asks the system to open such links with this app', handler: 'answers them itself, for its own pages', interceptor: 'steps in for addresses that already exist', 'privileged-scheme': 'gives them extra rights in its pages',
 };
 const SENDS: Record<string, string> = { invoke: 'sends it and waits for an answer', send: 'sends it', 'send-sync': 'sends it and blocks until answered', on: 'listens for it', handle: 'answers it' };
 
@@ -25,11 +31,13 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'bridge-api':
       return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', n.members.map((m) => `${m}()`).join(', ') || 'functions REA couldn’t read'], ['Not resolved', n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
     case 'ipc-channel':
-      return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', SENDS[u.operation] ?? u.operation])];
+      return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', (u.variant && VARIANTS[u.variant]) ?? SENDS[u.operation] ?? u.operation])];
     case 'ipc-handler':
-      return [['Runs in', n.side === 'main' ? 'the main process' : 'the page or its preload script'], ['Answers', n.channel ?? `a name set while running (written as ${n.channelExpression ?? '?'})`], ['Registered with', n.operation === 'handle' ? 'handle, so the sender gets a reply' : n.operation], ['Handler', n.handlerKind === 'inline-function' ? 'written in place' : n.handlerKind === 'identifier' ? 'a named function' : n.handlerKind]];
+      return [['Runs in', n.side === 'main' ? 'the main process' : 'the page or its preload script'], ['Answers', n.channel ?? `a name set while running (written as ${n.channelExpression ?? '?'})`], ['Registered with', n.variant === 'handle-once' ? 'handleOnce, so only the first sender gets a reply' : n.operation === 'handle' ? 'handle, so the sender gets a reply' : n.variant ?? n.operation], ['Handler', n.handlerKind === 'inline-function' ? 'written in place' : n.handlerKind === 'identifier' ? 'a named function' : n.handlerKind]];
     case 'native-addon':
-      return [['File', n.path], ['Size', size(n.bytes)]];
+      return [['File', n.path], ['Size', size(n.bytes)], ['The app asks it for', n.requestedMembers?.map((m) => `${m}()`).join(', ') || null]];
+    case 'link-scheme':
+      return [['Links look like', n.scheme ? `${n.scheme}://…` : `a name set while running (written as ${n.schemeExpression ?? '?'})`], ['What the app does', n.roles?.map((r) => ROLES[r]).join('; ') || null]];
     case 'endpoint':
       return [['Written as', n.value], ['Found in', n.mechanism === 'string-literal' ? 'a piece of text in the code' : n.mechanism.replace(/^call:/u, 'a call to ').replace(/^property:/u, 'a property called ')],
         ['This site’s guess', n.assessment ? `${n.assessment.verdict === 'plausible' ? 'Probably a real address.' : 'Probably not an address.'} ${n.assessment.basis}` : 'Not judged. It may not be a real address.']];
@@ -63,13 +71,13 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'native-function':
       return [['Address', n.address], ['Looks like an entry point', n.entryPoint ? 'yes, judging by its name' : null]];
     case 'android-component':
-      return [['Class', n.className], ['Open to other apps', n.exported === null ? 'the manifest doesn’t say' : n.exported ? 'yes, though it may ask for a permission' : 'no'], ['On the home screen', n.launcher ? 'yes' : null], ['Responds to', [...new Set(n.intentActions)].join(', ') || null], ['Data address', n.authorities]];
+      return [['Class', n.className], ['Open to other apps', n.exported === null ? 'the manifest doesn’t say' : !n.exported ? 'no' : n.permission === null ? 'yes, to every app' : n.permission ? 'only with a permission' : 'yes, though it may ask for a permission'], ['Permission needed', n.permission], ['Opens', n.opens?.join(', ') || null], ['On the home screen', n.launcher ? 'yes' : null], ['Responds to', [...new Set(n.intentActions)].join(', ') || null], ['Data address', n.authorities]];
     case 'android-permission':
-      return [['Full name', n.name]];
+      return [['Full name', n.name], ['Asked for', upTo(n.maxSdkVersion)]];
     case 'native-import':
       return [['Library', n.library || 'not recorded; Linux programs name only the function'], ['.NET name', n.managedName !== null && n.managedName !== n.entryPoint ? n.managedName : null], ['Called with', n.callingConvention], ['What’s known', n.managedName === null ? 'the program lists it; the library itself wasn’t read' : 'the program declares it; the library itself wasn’t read']];
     case 'external-member':
-      return [['Takes', n.parameterTypes.join(', ') || null], ['Gives back', n.returnType && n.returnType !== 'void' ? n.returnType : null], ['Belongs to', appKind === 'dotnet' ? 'a library outside this program; REA doesn’t say which class' : null]];
+      return [['Takes', n.parameterTypes.join(', ') || null], ['Gives back', n.returnType && n.returnType !== 'void' ? n.returnType : null], ['Belongs to', n.declaringType ?? (appKind === 'dotnet' ? 'a library outside this program; REA doesn’t say which class' : null)]];
   }
 }
 

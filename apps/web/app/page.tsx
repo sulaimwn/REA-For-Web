@@ -6,6 +6,9 @@ import { ThumbMap } from '../components/site/Thumb';
 import { loadDemos, type DemoEntry } from '../lib/demos';
 import type { Preview } from '../lib/preview';
 
+// Nothing here depends on the visitor. A build that would make it depend on one should fail.
+export const dynamic = 'error';
+
 const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website' };
 
 export default function HomePage() {

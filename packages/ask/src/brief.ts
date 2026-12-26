@@ -43,7 +43,11 @@ export class ShortIds implements IdCodec {
 /** App text can hold brackets or line breaks. Inside a link's label they'd break the link or start a new line. */
 export const cleanLabel = (s: string, max = 90) => s.replace(/[[\]`*<>|]|\s+/gu, ' ').trim().slice(0, max) || 'unnamed';
 
-const stem = (w: string) => w.replace(/(?:ing|ed|es|s)$/u, '');
+/** One form for `save`, `saves`, `saved` and `saving`, to compare words by. Not for showing. */
+export function stem(word: string): string {
+  const one = word.replace(/(?<=[^s])s$/u, '');
+  return one.length > 3 ? one.replace(/(?:ing|ied|ed|ie|e|y)$/u, '') : one;
+}
 const words = (s: string) => s.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2).map(stem);
 
 const ABOUT_ACCESS = /\b(?:access|permissions?|reach|touch|privacy|private|safe|secure|send|sent|upload|internet|online|servers?|track|spy|collect|passwords?|camera|microphone|location|files?|store|network)\b/iu;

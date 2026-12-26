@@ -2,8 +2,8 @@
 import { displayName, findingCount, nodesOf, plainText, typeName, whereOf, type Anatomy, type ProjectIndex } from '@rea-studio/anatomy';
 import { citedNodeIds } from '@rea-studio/ask/tools';
 import type { Records } from '../components/useWorkspace';
-import { groupNotes } from './notes';
-import { saveFile } from './save-file';
+import { groupNotes } from './notes.ts';
+import { saveFile } from './save-file.ts';
 
 export function reportSections(ix: ProjectIndex, anatomy: Anatomy, title: string, records: Records, note: string | null) {
   const { analysis: a, target, findings } = ix.project;

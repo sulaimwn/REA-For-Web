@@ -25,7 +25,7 @@ export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' |
       .catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
   }, [demo.slug, preview.appKind, attempt]);
-  if (project) return <Explorer project={project} title={demo.title} note={demo.sample} address="link" />;
+  if (project) return <Explorer project={project} title={demo.title} note={demo.sample} address="link" actions={<a className="btn btn--small bar__extra" href="/upload">Upload your own</a>} />;
   return (
     <Preview anatomy={preview} title={demo.title} version={preview.version}>
       {failed ? (

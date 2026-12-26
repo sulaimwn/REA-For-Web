@@ -19,6 +19,8 @@ export function nodeName(n: StudioNode): string {
       return n.name ?? `${n.storageKind} (key not resolved)`;
     case 'worker':
       return n.resolvedPath ?? n.expression ?? 'worker';
+    case 'link-scheme':
+      return n.scheme ? `${n.scheme}://` : `link scheme (${n.schemeExpression ?? '?'})`;
     case 'file':
       return n.path === '' ? 'artifact root' : n.path;
     case 'endpoint':
@@ -45,7 +47,7 @@ export function nodeName(n: StudioNode): string {
     case 'native-import':
       return n.library ? `${n.library}!${n.entryPoint}` : n.entryPoint;
     case 'external-member':
-      return `${n.name}(${n.parameterTypes.join(', ')})`;
+      return `${n.declaringType ? `${n.declaringType}.` : ''}${n.name}(${n.parameterTypes.join(', ')})`;
     case 'native-function':
       return `${n.name} @ ${n.address}`;
     case 'android-component':
@@ -64,6 +66,7 @@ export function searchableText(n: StudioNode): string {
   if (n.kind === 'endpoint' || n.kind === 'storage') parts.push(n.mechanism);
   if (n.kind === 'managed-type') parts.push(...n.fields);
   if (n.kind === 'native-import') parts.push(n.managedName ?? '');
-  if (n.kind === 'android-component') parts.push(n.className, ...n.intentActions);
+  if (n.kind === 'android-component') parts.push(n.className, ...n.intentActions, ...(n.opens ?? []));
+  if (n.kind === 'native-addon') parts.push(...(n.requestedMembers ?? []));
   return parts.join(' ').toLowerCase();
 }

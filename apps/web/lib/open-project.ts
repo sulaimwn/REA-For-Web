@@ -1,5 +1,5 @@
 // Reads a StudioProject JSON file chosen by the user. Runs in the browser only; the file is never uploaded.
-import { COVERAGE_STATUSES, FINDING_CATEGORIES, NODE_KINDS, STUDIO_SCHEMA_VERSION, type StudioEdge, type StudioNode, type StudioProject } from '@rea-studio/schema';
+import { COVERAGE_STATUSES, FINDING_CATEGORIES, NODE_KINDS, RELATIONS, STUDIO_SCHEMA_VERSION, type StudioEdge, type StudioNode, type StudioProject } from '@rea-studio/schema';
 
 /** Larger than any analysis we've measured (GitHub Desktop's project is 4.5 MB). */
 export const MAX_PROJECT_BYTES = 512 * 1024 * 1024;
@@ -34,18 +34,19 @@ const SHAPES: Record<StudioNode['kind'], Record<string, (v: unknown) => boolean>
   'bridge-api': { apiKey: words, members: texts, unknownMemberCount: number },
   'ipc-channel': { channel: words, channelExpression: words, usages: listOf((u) => text(u['side']) && text(u['operation'])) },
   'ipc-handler': { side: text, operation: text, channel: words, channelExpression: words, handlerKind: text },
-  'native-addon': { path: text, bytes: orNull(number) },
+  'native-addon': { path: text, bytes: orNull(number), requestedMembers: orNull(texts) },
   endpoint: { value: text, mechanism: text, assessment: (v) => v === undefined || v === null || (object(v) && text(v['verdict']) && text(v['basis'])) },
   storage: { name: words, mechanism: text, storageKind: text },
   worker: { expression: words, resolvedPath: words },
+  'link-scheme': { scheme: text, schemeExpression: words, roles: orNull(texts) },
   assembly: { name: text, version: words, moduleName: words, entryPoint: words, references: listOf((r) => text(r['name'])), resources: listOf((r) => text(r['name'])) },
   'managed-type': { fullName: text, namespace: text, name: text, fields: texts },
   'managed-method': { declaringType: text, name: text, ilSize: orNull(number) },
   'native-import': { library: text, entryPoint: text, managedName: words, callingConvention: words },
-  'external-member': { name: text, parameterTypes: texts, returnType: words },
+  'external-member': { name: text, declaringType: words, parameterTypes: texts, returnType: words },
   'native-function': { address: text, name: text },
-  'android-component': { componentType: text, className: text, intentActions: texts, authorities: words },
-  'android-permission': { name: text },
+  'android-component': { componentType: text, className: text, intentActions: texts, authorities: words, permission: words, opens: orNull(texts) },
+  'android-permission': { name: text, maxSdkVersion: orNull(number) },
   'analysis-gap': { path: text, operation: text, failure },
 };
 
@@ -56,7 +57,7 @@ const origin = (v: unknown) => object(v) && text(v['source']);
 const goodNode = (n: unknown): n is StudioNode => object(n) && text(n['id']) && n['id'] !== '' && text(n['label']) && (NODE_KINDS as readonly unknown[]).includes(n['kind']) &&
   Array.isArray(n['evidence']) && n['evidence'].every(evidence) && origin(n['origin']) &&
   Object.entries(SHAPES[n['kind'] as StudioNode['kind']]).every(([field, check]) => check(n[field] === undefined ? null : n[field]) || check(n[field]));
-const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && text(e['source']) && text(e['target']) && text(e['relation']) && evidence(e['evidence']) && origin(e['origin']) && object(e['details']);
+const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && text(e['source']) && text(e['target']) && (RELATIONS as readonly unknown[]).includes(e['relation']) && evidence(e['evidence']) && origin(e['origin']) && object(e['details']);
 
 const REMAKE = 'This map file is damaged or incomplete. Make it again with the analyze command.';
 

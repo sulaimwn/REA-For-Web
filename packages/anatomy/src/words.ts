@@ -54,7 +54,7 @@ export const plainText = (s: Sentence): string => s.map((p) => (typeof p === 'st
 export function typeName(n: StudioNode): string {
   switch (n.kind) {
     case 'process':
-      return n.role === 'main' ? 'Main process' : n.role === 'preload' ? 'Preload script' : 'Page';
+      return { main: 'Main process', preload: 'Preload script', renderer: 'Page', utility: 'Helper process' }[n.role];
     case 'window': return 'Window';
     case 'bridge-api': return n.world === 'android-webview' ? 'WebView bridge' : 'Bridge';
     case 'ipc-channel': return 'Message';
@@ -64,6 +64,7 @@ export function typeName(n: StudioNode): string {
     case 'storage':
       return ({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' } as Record<string, string>)[n.storageKind] ?? 'Saved data';
     case 'worker': return 'Worker';
+    case 'link-scheme': return 'App link';
     case 'package': return 'Package';
     case 'file': return n.path === '' ? 'App' : n.fileKind === 'html' ? 'Page file' : 'File';
     case 'module': return n.bundler ? 'Bundled module' : 'File';
@@ -88,6 +89,8 @@ export function typeName(n: StudioNode): string {
 export const TYPE_MEANING: Record<string, string> = {
   'Main process': 'The program that starts the app. It opens windows and can use files, the network and the rest of the computer.',
   Page: 'A web page the app shows in a window.',
+  'Helper process': 'A separate program the app starts for itself, for work it wants to keep apart from the rest.',
+  'App link': 'A kind of address of its own, such as notes://, that the app registers. A click on one can open the app, or load something inside it.',
   'Preload script': 'Runs before a page loads and decides which app functions the page may call.',
   Window: 'A window the app opens.',
   Bridge: 'Functions a preload script hands to the page, so the page can ask the app to do things.',
@@ -141,6 +144,7 @@ export const isNodeBuiltin = (specifier: string) => specifier !== '' && NODE_BUI
 
 /** How a link reads in both directions, e.g. `['sends', 'sent by']`. */
 export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): [verb: string, passive: string] {
+  if (to.kind === 'link-scheme') return ['registers', 'registered by'];
   switch (e.relation) {
     case 'contains':
       return from.kind === 'managed-type' || from.kind === 'android-component' || from.kind === 'assembly' ? ['has', 'part of'] : ['contains', 'inside'];
@@ -149,6 +153,7 @@ export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): 
     case 'exposes':
       return to.kind === 'bridge-api' ? ['sets up', 'set up by'] : ['mentions', 'mentioned by'];
     case 'loads':
+      if (to.kind === 'process' && to.role === 'utility') return ['starts', 'started by'];
       if (to.kind === 'worker') return ['starts', 'started by'];
       if (to.kind === 'process' && to.role === 'renderer') return ['opens', 'opened by'];
       if (to.kind === 'file' && from.kind === 'process') return ['runs', 'run by'];
@@ -165,6 +170,8 @@ export function relationWords(e: StudioEdge, from: StudioNode, to: StudioNode): 
     case 'handles':
       return ['answers', 'answered by'];
     case 'calls':
+      // What a message handler's code reaches, which may be several functions away.
+      if (from.kind === 'ipc-handler') return to.kind === 'endpoint' ? ['mentions', 'mentioned by'] : ['uses', 'used by'];
       return to.kind === 'endpoint' ? ['mentions', 'mentioned by'] : ['calls', 'called by'];
     case 'persists_to': {
       // REA reports reading, writing and deleting alike; the call it saw tells them apart.

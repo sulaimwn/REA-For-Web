@@ -1,10 +1,10 @@
 // .NET programs, from REA's managed static analysis.
 import { MapBuilder } from './map.js';
 import type { PartIndex } from './parts.js';
-import { certaintyOf, nodesOf, pushTo, shortType, type NodeOf, type ProjectIndex } from './project.js';
+import { certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, shortType, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import { groupByPurpose, memberPurpose, type MemberPurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
-import type { Path, PathStep, Sentence } from './types.js';
+import type { Lane, Path, PathStep, Sentence } from './types.js';
 import type { Built } from './electron.js';
 import { capital, count, list, methodName, ref, say } from './words.js';
 
@@ -30,6 +30,8 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   const start = b.lane('start', 'Starts at', 'Where the program begins', 'No starting method found (it may be a library)');
   const types = b.lane('types', 'Its own classes', 'Written by the authors', 'No classes found');
   const library = b.lane('library', '.NET library', 'Borrowed, grouped by use', 'None found');
+  // Analyses from before REA read a program's texts can't say whether it names anything, so they get no lane for it.
+  const names = ix.project.findings.some((f) => f.category === 'endpoints') ? b.lane('names', 'Names', 'Written in its code', 'No addresses or files named') : null;
   const native = b.lane('native', 'Native code', 'Outside .NET', 'No calls into native libraries found');
 
   const assembly = nodesOf(ix, 'assembly')[0];
@@ -92,6 +94,7 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   for (const { words, items, telling } of [...groups].sort((x, y) => Number(y.telling) - Number(x.telling))) group(`purpose:${words.id}`, words.title, items, !telling);
   const support = members.filter((m) => purposes.get(m.id)!.runtime);
   if (support.length) group('purpose:runtime', 'Support code', support, true, 'what the compiler writes for await and loops');
+  if (names) namedThings(ix, b, names);
   const imports = nodesOf(ix, 'native-import');
   const byLibrary = new Map<string, typeof imports>();
   for (const i of imports) pushTo(byLibrary, i.library || 'library not named', i);
@@ -131,6 +134,21 @@ export function buildDotnet(ix: ProjectIndex, parts: PartIndex): Built {
   return { b, paths, summary: dotnetSummary(ix, parts, entry, methods.filter((m) => !generated(m) && m !== entry), usesOf, groups, members.every((m) => purposes.get(m.id)!.sure || purposes.get(m.id)!.runtime)) };
 }
 
+/** Addresses, files and registry keys written in the program. Being named doesn't show they're used. */
+function namedThings(ix: ProjectIndex, b: MapBuilder, lane: Lane) {
+  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
+  if (addresses.length) {
+    const card = b.card(lane, { id: 'addresses', title: 'Web addresses', family: 'system' });
+    for (const e of addresses) b.row(card, { id: e.id, label: shownAddress(e.value), ids: [e.id] });
+  }
+  for (const [kind, title] of [['file', 'Files'], ['registry', 'Windows registry']] as const) {
+    const found = nodesOf(ix, 'storage').filter((x) => x.name !== null && x.storageKind === kind);
+    if (!found.length) continue;
+    const card = b.card(lane, { id: `names:${kind}`, title, family: 'system' });
+    for (const x of found) b.row(card, { id: x.id, label: x.name!, ids: [x.id] });
+  }
+}
+
 function dotnetSummary(
   ix: ProjectIndex, _parts: PartIndex, entry: Method | undefined, methods: Method[],
   usesOf: (m: Method) => { uses: PurposeGroup<Borrowed>[]; natives: { n: NodeOf<'native-import'> }[] }, groups: PurposeGroup<Borrowed>[], sure: boolean,
@@ -154,6 +172,10 @@ function dotnetSummary(
   if (told && !sure) out.push(['That’s judging by the names of the library methods they call.']);
   const imports = nodesOf(ix, 'native-import');
   if (imports.length) out.push(say`It calls ${count(imports.length, 'native function')} outside .NET: ${list(imports.map((i) => ref(`${i.entryPoint} (${i.library})`, [i.id])), 3)}.`);
+  const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
+  if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
+  const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null);
+  if (stored.length) out.push(say`It also names ${list(stored.map((x) => ref(x.name!, [x.id])), 3)}.`);
   const telling = groups.filter((g) => g.telling);
   if (!told && telling.length) out.push(say`The library methods it calls suggest it ${list(telling.map((g) => ref(g.words.does, g.items.map((x) => x.id), false)), 4)}.`);
   return out;
