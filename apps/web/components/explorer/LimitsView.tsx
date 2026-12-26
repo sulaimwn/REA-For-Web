@@ -30,7 +30,7 @@ export function LimitsView({ ix, note, onPart }: { ix: ProjectIndex; note: strin
               <td>{CATEGORY[f.category]}</td>
               <td className="num">{foundWords(ix, f)}</td>
               <td>
-                {f.unresolvedCount > 0 && <p>{f.unresolvedCount.toLocaleString('en-US')} seen but not readable.</p>}
+                {f.unresolvedCount > 0 && !f.notes.some((n) => n.startsWith(`${f.unresolvedCount.toLocaleString('en-US')} `)) && <p>{f.unresolvedCount === 1 ? 'One was' : `${f.unresolvedCount.toLocaleString('en-US')} were`} seen but couldn’t be read.</p>}
                 {f.notes.map((n) => <p key={n}>{plainNote(n)}</p>)}
                 {f.coverage !== 'complete' && f.notes.length === 0 && f.unresolvedCount === 0 && <p>Only part of the app could be checked.</p>}
               </td>

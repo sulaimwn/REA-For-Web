@@ -33,7 +33,7 @@ type Service = 'free' | 'claude';
 /** What an answer puts on the map: a path to follow, or parts to mark. */
 export interface Marks { cites: string[]; path: string | null }
 
-interface Props {
+export interface AskProps {
   ix: ProjectIndex;
   parts: PartIndex;
   anatomy: Anatomy;
@@ -76,7 +76,7 @@ const nameOfModel = (model: AskModel | 'free') => (model === 'free' ? FREE_ASK_M
 const marksOf = (a: AskAnswer): Marks => (a.path ? { cites: [], path: a.path } : { cites: a.cites.slice(0, MAX_CITES), path: null });
 const sameMarks = (a: Marks, b: Marks) => a.path === b.path && a.cites.join(' ') === b.cites.join(' ');
 
-export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, marks, mapInSight, onStart, onMark, onNotes }: Props) {
+export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, asked, marks, mapInSight, onStart, onMark, onNotes }: AskProps) {
   const app = useMemo(() => askable(ix, parts, anatomy, title), [ix, parts, anatomy, title]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
@@ -182,7 +182,12 @@ export function AskPanel({ ix, parts, anatomy, title, workspace, isPrivate, aske
 
   const latest = useRef({ ask, work });
   latest.current = { ask, work };
-  useEffect(() => { if (asked) latest.current.ask(asked.text); }, [asked]);
+  useEffect(() => {
+    if (!asked) return;
+    // A moment later, so that React's double run while developing asks once.
+    const soon = setTimeout(() => latest.current.ask(asked.text));
+    return () => clearTimeout(soon);
+  }, [asked]);
   useEffect(() => () => { waiting.current = []; running.current?.abort(); }, []);
   useEffect(() => { last.current?.scrollIntoView({ block: 'nearest' }); }, [turns.length, consent]);
   // A new key needs a new conversation; the old one was opened with the old key.
@@ -280,7 +285,7 @@ function Consent({ to, model, onAnswer }: { to: Service; model: string; onAnswer
   );
 }
 
-function Finished({ turn, answer, ix, workspace, shown, onMark, onNotes }: { turn: Turn; answer: AskAnswer; ix: ProjectIndex; workspace: Workspace; shown: boolean; onMark: Props['onMark']; onNotes: () => void }) {
+function Finished({ turn, answer, ix, workspace, shown, onMark, onNotes }: { turn: Turn; answer: AskAnswer; ix: ProjectIndex; workspace: Workspace; shown: boolean; onMark: AskProps['onMark']; onNotes: () => void }) {
   const say = useSay();
   const [failed, setFailed] = useState(false);
   const fromMap = answer.model === FROM_THE_MAP;

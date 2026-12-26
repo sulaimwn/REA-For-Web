@@ -21,7 +21,8 @@ export const mapFile = (page: Page) => page.locator('#map-file');
 export const button = (page: Page | Locator, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 export const details = (page: Page) => page.getByRole('complementary', { name: 'Details' });
 /** A row or card on the map. */
-export const onMap = (page: Page, text: string) => page.getByRole('region', { name: /^Map of / }).getByRole('button', { name: text });
+export const onMap = (page: Page, text: string) => page.getByRole('region', { name: /^Map of / }).getByRole('button')
+  .filter({ has: page.locator('.pin__name, .label__title').filter({ hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u') }) });
 
 /** Nothing may push the page wider than the screen. */
 export const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

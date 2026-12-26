@@ -78,6 +78,69 @@ test('the list of everything can be searched and narrowed, and opens parts', asy
   await expect(page.getByText(/^Nothing matches/)).toBeVisible();
 });
 
+test('the keyboard goes where the reading is, and Escape brings it back', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  const row = onMap(page, 'notes:save').first();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  const heading = details(page).getByRole('heading', { level: 2 });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveText('notes:save');
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  // A link in the panel replaces what's there, so the focus moves to what came instead.
+  await button(page, 'Close').click();
+  await details(page).getByRole('link', { name: 'main.js' }).first().focus();
+  await page.keyboard.press('Enter');
+  await expect(heading).toHaveText('main.js');
+  await expect(heading).toBeFocused();
+  // Asking from the finder lands in the question box.
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox').fill('Ask a question');
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Question', { exact: true })).toBeFocused();
+});
+
+test('each function of a bridge is its own step back, and has its own link', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  const name = details(page).locator('.part__name');
+  await onMap(page, 'notes:list').first().click();
+  await onMap(page, 'list()').click();
+  await expect(name).toHaveText('window.notesApi.list()');
+  await onMap(page, 'save()').click();
+  await expect(name).toHaveText('window.notesApi.save()');
+  const link = page.url();
+  await page.goBack();
+  await expect(name).toHaveText('window.notesApi.list()');
+  await page.goBack();
+  await expect(name).toHaveText('notes:list');
+  await page.goto(link);
+  await ready(page);
+  await expect(name).toHaveText('window.notesApi.save()');
+});
+
+test('a row that stands for several parts lists them all', async ({ page }) => {
+  await page.goto('/explore/binary-eye');
+  await ready(page);
+  await onMap(page, 'start a part by its name').click();
+  await expect(details(page).getByText('Three parts on one row')).toBeVisible();
+  await expect(details(page).locator('.links__item')).toHaveCount(3);
+});
+
+test('screen readers get names as they’re written, and lists', async ({ page }) => {
+  await page.goto(TINY);
+  await ready(page);
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree') as { nodes: { role?: { value: string }; name?: { value: string } }[] };
+  const named = (role: string) => nodes.filter((n) => n.role?.value === role).map((n) => n.name?.value ?? '');
+  // Chrome reads a place where a line may break as a space, unless it's told not to.
+  expect(named('button').some((n) => n.startsWith('window.notesApi set up by preload.js:3'))).toBe(true);
+  expect(named('list')).toEqual(expect.arrayContaining(['Page', 'window.notesApi', 'Three messages']));
+  expect(named('button').some((n) => n.startsWith('renderer.js') && n.includes('probably leads to save() and list(), by this site’s guess'))).toBe(true);
+});
+
 test('tabs work with the arrow keys', async ({ page }) => {
   await page.goto(TINY);
   await ready(page);
@@ -117,9 +180,28 @@ test.describe('on a phone', () => {
     const row = onMap(page, 'notes:save').first();
     await row.focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('#panel')).toBeFocused();
+    await expect(details(page).getByRole('heading', { level: 2, name: 'notes:save' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(row).toBeFocused();
+  });
+
+  test('Back closes the panel instead of leaving, and what’s under it can’t be reached', async ({ page }) => {
+    await page.goto(TINY);
+    await ready(page);
+    const panel = details(page);
+    const row = onMap(page, 'notes:save').first();
+    await row.tap();
+    await expect(panel).toBeInViewport();
+    await expect(page.locator('main')).toHaveAttribute('inert', '');
+    await page.goBack();
+    await expect(panel).not.toBeInViewport();
+    await expect(page.locator('main')).not.toHaveAttribute('inert', '');
+    await expect(page).toHaveURL(new RegExp(`${TINY}$`));
+    await row.tap();
+    await button(page, 'Close').tap();
+    // The part is still picked. Pressing it again opens its details, not the app's.
+    await row.tap();
+    await expect(panel.locator('.part__name')).toHaveText('notes:save');
   });
 
   for (const path of ['/', '/upload', '/open', '/explore/jq', '/nowhere']) {

@@ -2,7 +2,8 @@
 
 import { buildAnatomy, buildAround, buildParts, codeIn, count, idCodec, indexProject, type Anatomy, type AppKind, type Card, type Lane, type Part, type Row } from '@rea-studio/anatomy';
 import type { StudioProject } from '@rea-studio/schema';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { spots } from '../../lib/trace';
 import { MAX_CITES, searchFromView, START, type Side, type Tab, type View } from '../../lib/view';
 import { anchorSelector, Mat } from '../Mat';
 import { Announcer, useSay } from '../Say';
@@ -12,7 +13,7 @@ import { ThemeSwitch } from '../ThemeSwitch';
 import { useNarrow, useStacked, useView } from '../useView';
 import { useWorkspace } from '../useWorkspace';
 import { AboutApp, AppIntro, Steps } from './AboutApp';
-import { AskPanel, type Marks } from './AskPanel';
+import type { AskProps, Marks } from './AskPanel';
 import { CodeContext } from './Code';
 import { EverythingView } from './EverythingView';
 import { FilesView } from './FilesView';
@@ -94,6 +95,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const say = useSay();
   const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
   const [everAsked, setEverAsked] = useState(false);
+  const { panel: askPanel, load: loadAsk } = useAskPanel();
   const panel = useRef<HTMLDivElement>(null);
   const aside = useRef<HTMLElement>(null);
 
@@ -131,6 +133,14 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     const el = find?.();
     if (el instanceof HTMLElement) el.focus({ preventScroll: true });
   });
+  // The question box may still be on its way when someone goes to it.
+  const toTheBox = useRef(false);
+  const theBox = () => {
+    const box = document.getElementById('ask-question');
+    toTheBox.current = box === null;
+    return box;
+  };
+  useEffect(() => { if (askPanel && toTheBox.current) theBox()?.focus({ preventScroll: true }); }, [askPanel]);
   const cameFrom = useRef<HTMLElement | null>(null);
   const theMap = () => document.getElementById('view');
   const theOpened = () => panel.current?.querySelector('[data-focus]') ?? panel.current;
@@ -152,13 +162,17 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     goBack();
   }, [visit, goBack]);
 
+  /** What's marked was chosen somewhere else than on the map, so the map has to move to it. */
+  const bring = useRef(true);
   const openPart = useCallback((id: string, keyboard = false) => {
+    bring.current = true;
     visit((v) => ({ part: id, at: null, path: null, cites: v.cites.includes(id) ? v.cites : [], side: 'about', open: narrow, ...(v.around ? { around: id } : {}) }));
     if (!narrow) say(`Details of ${parts.partOf.get(id)?.name ?? 'this part'} are in the panel.`);
     reveal(keyboard);
   }, [visit, reveal, narrow, parts, say]);
   const pick = useCallback((ids: string[], anchor: string, keyboard: boolean) => {
     const id = ids[0]!;
+    bring.current = false;
     // On the whole-app map, picking the picked thing again puts it down, unless the panel has to open for it.
     // Around a part, picking walks to it.
     visit((v) => (v.around ? { part: id, at: null, around: id, ...NOTHING_MARKED, side: 'about', open: narrow }
@@ -175,7 +189,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     const isOne = (at: string[]) => new Set(at.map((id) => parts.partOf.get(id)?.id)).size === 1;
     const several = (at: string[]): Partial<View> => ({ tab: 'map', around: null, part: null, at: null, path: null, cites: at.slice(0, MAX_CITES) });
     return {
-      open: (at) => { if (isOne(at)) openPart(at[0]!); else { visit({ ...several(at), open: false }); showMap(); } },
+      open: (at) => { if (isOne(at)) openPart(at[0]!); else { bring.current = true; visit({ ...several(at), open: false }); showMap(); } },
       href: (at) => (address === 'private' ? '#explorer-main' : searchFromView({ ...START, ...(isOne(at) ? { part: at[0]! } : several(at)) }, ids)),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -204,6 +218,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
       if (!was || v.tab !== 'map' || v.around || v.part !== was.part || v.path !== was.path || v.cites.join() !== was.cites.join()) return;
       visit({ cites, path }, true);
     } else {
+      bring.current = true;
       visit({ tab: 'map', around: null, part: null, at: null, cites, path, ...(cites.length || path ? { open: false } : {}) });
       if (cites.length || path) showMap();
     }
@@ -214,7 +229,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     visit({ side: 'ask', open: narrow });
     setEverAsked(true);
     setAsked((q) => ({ text, n: (q?.n ?? 0) + 1 }));
-    reveal(true, () => document.getElementById('ask-question'));
+    reveal(true, theBox);
   };
   const turnTo = (s: Side) => {
     visit({ side: s });
@@ -225,7 +240,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   const openSide = (s: Side, typing = false) => {
     if (s === 'ask') setEverAsked(true);
     visit({ side: s, open: narrow });
-    reveal(true, s === 'ask' && typing ? () => document.getElementById('ask-question') : undefined);
+    reveal(true, s === 'ask' && typing ? theBox : undefined);
   };
   if (side === 'ask' && !everAsked) setEverAsked(true);
 
@@ -238,6 +253,23 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, [covered, shut, goBack]);
+
+  // A map can be several screens tall. What was just found, followed or marked is brought into view, unless some of it
+  // is there already.
+  const marked = cited?.anchors ?? (following ? spots(following) : picked ? [picked] : []);
+  const markedKey = marked.join(' ');
+  useEffect(() => {
+    if (!marked.length || !bring.current || covered || view.tab !== 'map') return;
+    bring.current = false;
+    // On a small screen a followed path is told right above the map, which is where it starts.
+    if (narrow && following) return;
+    const found = marked.map((id) => theMap()?.querySelector(anchorSelector(id))).filter((el) => el !== null && el !== undefined);
+    const inSight = (el: Element) => { const r = el.getBoundingClientRect(); return r.top > 60 && r.bottom < window.innerHeight - (narrow ? 70 : 0); };
+    if (!found.length || found.some(inSight)) return;
+    const top = found.reduce((a, b) => (b.getBoundingClientRect().top < a.getBoundingClientRect().top ? b : a));
+    top.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markedKey, covered, view.tab, narrow]);
 
   // Someone's own map takes the place of the page they were waiting on. Its name is the first thing to hear.
   useEffect(() => {
@@ -255,6 +287,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     ...(part ? [{ name: `Show what’s around ${part.name}`, run: () => { visit({ tab: 'map', around: part.id, at: null, ...NOTHING_MARKED }); focusOn(theMap); } }] : []),
   ];
   const follow = (path: string | null) => {
+    bring.current = true;
     visit({ tab: 'map', around: null, part: null, at: null, cites: [], path, ...(path ? { open: false } : {}) });
     if (path) showMap();
   };
@@ -331,8 +364,10 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
             ) : <AboutApp title={title} what={what} anatomy={anatomy} following={view.path} onFollow={follow} onAsk={ask} elsewhere={address === 'link' ? WITH_PATHS : null} />)}
             {everAsked && (
               <div hidden={side !== 'ask'}>
-                <AskPanel ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked}
-                  marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && view.tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />
+                {!askPanel ? <p className="muted">One moment…</p> : askPanel === 'failed' ? (
+                  <div className="notice" role="alert"><p>The part of this page that answers questions didn’t load. The site may have been updated since you opened it.</p><button type="button" className="act" onClick={loadAsk}>Try again</button></div>
+                ) : <askPanel.View ix={ix} parts={parts} anatomy={anatomy} title={title} workspace={workspace} isPrivate={address === 'private'} asked={asked}
+                  marks={{ cites: view.cites, path: view.path }} mapInSight={!narrow && view.tab === 'map' && !view.around} onStart={start} onMark={mark} onNotes={() => openSide('notes')} />}
               </div>
             )}
             {side === 'notes' && <Notebook ix={ix} parts={parts} anatomy={anatomy} title={title} about={note} workspace={workspace} onPart={openPart} onCite={(cites) => mark({ cites: cites.slice(0, MAX_CITES), path: null })} />}
@@ -347,6 +382,20 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
     </div>
     </CodeContext.Provider></RefContext.Provider>
   );
+}
+
+/** Answering questions takes a good part of this page's code, so it comes once the map is drawn. */
+function useAskPanel() {
+  const [panel, setPanel] = useState<{ View: ComponentType<AskProps> } | 'failed' | null>(null);
+  const load = useCallback(() => {
+    setPanel((p) => (p === 'failed' ? null : p));
+    import('./AskPanel').then(({ AskPanel }) => setPanel({ View: AskPanel }), () => setPanel('failed'));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(load, 400);
+    return () => clearTimeout(t);
+  }, [load]);
+  return { panel, load };
 }
 
 export function Legend({ kind }: { kind: AppKind }) {

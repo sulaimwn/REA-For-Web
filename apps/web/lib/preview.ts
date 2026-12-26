@@ -1,6 +1,7 @@
 // A demo's map in small: enough to draw its page, thumbnail and link preview before the full project loads.
 // Made at build time by scripts/build-demo-projects.mjs.
 import type { Anatomy, Card, Lane, Path, PathStep, Snippet, Wire } from '@rea-studio/anatomy';
+import { route, type LaneBox } from './route.ts';
 
 export interface PreviewCard extends Card {
   /** Rows left out of the preview. */
@@ -29,14 +30,16 @@ export function thumbOf(lanes: Preview['lanes'], wires: readonly Wire[], w = 320
   // Small maps are drawn larger, up to a point, and big ones are squeezed to fit.
   const scale = Math.min(1.7, (h - pad * 2) / natural);
   const boxes: ThumbBox[] = [];
-  const at = new Map<string, ThumbBox & { row: Map<string, number> }>();
+  const at = new Map<string, ThumbBox & { lane: number; row: Map<string, number> }>();
+  const columns: LaneBox[] = lanes.map((_, i) => ({ left: pad + i * (cw + gutter), right: pad + i * (cw + gutter) + cw, top: 0, cards: [] }));
   const cardOf = new Map<string, string>();
   lanes.forEach((lane, i) => {
     let y = pad;
     for (const c of lane.cards) {
       const box = { x: pad + i * (cw + gutter), y, w: cw, h: tall(c) * scale, quiet: c.quiet, gap: c.family === 'gap', rows: c.quiet ? 0 : Math.min(8, c.rows.length) };
       boxes.push(box);
-      at.set(c.id, { ...box, row: new Map(c.rows.map((r, n) => [r.id, y + (11 + 3.6 * Math.min(n, 7)) * scale])) });
+      columns[i]!.cards.push({ top: box.y, bottom: box.y + box.h });
+      at.set(c.id, { ...box, lane: i, row: new Map(c.rows.map((r, n) => [r.id, y + (11 + 3.6 * Math.min(n, 7)) * scale])) });
       for (const r of c.rows) cardOf.set(r.id, c.id);
       y += box.h + 5 * scale;
     }
@@ -47,15 +50,13 @@ export function thumbOf(lanes: Preview['lanes'], wires: readonly Wire[], w = 320
     return card ? { card, y: card.row.get(id) ?? card.y + 4.5 * scale } : null;
   };
   const n = (v: number) => Math.round(v * 10) / 10;
-  const lines = wires.flatMap((wire) => {
+  const end = ({ card, y }: NonNullable<ReturnType<typeof spot>>) => ({ lane: card.lane, left: card.x, right: card.x + card.w, y });
+  const between = wires.flatMap((wire) => {
     const a = spot(wire.from);
     const b = spot(wire.to);
-    if (!a || !b || a.card.x === b.card.x) return [];
-    const forward = b.card.x > a.card.x;
-    const x1 = forward ? a.card.x + a.card.w : a.card.x;
-    const x2 = forward ? b.card.x : b.card.x + b.card.w;
-    const reach = (x2 - x1) * 0.5;
-    return [{ d: `M${n(x1)} ${n(a.y)}C${n(x1 + reach)} ${n(a.y)} ${n(x2 - reach)} ${n(b.y)} ${n(x2)} ${n(b.y)}`, message: wire.kind === 'message' }];
+    return a && b && a.card.lane !== b.card.lane ? [{ wire, id: wire.id, from: end(a), to: end(b) }] : [];
   }).slice(0, 60);
+  const routes = route(between, columns);
+  const lines = between.map(({ wire }) => ({ d: routes.get(wire.id)!.d, message: wire.kind === 'message' }));
   return { w, h, boxes: boxes.map((b) => ({ ...b, x: n(b.x), y: n(b.y), w: n(b.w), h: n(b.h) })), lines };
 }

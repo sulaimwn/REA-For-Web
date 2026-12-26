@@ -89,7 +89,7 @@ export function PartDetails({ part, ix, parts, anatomy, appKind, anchor = null, 
         <section className="panel__part">
           <h3>What REA recorded</h3>
           <dl className="facts">
-            {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+            {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/[/.:\\]\S/u.test(v) ? <Name>{v}</Name> : v}</dd></div>)}
           </dl>
         </section>
       )}
@@ -202,7 +202,7 @@ function EvidenceList({ records }: { records: Evidence[] }) {
           const loc = e.location;
           return (
             <li key={i} className="evidence__item">
-              <p>{STATE[e.state]}{loc && <> at <span className="code">{loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}` : loc.file}</span></>}</p>
+              <p>{STATE[e.state]}{loc && <> at <span className="code"><Name>{loc.kind === 'source-range' ? `${loc.file}:${loc.start.line}` : loc.file}</Name></span></>}</p>
               <p className="muted small">{CONFIDENCE[e.confidence]}, from <span className="code">{e.extractor}</span></p>
               {e.limitations.length > 0 && (
                 <details className="small">

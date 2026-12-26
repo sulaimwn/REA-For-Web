@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { asar } from '../tests/apps.ts';
 import { appFile, button, noErrors, ready, tiny } from './site';
@@ -65,6 +68,68 @@ test('a wrong file is caught here, before it costs an upload', async ({ page }) 
   await pick(page, { name: 'empty.apk', mimeType: '', buffer: Buffer.alloc(0) });
   await expect(page.getByRole('heading', { name: 'This file is empty' })).toBeVisible();
   expect(calls).toEqual([]);
+});
+
+test('a picked project folder sends its code and nothing private, and lists both first', async ({ page }) => {
+  await server(page);
+  let body = '';
+  await page.unroute('**/bytes');
+  await page.route('**/bytes', (r) => { body = String(r.request().postDataBuffer() ?? ''); return r.fulfill({ status: 204 }); });
+  // Not among the test's own results: Windows can't list folders whose whole path gets long.
+  const root = join(mkdtempSync(join(tmpdir(), 'rea-')), 'notes');
+  for (const [path, text] of Object.entries({ 'package.json': '{"name":"notes","main":"src/main.js"}', 'src/main.js': 'require("electron")', '.env': 'KEY=hunter2', '.git/config': 'url = https://me:letmein@example.com', 'customers.csv': 'Ada Lovelace' })) {
+    mkdirSync(dirname(`${root}/${path}`), { recursive: true });
+    writeFileSync(`${root}/${path}`, text);
+  }
+  await page.goto('/upload');
+  await expect(button(page, 'Pick a folder')).toBeVisible();
+  await page.locator('input[webkitdirectory]').setInputFiles(root);
+  await expect(page.getByRole('heading', { name: 'Electron app' })).toBeVisible();
+  await page.getByText('2 files from the folder go along').click();
+  await expect(page.getByText('src/main.js')).toBeVisible();
+  await page.getByText(/stay on your computer$/).click();
+  for (const kept of ['.env', '.git/', 'customers.csv']) await expect(page.locator('.upload__files').getByText(kept, { exact: true })).toBeVisible();
+  await button(page, 'Upload and map it').click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
+  expect(body).toContain('require("electron")');
+  for (const secret of ['hunter2', 'letmein', 'Ada']) expect(body).not.toContain(secret);
+});
+
+test('once the file is there, nobody is asked whether to leave, even when the next page loads whole', async ({ page }) => {
+  await server(page);
+  const asked: string[] = [];
+  page.on('dialog', (d) => { asked.push(d.type()); void d.dismiss(); });
+  // A release went out during the upload: the small request for the next page fails, and the browser loads it whole.
+  await page.route('**/jobs/**', (r) => (r.request().url().includes('_rsc') ? r.fulfill({ status: 404 }) : r.fallback()));
+  await page.goto('/upload');
+  await pick(page, APP);
+  await button(page, 'Upload and map it').click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${ID}$`));
+  await expect(page.getByRole('heading', { name: 'Reading your app' })).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
+test('a map that’s ready after the site was updated is shown, after loading the page again by itself', async ({ page }) => {
+  await page.addInitScript((id) => sessionStorage.setItem(`rea-job:${id}`, 't'), ID);
+  const jobs = [{ status: 'running' }, { status: 'running' }, { status: 'succeeded', projectId: 'x' }];
+  await server(page, { jobs });
+  let gone = true;
+  let loads = 0;
+  page.on('request', (r) => { if (r.isNavigationRequest() && ++loads === 2) gone = false; });
+  await page.goto(`/jobs/${ID}`);
+  await expect(page.getByRole('heading', { name: 'Reading your app' })).toBeVisible();
+  await page.route('**/_next/static/**', (r) => (gone ? r.fulfill({ status: 404 }) : r.continue()));
+  await ready(page);
+  expect(loads).toBe(2);
+});
+
+test('a map that can’t be read is said to be damaged, not out of reach', async ({ page }) => {
+  await page.addInitScript((id) => sessionStorage.setItem(`rea-job:${id}`, 't'), ID);
+  await server(page, { jobs: [{ status: 'succeeded', projectId: 'x' }] });
+  await page.unroute(`**/api/jobs/${ID}/project`);
+  await page.route(`**/api/jobs/${ID}/project`, (r) => r.fulfill({ json: { nodes: null } }));
+  await page.goto(`/jobs/${ID}`);
+  await expect(page.getByRole('heading', { name: 'This map came out damaged' })).toBeVisible();
 });
 
 test('lost answers never send the file twice', async ({ page }) => {

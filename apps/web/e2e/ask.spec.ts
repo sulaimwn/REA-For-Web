@@ -86,3 +86,72 @@ test('a Claude key goes to Anthropic and nowhere else', async ({ page }) => {
   expect([...new Set(carried)]).toEqual(['https://api.anthropic.com']);
   expect(await page.evaluate((k) => JSON.stringify({ ...localStorage }).includes(k), KEY)).toBe(false);
 });
+
+test('nothing about someone’s own app is sent before they agree to it', async ({ page }) => {
+  await page.goto('/open');
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.postData() ?? ''); });
+  await page.route('**/api/ask/free', (route) => route.fulfill({ json: { response: 'In a file.', tool_calls: [] } }));
+  await mapFile(page).setInputFiles(TINY_FILE);
+  await ready(page);
+  await page.getByRole('tab', { name: 'Ask' }).click();
+  const panel = details(page);
+  for (const q of await panel.locator('.asks__item').allInnerTexts()) {
+    await button(page, 'Start over').click({ timeout: 500 }).catch(() => undefined);
+    await button(page, q).click();
+    await expect(panel.getByText('with no AI model involved')).toBeVisible();
+  }
+  await ask(page, 'Where are my notes kept?');
+  await expect(panel.getByText('It needs to see your question', { exact: false }).or(panel.getByText('needs to see your question with names and lines of code', { exact: false }))).toBeVisible();
+  // A second Enter, for whoever presses it twice, mustn't agree to anything.
+  await page.keyboard.press('Enter');
+  await button(page, 'Don’t send').click();
+  await expect(panel.getByText('Nothing was sent.')).toBeVisible();
+  expect(sent).toEqual([]);
+  await button(page, 'Ask again').click();
+  await button(page, 'Send them').click();
+  await expect(panel.getByText('In a file.')).toBeVisible();
+  expect(sent).toHaveLength(1);
+  await ask(page, 'Is that file safe?');
+  await expect(panel.getByText('In a file.')).toHaveCount(2);
+  expect(sent).toHaveLength(2);
+});
+
+test('a question pressed while another is answered waits its turn', async ({ page }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/ask/free', async (route) => { await held; await route.fulfill({ json: { response: 'A long story.', tool_calls: [] } }); });
+  await ask(page, 'Tell me a story about it');
+  await page.getByRole('tab', { name: 'About' }).click();
+  await button(page, 'How are its windows set up?').click();
+  const panel = details(page);
+  await expect(panel.getByText('Waiting for the answer above…').first()).toBeVisible();
+  answer();
+  await expect(panel.getByText('A long story.')).toBeVisible();
+  await expect(panel.getByText('with no AI model involved')).toBeVisible();
+});
+
+test('an answer that comes late leaves alone what someone has moved on to, and Back leads to the answer', async ({ page }) => {
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/api/ask/free', async (route) => {
+    const short = /\[notes:save\]\(node:(n\d+)\)/u.exec(route.request().postData()!)![1];
+    await held;
+    await route.fulfill({ json: { response: `Over [notes:save](node:${short}).`, tool_calls: [] } });
+  });
+  await ask(page, 'Tell me how saving travels');
+  await page.getByRole('tab', { name: 'About' }).click();
+  await button(page, 'notesApi.save()').click();
+  await expect(page.locator('.hop')).toHaveCount(4);
+  answer();
+  await page.getByRole('tab', { name: 'Ask' }).click();
+  const panel = details(page);
+  await expect(panel.getByRole('link', { name: 'notes:save' })).toBeVisible();
+  await expect(page.locator('.hop')).toHaveCount(4);
+  await button(page, 'Show on the map').click();
+  await expect(page.getByText('Showing what the answer cites.')).toBeVisible();
+  await panel.getByRole('link', { name: 'notes:save' }).click();
+  await expect(panel.locator('.part__name')).toHaveText('notes:save');
+  await page.goBack();
+  await expect(panel.getByRole('heading', { name: 'Tell me how saving travels' })).toBeVisible();
+});

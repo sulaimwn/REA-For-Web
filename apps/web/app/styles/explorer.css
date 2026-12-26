@@ -48,7 +48,7 @@
 /* Ask's question box stays at the bottom, over whatever scrolls under it */
 .panel__body:has(.ask:not([hidden] *)) { scroll-padding-bottom: 150px; }
 .panel__body [data-focus]:focus { outline: none; }
-.panel__body [data-focus]:focus-visible { outline: 2.5px solid var(--link); outline-offset: 4px; }
+.panel__body [data-focus]:focus-visible { width: fit-content; max-width: 100%; outline: 2px solid var(--link); outline-offset: 3px; }
 .panel__title { font-size: 22px; margin-bottom: 12px; }
 .panel__part { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
 .panel__part h3 { font-size: 17.5px; margin-bottom: 9px; }
