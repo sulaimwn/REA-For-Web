@@ -80,7 +80,7 @@ describe('what is stored', () => {
     const answer = plain(directAnswer(await app('github-desktop-3.6.5.trimmed.rea-6.4.0.json'), 'What does it store, and which code writes it?'));
     assert.match(answer, /^- git-trace: read by renderer\.js at `renderer\.js:2`$/mu);
     assert.match(answer, /^- git-hook-env-shell: written by renderer\.js at `renderer\.js:2`; read by renderer\.js/mu);
-    assert.match(answer, /REA found no code that writes .*git-trace/u);
+    assert.match(answer, /No code was found that writes .*git-trace/u);
   });
 });
 

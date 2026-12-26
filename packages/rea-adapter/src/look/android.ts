@@ -639,7 +639,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
       found('bridge-apis', count('bridge-api'), coverage, []),
       found('endpoints', count('endpoint'), coverage, ['Addresses written in the code or its texts']),
       found('storage', count('storage'), coverage, ['Names that the code opens them by']),
-      found('types', count('managed-type'), coverage, [`${n(all)} classes of the app’s own; components are listed as components`, ...(skimmed ? [`${n(skimmed)} more classes are named like those of ${[...inside.keys()].slice(0, 3).join(', ')}${inside.size > 3 ? ` and ${n(inside.size - 3)} other libraries` : ''}, and were only skimmed. Anybody can give a class such a name`] : []), ...(isCutApp ? [`${n(cut)} classes have cut names`] : [])]),
+      found('types', count('managed-type'), coverage, [`Of the app’s own ${n(all)} classes, the ones that do something worth telling`, ...(skimmed ? [`${n(skimmed)} more classes are named like those of ${[...inside.keys()].slice(0, 3).join(', ')}${inside.size > 3 ? ` and ${n(inside.size - 3)} other libraries` : ''}, and were only skimmed. Anybody can give a class such a name`] : []), ...(isCutApp ? [`${n(cut)} classes have cut names`] : [])]),
       found('methods', count('managed-method'), coverage, []),
     ],
   });

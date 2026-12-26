@@ -3,7 +3,9 @@
 Analyze an application **on your own machine** and write a
 REA for Web project file you can open in the browser. Nothing is uploaded.
 
-For an Electron app you may not need this: the site also opens the file that REA's
+You may not need this: drop an app on [reaforweb.com](https://reaforweb.com/upload) and your browser maps it by itself,
+without uploading it. This tool is for what [REA](https://github.com/morluto/rea) adds: the packages inside an Electron app, native programs
+through Ghidra, uncommon processors, and websites. For an Electron app, the site also opens the file that REA's
 own command writes. This tool reads the other kinds of app too, reads the largest
 files of big Electron apps a second time to find more, and keeps the lines of code behind
 what it found, so the map can show them. It needs Node.js 24

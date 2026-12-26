@@ -6,6 +6,8 @@ import type { PreviewCard } from './preview';
 
 type Lanes = readonly (Omit<Lane, 'cards'> & { cards: (Card | PreviewCard)[] })[];
 
+/** `Two screens` says how many are on a card, and nothing about one of them. */
+const COUNTED = /^(?:[\d,]+|One|Two|Three|Four|Five|Six|Seven|Eight|Nine) /u;
 /** What a place is joined to on the map: for each lane, the rows and cards at the other end of its lines. */
 export interface Joined { lane: string; places: { id: string; ids: string[]; label: string; code: boolean; /** The card it's on, for a row whose name says little by itself. */ on: string | null; certainty: Wire['certainty'] }[] }
 export function joinedTo(anchor: string, lanes: Lanes, wires: readonly Wire[]): { to: Joined[]; from: Joined[] } {
@@ -29,7 +31,7 @@ export function joinedTo(anchor: string, lanes: Lanes, wires: readonly Wire[]): 
   const told = (side: ReadonlyMap<string, Wire['certainty']>): Joined[] => lanes.flatMap((lane) => {
     const places = lane.cards.flatMap((c) => [
       ...(side.has(c.id) ? [{ id: c.id, ids: c.ids, label: c.title, code: c.code, on: null, certainty: side.get(c.id)! }] : []),
-      ...c.rows.flatMap((r) => (side.has(r.id) ? [{ id: r.id, ids: r.ids, label: r.alone ?? r.label, code: r.code && !r.alone, on: c.title, certainty: side.get(r.id)! }] : [])),
+      ...c.rows.flatMap((r) => (side.has(r.id) ? [{ id: r.id, ids: r.ids, label: r.alone ?? r.label, code: r.code && !r.alone, on: COUNTED.test(c.title) ? null : c.title, certainty: side.get(r.id)! }] : [])),
     ]);
     return places.length ? [{ lane: lane.title, places }] : [];
   });

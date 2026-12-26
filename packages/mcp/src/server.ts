@@ -29,7 +29,7 @@ export interface ProjectSource {
   load(id: string): Promise<StudioProject | null>;
 }
 
-export const MCP_INSTRUCTIONS = `REA for Web explains how apps are put together, from maps built by REA. Program files are read without running them. Website captures load the requested page in a fresh browser, then read its scripts.
+export const MCP_INSTRUCTIONS = `REA for Web explains how apps are put together, from maps made by REA or by this site’s own readers; each says which. Program files are read without running them. Website captures load the requested page in a fresh browser, then read its scripts.
 
 Call list_projects first, then pass a project id to the other tools. Start with project_overview: it sums the app up and lists the paths through it. Then use search_nodes, get_node, get_neighbors and find_path.
 - Base answers on tool results, and cite file:line evidence.

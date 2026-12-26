@@ -14,7 +14,8 @@ events; 100% still waits for the server's successful response. The job page then
 shows the place in line and what the analysis is doing, in words of its own chosen by
 REA's phase. It shows a bar only where the analyzer counts, never an invented one.
 The upload page reads where uploads go at request time. Without the configured
-service it offers local analysis instead of a form.
+service it still maps apps in the visitor's browser. Only the offer to have REA read one goes, and it says how to run
+REA at home instead.
 
 ## Try it locally
 
@@ -131,7 +132,7 @@ This prevents a crashed process's sandbox from overlapping its replacement job.
 Raw files and staging left by a hard crash still use the 24-hour expiry backstop;
 normal failures and cancellations perform immediate cleanup. A stopped orphan
 container may remain as Docker metadata until the operator removes it.
-Normalized results stay in the private cache. Raw uploads and abandoned staging
+Finished maps are kept for whoever sends the very same file, and deleted about a day after that last happened. Raw uploads and abandoned staging
 older than 24 hours are swept at worker startup and hourly while it runs.
 Queued records older than 24 hours are rejected before analysis.
 

@@ -12,6 +12,8 @@ function treeOf(entries: Entry[]): Dir {
   for (const entry of entries) {
     const { path, of = 1 } = entry;
     const names = path.split('/').filter(Boolean);
+    // Files that are only counted belong in their folder.
+    if (entry.of) names.push('');
     let at = root;
     at.count += of;
     for (const name of names.slice(0, -1)) {
@@ -86,8 +88,8 @@ function Folder({ dir, depth, picked, onPart }: { dir: Dir; depth: number; picke
       ))}
       {shown.map((f) => (
         <li key={f.path}>
-          {f.node ? <button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={() => onPart(f.node!.id)}>{f.name}</button> : <span className="tree__plain code">{f.name}{f.of && '/'}</span>}
-          {f.bytes !== undefined && <span className="muted small"> {f.of ? `${f.of.toLocaleString('en-US')} files, ` : ''}{megabytes(f.bytes)}</span>}
+          {f.node ? <button type="button" className={`tree__file code${picked.has(f.node.id) ? ' is-picked' : ''}`} aria-current={picked.has(f.node.id) || undefined} onClick={() => onPart(f.node!.id)}>{f.name}</button> : f.of ? <span className="tree__plain">{f.of.toLocaleString('en-US')} more files</span> : <span className="tree__plain code">{f.name}</span>}
+          {f.bytes !== undefined && <span className="muted small">{f.of ? ', ' : ' '}{megabytes(f.bytes)}</span>}
         </li>
       ))}
       {files.length > shown.length && <li><button type="button" className="act small" onClick={() => setAll(true)}>Show {files.length - shown.length === 1 ? 'one more file' : `${(files.length - shown.length).toLocaleString('en-US')} more files`} here</button></li>}

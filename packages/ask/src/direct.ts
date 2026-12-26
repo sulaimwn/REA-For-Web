@@ -18,20 +18,20 @@ const exact = (e: readonly Evidence[] | Evidence) => {
   const at = whereOf(e);
   return at && /:\d+$/u.test(at) ? at : null;
 };
-const FROM_CODE = 'This comes from reading the code. The app wasn’t run.';
+const fromCode = (app: AppIndex) => `This comes from reading the code. ${app.ix.project.target.appKind === 'web' ? 'The page was opened once, in Chrome.' : 'The app wasn’t run.'}`;
 const partly = (app: AppIndex) => (app.ix.project.analysis.coverage.status === 'complete' ? '' : ` ${capital(app.ix.reader)} could only read part of this app, so there may be more.`);
 
 function overview(app: AppIndex): string | null {
   const [first, second, ...rest] = app.anatomy.summary;
   if (!first) return null;
-  return [`${written(first)}${second ? ` ${written(second)}` : ''}`, rest.map((s) => `- ${written(s)}`).join('\n'), `${FROM_CODE}${partly(app)}`].filter(Boolean).join('\n\n');
+  return [`${written(first)}${second ? ` ${written(second)}` : ''}`, rest.map((s) => `- ${written(s)}`).join('\n'), `${fromCode(app)}${partly(app)}`].filter(Boolean).join('\n\n');
 }
 
 const stepsOf = (path: Path) => path.steps.map((s, i) => `${i + 1}. ${written(s.text)}${s.where ? ` (${code(s.where)})` : ''}.`).join('\n');
 
 function followed(app: AppIndex, path: Path): string {
   const guess = path.steps.some((s) => s.certainty === 'heuristic') ? ' One or more steps are this site’s guess, so check them.' : '';
-  return [stepsOf(path), callsOf(app, path), `${FROM_CODE}${guess}${partly(app)}`].filter(Boolean).join('\n\n');
+  return [stepsOf(path), callsOf(app, path), `${fromCode(app)}${guess}${partly(app)}`].filter(Boolean).join('\n\n');
 }
 
 /** How much more a function does than its path tells, which is only what stands out. */
@@ -84,8 +84,8 @@ function stored(app: AppIndex): string | null {
   // Only JavaScript's calls tell reading from writing. For the rest, the map knows where a name is used and no more.
   const verbs = (n: StudioNode) => (app.parts.incoming.get(app.parts.partOf.get(n.id)!.id) ?? []).map((l) => l.verb);
   const onlyRead = named.filter((n) => verbs(n).includes('reads') && !verbs(n).includes('writes'));
-  const writer = onlyRead.length ? `${capital(app.ix.reader)} found no code that writes ${onlyRead.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : all(onlyRead.slice(0, 5).map((n) => link(n.name!, n.id)).concat(onlyRead.length > 5 ? [`${onlyRead.length - 5} more`] : []))}. ` : '';
-  return `${capped(usedBy(app, named, (n) => (n.kind === 'storage' ? n.name! : '')), 12)}\n\n${writer}${unread ? `It also stores values whose names ${app.ix.reader} couldn’t read. ` : ''}${FROM_CODE}${partly(app)}`;
+  const writer = onlyRead.length ? `No code was found that writes ${onlyRead.length === named.length ? (named.length === 1 ? 'it' : 'any of them') : all(onlyRead.slice(0, 5).map((n) => link(n.name!, n.id)).concat(onlyRead.length > 5 ? [`${onlyRead.length - 5} more`] : []))}. ` : '';
+  return `${capped(usedBy(app, named, (n) => (n.kind === 'storage' ? n.name! : '')), 12)}\n\n${writer}${unread ? `It also stores values whose names ${app.ix.reader} couldn’t read. ` : ''}${fromCode(app)}${partly(app)}`;
 }
 
 function windows(app: AppIndex): string | null {
@@ -100,7 +100,7 @@ function windows(app: AppIndex): string | null {
     return `- ${link('A window', w.id)}${at ? ` opened at ${code(at)}` : ''}${w.preloadPath ? `, with the preload script ${code(w.preloadPath)}` : ''}. ${said}.`;
   });
   const checks = app.anatomy.checks.filter((c) => c.ids.some((id) => found.some((w) => w.id === id))).map((c) => written(c.text));
-  return `${lines.join('\n')}${checks.length ? `\n\n${checks.join('\n\n')}` : ''}\n\n${FROM_CODE}`;
+  return `${lines.join('\n')}${checks.length ? `\n\n${checks.join('\n\n')}` : ''}\n\n${fromCode(app)}`;
 }
 
 /** Which of the program's own functions use files, the network and so on: read from each one's own calls, as the map has them. */
@@ -171,7 +171,7 @@ function phone(app: AppIndex, features: (Everyday & { about: 'phone' })['feature
     path ??= found.id;
     return `**${found.title}:**\n\n${stepsOf(found)}`;
   });
-  return { answer: `${told.join('\n\n')}\n\n${FROM_CODE}${partly(app)}`, ...(path && features.length === 1 ? { path } : {}) };
+  return { answer: `${told.join('\n\n')}\n\n${fromCode(app)}${partly(app)}`, ...(path && features.length === 1 ? { path } : {}) };
 }
 
 function trackers(app: AppIndex): string {

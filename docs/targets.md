@@ -1,8 +1,8 @@
 # Beyond Electron: what REA can analyze, and what each target needs (T021)
 
 > Historical provider/discovery notes. Measurements and status statements below
-> record the original REA 6.4.0 work. For current public upload support and the
-> deployed REA version, see the [root README](../README.md#supported-targets).
+> record the original REA 6.4.0 work. Today the visitor's own browser reads nearly every kind of app. For what
+> the site reads now, see the [root README](../README.md#what-it-can-read).
 
 The human's goal: REA for Web should cover what REA covers, not only Electron. Everything below
 was checked against **rea-agents 6.4.0 on this machine** (Windows, no extra providers installed),

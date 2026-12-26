@@ -1,12 +1,14 @@
-// Builds the example apps from the committed REA fixtures: the full project for the explorer, a small preview
+// Builds the example apps from the committed REA fixtures, and one from the app itself, as a visitor's browser would: the full project for the explorer, a small preview
 // that lets its page draw the map before the project loads, and a manifest with a thumbnail and summary for each.
 // Output: apps/web/public/projects/ (gitignored; rebuilt before dev, build and typecheck).
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { withCode } from '@rea-studio/rea-adapter/code';
+import { lookAtApp } from '@rea-studio/rea-adapter/look';
 import { thumbOf } from '../lib/preview.ts';
 
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
@@ -44,7 +46,13 @@ const DEMOS = [
     slug: 'binary-eye', title: 'Binary Eye', file: 'binaryeye-1.75.5.rea-6.4.0.json',
     what: 'A barcode and QR code scanner for Android.',
     blurb: 'An Android barcode scanner with 13 screens, and what other apps can ask it to do.',
-    note: 'Most of its classes have scrambled names and are left out of this map',
+    note: 'This map was made before this site could read an Android app’s code by itself. Drop one on the site to see what its code does with the phone too',
+  },
+  {
+    slug: 'field-notes', title: 'Field Notes', read: 'field-notes/field-notes.apk', source: 'field-notes',
+    what: 'A small notes app for Android that we wrote ourselves, with photos, places and a library that counts what people do.',
+    blurb: 'An Android app read by this site alone: which screen gets to the camera and to your location, and what runs before you see anything.',
+    note: 'The tracking library in it is a stand-in that we wrote, under the real one’s names',
   },
   {
     slug: 'caprine', title: 'Caprine', file: 'caprine-2.61.0.trimmed.rea-6.4.0.json',
@@ -81,6 +89,14 @@ const load = (file, extra = {}) => {
 
 const finished = (file) => { const raw = JSON.parse(readFileSync(new URL(file, samples), 'utf8')); const { _fixture_trim, ...project } = raw; return { raw, project }; };
 
+/** A map of one of our own apps, made the way a visitor's browser makes it. */
+async function readHere(path) {
+  const bytes = readFileSync(new URL(`../../../fixtures/sample-apps/${path}`, import.meta.url));
+  const project = await lookAtApp({ size: bytes.length, read: async (at, n) => new Uint8Array(bytes.subarray(at, at + n)) }, { name: path.split('/').pop(), sha256: createHash('sha256').update(bytes).digest('hex') });
+  if (!project) throw new Error(`${path} can’t be read`);
+  return { raw: {}, project };
+}
+
 const PREVIEW_ROWS = 8;
 /** The project with what its code says and the lines behind it, read from the same file REA read. */
 async function codeOf(project, app) {
@@ -99,8 +115,8 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, map, what, source = null, blurb, note, targetName, app } of DEMOS) {
-  const { raw, project: whole } = map ? finished(map) : load(file, targetName ? { targetName } : {});
+for (const { slug, title, file, map, read, what, source = null, blurb, note, targetName, app } of DEMOS) {
+  const { raw, project: whole } = read ? await readHere(read) : map ? finished(map) : load(file, targetName ? { targetName } : {});
   const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
@@ -123,7 +139,7 @@ for (const { slug, title, file, map, what, source = null, blurb, note, targetNam
     slug, title, what, source, blurb,
     name: project.target.name, version: project.target.version, appKind: project.target.appKind,
     nodes: project.nodes.length, edges: project.edges.length, coverage: project.analysis.coverage.status,
-    sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items REA found` : null].filter(Boolean).join('. ') || null,
+    sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items found` : null].filter(Boolean).join('. ') || null,
     summary: anatomy.summary.slice(0, 3).map(plainText).join(' '),
     thumb: thumbOf(lanes, wires),
   });

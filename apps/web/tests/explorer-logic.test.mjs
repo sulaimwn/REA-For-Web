@@ -6,7 +6,8 @@ import { buildAnatomy, buildParts, idCodec, indexProject, prepareAnatomy } from 
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { factsOf } from '../lib/facts.ts';
 import { findParts, indexParts, listable } from '../lib/find.ts';
-import { leadsOf } from '../lib/leads.ts';
+import { joinedTo, leadsOf } from '../lib/leads.ts';
+import { lookAtApp } from '@rea-studio/rea-adapter/look';
 import { groupNotes, plainNote, reasonWords } from '../lib/notes.ts';
 import { reportSections, reportText } from '../lib/report.ts';
 import { route } from '../lib/route.ts';
@@ -208,7 +209,39 @@ it('puts every line into words where it starts, naming the rows a bundled one st
   assert.ok(guess.length > 0, 'a guess is called one');
 });
 
+/** An Android app of ours, read the way a visitor's browser reads it. */
+async function fieldNotes() {
+  const bytes = readFileSync(new URL('../../../fixtures/sample-apps/field-notes/field-notes.apk', import.meta.url));
+  const p = await lookAtApp({ size: bytes.length, read: async (at, n) => new Uint8Array(bytes.subarray(at, at + n)) }, { name: 'field-notes.apk', sha256: 'a'.repeat(64) });
+  await prepareAnatomy('android');
+  const ix = indexProject(p);
+  const parts = buildParts(ix);
+  return { p, ix, parts, anatomy: buildAnatomy(p, ix, parts) };
+}
+
+it('lists what a place on the map is joined to, by lane, where the part itself only has its functions', async () => {
+  const { anatomy, ix } = await fieldNotes();
+  const main = [...ix.byId.values()].find((n) => n.kind === 'android-component' && n.className.endsWith('.MainActivity'));
+  const anchor = anatomy.places.get(main.id);
+  const { to, from } = joinedTo(anchor, anatomy.lanes, anatomy.wires);
+  const said = (all) => all.map((j) => `${j.lane}: ${j.places.map((p) => p.label).join(', ')}`);
+  assert.deepEqual(said(to).slice(0, 2), ['Screens: SettingsActivity', 'Background: SyncService, NotesStore']);
+  assert.match(said(to)[2], /^Reaches: Camera, Location, Web pages, /u);
+  assert.deepEqual(said(from), ['Ways in: Home screen']);
+  assert.ok(to.every((j) => j.places.every((p) => p.ids.length > 0)), 'each can be gone to');
+  assert.equal(to[2].places[0].on, 'Your data and sensors');
+  assert.equal(to[0].places[0].on, null, 'how many are on a card says nothing about one of them');
+  // In words, what's about the person comes first.
+  assert.match(leadsOf(anatomy.lanes, anatomy.wires).get(anchor), /^leads to Camera, Location, /u);
+});
+
 describe('finding a part', () => {
+  it('knows the words of the map, and what they’re made of', async () => {
+    const { anatomy, ix, parts } = await fieldNotes();
+    const index = indexParts(listable(parts), ix, anatomy.lanes);
+    for (const q of ['ads', 'tracking', 'trackers', 'Ads and tracking']) assert.equal(findParts(index, q)[0]?.name, 'Adjust', q);
+    assert.deepEqual(findParts(indexParts(listable(parts), ix), 'ads and tracking'), [], 'which its name doesn’t say');
+  });
   it('looks at what parts are for, and leaves text that only looks like an address for last', async () => {
     const { ix, parts } = await load('github-desktop-3.6.5.trimmed.rea-6.4.0.json');
     const index = indexParts(listable(parts), ix);

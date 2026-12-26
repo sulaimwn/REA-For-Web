@@ -24,10 +24,17 @@ any app ──► this site's own readers ────────────�
 
 ## Apps, in the browser
 
-An app needs no server. `/upload` looks at what was dropped, takes an app out of what it's wrapped in, and
-hands it on to `/open` in the tab's memory (`lib/dropped.ts`). There a worker reads it (`lib/read-here.ts`, `read-here.worker.ts`) and the map appears,
-usually in seconds. Nothing is sent. From the map of an Electron app, a visitor can hand the same app to REA, which
-goes through the upload below. So does a program for a processor that isn't read here.
+An app needs no server. `/upload` and `/open` are the same component with different words around it
+(`components/MapApp.tsx`). It looks at what was dropped, takes an app out of what it's wrapped in, lets a worker read it
+(`lib/open-app.ts`, `read-here.ts`, `read-here.worker.ts`) and draws the map in place, usually in seconds. Nothing is sent. From the map of an Electron
+app, a visitor can hand the same app to REA, which goes through the upload below (`SendToRea.tsx`). So does a program for a processor
+that isn't read here.
+
+- **It works offline.** Once the page is at rest it fetches everything that reading and drawing may need, and starts a
+  worker that waits. The line that says so appears only then. A part of the page that can't be loaded is never blamed on the file.
+- **What goes from page to page** goes in the tab's memory (`lib/dropped.ts`): an app dropped on the front page, or the one
+  that REA is to read next. A note in the tab's own storage says that there was something, for when a release of the site
+  makes the browser load the next page whole.
 
 - **Compiled programs** are read by `lookAtProgram` (`@rea-studio/rea-adapter/look`), as bytes and without Ghidra. `clr.ts`
   reads a .NET program's tables and the code of its methods. For machine code, `pe-image.ts`, `elf.ts` and `macho.ts` say
@@ -53,7 +60,8 @@ goes through the upload below. So does a program for a processor that isn't read
   addresses. For Android, `tests/android-look.test.ts` also holds them against a second sample's sources, before and after its
   names are cut. For an Electron app, REA adds the packages inside and the imports between files. The instruction readers
   were checked against objdump on five million instructions, and against Android's dexdump on 1.2 million.
-- **A worker with a time limit** keeps the page quick, and is all that a file made to be hard to read can take down. Its
+- **A worker with a time limit** keeps the page quick, and is what a file made to be hard to read takes down. The map
+  itself is still drawn on the page, in steps that grow with its size and no faster. The worker's
   own security policy lets it load its scripts and nothing else, so the browser itself makes sure that nothing it reads
   is sent anywhere (`READER_POLICY` in `next.config.ts`, and `public/_headers` for Cloudflare).
 
@@ -76,7 +84,7 @@ browser, on reaforweb.com                          uploads.reaforweb.com
 - **The file is looked at first** (`apps/web/lib/identify-upload.ts`). A visitor gets three uploads a day and most first
   picks are an installer or a launcher, so the page says what a file is, takes the right one out of folders and
   bundles, and puts files from `app.asar.unpacked` back, all before anything is sent. A folder of source is packed here:
-  only files the analyzer reads go in, never hidden files, keys or a project's tools, and the page lists both sorts.
+  only files the analyzer reads go in, never hidden files, settings, data or a project's tools, and the page lists both sorts.
 - **Nothing is sent twice by accident** (`lib/send-app.ts`). When an answer is lost, the page asks whether the file
   arrived before it sends it again.
 - **Two servers, one site.** The upload host lets `SITE_URL` use its API from a browser (`lib/upload-sharing.ts`). When

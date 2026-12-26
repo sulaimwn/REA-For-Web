@@ -210,8 +210,8 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
   /** On small screens the panel covers the map. Anything that changes the map has to bring it back into view. */
   const showMap = () => {
     if (!narrow) return;
-    focusOn(theMap);
-    theMap()?.scrollIntoView({ block: 'start' });
+    // Once it's drawn anew: a path's words come above the map, and a browser would keep the map where it was.
+    focusOn(() => { const map = theMap(); map?.scrollIntoView({ block: 'start' }); return map; });
   };
 
   // Marks. An answer puts its parts on the map by itself only where nobody has looked at anything else since asking.

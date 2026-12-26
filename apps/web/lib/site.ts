@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 export const SITE_URL = 'https://reaforweb.com';
 export const SITE_NAME = 'REA for Web';
 export const REPO_URL = 'https://github.com/sulaimwn/REA-For-Web';
-export const SITE_DESCRIPTION = 'Hand it a desktop or Android app and get a map of its parts: what talks to what, and the line of code behind every claim. The app is only read, never run.';
+export const SITE_DESCRIPTION = 'Hand it a desktop or Android app and get a map of its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded or run.';
 
 /**
  * For the layout's `icons`. The files sit in public/, which Cloudflare serves by itself. Icon files in app/ would run

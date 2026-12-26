@@ -4,10 +4,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
 // KB of gzipped JavaScript a page loads before anyone touches it. React and Next alone are 134.
-// Each limit is about 13 above what a build measured on 2026-12-26 (148, 156, 202, 195 and 201). That leaves room to
+// Each limit is about 13 above what a build measured on 2026-12-26 (149, 150, 150, 200 and 206). That leaves room to
 // grow, but not for the big things that should only load when they're used: Claude's client (48), the names of Windows
 // functions (26) and the drawing of each kind of app (up to 17). Keep the room under that, or one gets in unnoticed.
-const LIMITS = { '/': 161, '/upload': 169, '/open': 215, '/explore/[slug]': 208, '/jobs/[id]': 214 };
+const LIMITS = { '/': 161, '/upload': 169, '/open': 163, '/explore/[slug]': 208, '/jobs/[id]': 214 };
 
 const web = new URL('../', import.meta.url);
 const stats = new URL('.next/diagnostics/route-bundle-stats.json', web);
