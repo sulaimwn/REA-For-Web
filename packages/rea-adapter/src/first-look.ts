@@ -59,7 +59,7 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
   }
 
   const root = parse(await files.read('package.json'));
-  const shipped = all.filter((f) => kindOf(f.path) === 'package-json' && f.bytes <= MOST.packageJson && (!inPackage(f.path) || /^node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/u.test(f.path))).sort((a, b) => a.path.length - b.path.length || (a.path < b.path ? -1 : 1)).map((f) => f.path);
+  const shipped = all.filter((f) => kindOf(f.path) === 'package-json' && f.bytes <= MOST.packageJson && (!inPackage(f.path) || /(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+\/package\.json$/u.test(f.path))).sort((a, b) => depth(a.path) - depth(b.path) || (a.path < b.path ? -1 : 1)).map((f) => f.path);
   for await (const [path, code] of textsOf(files, shipped.slice(0, MOST.packages))) {
     const f = { path };
     const isApp = path === 'package.json';

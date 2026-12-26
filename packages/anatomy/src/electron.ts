@@ -13,25 +13,11 @@ import { importKey, isCode, isScript, isTypeScript, packageUses } from './packag
 import { edgesFrom, partNode, type PartIndex } from './parts.js';
 import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, onWindow, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
+import { ELECTRON_REACH, NODE_REACH } from './reach.js';
 import { sizeText, spaceOf } from './space.js';
 import { topicsOf } from './topics.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Row, Sentence } from './types.js';
 import { builtinName, capital, count, isNodeBuiltin, list, plainText, ref, say } from './words.js';
-
-/** Node.js modules that reach outside the app, most telling first. Helpers such as `path` and `util` aren't listed. */
-const NODE_REACH: [module: string, what: string][] = [
-  ['child_process', 'other programs'], ['fs', 'files'], ['https', 'web requests'], ['http', 'web requests'], ['http2', 'web requests'], ['net', 'network'],
-  ['tls', 'network'], ['dgram', 'network'], ['dns', 'network'], ['crypto', 'encryption'], ['os', 'system details'], ['worker_threads', 'threads'],
-  ['cluster', 'processes'], ['vm', 'runs code'], ['sqlite', 'database'], ['inspector', 'debugging'],
-];
-
-/** Electron features worth naming, by the name code imports. `app`, `BrowserWindow` and the IPC modules are the lanes themselves. */
-const ELECTRON_REACH: Record<string, string> = {
-  shell: 'opens links, files', clipboard: 'clipboard', dialog: 'file dialogs', Notification: 'notifications', Tray: 'tray icon', autoUpdater: 'updates itself',
-  safeStorage: 'encrypted storage', desktopCapturer: 'screen capture', globalShortcut: 'global shortcuts', powerMonitor: 'power state', powerSaveBlocker: 'keeps awake',
-  protocol: 'custom links', session: 'cookies, sessions', net: 'web requests', netLog: 'network log', screen: 'displays', systemPreferences: 'system settings', nativeTheme: 'light or dark mode',
-  crashReporter: 'crash reports', inAppPurchase: 'purchases', pushNotifications: 'push messages', utilityProcess: 'helper processes', WebContentsView: 'embedded views', BrowserView: 'embedded views',
-};
 
 const usesOf = (parts: PartIndex, p: Part) => (parts.outgoing.get(p.id) ?? []).filter((l) => l.verb === 'uses').map((l) => parts.partOf.get(l.to)!);
 

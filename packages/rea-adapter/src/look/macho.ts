@@ -67,13 +67,13 @@ function read(bytes: Uint8Array): Image | null {
   const points = new Map<number, number>();
   const known = new Map<string, Borrowed>();
   const borrow = (name: string, library: number): Borrowed => { let b = known.get(name); if (!b) known.set(name, b = { library: libraries[library - 1] ?? '', name }); return b; };
-  const offers = new Set<number>();
+  const offers = new Map<string, number>();
   const symbol = (i: number) => { const p = symbols!.at + i * 16; return { name: cstring(bytes, symbols!.texts + u32(p), 2_048), type: bytes[p + 4]!, section: bytes[p + 5]!, more: v.getUint16(p + 6, true), value: u64(p + 8) }; };
   for (let i = 0; symbols && i < symbols.count; i++) {
     const s = symbol(i);
     if (s.type & 0xe0) continue; // notes for debuggers
     const area = s.section ? areas[s.section - 1] : undefined;
-    if ((s.type & 14) === 14 && area?.runs && s.name) { starts.add(s.value); if (kind !== 2 && (s.type & 0x11) === 1) offers.add(s.value); if (!names.has(s.value) || /^(?:ltmp|l_|L)/u.test(names.get(s.value)!)) names.set(s.value, s.name); }
+    if ((s.type & 14) === 14 && area?.runs && s.name) { starts.add(s.value); if (kind !== 2 && (s.type & 0x11) === 1) offers.set(s.name, s.value); if (!names.has(s.value) || /^(?:ltmp|l_|L)/u.test(names.get(s.value)!)) names.set(s.value, s.name); }
   }
   for (const s of sections) {
     // Places through which borrowed functions are called, and small pieces of code that go through them. One list says whose.

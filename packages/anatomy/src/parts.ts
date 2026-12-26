@@ -70,8 +70,8 @@ const RUNTIME_FUNCTION = new RegExp([
 /** `.part.0`, `.cold`: GCC splits functions, and names the pieces after the whole. */
 export const isRuntimeFunction = (name: string) => RUNTIME_FUNCTION.test(name.replace(/(?:\.(?:part|cold|constprop|isra|lto_priv)(?:\.\d+)?)+$/u, ''));
 
-/** The package a file is kept in: `node_modules/react/index.js` is React's. */
-export const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\/)/u.exec(path)?.[1] ?? null;
+/** The package a file is kept in: `node_modules/react/index.js` is React's. Of a package inside a package, the inner one. */
+export const inPackage = (path: string): string | null => /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!(?:.*\/)?node_modules\/)/u.exec(path)?.[1] ?? null;
 
 /** Answers "whose code is this?" for every node of a project. */
 function ownerFinder(ix: ProjectIndex): (n: StudioNode) => string | null {

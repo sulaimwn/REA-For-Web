@@ -38,7 +38,7 @@ describe('two versions of an app', () => {
     assert.deepEqual(said(c, 'stored'), { added: ['locale'], gone: [], changed: [] });
     assert.deepEqual(said(c, 'addresses'), { added: ['notes.app/v2'], gone: ['notes.app/v1'], changed: [] });
     assert.deepEqual([c.sections.find((s) => s.id === 'messages')!.added[0]!.ids, c.sections.find((s) => s.id === 'messages')!.gone[0]!.ids], [['1.1.0 1'], ['1.0.0 1']]);
-    assert.deepEqual([c.isSame, c.isOneApp, c.shared, c.before.version, c.after.version], [false, true, 2, '1.0.0', '1.1.0']);
+    assert.deepEqual([c.isSame, c.isOneApp, c.shared, c.before.version, c.after.version], [false, true, 3, '1.0.0', '1.1.0']);
     assert.match(changesText(c), /^notes 1\.0\.0 -> notes 1\.1\.0\n\nNew: one web address, one message between page and app and one place where data is stored\.\nGone: one web address and one message between page and app\.\n/u);
     assert.match(changesText(c), /\nMessages between page and app\n\+ share\n- old\n/u);
   });
@@ -110,7 +110,7 @@ describe('two versions of an app', () => {
     const c = compareMaps(a, b);
     assert.deepEqual([said(c, 'functions'), said(c, 'made')], [null, { added: [], gone: [], changed: ['Functions found: 900 → 950'] }]);
     assert.deepEqual(doubtsAbout(c), ['An app this big has more functions than a map shows, so those are only counted here.']);
-    assert.deepEqual(tellChanges(c), ['Nothing that goes by a name is new or gone. Only its size or its numbers changed.']);
+    assert.deepEqual(tellChanges(c), ['Of what could be compared, nothing is new or gone. Its size or its numbers changed.']);
     // With all of them there, they can be held against each other.
     const whole = compareMaps(app('native', [fn('open_file'), fn('FUN_401000')], { findings: functions(2) }), app('native', [fn('save_file'), fn('FUN_402000')], { version: '2', findings: functions(2) }));
     assert.deepEqual(said(whole, 'functions'), { added: ['save_file'], gone: ['open_file'], changed: [] });
@@ -131,7 +131,7 @@ describe('two versions of an app', () => {
   it('knows the very same file, and two that don’t differ', () => {
     assert.deepEqual(tellChanges(compareMaps(base, base)), ['Nothing can have changed: this is the very same file.']);
     const c = compareMaps(app('electron', [message('a')]), app('electron', [message('a')], { version: '1.0.1' }));
-    assert.deepEqual([c.sections, tellChanges(c)], [[], ['Nothing that these maps show has changed.']]);
+    assert.deepEqual([c.sections, tellChanges(c)], [[], ['The two files differ, but nothing that’s compared here does.']]);
   });
 
   it('leads to the parts of the map that’s shown, when that’s a third one', () => {
@@ -172,7 +172,83 @@ describe('two versions of an app', () => {
     const big = (isRead: boolean): Made => ({ ...script('big.js'), ...(isRead ? {} : { parseStatus: null, analysisIssue: { code: 'skipped', category: 'resource_constraint', message: '', retryable: false } }) });
     const c = compareMaps(app('electron', [big(true), { ...message('in-big'), evidence: at('big.js') }, { ...message('in-main'), evidence: at('main.js') }]), app('electron', [big(false)], { version: '2', partly: true }));
     assert.deepEqual([said(c, 'messages'), c.unsure], [{ added: [], gone: ['in-main'], changed: [] }, 1]);
-    assert.ok(doubtsAbout(c).includes('One thing is in scripts that one of the two maps had no room for. Whether it’s new or gone can’t be told, so it isn’t listed.'), doubtsAbout(c).join('\n'));
+    assert.ok(doubtsAbout(c).includes('Whether one more thing is new or gone can’t be told: only one of the two maps could read where it is.'), doubtsAbout(c).join('\n'));
+  });
+
+  it('doesn’t call a bridge’s functions gone when it couldn’t read what’s in it', () => {
+    const bridge = (members: string[], unknownMemberCount = 0): Made => ({ kind: 'bridge-api', apiKey: 'api', world: 'main', members, unknownMemberCount });
+    const c = compareMaps(app('electron', [bridge(['save', 'load'])]), app('electron', [bridge([], 1)], { version: '2' }));
+    assert.deepEqual([said(c, 'bridges'), c.unsure], [null, 2]);
+    assert.deepEqual(said(compareMaps(app('electron', [bridge(['save', 'load'])]), app('electron', [bridge(['save'])], { version: '2' })), 'bridges')!.gone, ['window.api.load()']);
+  });
+
+  it('knows windows by how they’re set up, wherever they’re opened', () => {
+    const window = (path: string, ...set: [string, boolean][]): Made => ({ kind: 'window', sourcePath: path, preloadPath: null, webPreferences: set.map(([name, value]) => ({ name, value, status: 'literal', expression: String(value) })) });
+    const [safe, open]: [string, boolean][][] = [[['contextIsolation', true], ['nodeIntegration', false]], [['contextIsolation', false], ['nodeIntegration', true]]];
+    const before = app('electron', [window('main.js', ...safe!), window('main.js', ...open!)]);
+    // The two change places, and a splash window comes before them.
+    const c = compareMaps(before, app('electron', [window('main.js', ['sandbox', true]), window('main.js', ...open!), window('main.js', ...safe!)], { version: '2' }));
+    assert.deepEqual(said(c, 'windows'), { added: ['Window with sandbox on'], gone: [], changed: [] });
+    const d = compareMaps(before, app('electron', [window('main.js', ...safe!), window('main.js', ...safe!)], { version: '2' }));
+    assert.deepEqual(said(d, 'windows'), { added: [], gone: ['Window with contextIsolation off, nodeIntegration on'], changed: ['Window with contextIsolation on, nodeIntegration off: one window → two windows'] });
+  });
+
+  it('finds a package inside another package, and every version of one', () => {
+    const pack = (path: string, version: string): Made => ({ kind: 'package', name: path.split('node_modules/').at(-1)!, version, path: `${path}/package.json`, main: null });
+    const bundled = (path: string): Made => source(path, 3, path);
+    const c = compareMaps(app('electron', [pack('app/node_modules/semver', '7.5.0'), bundled('node_modules/event-stream/index.js')]),
+      app('electron', [pack('app/node_modules/semver', '7.5.0'), pack('app/node_modules/tool/node_modules/semver', '5.0.0'), bundled('node_modules/event-stream/index.js'), bundled('node_modules/event-stream/node_modules/flatmap-stream/index.js')], { version: '2' }));
+    assert.deepEqual(said(c, 'libraries'), { added: ['flatmap-stream'], gone: [], changed: ['semver: 7.5.0 → 5.0.0 and 7.5.0'] });
+  });
+
+  it('says what an app’s code starts to use of the computer', () => {
+    const uses = (version: string, ...names: [string, string | null][]): StudioProject => {
+      const p = app('electron', [script('main.js'), ...names.map(([specifier]): Made => ({ kind: 'external-module', specifier, resolution: 'external' }))], { version });
+      return { ...p, edges: names.map(([, importedName], i) => ({ id: `e${i}`, source: `${version} 0`, target: `${version} ${i + 1}`, relation: 'imports', evidence: { state: 'observed', confidence: 'exact', authority: 'x', extractor: 'x', location: null, limitations: [] }, origin: { source: 'studio-heuristic', heuristic: 'x', basis: '' }, details: importedName ? { importedName } : {} })) as unknown as StudioProject['edges'] };
+    };
+    const c = compareMaps(uses('1', ['fs', null], ['electron', 'BrowserWindow']), uses('2', ['node:fs', null], ['child_process', null], ['electron', 'desktopCapturer'], ['https', null]));
+    assert.deepEqual(said(c, 'reach'), { added: ['child_process', 'desktopCapturer', 'https'], gone: [], changed: [] });
+    assert.deepEqual(tellChanges(c), ['Its code can now also start other programs and record the screen.']);
+  });
+
+  it('doesn’t hold what only one of the two says of its sources against the other', () => {
+    const c = compareMaps(app('electron', [script('main.js'), source('src/a.ts', 5, 'p'), source('node_modules/react/index.js', 5, 'q')]), app('electron', [script('main.js')], { version: '2' }));
+    assert.deepEqual([said(c, 'sources'), said(c, 'libraries'), c.oneSided], [null, null, 'before']);
+    assert.ok(doubtsAbout(c).includes('Only the older one says what it was built from, so its original files and the packages in its bundles aren’t compared.'));
+  });
+
+  it('tells files that only moved as that, and doesn’t care where something was built', () => {
+    const c = compareMaps(app('electron', [source('app/src/ui/lib/path-exists.ts', 12, 'same'), source('app/src/a.ts', 5, 'p')]), app('electron', [source('app/src/lib/path-exists.ts', 12, 'same'), source('app/src/a.ts', 5, 'p')], { version: '2' }));
+    assert.deepEqual(said(c, 'sources'), { added: [], gone: [], changed: ['app/src/lib/path-exists.ts: moved from app/src/ui/lib/path-exists.ts'] });
+    const built = (n: number) => app('electron', [source(`home/runner/work/notes-${n}/src/a.ts`, 5, 'p'), source(`home/runner/work/notes-${n}/src/b.ts`, 6, 'q')], { version: String(n) });
+    assert.equal(said(compareMaps(built(1041), built(1042)), 'sources'), null);
+  });
+
+  it('names every server it finds, however its code writes the address down', () => {
+    const c = compareMaps(app('electron', [address('https://api.notes.app/v1/save')]), app('electron', [address('https://api.notes.app/v1/', 'string-literal'), address('https://collect.tracker.net/v2/events')], { version: '2' }));
+    assert.deepEqual(said(c, 'servers'), { added: ['collect.tracker.net'], gone: [], changed: [] });
+    assert.deepEqual(said(compareMaps(app('android', [address('https://a.app/x')]), app('android', [address('https://a.app/y'), address('https://b.app/')], { version: '2' })), 'servers')!.added, ['b.app']);
+  });
+
+  it('tells a door that opens from one that only says so now, and what wakes an app', () => {
+    const part = (componentType: string, className: string, more: object): Made => ({ kind: 'android-component', componentType, className, intentActions: [], authorities: null, permission: null, exported: null, launcher: false, ...more });
+    const SEND = 'android.intent.action.SEND';
+    const before = [part('activity', 'app.Share', { intentActions: [SEND] }), part('activity', 'app.Upload', { exported: false }), part('receiver', 'app.Wake', { intentActions: ['android.intent.action.BOOT_COMPLETED'], exported: true })];
+    const after = [part('activity', 'app.Share', { intentActions: [SEND], exported: true }), part('activity', 'app.Upload', { exported: false, aliases: [{ name: 'app.Open', exported: true, permission: null, intentActions: [SEND], opens: [], launcher: false }] }), part('receiver', 'app.Wake', { intentActions: ['android.intent.action.BOOT_COMPLETED', 'android.provider.Telephony.SMS_RECEIVED'], exported: true })];
+    const c = compareMaps(app('android', before), app('android', after, { version: '2' }));
+    assert.deepEqual([said(c, 'doors'), said(c, 'background')], [{ added: ['Upload'], gone: [], changed: [] }, { added: [], gone: [], changed: ['Wake: runs when the phone starts → runs when a text message arrives or the phone starts'] }]);
+    const asks = (maxSdkVersion: number | null): Made => ({ kind: 'android-permission', name: 'android.permission.ACCESS_FINE_LOCATION', maxSdkVersion });
+    assert.match(said(compareMaps(app('android', [asks(28)]), app('android', [asks(null)], { version: '2' })), 'permissions')!.changed[0]!, /: up to Android 9 → on every version$/u);
+  });
+
+  it('knows a library by everything it offers, and a function by a name that its makers gave it', () => {
+    const lib = (version: string, offers: string[], ...nodes: Made[]) => { const p = app('native', nodes, { version }); return { ...p, target: { ...p.target, offers } }; };
+    const fn = (name: string, exported = false): Made => ({ kind: 'native-function', name, address: '0x1', entryPoint: false, ...(exported ? { exported } : {}) });
+    const c = compareMaps(lib('1', ['open', 'save'], fn('open', true), fn('Doc::virtual_3')), lib('2', ['open', 'save', 'print'], fn('FUN_180001a70', true), fn('Doc::virtual_6')));
+    assert.deepEqual([said(c, 'offers'), said(c, 'functions')], [{ added: ['print'], gone: [], changed: [] }, null]);
+    const named = Array.from({ length: 30 }, (_, i) => fn(`do_${i}`));
+    const s = compareMaps(app('native', named), app('native', [fn('FUN_401000')], { version: '2' }));
+    assert.deepEqual([said(s, 'functions'), s.stripped], [null, 'after']);
   });
 
   it('counts how big it is', () => {
@@ -187,6 +263,10 @@ describe('two versions of an app', () => {
     const { around: _, ...alone } = folder('2', 200, 20);
     assert.equal(said(compareMaps(folder('1', 180, 20), alone), 'made'), null);
   });
+});
+
+it('puts trial releases before what they’re a trial of', () => {
+  for (const [older, newer] of [['3.6.3-beta2', '3.6.3'], ['3.6.3-beta2', '3.6.3-beta10'], ['1.0.0-alpha.1', '1.0.0-beta.1'], ['2.0.0rc1', '2.0.0'], ['3.6.2', '3.6.3-beta1']]) assert.ok(compareVersions(older!, newer!) < 0 && compareVersions(newer!, older!) > 0, `${older} ${newer}`);
 });
 
 it('puts version numbers in order, and says when they don’t tell', () => {

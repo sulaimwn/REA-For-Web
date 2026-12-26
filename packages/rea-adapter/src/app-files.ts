@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { StudioProject } from '@rea-studio/schema';
 import { asarFiles, MAX_FILE_BYTES, withExcerpts, type AppFiles, type Listed, type ListedFiles } from './excerpts.js';
+import type { Source } from './look/zip.js';
 
 export type OpenApp = AppFiles & { close(): Promise<void> };
 
@@ -17,6 +18,15 @@ async function bytesOf(handle: FileHandle, at: number, bytes: number): Promise<U
   return data;
 }
 
+/** A file on this computer as bytes. It's only open while something is read from it. */
+export const fileSource = (path: string, size: number): Source => ({
+  size,
+  read: async (at, bytes) => {
+    const handle = await open(path, 'r');
+    try { return await bytesOf(handle, at, Math.max(0, Math.min(bytes, size - at))) ?? new Uint8Array(0); } finally { await handle.close(); }
+  },
+});
+
 /** With the names of all its files. */
 export type ListedApp = ListedFiles & { close(): Promise<void> };
 
@@ -25,7 +35,17 @@ async function openArchive(path: string): Promise<ListedApp> {
   try {
     const { size } = await handle.stat();
     const files = await asarFiles(async (at, bytes) => (at + bytes > size ? null : bytesOf(handle, at, bytes)));
-    return { ...files, close: () => handle.close() };
+    // What a packer left out of the archive lies in a folder next to it.
+    const root = await realpath(`${path}.unpacked`).catch(() => null);
+    if (!root) return { ...files, close: () => handle.close() };
+    const beside = openFolder(root);
+    const outside = new Map(files.list().flatMap((f) => (f.beside ? [[f.path, f.bytes] as const] : [])));
+    return {
+      list: () => files.list().map((f) => ({ ...f, beside: false })),
+      read: (file) => (outside.has(file) ? beside.read(file) : files.read(file)),
+      source: (file) => (outside.has(file) && !file.split('/').includes('..') ? fileSource(join(root, file), outside.get(file)!) : files.source!(file)),
+      close: () => handle.close(),
+    };
   } catch (error) {
     await handle.close();
     throw error;
@@ -56,7 +76,8 @@ function openFolder(root: string): OpenApp {
   };
 }
 
-const isFolder = async (path: string) => (await lstat(path)).isDirectory();
+/** A link to a folder is a folder too: `current` often leads to the newest release. */
+const isFolder = async (path: string) => (await lstat(await realpath(path))).isDirectory();
 /** Opens an app the way REA was given it: a folder, or an `.asar` archive. */
 export async function openApp(path: string): Promise<OpenApp> {
   return (await isFolder(path)) ? openFolder(await realpath(path)) : openArchive(path);
@@ -74,7 +95,8 @@ export async function openListed(path: string): Promise<ListedApp> {
     }
   };
   await walk(root, '');
-  return { ...openFolder(root), list: () => found };
+  const sizes = new Map(found.map((f) => [f.path, f.bytes]));
+  return { ...openFolder(root), list: () => found, source: (file) => { const size = sizes.get(file); return size === undefined ? null : fileSource(join(root, file), size); } };
 }
 
 /** For the thread that reads an app's code. The biggest apps on hand take a third of either. */

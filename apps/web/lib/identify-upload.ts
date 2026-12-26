@@ -563,12 +563,15 @@ export const findInDroppedFolder = (root: FileSystemDirectoryEntry, maxDepth = 5
 const HUSHED = /^\.|secret|credential|passw(?:or)?d|token|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_rsa/iu;
 /** Everything in a folder but the app's own code, which is read by itself. */
 const OWN_CODE = /(?:^|\/)resources\/app(?:-(?:x64|arm64))?(?:\.asar(?:\.unpacked)?)?$/iu;
+/** Files that every Electron app has next to its program. */
+const ELECTRONS = /^(?:icudtl\.dat|resources\.pak|chrome_100_percent\.pak|v8_context_snapshot[\w.]*\.bin|snapshot_blob\.bin)$/iu;
 const MOST_AROUND = 10_000;
-/** `isInstalled`: the folder is the app's own. In any other, such as Downloads, only programs are anybody's business. */
-function around(home: FileSystemDirectoryEntry, isInstalled: boolean, isCode: (path: string) => boolean = () => false): Surroundings {
+/** Only what lies in a folder that an app is installed in is the app's. In any other, such as Downloads, only programs are anybody's business. */
+function around(home: FileSystemDirectoryEntry, isCode: (path: string) => boolean = () => false): Surroundings {
   let found: Promise<Map<string, File>> | null = null;
   const files = () => found ??= (async () => {
     const all = new Map<string, File>();
+    const isInstalled = /\.app$/iu.test(home.name) || (await listFolder(home).catch(() => [])).some((e) => e.isFile && ELECTRONS.test(e.name));
     let folders: [FileSystemDirectoryEntry, string][] = [[home, '']];
     for (let depth = 0; depth < 16 && folders.length; depth++) {
       const next: typeof folders = [];
@@ -602,7 +605,7 @@ async function findApp(root: FileSystemDirectoryEntry, maxDepth: number): Promis
     const apps: { version: number[]; changed: number; take: () => Promise<Found> }[] = [];
     for (const { dir, path, up } of level) {
       const home = homeOf(dir, up);
-      const rest = { around: around(home, home !== dir || dir !== root, (at) => OWN_CODE.test(at) || (home === dir && OWN_CODE.test(`resources/${at}`))) };
+      const rest = { around: around(home, (at) => OWN_CODE.test(at) || (home === dir && OWN_CODE.test(`resources/${at}`))) };
       const said = (manifest: string) => { const v = versionIn(manifest); return v.length ? v : released(path); };
       const entries = (await listFolder(dir)).sort(newestFirst);
       const named = (pattern: RegExp, folder: boolean) => entries.find((e) => e.isDirectory === folder && pattern.test(e.name));
@@ -632,11 +635,11 @@ async function findApp(root: FileSystemDirectoryEntry, maxDepth: number): Promis
     }
     level = next;
   }
-  if (!/\.app$/iu.test(root.name)) return findProgram(root).then((found) => found && { ...found, around: around(root, false) });
+  if (!/\.app$/iu.test(root.name)) return findProgram(root).then((found) => found && { ...found, around: around(root) });
   const programs = await new Promise<FileSystemEntry[]>((resolve) =>
     root.getDirectory('Contents/MacOS', {}, (dir) => { listFolder(dir as FileSystemDirectoryEntry).then(resolve, () => resolve([])); }, () => resolve([])));
   const program = programs.find((e) => e.isFile && e.name === stem(root.name)) ?? programs.find((e) => e.isFile);
-  return program ? { file: await openFile(program), missing: [], around: around(root, true) } : null;
+  return program ? { file: await openFile(program), missing: [], around: around(root) } : null;
 }
 
 /** The first file with such a name, the newest folder of each level first. */

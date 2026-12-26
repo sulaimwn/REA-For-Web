@@ -18,8 +18,8 @@ export function peImage(pe: Pe): Image {
   }
   const names = new Map<number, string>();
   const starts = new Set<number>();
-  const offers = new Set<number>();
-  for (const e of pe.exports()) { const at = base + e.rva; if (pe.isLibrary) offers.add(at); if (!names.has(at)) names.set(at, e.name); starts.add(at); }
+  const offers = new Map<string, number>();
+  for (const e of pe.exports()) { const at = base + e.rva; if (pe.isLibrary) offers.set(e.name, at); if (!names.has(at)) names.set(at, e.name); starts.add(at); }
   try { for (const s of symbolsOf(pe)) { names.set(s.at, s.name); starts.add(s.at); } } catch { /* as far as it went */ }
   try { for (const at of guarded(pe)) starts.add(at); } catch { /* most programs have no such list */ }
   const pieces = cpu === 'x86' ? [] : piecesOf(pe, cpu);

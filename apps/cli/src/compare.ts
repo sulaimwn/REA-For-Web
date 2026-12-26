@@ -1,15 +1,16 @@
 // rea-studio compare <older> <newer>: what an update of an app changed. Both versions are read by this project's own
 // reader, in seconds and without REA. Nothing in them is run, and nothing leaves this computer.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { open, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { prepareFor, visible } from '@rea-studio/anatomy';
 import { changesText, COMPARED, compareMaps, type Comparison, type TextAt } from '@rea-studio/anatomy/compare';
 import { changesIn } from '@rea-studio/anatomy/laid';
 import { patchText } from '@rea-studio/anatomy/lines';
 import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
-import { sourcesIn } from '@rea-studio/rea-adapter/code';
+import { aroundApp, findAppIn, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
+import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
 import { STUDIO_SCHEMA_VERSION, type StudioProject } from '@rea-studio/schema';
@@ -30,31 +31,37 @@ class CompareError extends Error { override name = 'CompareError'; }
 
 interface Version { project: StudioProject; /** Its files, when there's an app and not only a map. */ files: ListedApp | null }
 
-/** Where a desktop app keeps its code, from its folder on. */
-const INSIDE = ['app.asar', 'resources/app.asar', 'Contents/Resources/app.asar', 'resources/app', 'Contents/Resources/app'];
-function appIn(path: string): string {
-  if (!existsSync(path)) throw new CompareError(`Not found: ${path}`);
-  if (!statSync(path).isDirectory() || existsSync(join(path, 'package.json'))) return path;
-  const inside = INSIDE.map((at) => join(path, at)).find((at) => existsSync(at));
-  if (!inside) throw new CompareError(`No app was found in ${path}. Give its app.asar, its program, or the folder with its package.json.`);
-  return inside;
+/** The file or folder with the code, and the folder that's the app's. */
+async function appIn(given: string): Promise<FoundApp> {
+  if (!existsSync(given)) throw new CompareError(`Not found: ${given}`);
+  const path = realpathSync(given);
+  if (!statSync(path).isDirectory()) return { path, home: null };
+  const found = await findAppIn(path);
+  if (!found) throw new CompareError(`No app was found in ${given}. Give its app.asar, its program, or the folder with its package.json.`);
+  return found;
 }
 
 const WHY: Record<Awaited<ReturnType<typeof whyUnread>>, string> = {
   processor: 'it’s made for a processor that this reader doesn’t know', 'no-code': 'there’s no code in it', damaged: 'it’s damaged, cut short, or no program', 'too-big': 'it’s too big',
 };
 
+/** With what its native modules borrow, and what else is in its folder. */
+async function whole(project: StudioProject | null, files: ListedApp, given: string, app: FoundApp): Promise<Version> {
+  if (!project) { await files.close(); throw new CompareError(`${given}: there’s no code in it.`); }
+  return { project: await withMachineCode(project, files, await aroundApp(app)), files };
+}
+
 async function read(given: string): Promise<Version> {
-  const path = appIn(given);
+  const app = await appIn(given);
+  const { path } = app;
+  if (app.home) process.stderr.write(`Reading ${path}\n`);
   const name = basename(path) === 'app.asar' || basename(path) === 'app' ? basename(given) : basename(path);
   if (statSync(path).isDirectory()) {
     const files = await openListed(path);
     // A folder has no bytes of its own to tell it by: the files in it do.
     const all = createHash('sha256');
     for (const f of files.list()) { all.update(`${f.path}\0${f.bytes}\0`); for await (const part of createReadStream(join(path, f.path))) all.update(part as Buffer); }
-    const project = await firstLook(files, { name, sha256: all.digest('hex'), format: 'directory' });
-    if (!project) throw new CompareError(`${given}: there’s no code in it.`);
-    return { project, files };
+    return whole(await firstLook(files, { name, sha256: all.digest('hex'), format: 'directory' }), files, given, app);
   }
   const handle = await open(path, 'r');
   try {
@@ -66,10 +73,8 @@ async function read(given: string): Promise<Version> {
     for await (const part of createReadStream(path)) all.update(part as Buffer);
     const sha256 = all.digest('hex');
     if (head[0] === 4 && !head[1] && !head[2] && !head[3]) {
-      const files = await openListed(path);
-      const project = await firstLook(files, { name, sha256, format: 'asar' });
-      if (!project) throw new CompareError(`${given}: there’s no code in it.`);
-      return { project, files };
+      const files = await openListed(path).catch(() => { throw new CompareError(`${given} couldn’t be read: ${WHY.damaged}.`); });
+      return whole(await firstLook(files, { name, sha256, format: 'asar' }), files, given, app);
     }
     const source = { size, read: bytes };
     const project = await lookAtApp(source, { name, sha256 });

@@ -731,6 +731,8 @@ export interface TargetInfo {
   runsOn?: { electron: string; chromium: string };
   /** Linux programs: the libraries it says it can't start without, e.g. `libcurl.so.4`. Only in maps made without REA. */
   needs?: string[];
+  /** Of a library: the names of everything it offers other programs, also of what there's no node for. Only in maps made without REA. */
+  offers?: string[];
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */
   sha256: string;
