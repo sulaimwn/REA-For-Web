@@ -186,7 +186,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, heading, chi
     return (
       <ProjectBoundary again={app ? 'Map another app' : 'Open another file'} isOurs={app !== null} onReset={close}>
         <Suspense fallback={null}>
-          <Explorer address="private" project={project} title={shown.title} note={note} hearsay={shown.hearsay} other={shown.other ?? null} beside={app?.older ?? null}
+          <Explorer address="private" project={project} title={shown.title} note={note} hearsay={shown.hearsay} app={app?.file ?? null} other={shown.other ?? null} beside={app?.older ?? null}
             more={app && api !== null && (project.target.appKind === 'electron' || project.target.appKind === 'javascript') && (
               <div className="about__more">
                 <p>Your browser made this map by itself. <a href={REA_REPO_URL}>REA</a> takes a few minutes and goes further: it also reads the packages inside, and how every file loads the others.</p>

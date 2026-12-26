@@ -2,7 +2,7 @@
 // that lets its page draw the map before the project loads, and a manifest with a thumbnail and summary for each.
 // Output: apps/web/public/projects/ (gitignored; rebuilt before dev, build and typecheck).
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
@@ -14,8 +14,9 @@ import { thumbOf } from '../lib/preview.ts';
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
 const out = new URL('../public/projects/', import.meta.url);
 
-/** The app the landing page follows a message through. */
+/** The app the landing page follows a message through, and a stretch of an update that it shows. */
 const ON_LANDING = 'tiny-electron';
+const UPDATE_ON_LANDING = { slug: 'github-desktop', kinds: ['libraries', 'messages', 'stored', 'sources'], file: 'app/src/lib/git/cherry-pick.ts', has: 'pathExists(cherryPickHeadPath)' };
 
 /**
  * In the order the site lists them: well-known apps first, then our own small ones with answer keys.
@@ -27,7 +28,7 @@ const DEMOS = [
   {
     // A finished map, made with `npm run analyze` from the app as it's installed and cut down by scripts/trim-map.mjs.
     // What changed since an earlier version: scripts/compare-maps.mjs, from this site's own maps of both.
-    slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json', changes: 'github-desktop-3.5.5-3.6.3.changes.json',
+    slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json', changes: 'github-desktop-3.5.5-3.6.3',
     what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
     blurb: 'A Git client. Follow one of the 75 messages between its pages and its main process to the line of TypeScript that answers it, or see what the update from 3.5.5 changed.',
     note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license',
@@ -121,9 +122,17 @@ for (const { slug, title, file, map, read, what, source = null, blurb, note, tar
   const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
-  const comparison = changes ? JSON.parse(readFileSync(new URL(changes, samples), 'utf8')) : null;
+  const comparison = changes ? JSON.parse(readFileSync(new URL(`${changes}.changes.json`, samples), 'utf8')) : null;
   if (comparison && comparison.after.version !== project.target.version) throw new Error(`${changes} is about ${comparison.after.version}, and the map of ${title} about ${project.target.version}`);
   if (comparison) writeFileSync(new URL(`${slug}.changes.json`, out), JSON.stringify(comparison));
+  if (comparison) copyFileSync(new URL(`${changes}.lines.json`, samples), new URL(`${slug}.lines.json`, out));
+  if (slug === UPDATE_ON_LANDING.slug) {
+    const { kinds, file, has } = UPDATE_ON_LANDING;
+    const hunk = JSON.parse(readFileSync(new URL(`${changes}.lines.json`, samples), 'utf8'))[file]?.hunks.find((h) => h.lines.some((l) => l.text.includes(has)));
+    const rows = comparison.sections.filter((s) => kinds.includes(s.id)).map((s) => ({ title: s.title, added: s.added.length, gone: s.gone.length, changed: s.changed.length }));
+    if (!hunk || rows.length !== kinds.length) throw new Error('The update on the front page isn’t in the example any more');
+    writeFileSync(new URL('update.json', out), JSON.stringify({ slug, title, since: comparison.before.version, version: comparison.after.version, rows, file, hunk }));
+  }
 
   await prepareAnatomy(project.target.appKind);
   const anatomy = buildAnatomy(project);

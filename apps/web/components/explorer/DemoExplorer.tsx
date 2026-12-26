@@ -26,7 +26,7 @@ export function DemoExplorer({ demo, preview }: { demo: Pick<DemoEntry, 'slug' |
       .catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
   }, [demo.slug, preview.appKind, attempt]);
-  if (project) return <Explorer project={project} title={demo.title} what={demo.what} source={demo.source && `${REPO_URL}/tree/main/fixtures/sample-apps/${demo.source}`} note={demo.sample} address="link" changes={demo.since === null ? null : { since: demo.since, file: `/projects/${demo.slug}.changes.json` }} actions={<a className="btn btn--small bar__extra" href="/upload">Map your own app</a>} />;
+  if (project) return <Explorer project={project} title={demo.title} what={demo.what} source={demo.source && `${REPO_URL}/tree/main/fixtures/sample-apps/${demo.source}`} note={demo.sample} address="link" changes={demo.since === null ? null : { since: demo.since, file: `/projects/${demo.slug}.changes.json`, lines: `/projects/${demo.slug}.lines.json` }} actions={<a className="btn btn--small bar__extra" href="/upload">Map your own app</a>} />;
   return (
     <Preview anatomy={preview} title={demo.title} what={demo.what} version={preview.version}>
       {failed ? (

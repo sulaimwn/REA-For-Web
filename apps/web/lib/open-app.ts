@@ -18,8 +18,8 @@ export interface Opened {
   app: Found | null;
   /** A finished map without its app: what it says of itself can't be checked. */
   hearsay: boolean;
-  /** Another version of it that came along. */
-  other?: StudioProject;
+  /** Another version of it that came along, with its app where that's at hand. */
+  other?: { project: StudioProject; app: File | null };
 }
 /** An app that was looked at. `stuck`: it was read too, and why there's no map of it. */
 export interface Picked { app: Found; /** What it's called on the visitor's disk. */ name: string; what: Identified; deeper: boolean; stuck?: Stuck }
@@ -112,7 +112,7 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
   // Another app altogether, or the same version made anew: a slip of the hand, and no update.
   if (wrong && (a.project.target.name !== b.project.target.name || compareVersions(a.project.target.version, b.project.target.version) === 0)) throw wrong;
   const [now, before] = compareVersions(a.project.target.version, b.project.target.version) >= 0 ? [a, b] : [b, a];
-  return { ...now, other: before.project };
+  return { ...now, other: { project: before.project, app: before.app?.file ?? null } };
 }
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */

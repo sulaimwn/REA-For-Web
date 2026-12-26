@@ -8,6 +8,7 @@ import { asarFiles, type ListedFiles } from '../src/excerpts.js';
 import { firstLook } from '../src/first-look.js';
 import { toStudioProject } from '../src/index.js';
 import { LIMITS } from '../src/js/app.js';
+import { sourcesIn } from '../src/originals.js';
 
 const fixture = (path: string) => readFileSync(new URL(`../../../../fixtures/${path}`, import.meta.url));
 const files = (all: Record<string, string>): ListedFiles => ({ list: () => Object.entries(all).map(([path, text]) => ({ path, bytes: text.length, beside: false })), read: async (f) => all[f] ?? null });
@@ -61,6 +62,11 @@ describe('a first look at an app', () => {
     assert.deepEqual(prints(one).map(([path, lines]) => [path, lines]), [['src/a.ts', 2], ['src/b.ts', 1], ['src/c.ts', undefined]]);
     assert.equal(prints(one)[0]![2], prints(two)[0]![2], 'how lines end says nothing about what’s in them');
     assert.notEqual(prints(one)[1]![2], prints(two)[1]![2]);
+    // Its own scripts too. What packages hold is their business.
+    const marked = ofKind(one, 'file').filter((f) => f.print).map((f) => f.path);
+    assert.deepEqual([marked, ofKind(one, 'file').find((f) => f.path === 'main.js')!.print], [['main.js'], ofKind(two, 'file').find((f) => f.path === 'main.js')!.print]);
+    assert.deepEqual((await sourcesIn('main.js.map', { read: async () => map(['let a;', null]) })).map((s) => [s.file, s.name, s.text]), [['src/a.ts', 'webpack:///./src/a.ts', 'let a;'], ['src/b.ts', 'webpack:///./src/b.ts', null]]);
+    assert.deepEqual(await sourcesIn('main.js.map', { read: async () => 'no map' }), []);
     assert.deepEqual(one.contents!.map((f) => [f.path, f.files ?? 1]).sort(), [['logo.png', 1], ['main.js', 1], ['main.js.map', 1], ['node_modules/dep/lib/', 61], ['package.json', 1]]);
     assert.equal(one.contents!.find((f) => f.files)!.bytes, 122);
   });

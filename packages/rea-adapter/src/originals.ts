@@ -106,6 +106,15 @@ export function printOf(text: string): { lines: number; print: string } {
   return { lines, print: (4294967296 * (2097151 & b) + (a >>> 0)).toString(36) };
 }
 
+/** The files a source map says a packed file was made from, by the names its authors gave them, with the text it has of them. */
+export async function sourcesIn(map: string, files: AppFiles): Promise<{ file: string; name: string; text: string | null }[]> {
+  try { return sourcesOfParts(partsOf(JSON.parse(await files.read(map) ?? '')) ?? [], map); } catch { return []; }
+}
+const sourcesOfParts = (parts: readonly { map: FlatMap }[], at: string) => parts.flatMap(({ map: { sources, contents, root } }) => sources.flatMap((name, i) => {
+  const file = name && sourcePath(name, root, at);
+  return file && !MADE_UP.test(file) ? [{ file, name, text: contents[i] ?? null }] : [];
+}));
+
 /** One packed file with the map that says where it came from. */
 interface Packed { code: string; lines: number[]; path: string; parts: { from: Point; map: FlatMap }[] }
 const originalKey = (at: Pick<OriginalPlace, 'map' | 'file'>) => `${at.map}\0${at.file}`;
@@ -138,15 +147,10 @@ export class Originals {
     return names;
   }
 
-  /** The files a source map says a packed file was made from, by the names its authors gave them. */
+  /** What `sourcesIn` gives, without reading a map twice. */
   async sourcesOf(map: string): Promise<{ file: string; name: string; text: string | null }[]> {
     const known = [...this.packed.values()].find((p) => p?.path === map)?.parts;
-    let parts = known;
-    if (!parts) { try { parts = partsOf(JSON.parse(await this.files.read(map) ?? '')) ?? []; } catch { parts = []; } }
-    return parts.flatMap(({ map: { sources, contents, root } }) => sources.flatMap((name, i) => {
-      const file = name && sourcePath(name, root, map);
-      return file && !MADE_UP.test(file) ? [{ file, name, text: contents[i] ?? null }] : [];
-    }));
+    return known ? sourcesOfParts(known, map) : sourcesIn(map, this.files);
   }
 
   private async load(file: string): Promise<Packed | null> {

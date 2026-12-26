@@ -8,6 +8,7 @@ import type { Reading } from './js/app.js';
 import { Originals } from './originals.js';
 
 export { asarFiles, type AppFiles, type ReadAt } from './excerpts.js';
+export { sourcesIn } from './originals.js';
 
 /**
  * `files` has to be the app REA read. A map is whole without this, so trouble with the code only leaves it out. Every

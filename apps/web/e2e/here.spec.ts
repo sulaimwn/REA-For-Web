@@ -175,8 +175,16 @@ test('another version is held against the open map, and sent nowhere', async ({ 
   await expect(details(page).getByRole('heading', { name: 'share' })).toBeVisible();
   await expect(changed(page, 'Gone: export-all').getByRole('button')).toHaveCount(0);
 
+  // Line by line, from the two files on this computer.
+  const main = changed(page, 'main.js');
+  await main.getByRole('button', { name: 'Show lines of main.js' }).click();
+  await expect(main.locator('ins')).toHaveText(["ipcMain.handle('share', () => {});\n", "net.fetch('https://stats.example.org/seen');\n"]);
+  await expect(main.locator('del')).toHaveText(["ipcMain.handle('export-all', () => {});\n"]);
+
   await button(page, 'Swap old and new').click();
   await expect(changes(page).getByRole('heading', { name: 'From 1.1.0 to 1.0.0' })).toBeVisible();
+  await changed(page, 'main.js').getByRole('button', { name: 'Show lines of main.js' }).click();
+  await expect(changed(page, 'main.js').locator('ins')).toHaveText(["ipcMain.handle('export-all', () => {});\n"]);
   await expect(changed(page, 'New: export-all')).toBeVisible();
   // Looking at something else doesn't lose it.
   await page.getByRole('tab', { name: 'Files' }).click();

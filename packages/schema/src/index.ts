@@ -184,6 +184,8 @@ export interface FileNode extends NodeBase<'file'> {
   parseStatus: 'complete' | 'partial' | null;
   /** Set when REA dropped this file's relationships (e.g. shared result budget). */
   analysisIssue: AnalysisFailure | null;
+  /** Scripts and pages: a short mark of the text, the same for the same text. Only in maps made without REA. */
+  print?: string;
   /**
    * Android: the language of the app's own code in this file, when that's not one of Android's: `JavaScript` for React
    * Native, `Dart` for Flutter, `C#` for Unity and .NET. Only its texts were read. Only in maps made without REA.

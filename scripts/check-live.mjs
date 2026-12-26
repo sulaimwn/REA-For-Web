@@ -65,8 +65,10 @@ check('every example has its data', async () => {
 });
 
 check('an example says what an update changed', async () => {
-  const { status, headers } = await get('/projects/github-desktop.changes.json', { method: 'HEAD' });
-  must(status === 200 && headers.get('content-type')?.startsWith('application/json'), `it answers ${status}, as ${headers.get('content-type')}`);
+  for (const file of ['changes', 'lines']) {
+    const { status, headers } = await get(`/projects/github-desktop.${file}.json`, { method: 'HEAD' });
+    must(status === 200 && headers.get('content-type')?.startsWith('application/json'), `the ${file} answer ${status}, as ${headers.get('content-type')}`);
+  }
 });
 
 check('the thread that reads apps in the browser can’t reach the network', async () => {
