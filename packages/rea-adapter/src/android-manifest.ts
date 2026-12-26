@@ -20,7 +20,10 @@ export interface ManifestComponent {
   permission?: string | null;
   /** Hosts, schemes and file types from its intent filters. */
   opens: string[];
+  /** Its aliases, when they were asked for. */
+  aliases?: Alias[];
 }
+export interface Alias { name: string; exported: boolean | null; permission: string | null; launcher: boolean; intentActions: string[]; opens: string[] }
 
 /** For one component. A manifest made to be hostile can combine a few hundred schemes and hosts into tens of thousands of addresses. */
 const MAX_OPENS = 200;
@@ -82,8 +85,10 @@ export function permissionLimits(manifestText: string): Map<string, number | nul
   return limits;
 }
 
-export function manifestComponents(manifestText: string, packageName: string): ManifestComponent[] {
+/** `apart`: an alias is told apart from the activity it leads to, rather than counted as part of it. */
+export function manifestComponents(manifestText: string, packageName: string, { apart = false } = {}): ManifestComponent[] {
   const components = new Map<string, ManifestComponent>();
+  const aliases: { of: string; alias: Alias }[] = [];
   const application = attr(/<application\b([^>]*)>/u.exec(manifestText)?.[1] ?? '', 'permission');
   for (const m of manifestText.matchAll(ELEMENT)) {
     const tag = m[1] as string;
@@ -106,8 +111,12 @@ export function manifestComponents(manifestText: string, packageName: string): M
       ...permissionOf(tag, attrs, application),
       opens: opened(body),
     };
-    // An <activity-alias> is another entry into its target activity (often the launcher): merge it in.
     const key = `${component.componentType} ${className}`;
+    if (apart && tag === 'activity-alias') {
+      aliases.push({ of: key, alias: { name: attr(attrs, 'name') ?? '', exported: exported === null ? null : exported === 'true', permission: (attr(attrs, 'permission') ?? application) || null, launcher: component.launcher, intentActions, opens: component.opens } });
+      continue;
+    }
+    // An <activity-alias> is another entry into its target activity (often the launcher): merge it in.
     const same = components.get(key);
     if (same) {
       same.launcher ||= component.launcher;
@@ -117,6 +126,7 @@ export function manifestComponents(manifestText: string, packageName: string): M
       if (component.permission !== undefined) same.permission = component.permission;
     } else components.set(key, component);
   }
+  for (const { of, alias } of aliases) { const target = components.get(of); if (target) { (target.aliases ??= []).push(alias); target.launcher ||= alias.launcher; } }
   return [...components.values()];
 }
 

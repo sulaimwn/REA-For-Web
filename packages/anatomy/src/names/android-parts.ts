@@ -116,10 +116,11 @@ const ROLES: [RegExp, AndroidRole][] = [
 export const androidRole = (base: string | null | undefined): AndroidRole | null => (base ? ROLES.find(([p]) => p.test(base))?.[1] ?? null : null);
 
 /** What the libraries inside are for. Names are the ones the reader gives them (android-libraries.ts in the adapter). */
-export type LibraryKind = 'ads' | 'tracking' | 'crashes' | 'push' | 'payments' | 'accounts' | 'support' | 'location' | 'plain';
+export type LibraryKind = 'ads' | 'tracking' | 'adid' | 'crashes' | 'push' | 'payments' | 'accounts' | 'support' | 'location' | 'plain';
 export const LIBRARY_KINDS: Readonly<Record<Exclude<LibraryKind, 'plain'>, { does: string; names: string }>> = {
   ads: { does: 'shows ads', names: 'AdMob|Google IMA video ads|Unity Ads|Meta Audience Network|AppLovin|ironSource|Vungle|Chartboost|AdColony|Tapjoy|InMobi|MoPub|Start.io|Smaato|Pangle|Mintegral|Digital Turbine|Criteo|Amazon ads|Yandex Ads|myTarget|Ogury|PubMatic|Equativ|Taboola|Outbrain|Verve|BidMachine|Appodeal|Moloco|Prebid|Teads|Huawei Ads|adjoe' },
   tracking: { does: 'measures how the app is used', names: 'Google Analytics|Google Tag Manager|Play Install Referrer|Facebook App Events|Adjust|AppsFlyer|Kochava|Singular|Branch|Tenjin|Flurry|Amplitude|Mixpanel|Segment|Heap|Comscore|Nielsen|Localytics|mParticle|CleverTap|MoEngage|WebEngage|Braze|Leanplum|Iterable|Klaviyo|Salesforce Marketing Cloud|Adobe Experience Cloud|AppMetrica|Umeng|TalkingData|Sensors Data|myTracker|Microsoft Clarity|FullStory|Smartlook|UXCam|Contentsquare|Quantum Metric|Optimizely|LaunchDarkly|Statsig|Split|PostHog|RudderStack|Snowplow|Matomo|Countly' },
+  adid: { does: 'reads the phone’s advertising ID', names: 'Google advertising ID' },
   crashes: { does: 'reports crashes and slowness', names: 'Firebase Crashlytics|Firebase Performance|New Relic|Datadog|Dynatrace|AppDynamics|Sentry|BugSnag|Instabug|Raygun|Rollbar|ACRA|Visual Studio App Center|Embrace|Bugly|OpenTelemetry' },
   push: { does: 'receives push messages', names: 'Firebase Cloud Messaging|Firebase In-App Messaging|OneSignal|Airship|Pushwoosh|Batch|JPush|Getui|Mi Push|OPPO Push|vivo Push' },
   payments: { does: 'takes payments', names: 'Google Play Billing|Google Pay|RevenueCat|Qonversion|Adapty|Superwall|Stripe|PayPal|Braintree|Adyen|Razorpay|Paytm|Klarna|SumUp|Square payments|Amazon Appstore|Alipay|Plaid' },

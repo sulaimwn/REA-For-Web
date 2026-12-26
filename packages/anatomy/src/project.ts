@@ -131,6 +131,9 @@ export function workerFile(n: NodeOf<'worker'>): string | null {
 }
 
 /** A short, human name for a node. REA labels are sometimes internal (e.g. `BrowserWindow@6:14-13:4`). */
+/** Events and requests between apps go by a name of Android's: `android.intent.action.SCREEN_OFF`. */
+const isAction = (n: StudioNode) => n.kind === 'external-member' && (n.feature === 'events' || n.feature === 'handoffs');
+
 export function displayName(n: StudioNode): string {
   switch (n.kind) {
     case 'ipc-channel':
@@ -176,6 +179,7 @@ export function displayName(n: StudioNode): string {
     case 'native-import':
       return n.entryPoint;
     case 'external-member':
+      if (isAction(n)) return n.name.replace(/^android\.(?:\w+\.)*/u, '');
       // Android keeps some of the phone's lists behind a fixed value rather than a method.
       return n.feature !== undefined && /^[A-Z][A-Z\d_]+$/u.test(n.name) ? `${n.declaringType ? `${shortType(n.declaringType)}.` : ''}${n.name}` : memberName(n.name, n.declaringType ? shortType(n.declaringType) : null);
     case 'native-function':

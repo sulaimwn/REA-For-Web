@@ -62,7 +62,8 @@ export class Code {
 }
 
 export interface SmallMethod { name: string; proto?: string[]; isStatic?: boolean; code?: (c: Code) => unknown }
-export interface SmallClass { name: string; base?: string; does?: string[]; source?: string; methods?: SmallMethod[]; isInterface?: boolean }
+/** `numbers`: whole numbers that its objects keep, set by its constructors alone. */
+export interface SmallClass { name: string; base?: string; does?: string[]; source?: string; methods?: SmallMethod[]; isInterface?: boolean; numbers?: string[] }
 
 export class SmallDex {
   private readonly texts = new Map<string, number>();
@@ -93,6 +94,7 @@ export class SmallDex {
   add(...classes: SmallClass[]): this {
     for (const c of classes) {
       this.type(c.name); this.type(c.base ?? 'java.lang.Object'); (c.does ?? []).forEach((t) => this.type(t)); if (c.source) this.text(c.source);
+      for (const n of c.numbers ?? []) this.field(`${c.name}.${n}`, 'int');
       const codes = (c.methods ?? []).map((m) => { this.method(c.name, m.name, m.proto ?? ['void']); if (!m.code) return null; const code = new Code(this); m.code(code); return code.finish(); });
       this.classes.push({ ...c, codes });
     }
@@ -123,7 +125,9 @@ export class SmallDex {
       const does = list(c.does ?? []);
       const data = o.length;
       const [direct, virtual] = [own.filter((m) => m.isDirect), own.filter((m) => !m.isDirect)];
-      o.leb(0).leb(0).leb(direct.length).leb(virtual.length);
+      o.leb(0).leb(c.numbers?.length ?? 0).leb(direct.length).leb(virtual.length);
+      let before = 0;
+      for (const at of (c.numbers ?? []).map((n) => this.field(`${c.name}.${n}`, 'int')).sort((x, y) => x - y)) { o.leb(at - before).leb(0x1011); before = at; }
       for (const group of [direct, virtual]) { let last = 0; for (const m of group.sort((x, y) => x.row - y.row)) { o.leb(m.row - last).leb(m.flags).leb(m.code); last = m.row; } }
       [typeNumber(c.name), c.isInterface ? 0x601 : 1, typeNumber(c.base ?? 'java.lang.Object'), does, c.source ? this.texts.get(c.source)! : 0xffffffff, 0, data, 0].forEach((v, k) => o.set(at.classes + i * 32 + k * 4, v));
     }

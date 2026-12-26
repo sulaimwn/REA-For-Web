@@ -7,7 +7,7 @@ import { asksAList, featureOf, featureOfField, featureOfText, isPhonesOwn, LOGGE
 import { isEverywhere, libraryOf } from './android-libraries.js';
 import { codeInside } from './android-inside.js';
 import { BundleResources, readBundleXml } from './bundle.js';
-import { DexApp, type Known, type Spot, type Watch } from './dex-app.js';
+import { DexApp, type Known, type Spot, type Watch, writtenIn } from './dex-app.js';
 import { Dex, FLAG } from './dex.js';
 import { Draft, found, seenBy, type LookedAt } from './program.js';
 import { everyElement, readXml, Resources, VALUE, written, type Table, type Xml } from './resources.js';
@@ -23,16 +23,9 @@ const TABLE = /^\s*CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"'
 const STARTS = /^(?:startActivity\w*|startActivities|startService|startForegroundService|bindService|sendBroadcast\w*|sendOrderedBroadcast\w*|launch|getActivity|getActivities|getService|getForegroundService|getBroadcast)$/u;
 const VERB = /^(?:retrofit2|retrofit)\.http\.(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)$/u;
 
-/** `com.example.Main$onCreate$1` is a piece of `com.example.Main` that the compiler made a class of its own. */
-export function writtenIn(name: string): string {
-  const dot = name.lastIndexOf('.') + 1;
-  const lambda = /^-\$\$Lambda\$(\w+)\$/u.exec(name.slice(dot));
-  if (lambda) return name.slice(0, dot) + lambda[1];
-  const pieces = name.slice(dot).split('$');
-  let n = pieces[0] === '' ? 2 : 1;
-  while (n < pieces.length && /^[A-Z]\w*$/u.test(pieces[n]!) && !/^(?:Companion|DefaultImpls|WhenMappings|EntriesMappings|Lambda|Creator|CREATOR)$/u.test(pieces[n]!)) n++;
-  return name.slice(0, dot) + pieces.slice(0, n).join('$');
-}
+export { writtenIn };
+/** Small functions that only let one class get at another's: they call what they're named after, right away. */
+const ACCESSOR = /^access\$|^-\$\$Nest\$|^\$r8\$lambda\$/u;
 /** The function that a made-up one was written in: `lambda$onCreate$0` and `onCreate$lambda$0` are pieces of `onCreate`. */
 function madeFrom(name: string): string | null {
   const from = /^lambda\$(.+?)\$\d+(?:\$[\w$-]+)?$/u.exec(name)?.[1] ?? /^(.+?)\$lambda[$-]\d/u.exec(name)?.[1] ?? /^access\$([a-z]\w*)$/iu.exec(name)?.[1] ?? /^(.+)\$(?:default|suspendImpl)$/u.exec(name)?.[1] ?? /^-\$\$Nest\$s?m(\w+)$/u.exec(name)?.[1];
@@ -89,18 +82,18 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const id = said(manifest, 'package') ?? app.name.replace(/\.a(?:pk|ab)$/iu, '');
   const full = (name: string) => (name.startsWith('.') ? `${id}${name}` : name.includes('.') ? name : `${id}.${name}`);
   const text = asText(manifest, table);
-  const components = manifestComponents(text, id);
+  const components = manifestComponents(text, id, { apart: true });
   // A feature that came as a part of its own can bring screens and ask for things in a manifest of its own.
   for (const name of files.filter((n) => /^[^/]+\.apk\/AndroidManifest\.xml$/u.test(n))) {
     const more = await zip.read(name, 16 * MB).then((b) => b && readXml(b));
     if (!more) continue;
-    for (const c of manifestComponents(asText(more, table), id)) if (!components.some((x) => x.className === c.className)) components.push(c);
+    for (const c of manifestComponents(asText(more, table), id, { apart: true })) if (!components.some((x) => x.className === c.className)) components.push(c);
     elements.push(...[...everyElement(more)].filter((e) => e.name.startsWith('uses-permission')));
   }
   const titles = new Map<string, string>();
   const label = said(application, 'label');
   for (const e of elements) {
-    const [name, title] = [said(e, e.name === 'activity-alias' ? 'targetActivity' : 'name'), said(e, 'label')];
+    const [name, title] = [said(e, 'name'), said(e, 'label')];
     if (/^(?:activity|activity-alias|service|receiver)$/u.test(e.name) && name && title && title !== label && !title.startsWith('@')) titles.set(full(name), title.replace(/\s+/gu, ' ').trim().slice(0, 80));
   }
 
@@ -124,8 +117,10 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const textOf = (known: Known | undefined) => (known?.is === 'text' ? known.text : null);
   const store = (at: Spot, kind: string, name: string | null, call: string) => {
     if (name !== null && (name === '' || name.length > 200)) return;
-    findings.push({ at, id: `storage:${kind}:${name ?? '?'}`, relation: 'persists_to', basis: 'The function opens it by this name.', mechanism: call,
-      make: () => ({ ...seen, id: `storage:${kind}:${name ?? '?'}`, kind: 'storage', label: name ?? '(name not read)', storageKind: kind, name, mechanism: `call:${call}` }) });
+    // Two databases whose names weren't read aren't one.
+    const key = `storage:${kind}:${name ?? `?:${dotted(writtenIn(code.types[code.typeOf[at.fn]!]!))}`}`;
+    findings.push({ at, id: key, relation: 'persists_to', basis: 'The function opens it by this name.', mechanism: call,
+      make: () => ({ ...seen, id: key, kind: 'storage', label: name ?? '(name not read)', storageKind: kind, name, mechanism: `call:${call}` }) });
   };
   const address = (at: Spot, written: string, mechanism: string) => {
     const value = written.trim();
@@ -139,7 +134,10 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     findings.push({ at, id: key, relation: 'calls', basis: isPlace ? 'The function’s code uses it.' : 'The function’s code calls it.', mechanism: isPlace ? 'address' : 'invoke', ...(isPlace ? { isPlace } : {}), make: () => ({ ...seen, id: key, kind: 'external-member', label: `${dotted(owner)}.${name}`, declaringType: dotted(owner), name, parameterTypes: [], returnType: null, feature: is }) });
   };
   const bridges: { at: Spot; name: string; type: number }[] = [];
-  const opens: { at: Spot; type: number }[] = [];
+  const opens: { at: Spot; type: number; isName: boolean }[] = [];
+  /** Functions that start listening for events, the events and requests that functions name, and databases named by whoever makes them. */
+  const listening = new Set<number>();
+  const [events, asked, namedLater] = [[] as { at: Spot; action: string }[], [] as { at: Spot; action: string }[], [] as { at: Spot; nth: number }[]];
   const tables: { at: Spot; name: string }[] = [];
   const libraries: { at: Spot; name: string }[] = [];
   /** Which functions call into which library that came along, for the libraries that say something about an app. */
@@ -155,22 +153,29 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   const borrowed = new Map<string, { uses: Map<string, { is: string; owner: string; name: string; by: Set<string> }>; addresses: Set<string> }>();
   /** The parts whose class is in the app. A manifest may also name ones that a download brings later. */
   const parts = new Map(components.map((c) => [code.type(c.className), c] as const).filter(([type]) => type >= 0));
-  const opened = (at: Spot, type: number) => { if (parts.has(type)) opens.push({ at, type }); };
-  const named = (at: Spot, name: string | null) => { if (name) opened(at, code.type(full(name))); };
+  // Nothing opens or starts a data provider: apps ask it things.
+  const opened = (at: Spot, type: number, isName = false) => { if (parts.has(type) && parts.get(type)!.componentType !== 'provider') opens.push({ at, type, isName }); };
+  const named = (at: Spot, name: string | null, isName = false) => { if (name) opened(at, code.type(full(name)), isName); };
   const watches: Watch[] = [
     { name: 'getSharedPreferences', takes: /\(java\.lang\.String,int\)$/u, take: (a, at) => store(at, 'shared-preferences', textOf(a[1]), 'getSharedPreferences') },
     { name: 'getDefaultSharedPreferences', take: (_, at) => store(at, 'shared-preferences', `${id}_preferences`, 'getDefaultSharedPreferences') },
     { name: 'openOrCreateDatabase', takes: /\(java\.lang\.String,int,/u, take: (a, at) => store(at, 'sqlite', textOf(a[1]), 'openOrCreateDatabase') },
-    { name: '<init>', takes: /^android\.database\.sqlite\.SQLiteOpenHelper\(/u, take: (a, at) => store(at, 'sqlite', textOf(a[2]), 'SQLiteOpenHelper') },
+    { name: '<init>', takes: /^android\.database\.sqlite\.SQLiteOpenHelper\(/u, take: (a, at) => { const from = a[2]; if (from?.is === 'one' && from.given !== undefined && code.name(at.fn) === '<init>') namedLater.push({ at, nth: from.given }); else store(at, 'sqlite', textOf(from), 'SQLiteOpenHelper'); } },
     { name: 'databaseBuilder', takes: /\(android\.content\.Context,java\.lang\.Class,java\.lang\.String\)$/u, take: (a, at) => store(at, 'sqlite', textOf(a[2]), 'Room.databaseBuilder') },
     { name: 'openFileOutput', take: (a, at) => store(at, 'file', textOf(a[1]), 'openFileOutput') },
     { name: 'openFileInput', take: (a, at) => store(at, 'file', textOf(a[1]), 'openFileInput') },
     { name: 'addJavascriptInterface', takes: /\(java\.lang\.Object,java\.lang\.String\)$/u, take: (a, at) => { const name = textOf(a[2]); if (name) bridges.push({ at, name, type: typeOf(a[1]) }); } },
     { name: 'loadUrl', takes: /^android\.webkit\.WebView\(java\.lang\.String/u, take: (a, at) => { const url = textOf(a[1]); if (url) page(at, url); } },
-    { name: '<init>', takes: /^android\.content\.(?:Intent|ComponentName)\((?:.*,)?java\.lang\.Class\)$/u, take: (a, at) => opened(at, typeOf(a.find((x) => x?.is === 'class'))) },
+    { name: '<init>', takes: /^android\.content\.(?:Intent|ComponentName)\((?:.*,)?java\.lang\.Class\)$/u, take: (a, at, outside) => opened(at, typeOf(a.find((x) => x?.is === 'class')), outside.endsWith('ComponentName')) },
+    { name: '<init>', takes: /^android\.content\.Intent\(java\.lang\.String(?:,android\.net\.Uri)?\)$/u, take: (a, at) => { const action = textOf(a[1]); if (action) asked.push({ at, action }); } },
+    { name: 'setAction', takes: /^android\.content\.Intent\(/u, take: (a, at) => { const action = textOf(a[1]); if (action) asked.push({ at, action }); } },
+    { name: '<init>', takes: /^android\.content\.IntentFilter\(java\.lang\.String/u, take: (a, at) => { const action = textOf(a[1]); if (action) events.push({ at, action }); } },
+    { name: 'addAction', takes: /^android\.content\.IntentFilter\(java\.lang\.String\)$/u, take: (a, at) => { const action = textOf(a[1]); if (action) events.push({ at, action }); } },
+    { name: 'registerReceiver', takes: /^android\.(?:content\.Context\w*|app\.\w+)\(/u, take: (_, at) => { listening.add(at.fn); } },
+    { name: 'registerReceiver', takes: /^androidx\.core\.content\.ContextCompat\(/u, take: (_, at) => { listening.add(at.fn); } },
     { name: 'setClass', takes: /^android\.content\.Intent\(/u, take: (a, at) => opened(at, typeOf(a[2])) },
     { name: 'setClassName', takes: /^android\.content\.Intent\(/u, take: (a, at) => named(at, textOf(a[2])) },
-    { name: '<init>', takes: /^android\.content\.ComponentName\(.*,java\.lang\.String\)$/u, take: (a, at) => named(at, textOf(a[2])) },
+    { name: '<init>', takes: /^android\.content\.ComponentName\(.*,java\.lang\.String\)$/u, take: (a, at) => named(at, textOf(a[2]), true) },
     { name: 'loadLibrary', takes: /^java\.lang\.System\(/u, take: (a, at) => { const name = textOf(a[0]); if (name) libraries.push({ at, name }); } },
     { name: '<init>', takes: /^java\.net\.(?:Socket|InetSocketAddress)\(java\.lang\.String,int\)$/u, take: (a, at) => { const [host, port] = [textOf(a[1]), a[2]]; if (host && /^[\w-]+(?:\.[\w-]+)+$/u.test(host)) address(at, `tcp://${host}${port?.is === 'number' ? `:${port.number}` : ''}`, 'call:Socket'); } },
   ];
@@ -223,6 +228,23 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     },
     onNumber: (n, at) => { if (n >>> 24 === 0x7f) { const value = resourceText(n); if (value) address(at, value, 'string-resource'); } },
   });
+  // --- databases whose name comes from whoever makes the class that opens them
+  const namesFor = (constructor: number, nth: number, depth = 0): string[] => code.given(constructor).flatMap(({ args, at }) => {
+    const from = args[nth + 1];
+    const text = textOf(from ?? null);
+    return text !== null ? [text] : from?.is === 'one' && from.given !== undefined && depth < 3 && at.fn !== constructor && code.name(at.fn) === '<init>' ? namesFor(at.fn, from.given, depth + 1) : [];
+  });
+  for (const { at, nth } of namedLater.slice(0, 40)) { const names = [...new Set(namesFor(at.fn, nth))].slice(0, 6); if (names.length) for (const name of names) store(at, 'sqlite', name, 'SQLiteOpenHelper'); else store(at, 'sqlite', null, 'SQLiteOpenHelper'); }
+  // --- what it listens for while it runs, and what it asks of other apps
+  const callsAny = (f: number, names: RegExp) => { for (const call of code.callsOf(f)) if (names.test(code.name(call >> 1))) return true; return false; };
+  const action = (at: Spot, feature: 'events' | 'handoffs', name: string, mechanism: string, basis: string) => findings.push({ at, id: `${feature}:${name}`, relation: 'references', basis, mechanism, make: () => ({ ...seen, id: `${feature}:${name}`, kind: 'external-member', label: name, declaringType: 'android.content.Intent', name, parameterTypes: [], returnType: null, feature }) });
+  const isOthers = (name: string) => name.length < 200 && /^[\w.]+\.\w+$/u.test(name) && !isOwn(name) && !name.startsWith(id);
+  for (const { at, action: name } of events) if (listening.has(at.fn) && isOthers(name)) action(at, 'events', name, 'registerReceiver', 'The function starts listening for it.');
+  for (const { at, action: name } of asked) {
+    if (!callsAny(at.fn, /^(?:startActivit(?:y|ies)\w*|launch|createChooser)$/u) || !isOthers(name) || name === 'android.intent.action.MAIN') continue;
+    if (name === 'android.intent.action.CALL') feature(at, 'calls', 'android.content.Intent', 'ACTION_CALL');
+    else action(at, 'handoffs', name, 'startActivity', 'The function asks for it, for any app that can do it.');
+  }
   for (const x of findings) if (x.isPlace && !asking.has(x.at.fn)) { x.relation = 'references'; x.basis = 'The function names where the phone keeps them. What it does with that wasn’t seen.'; }
 
   // --- what a library is told to ask a server for, by a note on each function: `@GET("notes/{id}")`
@@ -265,11 +287,11 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     const inClass = (t: number, name: string | null | undefined) => (name ? code.own(t).find((g) => g !== f && code.codeOf[g] && code.name(g) === name) : undefined);
     if (real === type) {
       const name = code.name(f);
-      const short = /^access\$\d+$|^-\$\$Nest\$/u.test(name) ? [...code.callsOf(f)].map((call) => call >> 1).find((g) => code.typeOf[g] === type && code.codeOf[g]) : undefined;
+      const short = /^access\$\d+$|^-\$\$Nest\$|^\$r8\$lambda\$/u.test(name) ? [...code.callsOf(f)].map((call) => call >> 1).find((g) => code.typeOf[g] === type && code.codeOf[g]) : undefined;
       const from = inClass(type, madeFrom(name)) ?? short;
       if (from !== undefined && depth < 8) out = home(from, depth + 1);
     } else {
-      const users = code.usersOf(type).filter((g) => code.typeOf[g] !== type);
+      const users = code.makersOf(f).filter((g) => code.typeOf[g] !== type);
       const from = users.find((g) => typeHome(code.typeOf[g]!) === real) ?? inClass(real, code.types[type]!.split('$').find((p, i) => i > 0 && /^[a-z]\w*$/u.test(p))) ?? users[0];
       if (from !== undefined && depth < 8) out = home(from, depth + 1);
     }
@@ -278,7 +300,6 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   };
 
   // --- the app, its parts and what they ask for
-  const kotlin = files.some((n) => n.startsWith('kotlin/') || /\.kotlin_module$/u.test(n));
   d.nodes.push({ ...seen, id: 'apk', kind: 'file', label: app.name, path: '', fileKind: 'other', bytes: source.size, parseStatus: 'complete', analysisIssue: null });
   d.nodes.push({ ...seen, id: 'app', kind: 'package', label: id, name: id, version: said(manifest, 'versionName'), path: 'AndroidManifest.xml', main: components.find((c) => c.launcher)?.className ?? null });
   d.link('apk', 'contains', 'app', 'The manifest names it.');
@@ -296,6 +317,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     const node: AndroidComponentNode = {
       ...seen, evidence: [inManifest], id: key, kind: 'android-component', label: c.className.split('.').pop()!, componentType: c.componentType, className: c.className, exported: c.exported, intentActions: c.intentActions,
       authorities: c.authorities, launcher: c.launcher, ...(c.permission === undefined ? {} : { permission: c.permission }), opens: c.opens, ...(title ? { title } : {}),
+      ...(c.aliases ? { aliases: c.aliases.slice(0, 200).map((a) => { const called = titles.get(full(a.name)); return { ...a, name: a.name.slice(a.name.lastIndexOf('.') + 1).slice(0, 200), ...(called ? { title: called } : {}) }; }) } : {}),
     };
     d.nodes.push(node);
     d.link('app', 'contains', key, 'The manifest declares it.');
@@ -326,12 +348,20 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     d.link(outer >= 0 && code.isRead[outer] ? typeNode(outer) : 'app', 'contains', key, 'The class is in the app.');
     return key;
   };
+  // Build tools give dozens of unrelated functions of one class the same name. Those are told apart by what they take.
+  const shared = new Map<number, Set<string>>();
+  const functionKey = (f: number): string => {
+    const [type, name] = [code.typeOf[f]!, code.name(f)];
+    let twice = shared.get(type);
+    if (!twice) { const all = new Map<string, Set<number>>(); for (const g of code.own(type)) all.set(code.name(g), (all.get(code.name(g)) ?? new Set()).add(code.protoOf[g]!)); shared.set(type, twice = new Set([...all].filter(([, protos]) => protos.size > 1).map(([n]) => n))); }
+    return `code:${dotted(code.types[type]!)}#${name}${twice.has(name) ? `(${code.takes(f).map((t) => t.split('.').pop()).join()})${code.gives(f).split('.').pop()}` : ''}${code.piece(f)}`;
+  };
   const functionIds = new Map<string, string>();
   const launcher = components.find((c) => c.launcher)?.className;
   const functionNode = (f: number): string => {
     const type = code.typeOf[f]!;
     const [owner, name] = [typeNode(type), code.name(f)];
-    const key = `code:${dotted(code.types[type]!)}#${name}`;
+    const key = functionKey(f);
     if (!functionIds.has(key)) {
       functionIds.set(key, key);
       functions++;
@@ -365,7 +395,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   /** The small class that a button is given calls the piece of code that was written for it: from `lambda$onCreate$0` to that class's `onClick`. */
   let handedTo: Map<number, number> | null = null;
   const pieceWaits = (f: number): string | null => {
-    if (home(f) === f) return null;
+    if (home(f) === f || ACCESSOR.test(code.name(f))) return null;
     if (!handedTo) { handedTo = new Map(); for (const t of code.classes()) if (typeHome(t) !== t) for (const g of code.own(t)) for (const call of code.callsOf(g)) if (!handedTo.has(call >> 1)) handedTo.set(call >> 1, g); }
     const by = handedTo.get(f);
     return wait(f) ?? (by === undefined ? null : wait(by));
@@ -403,22 +433,27 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     if (brought.has(x.at.fn)) continue;
     const reached = isShown(x.at.fn) || near.from(x.at.fn).length > 0 || (start?.from(x.at.fn).length ?? 0) > 0;
     if (!made.has(x.id)) {
-      // Code that nothing seen leads to may never run, but the addresses in it are still in the app.
-      if (!reached && !x.id.startsWith('address:')) continue;
+      // Code that nothing seen leads to may never run. Its addresses, and what it could use of the phone, are still in the app.
+      if (!reached && !/^(?:address|use):/u.test(x.id)) continue;
       if (x.id.startsWith('address:') && made.size > MOST.addresses * 4) { left++; continue; }
       made.add(x.id);
       d.nodes.push(x.make());
     }
-    if (!reached || functions > MOST.functions || types > MOST.types) { if (reached) left++; continue; }
+    const isUse = x.id.startsWith('use:');
+    if ((!reached && !isUse) || functions > MOST.functions || types > MOST.types) { if (reached) left++; continue; }
     d.link(functionNode(home(x.at.fn)), x.relation, x.id, x.basis, { mechanism: x.mechanism, ...lead(x.at.fn) }, evidenceAt(x.at));
   }
   for (const { at, name } of asks) if (isShown(at.fn) || near.from(at.fn).length) d.link(functionNode(home(at.fn)), 'references', permissions.get(name)!, 'The function names this permission.', { mechanism: 'permission name', ...lead(at.fn) }, evidenceAt(at));
-  for (const { at, type } of opens) {
+  for (const { at, type, isName } of opens) {
+    // A name alone also serves to switch a part on or off.
+    if (isName && !callsAny(at.fn, /^setComponent$/u) && !callsAny(at.fn, STARTS)) continue;
     const from = home(at.fn);
     if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue;
     if (code.typeOf[from] === type) continue;
     const how = [...new Set([...code.callsOf(at.fn)].map((call) => code.name(call >> 1)).filter((n) => STARTS.test(n)))];
-    d.link(functionNode(from), 'invokes', typeIds.get(type)!, how.length ? 'The function makes an Intent for it, and starts something.' : 'The function makes an Intent for it.', { mechanism: how[0] ?? 'Intent', ...lead(at.fn) }, evidenceAt(at));
+    // Made for a notification, an alarm or a widget: it opens when somebody taps that, or when the time comes.
+    const isForLater = how.length > 0 && how.every((n) => /^get[A-Z]/u.test(n));
+    d.link(functionNode(from), 'invokes', typeIds.get(type)!, how.length ? 'The function makes an Intent for it, and starts something.' : 'The function makes an Intent for it.', { mechanism: how[0] ?? 'Intent', ...lead(at.fn), ...(isForLater ? { when: 'notification' } : {}) }, evidenceAt(at));
   }
 
   // --- web pages inside that may call the app
@@ -441,11 +476,18 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
   if (tables.length) {
     const whose = new Map<number, Set<string>>();
     for (const { at, name } of tables) { if (!isShown(at.fn) && !near.from(at.fn).length && !start?.from(at.fn).length) continue; const t = typeHome(code.typeOf[at.fn]!); (whose.get(t) ?? whose.set(t, new Set()).get(t)!).add(name); }
+    // Which classes open each: one can open several files that hold the same tables, such as one for every person.
+    const classOf = new Map(d.nodes.flatMap((n) => (n.kind === 'managed-method' ? [[n.id, n.declaringType] as const] : [])));
+    const openers = new Map<string, Set<string>>();
+    for (const e of d.edges.values()) if (e.relation === 'persists_to' && classOf.has(e.source)) openers.set(e.target, (openers.get(e.target) ?? new Set()).add(classOf.get(e.source)!));
+    const outer = (name: string) => name.split(/[$.](?=[A-Z][\w$]*$)/u)[0]!;
     for (const [type, names] of whose) {
-      const holder = typeIds.get(type);
-      const opensIt = stored.filter((s) => [...d.edges.values()].some((e) => e.target === s.id && holder !== undefined && d.edges.has(`${holder} contains ${e.source}`)));
-      const at = opensIt.length === 1 ? opensIt[0]! : stored.length === 1 && whose.size === 1 ? stored[0]! : null;
-      if (at) { at.tables = [...new Set([...at.tables ?? [], ...names])].slice(0, 200); if (at.name === null) at.label = at.tables.slice(0, 3).join(', '); continue; }
+      const itself = dotted(code.types[type]!);
+      const own = stored.filter((s) => openers.get(s.id)?.has(itself));
+      const opensIt = own.length ? own : stored.filter((s) => [...openers.get(s.id) ?? []].some((o) => o.startsWith(`${itself}.`) || itself.startsWith(`${o}.`) || (code.types[type]!.includes('$') && outer(o) === outer(itself))));
+      const at = opensIt.length ? opensIt : stored.length === 1 && whose.size === 1 ? stored : [];
+      for (const s of at) { s.tables = [...new Set([...s.tables ?? [], ...names])].slice(0, 200); if (s.name === null) s.label = s.tables.slice(0, 3).join(', '); }
+      if (at.length) continue;
       const key = `storage:sqlite:tables:${code.types[type]}`;
       d.nodes.push({ ...seen, id: key, kind: 'storage', label: [...names].slice(0, 3).join(', '), storageKind: 'sqlite', name: null, mechanism: 'sql:CREATE TABLE', tables: [...names].slice(0, 200) });
       const from = tables.find((x) => typeHome(code.typeOf[x.at.fn]!) === type)!.at;
@@ -467,7 +509,7 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
       const waits = pieceWaits(f);
       const later = (when: string | null) => (when ? { when } : {});
       for (const call of code.callsOf(f)) { const all = code.answers(call); for (const g of all) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), all.length === 1 ? 'The function’s code calls it.' : 'The function’s code calls something that may be this.', { mechanism: 'invoke', ...later(waits) }, all.length === 1 ? d.seen : mayBe); } }
-      for (const t of code.usesOf(f)) if (!typeIds.has(t) || !parts.has(t)) for (const g of code.awaited(t)) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), 'The function makes something whose code this is, to be called later.', { mechanism: 'new', ...later(waits ?? wait(g)) }, mayBe); }
+      for (const [t, list] of code.hands(f)) if (!typeIds.has(t) || !parts.has(t)) for (const g of list) { const to = home(g); if (to !== from && isListed.has(to)) d.link(functionNode(from), 'calls', functionNode(to), 'The function makes something whose code this is, to be called later.', { mechanism: 'new', ...later(waits ?? wait(g)) }, mayBe); }
     }
   }
 
@@ -561,7 +603,9 @@ export async function lookAtAndroid(source: Source, app: LookedAt): Promise<Stud
     ],
   });
   const sources = own.filter((t) => !MADE.test(code.types[t]!)).map(sourceOf).filter((s) => s !== null);
-  const by = madeOf(files, inside, kotlin || sources.filter((s) => s.endsWith('.kt')).length > sources.length / 3 ? 'Kotlin' : sources.length > 0 ? 'Java' : null);
+  // Told by its own classes alone: today's AndroidX leaves traces of Kotlin in every app.
+  const inKotlin = sources.filter((s) => s.endsWith('.kt')).length / sources.length;
+  const by = madeOf(files, inside, sources.length < 1 ? null : inKotlin > 2 / 3 ? 'Kotlin' : inKotlin < 1 / 3 ? 'Java' : 'Java and Kotlin');
   return { ...project, ...(by ? { target: { ...project.target, madeWith: by } } : {}), contents: listed(outer) };
 }
 
@@ -592,11 +636,11 @@ async function inOnePiece(zip: Zip): Promise<Zip> {
 /** Everything in the archive, for the list of files. Folders with very many are one entry. */
 function listed(zip: Zip): { path: string; bytes: number; files?: number }[] {
   const folders = new Map<string, { path: string; bytes: number }[]>();
-  for (const f of zip.files.values()) {
-    if (f.name.endsWith('/')) continue;
-    const folder = f.name.slice(0, f.name.lastIndexOf('/') + 1);
+  for (const [name, f] of zip.files) {
+    if (name.endsWith('/')) continue;
+    const folder = name.slice(0, name.lastIndexOf('/') + 1);
     const list = folders.get(folder);
-    const entry = { path: f.name.slice(0, 300), bytes: f.size };
+    const entry = { path: name.slice(0, 300), bytes: f.size };
     if (list) list.push(entry); else folders.set(folder, [entry]);
   }
   const sum = (all: { bytes: number }[]) => all.reduce((n, f) => n + f.bytes, 0);
@@ -658,7 +702,7 @@ async function libraryVersions(zip: Zip, files: readonly string[]): Promise<Map<
 }
 
 /** What the app was built with, where that says more than `an Android app`. */
-function madeOf(files: readonly string[], inside: ReadonlyMap<string, number>, language: 'Kotlin' | 'Java' | null): string | null {
+function madeOf(files: readonly string[], inside: ReadonlyMap<string, number>, language: 'Kotlin' | 'Java' | 'Java and Kotlin' | null): string | null {
   const has = (p: RegExp) => files.some((n) => p.test(n));
   if (has(/^lib\/[^/]+\/libflutter\.so$/u) || (inside.get('Flutter') ?? 0) > 100) return 'Flutter';
   if (has(/^lib\/[^/]+\/lib(?:unity|il2cpp)\.so$/u)) return 'Unity';

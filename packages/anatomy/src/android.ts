@@ -3,7 +3,7 @@
 // reader (look/android.ts in the adapter) also says which functions lead there, and which libraries came along.
 import type { StudioNode } from '@rea-studio/schema';
 import { isClose, waysOut, type Way, type Ways } from './android-ways.js';
-import { actionMeaning, afterWords, eventMeaning, openParts, permissionMeaning, shortAction, upTo } from './android-words.js';
+import { actionMeaning, afterWords, entriesOf, eventMeaning, openParts, permissionMeaning, runsWords, shortAction, upTo, type Entry } from './android-words.js';
 import type { Built } from './built.js';
 import { MapBuilder } from './map.js';
 import type { FeatureWords } from './names/android-parts.js';
@@ -31,9 +31,8 @@ const CONTROLS = 'controls of its own';
  * What a part says it opens, for one of its doors. The record doesn't say which of its doors each entry belongs to, so
  * for a part with both kinds, sharing gets the file types and opening gets the addresses.
  */
-function openedBy(c: Component, action: string): string[] {
-  const all = c.opens ?? [];
-  const both = c.intentActions.some((a) => SHARES.has(a)) && c.intentActions.some((a) => OPENS_THINGS.has(a) && !SHARES.has(a));
+function openedBy({ opens: all, actions }: Entry, action: string): readonly string[] {
+  const both = actions.some((a) => SHARES.has(a)) && actions.some((a) => OPENS_THINGS.has(a) && !SHARES.has(a));
   return both ? all.filter((x) => /^[^:]+\/[^:]+$/u.test(x) === SHARES.has(action)) : all;
 }
 
@@ -67,6 +66,8 @@ interface Used {
   standing: 'can' | 'named' | 'refused';
   /** The libraries whose code does it, when the app's own doesn't. */
   libraries: NodeOf<'package'>[];
+  /** No way was found from any part of the app to the code that does it. It may be left over, or reached in a way that can't be seen. */
+  isLoose: boolean;
 }
 /** Whether something is only met in the code of libraries. */
 function onlyIn(ix: ProjectIndex, id: string): NodeOf<'package'>[] {
@@ -86,12 +87,13 @@ function featuresUsed(ix: ProjectIndex, ways: Ways, requested: ReadonlyMap<strin
     // That a library goes online or shows a notification says little. What it does with the person's data is worth a line.
     if (!own.length && !words.personal) return [];
     const members = own.length ? own : all;
-    const standing = words.needs?.some((n) => requested.has(n)) ? 'can' : members.every((m) => (ix.incoming.get(m.id) ?? []).every((e) => e.relation === 'references')) ? 'named' : REFUSED_WITHOUT.has(id) ? 'refused' : 'can';
+    const standing = words.needs?.some((n) => requested.has(n)) ? 'can' : members.every((m) => { const uses = ix.incoming.get(m.id) ?? []; return uses.length > 0 && uses.every((e) => e.relation === 'references'); }) ? 'named' : REFUSED_WITHOUT.has(id) ? 'refused' : 'can';
     // The ways that do something with it come before the ones that only name it.
     const isNamed = (w: Way) => Number(w.last.relation === 'references');
     // What the screen behind the icon does is what people meet, even when a settings screen gets there sooner.
     const far = (w: Way) => length(w) + (w.part.kind === 'android-component' && w.part.launcher ? 0 : 3);
-    return [{ id, words, members, standing, libraries, ways: members.flatMap((m) => ways.to.get(m.id) ?? []).sort((a, b) => isNamed(a) - isNamed(b) || far(a) - far(b)) }];
+    const found = members.flatMap((m) => ways.to.get(m.id) ?? []).sort((a, b) => isNamed(a) - isNamed(b) || far(a) - far(b));
+    return [{ id, words, members, standing, libraries, isLoose: ix.reader !== 'REA' && !libraries.length && !found.length, ways: found }];
   });
 }
 /** Names that say nothing make a way harder to follow. */
@@ -145,7 +147,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     for (const f of elsewhere) { const n = (ix.outgoing.get(f.id) ?? []).filter((e) => ix.byId.get(e.target)?.kind === 'endpoint').length; b.row(card, { id: f.id, label: basename(f.path), detail: n ? `names ${count(n, 'address', 'addresses')}` : 'only its texts were read', ids: [f.id] }); }
   }
   const first = types.find((t) => t.runsFirst);
-  if (first) b.card(behind, { id: first.id, title: first.renamed ? 'Start-up class' : shortType(first.fullName), note: 'runs first, before any part of the app does', ids: [first.id], code: !first.renamed, family: 'runtime' });
+  if (first) b.card(behind, { id: first.id, title: first.renamed ? 'Start-up class' : shortType(first.fullName), note: own.some((c) => c.componentType === 'provider') ? 'runs before any screen; only the data providers start sooner' : 'runs before any screen, service or receiver', ids: [first.id], code: !first.renamed, family: 'runtime' });
   for (const [type, title, note] of [['service', 'service', 'for work in the background'], ['receiver', 'receiver', 'for when something happens'], ['provider', 'data provider', 'for sharing the app’s data']] as const) {
     const found = own.filter((c) => c.componentType === type);
     if (!found.length) continue;
@@ -194,15 +196,17 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     b.card(ways, { id: 'way:launcher', title: 'Home screen', note: 'tapping the app’s icon', ids: [], family: 'runtime' });
     for (const c of launchers) b.wire('way:launcher', b.at(c.id), 'call', 'observed');
   }
-  const doors = new Map<string, Component[]>();
+  const { isSystemOnly } = table('androidEvents');
+  const doors = new Map<string, Entry[]>();
   const wakes = new Map<string, Component[]>();
   const itself: Component[] = [];
-  // Parts from libraries count too: an open door is open, whoever built it.
-  for (const c of components) for (const a of new Set(c.intentActions)) {
-    if (a === MAIN || (foreign.includes(c) && typeof c.permission === 'string')) continue;
-    // Only the system holds the permissions that start with BIND_.
-    if (eventMeaning(a) !== null || /^android\.permission\.BIND_/u.test(c.permission ?? '')) pushTo(wakes, a, c);
-    else if (c.exported !== false) pushTo(doors, a, c);
+  // Parts from libraries count too: an open door is open, whoever built it. A closed screen can have a door by another name.
+  for (const e of components.flatMap(entriesOf)) for (const a of new Set(e.actions)) {
+    const c = e.part;
+    if (a === MAIN || (foreign.includes(c) && typeof e.permission === 'string')) continue;
+    // Only the system holds the permissions that start with BIND_, and only it can send its own announcements.
+    if (eventMeaning(a) !== null || isSystemOnly(a) || /^android\.permission\.BIND_/u.test(e.permission ?? '')) { if (!wakes.get(a)?.includes(c)) pushTo(wakes, a, c); }
+    else if (e.exported !== false) pushTo(doors, a, e);
     else if (c.componentType === 'receiver' && !itself.includes(c)) itself.push(c);
   }
   const byName = components.filter((c) => c.exported === true && !c.launcher && c.intentActions.length === 0 && !/^android\.permission\.BIND_/u.test(c.permission ?? '') && !(foreign.includes(c) && typeof c.permission === 'string'));
@@ -210,9 +214,12 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     const card = b.card(ways, { id: 'way:apps', title: 'Other apps', note: 'may ask it to…', family: 'boundary' });
     for (const [action, list] of doors) {
       // Which links and file types, for the doors that are about opening something.
-      const what = OPENS_THINGS.has(action) ? [...new Set(list.flatMap((c) => openedBy(c, action)))].map(shownAddress) : [];
-      b.row(card, { id: `door:${action}`, label: actionMeaning(action) ?? shortAction(action), detail: what.length ? `${what.slice(0, 2).join(', ')}${what.length > 2 ? ` and ${what.length - 2} more` : ''}` : null, ids: list.map((c) => c.id), code: actionMeaning(action) === null });
-      for (const c of list) b.wire(`door:${action}`, b.at(c.id), 'call', 'observed');
+      const what = OPENS_THINGS.has(action) ? [...new Set(list.flatMap((e) => openedBy(e, action)))].map(shownAddress) : [];
+      // The name people see it by, when it isn't the screen's own: “Save to Drive”.
+      const called = [...new Set(list.flatMap((e) => e.title ?? []))].map((t) => `“${t}”`);
+      const detail = what.length ? `${what.slice(0, 2).join(', ')}${what.length > 2 ? ` and ${what.length - 2} more` : ''}` : called.length ? called.slice(0, 2).join(', ') : null;
+      b.row(card, { id: `door:${action}`, label: actionMeaning(action) ?? shortAction(action), detail, ids: [...new Set(list.map((e) => e.part.id))], code: actionMeaning(action) === null });
+      for (const e of list) b.wire(`door:${action}`, b.at(e.part.id), 'call', 'observed');
     }
     if (byName.length) {
       b.row(card, { id: 'door:name', label: 'start a part by its name', detail: byName.length > 1 ? count(byName.length, 'part') : null, ids: byName.map((c) => c.id), code: false });
@@ -225,6 +232,13 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
       b.row(card, { id: `wake:${action}`, label: eventMeaning(action) ?? shortAction(action), ids: list.map((c) => c.id), code: eventMeaning(action) === null });
       for (const c of list) b.wire(`wake:${action}`, b.at(c.id), 'call', 'observed');
     }
+  }
+
+  // What its code starts to listen for once it's open.
+  const heard = nodesOf(ix, 'external-member').filter((n) => n.feature === 'events');
+  if (heard.length) {
+    const card = b.card(ways, { id: 'way:running', title: 'While it runs', note: 'it reacts when…', family: 'boundary' });
+    for (const n of heard) b.row(card, { id: n.id, label: eventMeaning(n.name) ?? shortAction(n.name), ids: [n.id], code: eventMeaning(n.name) === null });
   }
 
   if (itself.length) {
@@ -240,7 +254,7 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     const card = b.card(reach, { id: `uses:${id}`, title, note, family: 'system' });
     for (const u of found) {
       const by = u.libraries.length ? `by ${plainText(list(u.libraries.map((l) => l.name), 2))}` : null;
-      b.row(card, { id: `feature:${u.id}`, label: u.words.title, detail: { can: by, named: 'only named', refused: 'not without a permission' }[u.standing], ids: u.members.map((m) => m.id), code: false });
+      b.row(card, { id: `feature:${u.id}`, label: u.words.title, detail: { can: by ?? (u.isLoose ? 'no way to it found' : null), named: 'only named', refused: 'not without a permission' }[u.standing], ids: u.members.map((m) => m.id), code: false });
     }
   }
   const every = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
@@ -254,6 +268,11 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     const card = b.card(reach, { id: 'library-addresses', title: 'Addresses in libraries', note: 'named in their code', family: 'system', quiet: true });
     for (const e of theirs) b.row(card, { id: e.id, label: shownAddress(e.value), detail: plainText(list(onlyIn(ix, e.id).map((l) => l.name), 2)), ids: [e.id] });
   }
+  const handed = nodesOf(ix, 'external-member').filter((n) => n.feature === 'handoffs');
+  if (handed.length) {
+    const card = b.card(reach, { id: 'handoffs', title: 'Hands over to other apps', note: 'it can ask them to…', family: 'boundary' });
+    for (const n of handed) b.row(card, { id: n.id, label: actionMeaning(n.name) ?? shortAction(n.name), ids: [n.id], code: actionMeaning(n.name) === null });
+  }
   const network = nodesOf(ix, 'external-member').filter((n) => n.feature === undefined);
   if (network.length) {
     const card = b.card(reach, { id: 'network', title: 'Network calls', note: 'connects using', family: 'system' });
@@ -264,7 +283,9 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
     const card = b.card(reach, { id: 'storage', title: 'Stored data', note: 'on the phone', family: 'system' });
     for (const x of stored) {
       const what = wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', file: 'file' }, x.storageKind) ?? null;
-      b.row(card, { id: x.id, label: x.name ?? (x.tables ? x.label : 'name not resolved'), detail: x.tables?.length ? `${x.name ? 'database with ' : ''}${count(x.tables.length, 'table')}` : what, ids: [x.id], unresolved: x.name === null && !x.tables });
+      // One whose name wasn't read goes by the class that opens it.
+      const by = x.name === null && !x.tables ? (ix.incoming.get(x.id) ?? []).map((e) => ix.byId.get(e.source)).find((n) => n?.kind === 'managed-method') : undefined;
+      b.row(card, { id: x.id, label: x.name ?? (x.tables ? x.label : 'name not read'), detail: x.tables?.length ? `${x.name ? 'database with ' : ''}${count(x.tables.length, 'table')}` : by?.kind === 'managed-method' && !isCutName(by.declaringType) ? `${what ?? 'data'} of ${shortType(by.declaringType)}` : what, ids: [x.id], unresolved: x.name === null && !x.tables });
     }
   }
   const bridges = nodesOf(ix, 'bridge-api');
@@ -326,7 +347,8 @@ export function buildAndroid(ix: ProjectIndex, parts: PartIndex): Built {
       goesWith.set(p.id, new Set([...goesWith.get(p.id) ?? [], ...u.ways.map((w) => w.part.id)]));
     }
     // A part that names a permission checks it or asks for it. When it also does what the permission is for, that says it already.
-    for (const [target, found] of out.to) for (const w of found) if (!goesWith.get(target)?.has(w.part.id)) b.wire(b.at(w.part.id), b.at(target), 'use', w.certainty);
+    const events = new Set(heard.map((n) => n.id));
+    for (const [target, found] of out.to) for (const w of found) if (events.has(target)) b.wire(b.at(target), b.at(w.part.id), 'call', w.certainty); else if (!goesWith.get(target)?.has(w.part.id)) b.wire(b.at(w.part.id), b.at(target), 'use', w.certainty);
     for (const [part, reached] of out.classes) for (const [id, sure] of reached) { const t = ix.byId.get(id); if (t?.kind === 'managed-type' && roles.get(t)) b.wire(b.at(part), b.at(id), 'call', sure); }
     for (const [part, started] of out.opens) for (const e of started) b.wire(b.at(part), b.at(e.target), 'call', certaintyOf(e));
   }
@@ -352,11 +374,11 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
   const rank = (id: string) => { const u = featureOf.get(id); return u ? (u.words.personal ? 0 : u.id === 'network' ? 3 : 4) : ix.byId.get(id)?.kind === 'storage' || ix.byId.get(id)?.kind === 'package' ? 1 : 2; };
   const isTold = (n: StudioNode) => (n.kind === 'storage' ? n.name !== null : n.kind === 'external-member' ? (featureOf.get(n.id)?.standing ?? 'can') === 'can' : n.kind === 'endpoint' || kindOf(n) !== null);
   /** What a part's code does outside of the app. `who` starts the sentences: `It`, or the part's name. */
-  const reaches = (id: string, who: Phrase = 'It'): PathStep[] => {
+  const reaches = (id: string, who: Phrase = 'It', isSure = false): PathStep[] => {
     const all = ix.reader === 'REA'
       ? ix.project.edges.filter((e) => holder(e.source) === id && ['storage', 'endpoint', 'external-member'].includes(ix.byId.get(e.target)?.kind ?? '')).map((e) => ({ e, certainty: certaintyOf(e), when: null }))
       // A long way round says that the code could get there, not that this is what happens next.
-      : [...out.to].flatMap(([target, ways]) => { const w = ways.find((x) => x.part.id === id); const n = ix.byId.get(target)!; return w && isClose(w) && isTold(n) ? [{ e: w.last, certainty: w.certainty, when: w.when }] : []; }).sort((x, y) => rank(x.e.target) - rank(y.e.target));
+      : [...out.to].flatMap(([target, ways]) => { const w = ways.find((x) => x.part.id === id); const n = ix.byId.get(target)!; return w && isClose(w) && (!isSure || w.guesses === 0) && isTold(n) ? [{ e: w.last, certainty: w.certainty, when: w.when }] : []; }).sort((x, y) => rank(x.e.target) - rank(y.e.target));
     const said = new Set<string>();
     // "It calls Adjust" says what "it reports how it's used, with Adjust.onCreate()" would say again.
     const isNamed = all.some(({ e }) => ix.byId.get(e.target)?.kind === 'package');
@@ -404,9 +426,9 @@ function androidPaths(ix: ProjectIndex, b: MapBuilder, launchers: Component[], w
     return [...steps, ...reaches(at).slice(0, 3)];
   };
   // The class that runs first does its work before any screen shows. That's where trackers are usually started.
-  const early = first ? reaches(first.id, ref(displayName(first), [first.id])).slice(0, 3) : [];
+  const early = first ? reaches(first.id, ref(displayName(first), [first.id]), true).slice(0, 3) : [];
   const opening = launchers.map((c): Path => ({ id: `open:${c.id}`, title: 'Opening the app', code: false, steps: [
-    ...(early.length ? [{ from: null, at: b.at(first!.id), ids: [first!.id], where: 'AndroidManifest.xml', certainty: 'observed' as const, text: say`${ref(displayName(first!), [first!.id])} runs before anything else` }, ...early] : []),
+    ...(early.length ? [{ from: null, at: b.at(first!.id), ids: [first!.id], where: 'AndroidManifest.xml', certainty: 'observed' as const, text: say`${ref(displayName(first!), [first!.id])} runs before any screen does` }, ...early] : []),
     ...follow(c, 'Tapping the icon opens', 'way:launcher'),
   ] }));
   const woken = [...wakes].map(([action, parts]): Path => {
@@ -436,7 +458,9 @@ function featurePaths(ix: ProjectIndex, b: MapBuilder, used: readonly Used[], re
     const step = (from: Method, to: Method) => {
       const e = (ix.outgoing.get(from.id) ?? []).find((x) => x.target === to.id);
       const after = afterWords(e?.details.when);
-      steps.push({ from: row, at: b.at(to.id) ?? row, ids: [from.id, to.id], where: null, certainty: e ? certaintyOf(e) : way.certainty, text: after ? say`${after}, code in ${called(from)} calls ${called(to)}` : say`${called(from)} calls ${called(to)}` });
+      // Something that's made here, and called by Android or a library when the time comes.
+      const isSetUp = e?.details.mechanism === 'new';
+      steps.push({ from: row, at: b.at(to.id) ?? row, ids: [from.id, to.id], where: null, certainty: e ? certaintyOf(e) : way.certainty, text: isSetUp ? say`${called(from)} sets up ${called(to)}, which runs ${runsWords(e!.details.when)}` : after ? say`${after}, code in ${called(from)} calls ${called(to)}` : say`${called(from)} calls ${called(to)}` });
     };
     if (through.length > 1) {
       if (between.length > 3 || !between.every(isNamed)) steps.push({ from: row, at: row, ids: through.map((m) => m.id), where: null, certainty: way.certainty, text: say`${ref(displayName(part), [part.id])} gets there from ${called(start)}, through ${count(between.length + (isNamed(end) ? 0 : 1), 'more function')}${through.every(isNamed) ? '' : ' with cut names'}` });
@@ -477,7 +501,7 @@ const ELSEWHERE: Record<string, string> = {
 export const ownCodeElsewhere = (madeWith: string | undefined): string | null => (madeWith !== undefined && Object.hasOwn(ELSEWHERE, madeWith) ? ELSEWHERE[madeWith]! : null);
 
 function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permissions, addresses, used, watching, seen }: {
-  own: Component[]; launchers: Component[]; doors: Map<string, Component[]>; opens: Opens; permissions: { p: NodeOf<'android-permission'>; m: ReturnType<typeof permissionMeaning> }[]; addresses: NodeOf<'endpoint'>[];
+  own: Component[]; launchers: Component[]; doors: Map<string, Entry[]>; opens: Opens; permissions: { p: NodeOf<'android-permission'>; m: ReturnType<typeof permissionMeaning> }[]; addresses: NodeOf<'endpoint'>[];
   used: readonly Used[]; watching: { p: NodeOf<'package'> }[]; seen: [string, Type[]][];
 }): Sentence[] {
   const out: Sentence[] = [];
@@ -492,12 +516,14 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
   }
   // What it does with the phone and with whoever holds it is what people come for. How it's built comes after that.
   if (ix.reader !== 'REA') {
-    const personal = used.filter((u) => u.words.personal && !u.libraries.length && u.standing === 'can');
+    const personal = used.filter((u) => u.words.personal && !u.libraries.length && !u.isLoose && u.standing === 'can');
+    const loose = used.filter((u) => u.words.personal && u.isLoose && u.standing === 'can');
     const brought = used.filter((u) => u.words.personal && u.libraries.length > 0 && u.standing === 'can');
-    const missing = [['camera', 'the camera'], ['microphone', 'the microphone'], ['location', 'the phone’s location'], ['contacts', 'the contacts']].filter(([id]) => ![...personal, ...brought].some((u) => u.id === id)).map(([, words]) => words!);
+    const missing = [['camera', 'the camera'], ['microphone', 'the microphone'], ['location', 'the phone’s location'], ['contacts', 'the contacts']].filter(([id]) => !used.some((u) => u.id === id && u.standing !== 'refused')).map(([, words]) => words!);
     if (personal.length) out.push(say`It has code that ${list(personal.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}.`);
     if (brought.length) out.push(say`Code that came with libraries, going by its names, ${list(brought.map((u) => say`${ref(u.words.does, u.members.map((m) => m.id), false)} (${list(u.libraries.map((l) => ref(l.name, [l.id], false)), 2)})`), 30)}.`);
-    if (missing.length) out.push(say`No code was found that uses ${list(missing, 4, 'or')}.`);
+    if (loose.length) out.push(say`It also has code that ${list(loose.map((u) => ref(u.words.does, u.members.map((m) => m.id), false)), 30)}, but no way to that was found from any of its parts.`);
+    if (missing.length && !ix.project.analysis.coverage.truncated) out.push(say`No code was found that uses ${list(missing, 4, 'or')}.`);
     out.push(watching.length ? say`It brings along code for ads and tracking: ${list(watching.map(({ p }) => ref(p.name, [p.id], false)), 30)}.` : say`No library for ads or tracking was found in it, going by the names this site knows.`);
   }
   const asked = permissionSentence(permissions);
@@ -516,12 +542,14 @@ function androidSummary(ix: ProjectIndex, { own, launchers, doors, opens, permis
   // One that asks its callers for a permission isn't open to just anyone.
   const { free } = openParts(ix);
   if (free.length) {
-    const asks = [...doors].filter(([, parts]) => parts.some((c) => free.includes(c))).map(([action]) => actionMeaning(action)).filter((x): x is string => x !== null);
+    const asks = [...doors].filter(([, parts]) => parts.some((e) => free.includes(e.part))).map(([action]) => actionMeaning(action)).filter((x): x is string => x !== null);
     out.push(say`Any other app can start ${count(free.length, 'part')} of it: ${list(free.map(name), 3)}${asks.length ? `, for example to ${[...new Set(asks)].slice(0, 2).join(' or ')}` : ''}.`);
   }
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.`);
   const stored = nodesOf(ix, 'storage');
-  if (stored.length) out.push(say`It stores data in ${list(stored.map((x) => (x.name === null && x.tables ? say`a database with ${ref(x.tables.slice(0, 2).join(' and '), [x.id])}` : ref(x.name ?? 'a file with an unread name', [x.id]))), 3)}.`);
+  const read = stored.filter((x) => x.name !== null || x.tables);
+  const unread = stored.filter((x) => !read.includes(x));
+  if (stored.length) out.push(say`It stores data in ${list([...read.map((x) => (x.name === null ? say`a database with ${ref(x.tables!.slice(0, 2).join(' and '), [x.id])}` : ref(x.name, [x.id]))).slice(0, unread.length ? 3 : 99), ...(unread.length ? [say`${ref(count(unread.length, read.length ? 'other place' : 'place'), unread.map((x) => x.id), false)} whose name${unread.length === 1 ? ' wasn’t' : 's weren’t'} read`] : [])], 3)}.`);
   for (const api of nodesOf(ix, 'bridge-api').slice(0, 2)) out.push(say`Web pages shown inside the app can call ${ref(`window.${api.apiKey ?? '?'}`, [api.id])}${bridgeFunctions(api).length ? say`, which offers ${list(bridgeFunctions(api).map((m) => ref(`${m}()`, [api.id])), 4)}` : ''}.`);
   const renamed = nodesOf(ix, 'managed-type').filter((t) => t.renamed).length;
   if (renamed > 20) out.push(say`Most of its classes had their names cut when it was built, so parts of it are known only by what they do.`);

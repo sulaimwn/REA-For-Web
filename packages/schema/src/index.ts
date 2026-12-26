@@ -530,6 +530,11 @@ export interface AndroidComponentNode extends NodeBase<'android-component'> {
    * without a host (`tel:`) and file types (`image/*`). Paths are left out.
    */
   opens?: string[];
+  /**
+   * Other ways into it (`<activity-alias>`), each with a name and rules of its own: a screen that's closed to other apps
+   * can be open under one of these. Only in maps made without REA; in REA's, their actions are among the component's own.
+   */
+  aliases?: { name: string; title?: string; exported: boolean | null; permission: string | null; launcher: boolean; intentActions: string[]; opens: string[] }[];
 }
 
 /** A permission the app requests (`<uses-permission>`). */

@@ -1,7 +1,7 @@
 // What one part is for, in a sentence, when its name gives it away. It's this site's reading of the name, never a
 // finding, and the sentences say so.
 import type { StudioNode } from '@rea-studio/schema';
-import { permissionMeaning } from './android-words.js';
+import { actionMeaning, eventMeaning, permissionMeaning } from './android-words.js';
 import { knownPurpose } from './known.js';
 import { basename, nodesOf, type ProjectIndex } from './project.js';
 import { importPurposes, memberPurpose, PURPOSE, type NamePurpose } from './purposes.js';
@@ -42,6 +42,8 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       return p.runtime ? 'Every Go program has it, whoever wrote it.' : p.weak ? 'It’s part of Go’s own library.' : `It’s one of the functions of Go’s own library for ${PURPOSE.get(p.purpose)!.noun}.`;
     }
     case 'external-member': {
+      if (n.feature === 'events') { const when = eventMeaning(n.name); return `An announcement of Android’s or of another app’s${when ? `, for when ${when}` : ''}. The app starts to listen for it while it runs.`; }
+      if (n.feature === 'handoffs') { const what = actionMeaning(n.name); return `A request to any app that can do it${what ? `: to ${what}` : ''}. Android picks the app, or asks the person which one.`; }
       if (n.feature !== undefined) {
         const { ANDROID_FEATURES, REFUSED_WITHOUT } = table('androidParts');
         const f = ANDROID_FEATURES[n.feature];
