@@ -18,7 +18,7 @@ export type AppKind = StudioProject['target']['appKind'];
 /** Kinds are drawn by family, so they stay distinguishable without reading the label. */
 export type KindFamily = 'runtime' | 'boundary' | 'system' | 'code' | 'gap';
 
-/** How sure a link is: REA saw it, REA reasoned it out, or it's this site's own guess. */
+/** How sure a link is: seen in the app, worked out step by step from its code, or a guess of this site's. */
 export type Certainty = 'observed' | 'inferred' | 'heuristic';
 
 /** One thing in the app, made of every node that describes it. */
@@ -111,6 +111,8 @@ export interface Wire {
   through: string[];
   /** It also runs from `to` to `from`. */
   both?: true;
+  /** One of many between the same two cards. The line with this id stands for all of them until this one is picked. */
+  within?: string;
 }
 
 /** One hop along a path, from one place on the map to the next. */

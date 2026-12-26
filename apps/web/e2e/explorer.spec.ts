@@ -64,6 +64,22 @@ test('following a message numbers its steps and says how sure each one is', asyn
   await expect(page.locator('.hop')).toHaveCount(0);
 });
 
+test('an app that ships its source maps shows its code as it was written, and as it runs', async ({ page }) => {
+  await page.goto('/explore/github-desktop');
+  await ready(page);
+  await button(details(page), 'open-external').click();
+  const answers = details(page).locator('.steps li').filter({ hasText: 'main.js answers open-external' });
+  await expect(answers).toContainText('app/src/main-process/main.ts:581');
+  await expect(answers.locator('.source')).toContainText('ipcMain.handle(\'open-external\', async (_, path: string) => {');
+  await button(answers, 'Show it as it runs').click();
+  await expect(answers).toContainText('main.js:2');
+  await expect(answers.locator('.source')).toContainText('ae("open-external",async(e,t)=>{');
+  await button(answers, 'Show it as written').click();
+  await expect(answers).toContainText('main.ts:581');
+  // Of 29 lines between two cards only the picked one is drawn next to the one that stands for them all.
+  await expect(page.locator('.hop:not(.hop--beside)')).not.toHaveCount(0);
+});
+
 test('the list of everything can be searched and narrowed, and opens parts', async ({ page }) => {
   await page.goto(TINY);
   await ready(page);

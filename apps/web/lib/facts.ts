@@ -43,6 +43,8 @@ const setting = (name: string, on: boolean) => {
 const SENDS: Record<string, string> = { invoke: 'sends it and waits for an answer', send: 'sends it', 'send-sync': 'sends it and blocks until answered', on: 'listens for it', handle: 'answers it' };
 
 type Loose = [label: string, value: string | number | null | undefined];
+/** The first of many names. All of them are on the map. */
+const some = (names: string[], most = 40) => (names.length > most + 5 ? `${names.slice(0, most).join(', ')} and ${(names.length - most).toLocaleString('en-US')} more` : names.join(', '));
 
 function nodeFacts(n: StudioNode, appKind: string): Loose[] {
   switch (n.kind) {
@@ -51,7 +53,7 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'window':
       return [['Opened in', n.sourcePath], ['Preload script', n.preloadPath ?? 'none found'], ...n.webPreferences.filter((w) => w.name !== 'preload').map((w): Loose => [w.name, w.value === null ? w.expression ?? w.status : typeof w.value === 'boolean' ? setting(w.name, w.value) : String(w.value)])];
     case 'bridge-api':
-      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', bridgeFunctions(n).map((m) => `${m}()`).join(', ') || 'functions REA couldn’t read'], ['Not resolved', n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
+      return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', some(bridgeFunctions(n).map((m) => `${m}()`)) || 'functions REA couldn’t read'], ['Not resolved', n.readMembers ? null : n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
     case 'ipc-channel':
       return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [u.side === 'main' ? 'Main process' : 'Page side', (u.variant && VARIANTS[u.variant]) ?? SENDS[u.operation] ?? u.operation])];
     case 'ipc-handler':
@@ -74,11 +76,11 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
     case 'source-map':
       return [['File', n.path], ['Shipped with the app', yes(n.available, 'no, only mentioned')]];
     case 'module':
-      return [['File', n.path], ['Module type', n.format === 'esm' ? 'ES module' : n.format === 'commonjs' ? 'CommonJS' : null], ['Exports', n.exportNames.join(', ') || null], ['Bundled by', n.bundler ? `${n.bundler.name} (as ${n.bundler.moduleKey})` : null]];
+      return [['File', n.path], ['Module type', n.format === 'esm' ? 'ES module' : n.format === 'commonjs' ? 'CommonJS' : null], ['Exports', n.bundler ? null : n.exportNames.join(', ') || null]];
     case 'external-module':
       return [['Imported as', n.specifier || 'a name REA couldn’t read'], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
     case 'bundle-chunk':
-      return [['File', n.path], ['Made by', n.bundler], ['Modules inside', n.moduleCount]];
+      return [['File', n.path]];
     case 'package':
       return [['Package', n.name], ['Version', n.version], ['Starts at', n.main], ['File', n.path]];
     case 'analysis-gap':
@@ -103,6 +105,15 @@ function nodeFacts(n: StudioNode, appKind: string): Loose[] {
   }
 }
 
+/** The tool that packed many files into this one, and how many. */
+function packedBy(part: Part): string | null {
+  const modules = part.nodes.flatMap((n) => (n.kind === 'module' && n.bundler ? [n.bundler.name] : []));
+  const chunks = part.nodes.filter((n) => n.kind === 'bundle-chunk');
+  const tools = new Set([...modules, ...chunks.map((n) => n.bundler)]);
+  const pieces = Math.max(modules.length, chunks.reduce((sum, n) => sum + n.moduleCount, 0));
+  return tools.size ? `${[...tools].join(' and ')}${pieces > 1 ? `, from ${pieces.toLocaleString('en-US')} pieces` : ''}` : null;
+}
+
 /** Facts from every node of a part, without repeats. */
 export function factsOf(part: Part, appKind: string): Fact[] {
   const out = new Map<string, string>();
@@ -110,5 +121,7 @@ export function factsOf(part: Part, appKind: string): Fact[] {
     if (value === null || value === undefined || value === '' || out.has(label)) continue;
     out.set(label, String(value));
   }
+  const packed = packedBy(part);
+  if (packed) out.set('Packed by', packed);
   return [...out];
 }

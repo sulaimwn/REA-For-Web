@@ -3,7 +3,7 @@
 import { permissionMeaning } from './android-words.js';
 import { packageUses } from './electron.js';
 import type { PartIndex } from './parts.js';
-import { basename, displayName, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, type NodeOf, type ProjectIndex } from './project.js';
+import { basename, displayName, isUnlikelyEndpoint, nodesOf, pushTo, spotIn, type NodeOf, type ProjectIndex } from './project.js';
 import { importPurposes } from './purposes.js';
 import { isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
@@ -13,22 +13,24 @@ import { capital, count, list, ref, say } from './words.js';
 const setting = (w: NodeOf<'window'>, name: string) => w.webPreferences.find((p) => p.name === name)?.value;
 
 function windowChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
-  const out: Check[] = [];
+  const found = new Map<string, { title: string; windows: NodeOf<'window'>[]; text: (at: Sentence, s: '' | 's') => Sentence }>();
   for (const w of nodesOf(ix, 'window')) {
-    const owner = parts.partOf.get(w.id)!.owner;
-    const at = say`${ref(`${basename(w.sourcePath)}${lineOf(w.evidence) ?? ''}`, [w.id])}${owner ? ` in the package ${owner}` : ''}`;
-    const add = (name: string, title: string, text: Sentence) => out.push({ id: `${name}:${w.id}`, title, text, ids: [w.id] });
+    const add = (name: string, title: string, text: (at: Sentence, s: '' | 's') => Sentence) => { const known = found.get(name); if (known) known.windows.push(w); else found.set(name, { title, windows: [w], text }); };
+    const set = (name: string) => ref(name, [w.id]);
     const node = setting(w, 'nodeIntegration');
     const isolation = setting(w, 'contextIsolation');
-    if (node === true && isolation === false) add('node', 'A page can use Node.js', say`The window opened at ${at} turns on ${ref('nodeIntegration', [w.id])} and turns off ${ref('contextIsolation', [w.id])}. Code on the page can then read files and start programs.`);
-    else if (node === true) add('node', 'Node.js is on for a window', say`The window opened at ${at} turns on ${ref('nodeIntegration', [w.id])}. ${isolation === true ? 'It also keeps context isolation on, which stops the page’s own scripts from using Node.js.' : 'Whether the page’s own scripts can use Node.js depends on context isolation, which isn’t set here. Electron 12 and later turn it on by default.'}`);
-    if (isolation === false && node !== true) add('isolation', 'The page and preload script share one world', say`The window opened at ${at} turns off ${ref('contextIsolation', [w.id])}, so code on the page can reach what the preload script set up.`);
-    if (setting(w, 'sandbox') === false) add('sandbox', 'A window runs outside the sandbox', say`The window opened at ${at} turns off ${ref('sandbox', [w.id])}. Electron 20 and later turn it on by default.`);
-    if (setting(w, 'webSecurity') === false) add('websecurity', 'A window ignores the same-origin rule', say`The window opened at ${at} turns off ${ref('webSecurity', [w.id])}, so its pages may read data from other sites.`);
-    if (setting(w, 'allowRunningInsecureContent') === true) add('insecure', 'Secure pages may load insecure code', say`The window opened at ${at} turns on ${ref('allowRunningInsecureContent', [w.id])}.`);
-    if (setting(w, 'webviewTag') === true) add('webview', 'Pages may embed other sites', say`The window opened at ${at} turns on ${ref('webviewTag', [w.id])}.`);
+    if (node === true && isolation === false) add('node', 'A page can use Node.js', (at, s) => say`${at} turn${s} on ${set('nodeIntegration')} and turn${s} off ${set('contextIsolation')}. Code on the page can then read files and start programs.`);
+    else if (node === true) add(`node-${String(isolation)}`, 'Node.js is on for a window', (at, s) => say`${at} turn${s} on ${set('nodeIntegration')}. ${isolation === true ? `${s ? "It" : "They"} also keep${s} context isolation on, which stops the page’s own scripts from using Node.js.` : 'Whether the page’s own scripts can use Node.js depends on context isolation, which isn’t set here. Electron 12 and later turn it on by default.'}`);
+    if (isolation === false && node !== true) add('isolation', 'The page and preload script share one world', (at, s) => say`${at} turn${s} off ${set('contextIsolation')}, so code on the page can reach what the preload script set up.`);
+    if (setting(w, 'sandbox') === false) add('sandbox', 'A window runs outside the sandbox', (at, s) => say`${at} turn${s} off ${set('sandbox')}. Electron 20 and later turn it on by default.`);
+    if (setting(w, 'webSecurity') === false) add('websecurity', 'A window ignores the same-origin rule', (at, s) => say`${at} turn${s} off ${set('webSecurity')}, so ${s ? 'its' : 'their'} pages may read data from other sites.`);
+    if (setting(w, 'allowRunningInsecureContent') === true) add('insecure', 'Secure pages may load insecure code', (at, s) => say`${at} turn${s} on ${set('allowRunningInsecureContent')}.`);
+    if (setting(w, 'webviewTag') === true) add('webview', 'Pages may embed other sites', (at, s) => say`${at} turn${s} on ${set('webviewTag')}.`);
   }
-  return out;
+  return [...found].map(([name, { title, windows, text }]) => {
+    const places = windows.map((w) => { const owner = parts.partOf.get(w.id)!.owner; return say`${ref(spotIn(basename(w.sourcePath), w.evidence), [w.id])}${owner ? ` in the package ${owner}` : ''}`; });
+    return { id: `${name}:${windows[0]!.id}`, title, text: text(say`The ${windows.length === 1 ? 'window' : 'windows'} opened at ${list(places, 3)}`, windows.length === 1 ? 's' : ''), ids: windows.map((w) => w.id) };
+  });
 }
 
 /** Own files whose links REA had to leave out, starting with the ones the app runs from. Silence about them means nothing. */

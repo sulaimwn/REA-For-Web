@@ -64,7 +64,8 @@ async function analyzeJavaScript(targetPath: string, kind: TargetKind, temp: str
   });
   await rm(rawPath);
   progress("code", "Looking up the code behind what was found");
-  return { ...result, project: await withAppCode(result.project, targetPath) };
+  // REA has ended by now, so its share of the memory is free.
+  return { ...result, project: await withAppCode(result.project, targetPath, { memoryMb: limits.heapMb }) };
 }
 
 /** A Windows program: .NET metadata when REA finds a managed assembly, otherwise Ghidra (native image only). */

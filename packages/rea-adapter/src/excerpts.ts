@@ -1,6 +1,7 @@
 // Keeps the lines of an app's own code behind what REA found, so a reader can check a claim on the spot.
 // Files are read as text and never run. No Node imports: a browser can do this with a file someone picked.
-import type { CodeExcerpt, Evidence, StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
+import type { CodeExcerpt, Evidence, EvidenceLocation, OriginalPlace, StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
+import { Originals, withOriginals } from './originals.js';
 
 export interface AppFiles {
   /** A file's text, by its path inside the app. Null when it isn't there, isn't a plain file or is too big. */
@@ -39,7 +40,7 @@ export async function asarFiles(readAt: ReadAt): Promise<AppFiles> {
 }
 
 /** Characters kept in one project, and the places looked at to fill them. */
-const LIMITS = { total: 400_000, places: 2_000 };
+const LIMITS = { total: 600_000, places: 2_000 };
 /** Lines kept before and after a place, and the most lines of a place itself. */
 const AROUND = 3;
 const MAX_LINES = 12;
@@ -49,7 +50,7 @@ const CHARS_AROUND = 160;
 const MAX_CHARS = 600;
 
 interface Point { line: number; column: number }
-interface Place { file: string; start: Point; end: Point; rank: number }
+interface Place { file: string; start: Point; end: Point; rank: number; original?: OriginalPlace | undefined }
 
 const NODE_RANK: Partial<Record<StudioNode['kind'], number>> = {
   'ipc-handler': 0, window: 0, 'bridge-api': 0, 'link-scheme': 1, endpoint: 1, storage: 1, worker: 1, 'ipc-channel': 1, 'native-addon': 1, process: 2, 'external-module': 3,
@@ -61,23 +62,27 @@ function edgeRank(e: StudioEdge): number | null {
   return e.relation === 'imports' ? 3 : 1;
 }
 
-function placesOf(project: StudioProject, most: number): Place[] {
-  const found = new Map<string, Place>();
-  const add = (evidence: Evidence, rank: number) => {
-    const at = evidence.location;
-    if (at?.kind !== 'source-range') return;
-    const key = `${at.file}\0${at.start.line}:${at.start.column}\0${at.end.line}:${at.end.column}`;
-    const known = found.get(key);
-    if (!known) found.set(key, { file: at.file, start: at.start, end: at.end, rank });
-    else if (rank < known.rank) known.rank = rank;
-  };
+/** Every record of a place whose code is worth showing, with how telling it is. */
+function* telling(project: StudioProject): Generator<[Evidence, rank: number]> {
   for (const n of project.nodes) {
     const rank = NODE_RANK[n.kind];
-    if (rank !== undefined) for (const e of n.evidence) add(e, rank);
+    if (rank !== undefined) for (const e of n.evidence) yield [e, rank];
   }
   for (const e of project.edges) {
     const rank = edgeRank(e);
-    if (rank !== null) add(e.evidence, rank);
+    if (rank !== null) yield [e.evidence, rank];
+  }
+}
+
+function placesOf(project: StudioProject, most: number): Place[] {
+  const found = new Map<string, Place>();
+  for (const [evidence, rank] of telling(project)) {
+    const at = evidence.location;
+    if (at?.kind !== 'source-range') continue;
+    const key = `${at.file}\0${at.start.line}:${at.start.column}\0${at.end.line}:${at.end.column}`;
+    const known = found.get(key);
+    if (!known) found.set(key, { file: at.file, start: at.start, end: at.end, rank, original: at.original });
+    else if (rank < known.rank) known.rank = rank;
   }
   return [...found.values()].sort((x, y) => x.rank - y.rank).slice(0, most);
 }
@@ -106,7 +111,7 @@ function join(spans: Span[], gap: number): Span[] {
 }
 
 /** The pieces of one file worth keeping for these places, each piece once. */
-function cut(file: string, text: string, places: Place[]): Kept[] {
+function cut(file: string, text: string, places: Omit<Place, 'file'>[]): Kept[] {
   const starts = lineStarts(text);
   const endOf = (n: number) => starts[n] ?? text.length;
   const line = (n: number) => text.slice(starts[n - 1], endOf(n)).replace(/[\r\n\u2028\u2029]+$/u, '');
@@ -143,13 +148,25 @@ function cut(file: string, text: string, places: Place[]): Kept[] {
 }
 
 /**
- * The project with the code behind its facts added, most telling first until the limit is reached. `files` has to be
- * the app REA read: its places are line and column numbers, which mean something else in any other version.
+ * The project with the code behind its facts added, most telling first until the limit is reached. For packed code with a
+ * source map, that's also the code as it was written. `files` has to be the app REA read: its places are line and column
+ * numbers, which mean something else in any other version.
  */
-export async function withExcerpts(project: StudioProject, files: AppFiles, limits: Partial<typeof LIMITS> = {}): Promise<StudioProject> {
+export async function withExcerpts(given: StudioProject, files: AppFiles, limits: Partial<typeof LIMITS> = {}, originals = new Originals(given, files)): Promise<StudioProject> {
   const { total, places } = { ...LIMITS, ...limits };
+  const wanted = new Set<EvidenceLocation>();
+  for (const [{ location }] of telling(given)) if (location) wanted.add(location);
+  const project = await withOriginals(given, originals, wanted);
   const byFile = new Map<string, Place[]>();
+  const written = new Map<string, { file: string; map: string; places: Omit<Place, 'file'>[] }>();
   for (const p of placesOf(project, places)) {
+    if (p.original) {
+      const { file, map, start, end } = p.original;
+      const known = written.get(`${map}\0${file}`) ?? { file, map, places: [] };
+      written.set(`${map}\0${file}`, known);
+      // What was written is easier to read than what was made of it, so it goes first.
+      known.places.push({ start, end, rank: p.rank - 0.5 });
+    }
     const list = byFile.get(p.file);
     if (list) list.push(p);
     else byFile.set(p.file, [p]);
@@ -159,8 +176,12 @@ export async function withExcerpts(project: StudioProject, files: AppFiles, limi
     const text = await files.read(file);
     if (text !== null) pieces.push(...cut(file, text, list));
   }
+  for (const { file, map, places } of written.values()) {
+    const text = originals.textOf({ file, map });
+    if (text !== null) for (const { rank, ...piece } of cut(file, text, places)) pieces.push({ ...piece, map, rank });
+  }
   let left = total;
   const kept = pieces.sort((x, y) => x.rank - y.rank).filter((p) => p.text.length <= left && (left -= p.text.length) >= 0);
-  kept.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : x.line - y.line || x.column - y.column));
+  kept.sort((x, y) => Number(x.map !== undefined) - Number(y.map !== undefined) || (x.file < y.file ? -1 : x.file > y.file ? 1 : x.line - y.line || x.column - y.column));
   return kept.length ? { ...project, excerpts: kept.map(({ rank: _, ...excerpt }) => excerpt) } : project;
 }

@@ -43,11 +43,10 @@ function cleanAll<T>(value: T, skip?: ReadonlySet<string>): T {
 }
 
 function cleanEvidence(e: Evidence): Evidence {
-  const file = e.location ? clean(e.location.file) : '';
+  const location = e.location && cleanAll(e.location);
   const extractor = clean(e.extractor);
   const limitations = each(e.limitations, readableNote);
-  if ((!e.location || file === e.location.file) && extractor === e.extractor && limitations === e.limitations) return e;
-  return { ...e, extractor, limitations, location: e.location && { ...e.location, file } };
+  return location === e.location && extractor === e.extractor && limitations === e.limitations ? e : { ...e, extractor, limitations, location };
 }
 function cleanOrigin(o: Origin): Origin {
   if (o.source === 'rea') return o;

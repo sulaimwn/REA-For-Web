@@ -30,20 +30,28 @@ const breakable = (code: string): ReactNode => code.split(/(?<=[([{,;])(?=\S)|(?
 
 const WIDE = { lines: 12, around: 3 };
 
-/** Where something is in the app, and the code there. The rest of it is a press away. */
+/**
+ * Where something is in the app, and the code there. The rest of it is a press away. So is the packed code that runs, for
+ * an app that ships what its authors wrote as well.
+ */
 export function CodeAt({ where, range, lines = 3 }: { where: string | null; range?: SourceRange | undefined; lines?: number }) {
   const find = useContext(CodeContext);
   const [wide, setWide] = useState(false);
-  const brief = find?.(range, { lines }) ?? null;
-  const all = brief && find!(range, WIDE);
+  const [packed, setPacked] = useState(false);
+  const written = find?.(range, { lines }) ?? null;
+  const ships = written?.written ? find!(range, { lines, shipped: true }) : null;
+  const shipped = packed && ships !== null;
+  const brief = shipped ? ships : written;
+  const all = brief && find!(range, { ...WIDE, shipped });
   const more = brief && all && (all.lines.length > brief.lines.length);
   return (
     <>
       {brief && <Code code={wide && all ? all : brief} />}
       {where && (
         <span className="place">
-          <span className="code">{where}</span>
+          <span className="code">{shipped ? `${range!.file}:${range!.start.line}` : where}</span>
           {more && <button type="button" className="act" aria-expanded={wide} onClick={() => setWide(!wide)}>{wide ? 'Show less' : 'Show more code'}</button>}
+          {ships && <button type="button" className="act" onClick={() => setPacked(!packed)}>{shipped ? 'Show it as written' : 'Show it as it runs'}</button>}
         </span>
       )}
     </>

@@ -36,9 +36,9 @@ describe('Tiny Notes for Electron', () => {
     assert.equal(path(app.anatomy, 'notesApi.quit()').at(-1), 'That code quits the app with app.quit @ src/main/main.js:19');
   });
 
-  it('says how sure each step is: what REA saw, what it worked out, and what this site did', () => {
+  it('says how sure each step is: matched by name, or worked out from the code', () => {
     const steps = app.anatomy.paths.find((p) => p.title === 'notesApi.save()')!.steps;
-    assert.deepEqual(steps.map((s) => s.certainty), ['heuristic', 'inferred', 'inferred', 'heuristic']);
+    assert.deepEqual(steps.map((s) => s.certainty), ['heuristic', 'inferred', 'inferred', 'inferred']);
   });
 
   it('sums it up', () => {
@@ -209,9 +209,11 @@ describe('apps other people wrote', () => {
     assert.ok(anatomy.checks.some((c) => c.title === 'Some of its main code wasn’t read in full'));
   });
 
-  it('counts VS Code’s messages once each and groups them by name', async () => {
+  it('counts VS Code’s messages once each, and tells who sends them', async () => {
     const { anatomy } = await draw('vscode-core-1.141.0.trimmed.rea-6.4.0.json');
     assert.match(summary(anatomy), /^18 named messages cross/mu);
-    assert.ok(rows(anatomy, 'vscode:browserView:').length >= 3);
+    assert.deepEqual(['The page asks', 'The page tells the app', 'The app tells the page'].map((title) => rows(anatomy, title).length), [1, 7, 10]);
+    // What they all start with is said once.
+    assert.ok(rows(anatomy, 'The app tells the page').includes('setTheme'));
   });
 });

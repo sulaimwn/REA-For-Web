@@ -26,6 +26,19 @@ export type EvidenceState = (typeof EVIDENCE_STATES)[number];
 export const CONFIDENCE_LEVELS = ['exact', 'high', 'medium', 'low', 'unknown'] as const;
 export type Confidence = (typeof CONFIDENCE_LEVELS)[number];
 
+/**
+ * Where packed code was written, from the source map the app ships. This is the app's own word for it, and nothing checks
+ * it: the code that runs is the packed one.
+ */
+export interface OriginalPlace {
+  /** As its authors kept it, e.g. `app/src/main-process/menu.ts`. Not a file in the app. */
+  file: string;
+  start: { line: number; column: number };
+  end: { line: number; column: number };
+  /** The source map in the app that says so. The packed file itself, when the map is written into it. */
+  map: string;
+}
+
 /** Where a fact points in the analyzed artifact. Paths are relative to the artifact root. */
 export type EvidenceLocation =
   | {
@@ -33,6 +46,7 @@ export type EvidenceLocation =
       file: string;
       start: { line: number; column: number };
       end: { line: number; column: number };
+      original?: OriginalPlace;
     }
   | { kind: 'artifact-path'; file: string };
 
@@ -248,6 +262,8 @@ export interface BridgeApiNode extends NodeBase<'bridge-api'> {
   world: string;
   members: string[];
   unknownMemberCount: number;
+  /** All of its functions, when REA didn't get them all and this site's own reading of the code did (origin `code-reading`). */
+  readMembers?: string[];
 }
 
 export type IpcSide = 'main' | 'renderer';
@@ -261,6 +277,12 @@ export type IpcOperation = 'send' | 'send-sync' | 'invoke' | 'on' | 'handle';
 export type IpcVariant = 'once' | 'handle-once' | 'post-message' | 'send-to-host';
 export type ChannelResolution = 'literal' | 'dynamic';
 
+/**
+ * On a message or a setting whose name REA couldn't read: the code gets the name from its callers, and those were found
+ * (origin `code-reading`). Each has a node of its own, so this one says nothing more.
+ */
+export interface NamedByCallers { heuristic: string; basis: string; names: number }
+
 /** An IPC channel (REA `ipc-channel`). `channel` is null when its name is a runtime value. */
 export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
   channel: string | null;
@@ -268,6 +290,7 @@ export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
   channelExpression: string | null;
   resolution: ChannelResolution;
   usages: { side: IpcSide; operation: IpcOperation; variant?: IpcVariant }[];
+  namedByCallers?: NamedByCallers;
 }
 
 /** An `ipcMain.handle/on` or `ipcRenderer.on` registration (REA `ipc-handler`). */
@@ -279,6 +302,7 @@ export interface IpcHandlerNode extends NodeBase<'ipc-handler'> {
   channelExpression: string | null;
   /** Seen: `inline-function`, `identifier`. */
   handlerKind: string;
+  namedByCallers?: NamedByCallers;
 }
 
 /** A shipped `.node` binary (REA `native-addon`). */
@@ -317,10 +341,11 @@ export interface EndpointAssessment {
 
 /** A persisted key (REA `storage`), or a file name or registry path found among a program's strings. */
 export interface StorageNode extends NodeBase<'storage'> {
-  /** Seen: `local-storage`, `sqlite`, `shared-preferences`, `file`, `registry`. */
+  /** Seen: `local-storage`, `sqlite`, `shared-preferences`, `file`, `registry`. `settings-file`: a package such as electron-store. */
   storageKind: string;
   name: string | null;
   mechanism: string;
+  namedByCallers?: NamedByCallers;
 }
 
 /**
@@ -623,9 +648,19 @@ export interface StudioEdge {
 // ---------------------------------------------------------------------------
 // Project
 
+/** What an app's package.json says about it, in its authors' words. Nothing checks it. */
+export interface AboutTarget {
+  /** The name people know, e.g. `GitHub Desktop` for the package `desktop`. */
+  productName?: string;
+  description?: string;
+  author?: string;
+  license?: string;
+}
+
 export interface TargetInfo {
   /** Package name when known, else the artifact's file/directory name. */
   name: string;
+  about?: AboutTarget;
   version: string | null;
   /** REA file digest for shipped artifacts; capture evidence identity for `url` targets, which have no single file digest. */
   sha256: string;
@@ -688,6 +723,8 @@ export interface IpcSummary {
  */
 export interface CodeExcerpt {
   file: string;
+  /** The source map it comes from, for code as its authors wrote it. `file` is then an `OriginalPlace`'s, not one in the app. */
+  map?: string;
   /** Where `text` starts, counted the way evidence is: lines from 1, columns from 0. */
   line: number;
   /** Above 0 only in lines too long to keep whole, as in minified code. */

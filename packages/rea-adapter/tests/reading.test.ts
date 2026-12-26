@@ -1,0 +1,181 @@
+// What the reader finds in an app's code against what the code does when it runs, with a stand-in for Electron that
+// writes everything down. The same app is read four ways: as written, packed, packed small, and as CommonJS files.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import { build, transform } from 'esbuild';
+import ts from 'typescript';
+import { readApp } from '../src/js/app.js';
+import { Doing } from '../src/js/doing.js';
+import type { Finder } from '../src/js/finder.js';
+
+const SAMPLE = fileURLToPath(new URL('../../tests/samples/messages/', import.meta.url));
+const SOURCES = ['main.js', 'preload.js', 'page.js', 'lib/ipc.js', 'lib/names.js'];
+const STARTS = ['main.js', 'preload.js', 'page.js'];
+type Files = Record<string, string>;
+
+const pack = async (minify: boolean): Promise<Files> => Object.fromEntries(await Promise.all(STARTS.map(async (name) => {
+  const { outputFiles } = await build({ entryPoints: [join(SAMPLE, name)], bundle: true, write: false, format: 'cjs', platform: 'node', external: ['electron'], minify, logLevel: 'silent' });
+  return [name, outputFiles[0]!.text] as const;
+})));
+const read = async (files: Files): Promise<Finder> => {
+  const found = await readApp({ read: async (f) => files[f] ?? null }, Object.keys(files));
+  assert.ok(found, 'nothing was read');
+  return found;
+};
+/** Everything found, one line each, without repeats. */
+const lines = (f: Finder) => [...new Set(f.found.map(({ sink: s, text }) => `${s.what === 'message' ? `${s.side} ${s.operation}` : s.by} ${text}`))].sort();
+
+/** Runs the packed app for real. */
+async function run(files: Files): Promise<string[]> {
+  const said = new Set<string>();
+  const note = (what: string) => (name: unknown) => { said.add(`${what} ${String(name)}`); };
+  const handlers: ((...args: unknown[]) => unknown)[] = [];
+  const answers = (what: string) => (name: unknown, handler: (typeof handlers)[number]) => { note(what)(name); handlers.push(handler); };
+  const contents = { send: note('main send') };
+  const page: Record<string, unknown> = {};
+  class BrowserWindow { webContents = contents; static getAllWindows() { return [new BrowserWindow()]; } }
+  const electron = {
+    BrowserWindow, shell: { trashItem() {} }, dialog: { showOpenDialog() {} },
+    ipcMain: { handle: answers('main handle'), on: answers('main on'), once: answers('main on') },
+    ipcRenderer: { invoke: note('renderer invoke'), send: note('renderer send'), sendSync: note('renderer send-sync'), on: note('renderer on') },
+    contextBridge: { exposeInMainWorld: (key: string, value: unknown) => { page[key] = value; } },
+  };
+  const require = (name: string) => (name === 'electron' ? electron : name === 'node:path' ? { join: (...x: string[]) => x.join('/') } : { writeFile: async () => {} });
+  const start = (code: string, more: object) => { runInNewContext(code, { require, module: { exports: {} }, exports: {}, __dirname: '/app', URL, console, ...more }); };
+  start(files['main.js']!, {});
+  start(files['preload.js']!, {});
+  // Both ways round a choice that the reader can't settle.
+  const localStorage = { getItem: (k: string) => { said.add(`localStorage.getItem ${k}`); return null; }, setItem: (k: string) => { said.add(`localStorage.setItem ${k}`); } };
+  for (const hash of ['', '#load']) start(files['page.js']!, { window: page, location: { hash }, localStorage, fetch: (to: string | URL) => { said.add(`fetch ${String(to)}`); } });
+  for (const h of handlers) await h({}, {});
+  return [...said].sort();
+}
+
+describe('reading an app’s code', () => {
+  let packed: Files;
+  let small: Files;
+  let truth: string[];
+  before(async () => {
+    [packed, small] = await Promise.all([pack(false), pack(true)]);
+    truth = await run(packed);
+  });
+
+  it('has something to compare with', () => {
+    assert.ok(truth.length >= 30, `${truth.length}`);
+    assert.deepEqual(truth, truth.filter((l) => !l.includes('undefined') && !l.includes('never:sent')));
+  });
+
+  it('finds what the code says when it runs, as it was written', async () => {
+    assert.deepEqual(lines(await read(Object.fromEntries(SOURCES.map((f) => [f, readFileSync(join(SAMPLE, f), 'utf8')])))), truth);
+  });
+  it('finds the same once it’s packed', async () => assert.deepEqual(lines(await read(packed)), truth));
+  it('finds the same once it’s packed small', async () => assert.deepEqual(lines(await read(small)), truth));
+  it('finds the same in CommonJS files', async () => {
+    const files = Object.fromEntries(await Promise.all(SOURCES.map(async (f) => [f, (await transform(readFileSync(join(SAMPLE, f), 'utf8'), { format: 'cjs' })).code] as const)));
+    assert.deepEqual(lines(await read(files)), truth);
+  });
+
+  it('says where a name is, how it gets to Electron and what answers it', async () => {
+    const f = await read(packed);
+    const one = (text: string, side: string) => f.found.find((m) => m.text === text && m.sink.what === 'message' && m.sink.side === side)!;
+    const save = one('note:save', 'main');
+    assert.equal(packed['main.js']!.split('\n')[save.at.start.line - 1]!.slice(save.at.start.column, save.at.end.column), 'answer(Names.Save, save)');
+    assert.equal(save.helper?.name, 'answer');
+    assert.equal(save.handler?.node['id'].name, 'save');
+    assert.deepEqual(new Doing(f.values).of(save.handler!, new Set()).map((d) => [d.module, d.member, d.via.map((v) => v.name)]), [
+      ['fs/promises', 'writeFile', ['keep']], ['electron', 'BrowserWindow.getAllWindows', ['tellAll']],
+    ]);
+    const trash = one('files:remove', 'main');
+    assert.deepEqual(new Doing(f.values).of(trash.handler!, new Set()).map((d) => d.member), ['shell.trashItem']);
+    // The page names it, so the call is the page's.
+    assert.deepEqual([one('app:version', 'renderer').at.file, one('app:version', 'renderer').bridge], ['page.js', 'window.api.invoke']);
+  });
+
+  it('reads windows, bridges and the page’s calls to them', async () => {
+    for (const files of [packed, small]) {
+      const f = await read(files);
+      assert.deepEqual(f.windows.map((w) => [w.settings, w.preload]), [[[['contextIsolation', true], ['sandbox', false]], './preload.js']]);
+      assert.deepEqual(f.bridges.map((b) => [b.key, b.members]), [['api', ['list', 'invoke', 'on', 'save', 'window.minimize', 'window.max', 'window.min']]]);
+      assert.deepEqual([...new Set(f.bridgeCalls.map((c) => c.member))].sort(), ['invoke', 'list', 'on', 'save', 'window.max', 'window.min', 'window.minimize']);
+      assert.deepEqual(f.found.filter((m) => m.member === 'api.save').map((m) => m.text), ['note:save']);
+      assert.deepEqual([...new Set(f.used.filter((u) => u.at.file === 'main.js' && u.module === 'electron').map((u) => u.feature))].sort(), ['BrowserWindow', 'dialog', 'ipcMain', 'shell']);
+    }
+  });
+});
+
+const js = (strings: TemplateStringsArray) => strings.raw.join('');
+const messagesIn = async (files: Files) => (await read(files)).found.filter((f) => f.sink.what === 'message').map((f) => f.text).sort();
+
+describe('ways of writing that real apps use', () => {
+  it('follows TypeScript’s enums and default imports, as its compiler writes them', async () => {
+    const compile = (code: string) => ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+    assert.deepEqual(await messagesIn({
+      'names.js': compile(`export enum Channels { Save = 'save-note', Load = 'load-note' }`),
+      'bus.js': compile(`import electron from 'electron'; export default { on: (name: string, run: () => void) => { electron.ipcMain.on(name, run); } };`),
+      'main.js': compile(`import bus from './bus'; import { Channels } from './names'; import { ipcMain } from 'electron'; ipcMain.handle(Channels.Save, () => {}); bus.on(Channels.Load, () => {});`),
+    }), ['load-note', 'save-note']);
+  });
+
+  it('follows webpack’s modules, and its loader in the first of them', async () => {
+    assert.deepEqual(await messagesIn({ 'main.js': js`(()=>{var e={12:(e,t,n)=>{"use strict";Object.defineProperty(t,"__esModule",{value:!0}),t.send=void 0;const r=n(34);t.send=(e,...t)=>r.ipcRenderer.send(e,...t)},34:e=>{"use strict";e.exports=require("electron")},56:(e,t,n)=>{n.d(t,{Z:()=>r});const r={open:"dialog:open",close:"dialog:close"}}},t={};function n(r){var o=t[r];if(void 0!==o)return o.exports;var i=t[r]={exports:{}};return e[r](i,i.exports,n),i.exports}n.d=(e,t)=>{for(var r in t)Object.defineProperty(e,r,{enumerable:!0,get:t[r]})};(()=>{"use strict";var e=n(12),t=n(56),r=n(34);(0,e.send)(t.Z.open),(0,e.send)(t.Z.close),r.ipcRenderer.invoke("direct")})()})();` }), ['dialog:close', 'dialog:open', 'direct']);
+  });
+
+  it('tells what a handler does from what it only prepares', async () => {
+    const f = await read({ 'main.js': js`
+      const { ipcMain, Menu, shell, clipboard } = require('electron'); const fs = require('fs');
+      const tools = { copy(text) { clipboard.writeText(text); } };
+      ipcMain.on('menu', () => { Menu.buildFromTemplate([{ label: 'Help', click: () => shell.openExternal('https://example.com') }]); fs.readFile('a', (error, text) => tools.copy(text)); });` });
+    assert.deepEqual(new Doing(f.values).of(f.found.find((m) => m.text === 'menu')!.handler!, new Set()).map((d) => d.member), ['Menu.buildFromTemplate', 'readFile', 'clipboard.writeText']);
+  });
+
+  it('knows whose `this` it is', async () => {
+    assert.deepEqual(await messagesIn({ 'main.js': js`
+      const { ipcMain, ipcRenderer } = require('electron');
+      class Bus { say(n) { ipcRenderer.send(n); } one() { this.say('of the class'); } two() { return { say() {}, go() { this.say('of nobody'); } }; } three = () => this.say('of the class too'); static say(n) { ipcMain.on(n, () => {}); } static four() { this.say('of the static side'); } }
+      const bus = { say: (n) => ipcRenderer.send(n), go() { this.say('of the object'); }, later() { setTimeout(function () { this.say('of somebody else'); }); } };` }), ['of the class', 'of the class too', 'of the object', 'of the static side']);
+  });
+
+  it('leaves out what it can’t settle', async () => {
+    assert.deepEqual(await messagesIn({ 'preload.js': js`
+      const { ipcRenderer } = require('electron');
+      let name = 'first'; name = 'second';
+      ipcRenderer.send(name);
+      ipcRenderer.send(pick());
+      const send = (n) => ipcRenderer.send(n); send(process.argv[2]);
+      const socket = { send(n) {} }; socket.send('not-a-message');
+      function tell(to, n) { to.send(n); } tell(socket, 'nor-this');
+      ipcRenderer.send('real');` }), ['real']);
+  });
+
+  it('isn’t led astray by names every object has', async () => {
+    assert.deepEqual(await messagesIn({ 'a.js': js`const e = require('electron'); e.ipcRenderer.constructor('x'); e.constructor.constructor('y'); e.ipcRenderer.toString('z'); e.ipcMain.on('ok', () => {});` }), ['ok']);
+  });
+
+  it('builds addresses as far as the code settles them, and only real ones', async () => {
+    const f = await read({ 'main.js': js`
+      const { net, shell } = require('electron'); const https = require('https'); const axios = require('axios');
+      const host = 'https://api.example.com';
+      fetch(host + '/users/' + id + '/notes'); net.request({ url: 'https://one.example.com/a' });
+      https.request({ hostname: 'two.example.com', path: '/b', method: 'POST' }); axios.create({ baseURL: 'https://three.example.com' });
+      shell.openExternal('https://help.example.com'); fetch('/relative'); fetch('https://' + anyHost + '/x'); new WebSocket('wss://live.example.com/feed');` });
+    assert.deepEqual(f.found.map((x) => `${x.sink.what === 'address' && x.sink.by} ${x.text}`).sort(), [
+      'WebSocket wss://live.example.com/feed', 'axios.create https://three.example.com', 'fetch https://api.example.com/users/…/notes', 'https.request https://two.example.com/b',
+      'net.request https://one.example.com/a', 'shell.openExternal https://help.example.com',
+    ]);
+  });
+
+  it('comes back from code that goes round in circles, or down without end', async () => {
+    const deep = `require('electron').ipcMain.on(${'('.repeat(20_000)}'x'${')'.repeat(20_000)});`;
+    const long = `const s = ${Array.from({ length: 20_000 }, () => `'a'`).join('+')}; require('electron').ipcMain.on(s, () => {});`;
+    const f = await read({
+      'a.js': js`const e = require('electron'); const a = { ...a, x: a.x }; const b = () => b(); class C extends C {} e.ipcMain.on(a.x, b); e.ipcMain.on(new C().y, b()); var loop = loop || (loop = {}); e.ipcMain.on(loop.z); e.ipcMain.on('still here', () => b());`,
+      'b.js': js`import x from './c.js'; export default x; require('electron').ipcMain.on(x);`, 'c.js': js`import x from './b.js'; export default x; require('electron').ipcMain.on(x);`,
+      'deep.js': deep, 'long.js': long,
+    });
+    assert.deepEqual(f.found.map((x) => x.text), ['still here']);
+  });
+});

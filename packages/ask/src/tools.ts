@@ -3,7 +3,7 @@
 // "answered by" or "used by", as they do on the map.
 import type Anthropic from '@anthropic-ai/sdk';
 import {
-  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, TYPE_MEANING, whereOf,
+  buildAnatomy, buildParts, codeIn, codeText, indexProject, isUnlikelyEndpoint, partRank, purposeOf, titleOf, TYPE_MEANING, whereOf,
   type Anatomy, type FindCode, type IdCodec, type Part, type PartIndex, type PartLink, type ProjectIndex,
 } from '@rea-studio/anatomy';
 import { NODE_KINDS, type Evidence, type StudioNode, type StudioProject } from '@rea-studio/schema';
@@ -37,7 +37,7 @@ export function askable(ix: ProjectIndex, parts: PartIndex, anatomy: Anatomy, ti
 }
 
 /** Await `prepareAnatomy(project.target.appKind)` first. */
-export function indexApp(project: StudioProject, title = project.target.name): AppIndex {
+export function indexApp(project: StudioProject, title = titleOf(project)): AppIndex {
   const ix = indexProject(project);
   const parts = buildParts(ix);
   return askable(ix, parts, buildAnatomy(project, ix, parts), title);
@@ -196,7 +196,7 @@ function joined(app: AppIndex, p: Part, direction: string, ids: IdCodec) {
       const evidence = l.edges.map((e) => e.evidence);
       const at = exact(evidence);
       const code = i < 12 && !isInside(l) ? codeAt(app, evidence, 2, 240) : null;
-      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(code ? { code } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) };
+      return { relation: words, ...partRef(app.parts.partOf.get(end)!, ids), ...(at ? { at } : {}), ...(code ? { code } : {}), ...(l.certainty === 'observed' ? {} : { certainty: l.certainty === 'inferred' ? 'worked out from the code' : 'this site’s guess' }) };
     }),
     ...(links.length > LIST_CAP ? { omitted: links.length - LIST_CAP } : {}),
     ...(caveats.length ? { caveats: caveats.slice(0, 3).map((c) => c.slice(0, 200)) } : {}),
@@ -240,7 +240,7 @@ function pathBetween(app: AppIndex, from: Part, to: Part, ids: IdCodec) {
     const via = best.get(id)!.via!;
     const forward = via.link.from === via.part;
     const at = exact(via.link.edges.map((e) => e.evidence));
-    steps.unshift({ from: partRef(app.parts.partOf.get(via.part)!, ids), relation: forward ? via.link.verb : via.link.passive, to: partRef(app.parts.partOf.get(id)!, ids), ...(at ? { at } : {}), ...(via.link.certainty === 'observed' ? {} : { certainty: via.link.certainty === 'inferred' ? 'worked out by REA' : 'this site’s guess' }) });
+    steps.unshift({ from: partRef(app.parts.partOf.get(via.part)!, ids), relation: forward ? via.link.verb : via.link.passive, to: partRef(app.parts.partOf.get(id)!, ids), ...(at ? { at } : {}), ...(via.link.certainty === 'observed' ? {} : { certainty: via.link.certainty === 'inferred' ? 'worked out from the code' : 'this site’s guess' }) });
     id = via.part;
   }
   return { found: true, hops: steps.length, steps };

@@ -67,8 +67,12 @@ adapter's number in `storage.ts` whenever the same file would come out different
 
 - **Parts, not nodes** (`parts.ts`). A file, its module and its process are three nodes and one thing. Parts also know
   whose code they are: the app's, a package's, the compiler's.
-- **Three degrees of sure.** `observed` is drawn solid, `inferred` (REA worked it out) dashed, `heuristic` (this site did)
-  dotted. A path is only as sure as its weakest step.
+- **Three degrees of sure.** `observed` is drawn solid, `inferred` (worked out step by step from the code, by REA or by
+  this site) dashed, `heuristic` (a guess of this site's, such as two names that match) dotted. A path is only as sure as
+  its weakest step. A part's details always say who found it.
+- **Big apps stay readable.** Hundreds of messages are sorted into topics by how their names are written, or by who speaks
+  to whom (`topics.ts`, `messages.ts`), the ones that do the most first. Many lines between two cards are drawn as one;
+  each has `within` set and is drawn when it's picked.
 - **Names are read, and the map says so.** What a borrowed function is for (`purposes.ts`, `names/`) comes from tables of
   documented names. The tables are large, so they load per kind of app: await `prepareAnatomy(kind)` first.
 - **Every sentence is checked.** `tests/maps.test.ts` draws a map of every committed analysis and checks that nothing is
@@ -211,7 +215,10 @@ labels any path-based relative-import resolution as a Studio heuristic.
 6. **Code is quoted, never rebuilt.** `excerpts[]` holds exact text from files the app ships, cut around the places
    evidence points at: whole lines, or a stretch of a line in minified code. REA's output has no text in it, so
    `@rea-studio/rea-adapter/excerpts` reads it from the very file REA read, and leaves it out when that isn't at hand.
-   At most 400,000 characters, the most telling places first. It's an app's untrusted text: shown, never run.
+   At most 600,000 characters, the most telling places first. It's an app's untrusted text: shown, never run.
+   When the app ships source maps, a place in packed code also has `location.original`: the file, line and column it was
+   written at, and excerpts with `map` set hold that text. A source map is the app's own word and can be wrong, so it
+   only ever adds to the place in the code that runs, and the page can show both.
 7. **v0.1 omits** REA's semantic (dataflow) graph (~75% of output bytes) and
    export-shape nodes. `analysis.omitted` records this. Two things are read out of it
    first and kept as edges: bridge reads and handler reach (see Studio heuristics).
@@ -273,18 +280,25 @@ adaptReaResult(rawReaJson, { reaVersion }): { project: StudioProject; report: Ad
 
 ### Studio heuristics
 
-Heuristics only **add** edges; they never change or remove REA facts. Every
-heuristic edge has `origin: { source: 'studio-heuristic', heuristic, basis }`,
+Heuristics only **add** nodes and edges; they never change or remove REA facts. Every one
+has `origin: { source: 'studio-heuristic', heuristic, basis }`,
 `inferred` evidence, and `authority: 'studio-heuristic'`. `AdapterReport.heuristicEdges`
-counts them by name.
+counts those made from REA's output by name.
 
 | Heuristic | Adds | Rule | Confidence |
 |---|---|---|---|
 | `handler-reach` | `<ipc-handler> --calls--> <what it ends up using>` | From a main-process handler, through the app's own functions (at most six), to the first thing outside them: `notes:save` → `saveNote` → `fs.writeFileSync`. `details.member` is what is used, `details.via` the functions on the way. Every step is REA's; walking them is ours | `medium` |
+| `code-reading` | Messages with their handlers, bridges, windows, saved settings, web addresses, and imports of Electron and Node.js, with the links between them | This site's own static reader (`packages/rea-adapter/src/js/`) parses the app's scripts with acorn and follows names through the app's own helper functions, tables, classes, enums, modules and packers. It runs after REA, needs the app's files, and adds only what REA doesn't have | `high` |
 | `bridge-member-read` | `<file> --calls--> <bridge-api>` | REA's semantic graph records a property read `[apiKey, member]` (from `window.notesApi.save`) in that file, and a `bridge-api` exposes that `apiKey` with that member. Location = the read site. | `medium` (name match only) |
 
-These are the only uses of REA's semantic graph; the graph itself is not copied into
+Handler reach and bridge reads are the only uses of REA's semantic graph; the graph itself is not copied into
 `StudioProject`.
+
+**Why there is a reader of our own.** REA stops at its limits in big packed apps: it named none of Discord's 208
+messages and 4 of GitHub Desktop's 75. The reader parses such a bundle in a second or two. It never runs anything, and
+in Node it works in a thread with its own memory and time limit (`withAppCode`), so an app made to be hard to read costs
+that step and not the map. `tests/reading.test.ts` compares what it finds in a sample app, packed four ways, with what
+the app does when it runs against a stand-in for Electron.
 
 ### Example (from the tiny-electron fixture, abbreviated)
 

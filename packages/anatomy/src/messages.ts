@@ -1,0 +1,99 @@
+// The messages between an Electron app's pages and its main process, set out on the map.
+import type { StudioNode } from '@rea-studio/schema';
+import type { MapBuilder } from './map.js';
+import type { PartIndex } from './parts.js';
+import { basename, nodesOf, pushTo, whereOf, type NodeOf, type ProjectIndex } from './project.js';
+import { topicsOf } from './topics.js';
+import type { Lane } from './types.js';
+import { capital, count } from './words.js';
+
+type Channel = NodeOf<'ipc-channel'>;
+/** One message, with every node REA made for it: it can keep the sending and the answering side apart. */
+export interface Message { id: string; name: string | null; owner: string | null; nodes: Channel[]; ids: string[] }
+export function messagesOf(ix: ProjectIndex, parts: PartIndex): Message[] {
+  // The call inside a helper function has no name of its own. The messages it's given names for are all listed.
+  return [...new Set(nodesOf(ix, 'ipc-channel').filter((c) => !c.namedByCallers).map((c) => parts.partOf.get(c.id)!))].map((p) => {
+    const nodes = p.nodes.filter((n): n is Channel => n.kind === 'ipc-channel');
+    return { id: p.id, name: nodes[0]!.channel, owner: p.owner, nodes, ids: nodes.map((n) => n.id) };
+  });
+}
+
+type Direction = 'to app' | 'to page' | 'both ways' | 'to outer page';
+const usagesOf = (m: Message) => m.nodes.flatMap((n) => n.usages);
+export function direction(m: Message): Direction | null {
+  // A page inside a page can message the one around it. That never reaches the main process.
+  const all = usagesOf(m);
+  const usages = all.filter((u) => u.variant !== 'send-to-host');
+  if (all.length && !usages.length) return 'to outer page';
+  const up = usages.some((u) => (u.side === 'renderer' && u.operation !== 'on') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
+  const down = usages.some((u) => (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
+  return up && down ? 'both ways' : up ? 'to app' : down ? 'to page' : null;
+}
+const waits = (m: Message) => usagesOf(m).some((u) => u.operation === 'invoke' || u.operation === 'send-sync' || u.operation === 'handle');
+
+const ACTS: Record<Channel['usages'][number]['operation'], string> = { send: 'sends', 'send-sync': 'asks', invoke: 'asks', on: 'listens', handle: 'answers' };
+const acts = (m: Message) => [...new Set(usagesOf(m).map((u) => (u.variant === 'send-to-host' ? 'sends to the page around it' : ACTS[u.operation])))].join(', ');
+
+/** Up to here, one card holds them all. */
+const FEW = 8;
+/** More than this without a topic are told apart by who speaks to whom. */
+const MANY_ALONE = 12;
+const MANY_TOPICS = 4;
+/** With more cards than this, each one shows only what it's about. */
+const MANY_CARDS = 5;
+
+export function drawMessages(all: Message[], b: MapBuilder, lane: Lane) {
+  const own = all.filter((m) => m.owner === null);
+  const named = own.filter((m): m is Message & { name: string } => m.name !== null);
+  const { start, topics, rest } = named.length > FEW ? topicsOf(named, (m) => m.name) : { start: '', topics: [], rest: named };
+  // `DISCORD_` in front of 20 topics and all their messages only hides what tells them apart.
+  const unsaid = topics.length >= MANY_TOPICS || (topics.length === 0 && rest.length > MANY_ALONE) ? start : '';
+  /** `said`: what the card's title says of each name already. */
+  const add = (id: string, title: string, note: string | null, list: typeof named, said: string | null) => {
+    const card = b.card(lane, { id, title, note, code: said !== null, family: 'boundary' });
+    const before = said ?? (list.every((m) => m.name.startsWith(unsaid)) ? unsaid : '');
+    for (const m of list) {
+      const label = m.name.startsWith(before) ? m.name.slice(before.length) : m.name;
+      b.row(card, { id: m.id, label, ...(label === m.name ? {} : { alone: m.name }), detail: direction(m), ids: m.ids });
+    }
+  };
+  const alone = () => {
+    if (rest.length <= MANY_ALONE) { if (rest.length) add('messages', topics.length ? 'Other messages' : capital(count(rest.length, 'message')), null, rest, null); return; }
+    const kinds: [id: string, title: string, note: string, is: (m: Message) => boolean][] = [
+      ['asks', 'The page asks', 'and waits for the answer', (m) => direction(m) === 'to app' && waits(m)], ['tells', 'The page tells the app', '', (m) => direction(m) === 'to app' && !waits(m)],
+      ['told', 'The app tells the page', '', (m) => direction(m) === 'to page'], ['both', 'Both ways', '', (m) => direction(m) === 'both ways'], ['other', 'Other messages', '', () => true],
+    ];
+    const left = new Set(rest);
+    for (const [id, title, note, is] of kinds) {
+      const list = [...left].filter(is);
+      for (const m of list) left.delete(m);
+      const alike = topics.length === 0 && unsaid && list.length > 1 && list.every((m) => m.name.startsWith(unsaid)) ? ` that start with ${unsaid}` : '';
+      if (list.length) add(`messages:${id}`, title, [`${count(list.length, 'message')}${alike}`, note].filter(Boolean).join(', '), list, null);
+    }
+  };
+  // Whichever there's more of comes first.
+  const topicsFirst = topics.length > 0 && topics.reduce((n, t) => n + t.items.length, 0) >= rest.length;
+  if (!topicsFirst) alone();
+  for (const t of topics) add(`messages:${start}${t.title}`, `${unsaid ? '…' : start}${t.title}`, count(t.items.length, 'message'), t.items, start + t.title);
+  if (topicsFirst) alone();
+  if (lane.cards.length > MANY_CARDS) for (const card of lane.cards) card.quiet = true;
+
+  const unnamed = own.filter((c) => c.name === null);
+  if (unnamed.length) {
+    const card = b.card(lane, { id: 'messages:unnamed', title: `${unnamed.length} without a name`, note: 'the code passes the name in a variable', family: 'gap' });
+    const byFile = new Map<string, Message[]>();
+    for (const c of unnamed) pushTo(byFile, whereShort(c.nodes[0]!)?.replace(/:\d+$/u, '') ?? 'somewhere', c);
+    for (const [file, found] of byFile) b.row(card, { id: found[0]!.id, label: file, alone: found.length === 1 ? 'a message without a name' : `${found.length} messages without a name`, detail: [...new Set(found.flatMap((c) => acts(c).split(', ')))].join(', '), ids: found.flatMap((c) => c.ids), unresolved: true });
+  }
+  const byOwner = new Map<string, Message[]>();
+  for (const c of all) if (c.owner !== null) pushTo(byOwner, c.owner, c);
+  for (const [owner, list] of byOwner) {
+    const card = b.card(lane, { id: `messages:in:${owner}`, title: owner, note: `${count(list.length, 'message')} inside this package`, code: true, family: 'boundary', quiet: true });
+    for (const c of list) b.row(card, { id: c.id, label: c.name ?? whereShort(c.nodes[0]!) ?? 'somewhere', detail: c.name ? direction(c) : acts(c), ids: c.ids, unresolved: c.name === null });
+  }
+}
+
+const whereShort = (n: StudioNode) => {
+  const at = whereOf(n.evidence);
+  return at === null ? null : basename(at);
+};

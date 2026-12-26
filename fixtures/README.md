@@ -55,6 +55,7 @@ rea analyze-javascript-application <path> --format json
 | `sample-apps/tiny-electron/` | Hand-written 7-file Electron app with a known `GROUND_TRUTH.md`. Never run. |
 | `samples/tiny-electron.rea-6.4.0.json` | **Complete, untrimmed** REA output for the tiny app (0.6 MB). |
 | `samples/tiny-electron-asar.rea-6.4.0.json` | The same tiny app packed as `sample-apps/tiny-electron.asar` (with `@electron/asar`), complete REA output. Adds `asar-entry` nodes; otherwise identical. |
+| `samples/github-desktop-3.6.3.studio.json` | Not REA output: the finished map of GitHub Desktop 3.6.3, made on 2026-12-26 with `npm run analyze` (REA 7.2.0, then this site's own reading of the code and the app's source maps) and cut down by `scripts/trim-map.mjs`. It's the first example on the site. It holds short pieces of GitHub Desktop's source code, see [its license](samples/github-desktop-3.6.3.LICENSE.txt). |
 | `samples/github-desktop-3.6.5.trimmed.rea-6.4.0.json` | GitHub Desktop 3.6.5 (open source, MIT) output, **trimmed** from 50 MB to 7 MB. |
 | `samples/vscode-core-1.141.0.trimmed.rea-6.4.0.json` | VS Code 1.141.0 core subset (`package.json`, `out/main.js`, `out/mainImpl.js`, 3 preload scripts; no source maps shipped). App graph complete (149 nodes, 292 edges); only the semantic graph is trimmed (28.7 MB → 2 MB). |
 | `tools/measure.ps1` | Runs REA and records time, sizes, gzip size, peak process-tree memory. Set `REA_MJS`. |

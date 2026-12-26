@@ -13,6 +13,8 @@ export interface Drawn {
   mx: number; my: number;
   /** The end points left. */
   back: boolean;
+  /** Where its dashes start, for lines that share the way to where they end. */
+  phase?: number;
 }
 
 interface Curve { xa: number; ya: number; ca: number; cb: number; yb: number; xb: number }
@@ -54,18 +56,84 @@ function gapFor(lane: LaneBox, want: number): Omit<Pass, 'line' | 'lane'> {
   return best!;
 }
 
-/** Lines through one gap lie side by side, in the order they'd like to have. */
+/** Lines through one gap lie side by side, in the order they'd like to have. Those on their way to one spot lie together. */
 function spread(passes: Pass[]) {
-  if (passes.length < 2) return;
-  passes.sort((a, b) => a.want - b.want);
+  const lots = new Map<number, Pass[]>();
+  for (const p of passes) lots.set(Math.round(p.want), [...(lots.get(Math.round(p.want)) ?? []), p]);
+  if (lots.size < 2) return;
+  const inOrder = [...lots].sort(([a], [b]) => a - b).map(([, lot]) => lot);
+  const set = (lot: Pass[], y: number) => { for (const p of lot) p.y = y; };
   const { top, bottom } = passes[0]!;
-  const step = Math.min(APART, Math.max(0, bottom - top - 2 * CLEAR) / (passes.length - 1));
+  const step = Math.min(APART, Math.max(0, bottom - top - 2 * CLEAR) / (inOrder.length - 1));
   // Between two cards they fill the gap from its middle. Where there's plenty of room, they only move if they touch.
-  if (bottom - top < 30) return passes.forEach((p, i) => { p.y = (top + bottom) / 2 + (i - (passes.length - 1) / 2) * step; });
+  if (bottom - top < 30) return inOrder.forEach((lot, i) => { set(lot, (top + bottom) / 2 + (i - (inOrder.length - 1) / 2) * step); });
   let least = top + CLEAR;
-  for (const p of passes) { p.y = Math.max(p.y, least); least = p.y + step; }
+  for (const lot of inOrder) { set(lot, Math.max(lot[0]!.y, least)); least = lot[0]!.y + step; }
   let most = bottom - CLEAR;
-  for (const p of passes.reverse()) { p.y = Math.min(p.y, most); most = p.y - step; }
+  for (const lot of inOrder.reverse()) { set(lot, Math.min(lot[0]!.y, most)); most = lot[0]!.y - step; }
+}
+
+/** One stretch of a line, from one lane to the next. */
+interface Hop { gap: number; xa: number; ya: number; xb: number; yb: number; /** Where it runs up or down, when it does. */ trunk: number | null; /** It shares the first of its way with others, rather than the last. */ sharesStart: boolean }
+/** Steeper than this, a line runs straight up or down between the lanes. As a curve, many of them make a rope. */
+const STEEP = 70;
+/** How round its corners are, and the room between two that run side by side. */
+const CORNER = 9;
+const SIDE = 6;
+
+/**
+ * Gives steep hops a place to run up or down. Those that start or end at one spot share it, so they look like one line
+ * with branches.
+ */
+function lay(hops: readonly Hop[], lanes: readonly LaneBox[]) {
+  const byGap = new Map<number, Hop[]>();
+  for (const h of hops) if (Math.abs(h.yb - h.ya) > STEEP) byGap.set(h.gap, [...(byGap.get(h.gap) ?? []), h]);
+  for (const [gap, steep] of byGap) {
+    const [left, right] = [lanes[gap]!.right, lanes[gap + 1]!.left];
+    if (right - left < 4 * CORNER) continue;
+    const spot = (x: number, y: number) => `${Math.round(x)}:${Math.round(y)}`;
+    const sharing = new Map<string, number>();
+    for (const h of steep) for (const s of [spot(h.xa, h.ya), spot(h.xb, h.yb)]) sharing.set(s, (sharing.get(s) ?? 0) + 1);
+    const hubs = new Map<string, { hops: Hop[]; x: number; y: number }>();
+    for (const h of steep) {
+      const [start, end] = [spot(h.xa, h.ya), spot(h.xb, h.yb)];
+      const byEnd = sharing.get(end)! > sharing.get(start)!;
+      h.sharesStart = !byEnd && sharing.get(start)! > 1;
+      const key = byEnd ? end : start;
+      const hub = hubs.get(key) ?? { hops: [], x: byEnd ? h.xb : h.xa, y: byEnd ? h.yb : h.ya };
+      hub.hops.push(h);
+      hubs.set(key, hub);
+    }
+    // On its way out, a line should cross as few others as it can: of those that leave downwards the highest goes furthest.
+    const order = [...hubs.values()].map((hub) => {
+      const atLeft = Math.abs(hub.x - left) < Math.abs(hub.x - right);
+      const down = hub.hops.reduce((n, h) => n + Math.sign((h.ya + h.yb) / 2 - hub.y), 0) > 0;
+      return { hub, atLeft, rank: (atLeft === down ? -1 : 1) * hub.y };
+    }).sort((p, q) => Number(q.atLeft) - Number(p.atLeft) || p.rank - q.rank);
+    const room = right - left - 2 * (CORNER + 3);
+    const step = Math.min(SIDE, order.length > 1 ? room / (order.length - 1) : 0);
+    order.forEach(({ hub }, i) => { for (const h of hub.hops) h.trunk = (left + right) / 2 + (i - (order.length - 1) / 2) * step; });
+  }
+}
+
+/** About how long a hop is. Two that run the same way for a while differ by exactly what the rest of them differs. */
+function lengthOf({ xa, ya, xb, yb, trunk }: Hop): number {
+  const [across, down] = [Math.abs(xb - xa), Math.abs(yb - ya)];
+  return trunk === null ? Math.hypot(across, down) : across + down;
+}
+
+/** A hop as a path that goes on from where the last one ended. */
+function draw({ xa, ya, xb, yb, trunk }: Hop): string {
+  const to = (x: number, y: number) => `${n1(x)} ${n1(y)}`;
+  if (trunk === null) {
+    const pull = Math.max(8, Math.abs(xb - xa) * 0.55) * Math.sign(xb - xa);
+    return `C${to(xa + pull, ya)} ${to(xb - pull, yb)} ${to(xb, yb)}`;
+  }
+  const [across, along] = [Math.sign(xb - xa) * CORNER, Math.sign(yb - ya) * CORNER];
+  // A corner is a quarter of a circle, which a curve comes close enough to.
+  const k = 0.45;
+  return `L${to(trunk - across, ya)}C${to(trunk - across * k, ya)} ${to(trunk, ya + along * k)} ${to(trunk, ya + along)}`
+    + `L${to(trunk, yb - along)}C${to(trunk, yb - along * k)} ${to(trunk + across * k, yb)} ${to(trunk + across, yb)}L${to(xb, yb)}`;
 }
 
 export function route(lines: readonly Line[], lanes: readonly LaneBox[]): Map<string, Drawn> {
@@ -76,25 +144,29 @@ export function route(lines: readonly Line[], lanes: readonly LaneBox[]): Map<st
       const left = from.lane > 0 && from.lane === lanes.length - 1;
       const [x1, x2] = left ? [from.left, to.left] : [from.right, to.right];
       const bow = (26 + Math.min(22, Math.abs(to.y - from.y) / 9)) * (left ? -1 : 1);
-      return { id, back: !left, curves: [{ xa: x1, ya: from.y, ca: x1 + bow, cb: x2 + bow, yb: to.y, xb: x2 }], skipped: [] as number[] };
+      return { id, back: !left, whole: { xa: x1, ya: from.y, ca: x1 + bow, cb: x2 + bow, yb: to.y, xb: x2 }, from: from.lane, skipped: [] as number[], hops: null };
     }
     const x1 = back ? from.left : from.right;
     const x2 = back ? to.right : to.left;
     const reach = Math.max(20, Math.abs(x2 - x1) * 0.48) * (back ? -1 : 1);
-    const plain: Curve = { xa: x1, ya: from.y, ca: x1 + reach, cb: x2 - reach, yb: to.y, xb: x2 };
+    const whole: Curve = { xa: x1, ya: from.y, ca: x1 + reach, cb: x2 - reach, yb: to.y, xb: x2 };
     const between = Array.from({ length: Math.abs(to.lane - from.lane) - 1 }, (_, i) => from.lane + (back ? -1 : 1) * (i + 1));
-    return { id, back, curves: [plain], skipped: between.some((k) => hits(plain, lanes[k]!)) ? between : [] };
+    // A steep line across an empty lane would cut through everything else.
+    const through = between.some((k) => hits(whole, lanes[k]!)) || (between.length > 0 && Math.abs(to.y - from.y) > 2 * STEEP);
+    return { id, back, whole, from: from.lane, skipped: through ? between : [], hops: through || !between.length ? ([] as Hop[]) : null };
   });
 
   // Every line finds its gaps first; only then is it known how many share one.
   const passes: Pass[] = [];
   plans.forEach((plan, line) => {
-    const { xa, ya, xb, yb } = plan.curves[0]!;
+    const { xa, ya, xb, yb } = plan.whole;
     let from = { x: xa, y: ya };
     for (const lane of plan.skipped) {
       const box = lanes[lane]!;
       const x = (box.left + box.right) / 2;
-      const found = gapFor(box, from.y + ((yb - from.y) * (x - from.x)) / (xb - from.x));
+      // Level with where it's going is best, if there's room.
+      const level = gapFor(box, yb);
+      const found = level.y === yb ? level : gapFor(box, from.y + ((yb - from.y) * (x - from.x)) / (xb - from.x));
       passes.push({ line, lane, ...found });
       from = { x, y: found.y };
     }
@@ -103,27 +175,36 @@ export function route(lines: readonly Line[], lanes: readonly LaneBox[]): Map<st
   for (const p of passes) shared.set(`${p.lane}:${p.gap}`, [...(shared.get(`${p.lane}:${p.gap}`) ?? []), p]);
   for (const group of shared.values()) spread(group);
 
-  return new Map(plans.map((plan, line) => {
-    const [whole] = plan.curves as [Curve];
-    const sign = plan.back ? -1 : 1;
-    const curves: Curve[] = [];
-    let here = { x: whole.xa, y: whole.ya };
-    const reachTo = (x: number, y: number) => {
-      const pull = Math.max(8, Math.abs(x - here.x) * 0.55) * sign;
-      curves.push({ xa: here.x, ya: here.y, ca: here.x + pull, cb: x - pull, yb: y, xb: x });
-      here = { x, y };
-    };
+  plans.forEach((plan, line) => {
+    if (!plan.hops) return;
+    let here = { x: plan.whole.xa, y: plan.whole.ya, lane: plan.from };
+    const reachTo = (x: number, y: number, lane: number) => { plan.hops!.push({ gap: Math.min(here.lane, lane), xa: here.x, ya: here.y, xb: x, yb: y, trunk: null, sharesStart: false }); };
     for (const lane of plan.skipped) {
       const { y } = passes.find((p) => p.line === line && p.lane === lane)!;
       const box = lanes[lane]!;
       const [enter, leave] = plan.back ? [box.right + LEAD, box.left - LEAD] : [box.left - LEAD, box.right + LEAD];
-      reachTo(enter, y);
-      here = { x: leave, y };
+      reachTo(enter, y, lane);
+      here = { x: leave, y, lane };
     }
-    if (plan.skipped.length) reachTo(whole.xb, whole.yb);
-    else curves.push(whole);
-    const d = curves.map((c, i) => `${i ? `L${n1(c.xa)} ${n1(c.ya)}` : `M${n1(c.xa)} ${n1(c.ya)}`}C${n1(c.ca)} ${n1(c.ya)} ${n1(c.cb)} ${n1(c.yb)} ${n1(c.xb)} ${n1(c.yb)}`).join('');
-    const first = curves[0]!;
-    return [plan.id, { d, x1: whole.xa, y1: whole.ya, x2: whole.xb, y2: whole.yb, mx: at(first.xa, first.ca, first.cb, first.xb, 0.5), my: (first.ya + first.yb) / 2, back: plan.back }] as const;
+    reachTo(plan.whole.xb, plan.whole.yb, here.lane + (plan.back ? -1 : 1));
+  });
+  lay(plans.flatMap((p) => p.hops ?? []), lanes);
+
+  const ending = new Map<string, number>();
+  for (const { whole } of plans) { const end = `${Math.round(whole.xb)}:${Math.round(whole.yb)}`; ending.set(end, (ending.get(end) ?? 0) + 1); }
+  return new Map(plans.map(({ id, back, whole, hops }) => {
+    const ends = { x1: whole.xa, y1: whole.ya, x2: whole.xb, y2: whole.yb, back };
+    if (!hops || (hops.length === 1 && hops[0]!.trunk === null)) {
+      const { xa, ya, ca, cb, yb, xb } = whole;
+      return [id, { ...ends, d: `M${n1(xa)} ${n1(ya)}C${n1(ca)} ${n1(ya)} ${n1(cb)} ${n1(yb)} ${n1(xb)} ${n1(yb)}`, mx: at(xa, ca, cb, xb, 0.5), my: (ya + yb) / 2 }] as const;
+    }
+    const d = hops.map((h, i) => `${i ? 'L' : 'M'}${n1(h.xa)} ${n1(h.ya)}${draw(h)}`).join('');
+    const first = hops[0]!;
+    const down = first.yb - first.ya;
+    // A step's number stays near where its line starts: the middle of a long one can be a screen away.
+    const [mx, my] = first.trunk === null ? [(first.xa + first.xb) / 2, (first.ya + first.yb) / 2] : [first.trunk, first.ya + Math.sign(down) * Math.min(Math.abs(down) / 2, 46)];
+    // Dashes of lines that end at one spot have to meet there, or together they'd look like one solid line.
+    const long = hops.reduce((n, h) => n + lengthOf(h), 0) + hops.slice(1).reduce((n, h, i) => n + Math.abs(h.xa - hops[i]!.xb), 0);
+    return [id, { ...ends, d, mx, my, ...(ending.get(`${Math.round(whole.xb)}:${Math.round(whole.yb)}`)! > 1 && !hops[0]!.sharesStart ? { phase: -Math.round(long) } : {}) }] as const;
   }));
 }

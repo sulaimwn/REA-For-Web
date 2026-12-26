@@ -3,7 +3,7 @@
 import { MapBuilder } from './map.js';
 import { partRank, type PartIndex } from './parts.js';
 import { ownerWords } from './plain.js';
-import { isUnlikelyEndpoint, isUnnamedFunction, pushTo, whereOf, type ProjectIndex } from './project.js';
+import { isUnlikelyEndpoint, isUnnamedFunction, lineOf, pushTo, type ProjectIndex } from './project.js';
 import type { Lane, Part, PartLink, Wire } from './types.js';
 import { capital, count } from './words.js';
 
@@ -34,7 +34,7 @@ export function buildAround(ix: ProjectIndex, parts: PartIndex, part: Part): Aro
       for (const { link, other } of likely) {
         const sites = link.edges.length;
         b.row(card, {
-          id: `${side}:${words}:${other.id}`, label: other.name, detail: sites > 1 ? `×${sites}` : link.edges[0] ? lineIn(whereOf(link.edges[0].evidence)) : null, ids: other.nodes.map((n) => n.id),
+          id: `${side}:${words}:${other.id}`, label: other.name, detail: sites > 1 ? `×${sites}` : link.edges[0] ? lineOf(link.edges[0].evidence) : null, ids: other.nodes.map((n) => n.id),
           unresolved: isUnnamedFunction(other.nodes[0]),
         });
       }
@@ -50,4 +50,3 @@ export function buildAround(ix: ProjectIndex, parts: PartIndex, part: Part): Aro
   return { part, lanes: b.lanes, wires: b.wires(), places: b.places };
 }
 
-const lineIn = (where: string | null) => (where && /:\d+$/u.test(where) ? where.slice(where.lastIndexOf(':')) : null);

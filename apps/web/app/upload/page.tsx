@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { Page } from '../../components/site/Chrome';
 import { WhereToFind } from '../../components/site/WhereToFind';
@@ -28,7 +29,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
           <UploadForm api={api} publicSiteKey={publicUploadSiteKey()} />
         </>
       )}
-      <WhereToFind />
+      <WhereToFind userAgent={(await headers()).get('user-agent') ?? ''} />
     </Page>
   );
 }

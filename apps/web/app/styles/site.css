@@ -101,7 +101,7 @@
 .found details { margin-top: 6px; }
 .upload__name { margin-top: 10px; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .upload__problem { margin-top: 18px; }
-.upload__limits { margin-top: 14px; color: var(--ink-3); font-size: 15.5px; }
+.upload__limits { min-height: 47px; margin-top: 14px; color: var(--ink-3); font-size: 15.5px; }
 .found .numbered { margin-top: 6px; }
 .job__keep { margin-top: 10px; }
 .go { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 18px; }

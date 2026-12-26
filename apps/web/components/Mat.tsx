@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { leadsOf } from '../lib/leads';
 import type { PreviewCard } from '../lib/preview';
 import { route, type Drawn, type End, type LaneBox, type Line } from '../lib/route';
-import { cardsOf, hopsOf, light, lightFrom, lightPath, placesOn, type Light } from '../lib/trace';
+import { cardsOf, drawnWires, hintFrom, hopsOf, light, lightFrom, lightPath, placesOn, type Light } from '../lib/trace';
 import { Name } from './Name';
 import { Shape } from './Shape';
 
@@ -57,12 +57,13 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
   const chosen = useMemo<Light | null>(() => (cited?.length ? light(cited, lanes, wires)
     : following ? lightPath(following, lanes, wires)
       : picked ? lightFrom(picked, lanes, wires, paths) : null), [cited, following, picked, lanes, wires, paths]);
-  const lit = useMemo(() => chosen ?? (hover ? lightFrom(hover, lanes, wires, paths) : null), [chosen, hover, lanes, wires, paths]);
+  const lit = useMemo(() => chosen ?? (hover ? hintFrom(hover, lanes, wires, paths) : null), [chosen, hover, lanes, wires, paths]);
   const hops = useMemo(() => (following && !cited?.length ? hopsOf(following, lanes, wires) : []), [following, cited, lanes, wires]);
   const { cardOf } = useMemo(() => cardsOf(lanes), [lanes]);
   /** Rows that are what this is about: on screen however many there are, and however far down their cards. */
   const must = useMemo(() => new Set(cited?.length ? cited : following ? placesOn(following) : picked ? [picked] : []), [cited, following, picked]);
   const keep = chosen?.anchors;
+  const shownWires = useMemo(() => drawnWires(wires, chosen), [wires, chosen]);
   const visibleRows = useCallback((card: Card): Row[] => {
     const usual = isFolded(card) ? 0 : card.rows.length <= SHOWN + 1 ? card.rows.length : SHOWN;
     const first = open.get(card.id) ?? usual;
@@ -92,7 +93,7 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
       };
     });
     const endOf = (id: string) => ends.get(id) ?? ends.get(`more:${cardOf.get(id) ?? ''}`) ?? ends.get(cardOf.get(id) ?? '');
-    const lines = wires.flatMap((w): Line[] => {
+    const lines = shownWires.flatMap((w): Line[] => {
       const from = endOf(w.from);
       const to = endOf(w.to);
       return from && to ? [{ id: w.id, from, to }] : [];
@@ -100,9 +101,9 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
     // Stacked lanes have no lines between them.
     const stacked = boxes.length > 1 && boxes[1]!.left < boxes[0]!.right;
     const routes = stacked ? new Map<string, Drawn>() : route(lines, boxes);
-    setDrawn(wires.flatMap((wire) => { const at = routes.get(wire.id); return at ? [{ wire, at }] : []; }));
+    setDrawn(shownWires.flatMap((wire) => { const at = routes.get(wire.id); return at ? [{ wire, at }] : []; }));
     setTops(new Map([...ends].map(([id, e]) => [id, { x: e.left, y: e.y }])));
-  }, [wires, cardOf]);
+  }, [shownWires, cardOf]);
 
   useIsomorphicLayoutEffect(() => measure(), [measure, visibleRows]);
   useEffect(() => {
@@ -143,16 +144,16 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
   // Lanes with nothing in them give their room to the others.
   const columns = lanes.map((l) => (l.cards.length ? 'minmax(0, 1fr)' : 'minmax(118px, 0.62fr)')).join(' ');
   return (
-    <section className={`mat${chosen ? ' is-tracing' : lit ? ' is-hinting' : ''}${hops.length ? ' is-following' : ''}${cited?.length ? ' is-citing' : ''}${wires.length > MANY_WIRES ? ' mat--busy' : ''}`} aria-label={name} style={{ '--lanes': lanes.length } as CSSProperties}>
+    <section className={`mat${chosen ? ' is-tracing' : lit ? ' is-hinting' : ''}${hops.length ? ' is-following' : ''}${cited?.length ? ' is-citing' : ''}${shownWires.length > MANY_WIRES ? ' mat--busy' : ''}`} aria-label={name} style={{ '--lanes': lanes.length } as CSSProperties}>
       <div className="mat__scroll">
         <div className="mat__lanes" ref={box} style={{ gridTemplateColumns: columns }}>
           <svg className="mat__wires" aria-hidden="true">
-            {drawn.map(({ wire, at: { d, x1, y1, x2, y2, back } }) => {
+            {drawn.map(({ wire, at: { d, x1, y1, x2, y2, back, phase } }) => {
               const on = lit?.wires.has(wire.id) ? ' is-lit' : '';
               const arrow = (x: number, y: number, left: boolean) => <path className={`wire-end wire-end--${wire.kind}${on}`} d={`M${x} ${y}l${left ? 7 : -7} -3.8v7.6z`} />;
               return (
                 <g key={wire.id}>
-                  <path className={`wire wire--${wire.kind} wire--${wire.certainty}${on}`} d={d} />
+                  <path className={`wire wire--${wire.kind} wire--${wire.certainty}${on}`} d={d} strokeDashoffset={phase} />
                   {wire.both ? arrow(x1, y1, !back) : <circle className={`wire-end wire-end--${wire.kind}${on}`} cx={x1} cy={y1} r="2.8" />}
                   {arrow(x2, y2, back)}
                 </g>

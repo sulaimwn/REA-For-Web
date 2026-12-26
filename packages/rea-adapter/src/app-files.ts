@@ -1,6 +1,7 @@
 // Node only: the files of an app on this computer, for the upload worker, the CLI and the examples' build.
 import { lstat, open, realpath, type FileHandle } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import type { StudioProject } from '@rea-studio/schema';
 import { asarFiles, MAX_FILE_BYTES, withExcerpts, type AppFiles } from './excerpts.js';
 
@@ -53,8 +54,27 @@ export async function openApp(path: string): Promise<OpenApp> {
   };
 }
 
-/** The project with the code of the app at `path`. A map is whole without it, so trouble reading the app only leaves it out. */
-export async function withAppCode(project: StudioProject, path: string): Promise<StudioProject> {
+/** For the thread that reads an app's code. The biggest apps on hand take a third of either. */
+const THREAD = { memoryMb: 1_536, ms: 180_000 };
+
+/**
+ * The project with the code of the app at `path`. A map is whole without it, so trouble reading the app only leaves it
+ * out. Uploads are hostile: a file made to use up all memory or time ends the thread that reads it, and nothing else.
+ */
+export async function withAppCode(project: StudioProject, path: string, limits: Partial<typeof THREAD> = {}): Promise<StudioProject> {
+  const { memoryMb, ms } = { ...THREAD, ...limits };
+  const read = await new Promise<StudioProject | null>((done) => {
+    const thread = new Worker(new URL('./code-thread.js', import.meta.url), { workerData: { project, path }, resourceLimits: { maxOldGenerationSizeMb: memoryMb } });
+    const timer = setTimeout(() => { void thread.terminate(); }, ms);
+    thread.once('message', done);
+    thread.once('error', () => done(null));
+    thread.once('exit', () => { clearTimeout(timer); done(null); });
+  });
+  return read ?? justLines(project, path);
+}
+
+/** The lines behind what REA found, without this site's own reading of the code. */
+async function justLines(project: StudioProject, path: string): Promise<StudioProject> {
   try {
     const files = await openApp(path);
     try { return await withExcerpts(project, files); } finally { await files.close(); }

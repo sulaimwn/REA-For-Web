@@ -1,0 +1,74 @@
+// What a function of the app does with things from outside its own code: which of Electron's, Node.js's or a package's
+// functions it calls, itself or through the app's other functions.
+import type { Js, JsFile, Scope } from './scope.js';
+import { isFunction } from './scope.js';
+import type { Range } from './finder.js';
+import type { Values } from './values.js';
+
+export interface Outside {
+  module: string;
+  /** `shell.openExternal`, `writeFile`. Empty for the module itself. */
+  member: string;
+  at: Range;
+  via: Through[];
+}
+/** One of the app's own functions on the way: where it's written, and where it's called. */
+export interface Through { name: string | null; file: string; line: number; calledAt: Range }
+
+const MAX_LEVELS = 5;
+const MAX_FUNCTIONS = 400;
+const MAX_FOUND = 40;
+
+export class Doing {
+  /** Calls by where they start, to find the ones inside a function quickly. */
+  private readonly starts = new Map<JsFile, number[]>();
+  constructor(private readonly values: Values) {}
+
+  private *callsIn(fn: Js, file: JsFile): Generator<{ node: Js; scope: Scope }> {
+    let starts = this.starts.get(file);
+    if (!starts) this.starts.set(file, starts = file.calls.map((c) => c.node.start));
+    let low = 0;
+    let high = starts.length;
+    while (low < high) { const middle = (low + high) >> 1; if (starts[middle]! < fn.start) low = middle + 1; else high = middle; }
+    for (let i = low; i < file.calls.length && starts[i]! < fn.end; i++) if (!this.isLater(file.calls[i]!.scope, fn, file)) yield file.calls[i]!;
+  }
+  /** `{ label: 'Help', click: () => shell.openExternal(url) }` opens nothing yet. A callback that's handed over by itself may run any moment. */
+  private isLater(scope: Scope, fn: Js, file: JsFile): boolean {
+    for (let s: Scope | null = scope; s && s.fn !== fn; s = s.parent) if (s.fn && file.methods.get(s.fn)?.of === 'object') return true;
+    return false;
+  }
+
+  /** `skip`: functions that answer other messages. Setting one up doesn't run it. */
+  of(start: { node: Js; file: JsFile }, skip: ReadonlySet<Js>): Outside[] {
+    const found = new Map<string, Outside>();
+    const seen = new Set<Js>([start.node]);
+    let level: { node: Js; file: JsFile; via: Outside['via'] }[] = [{ ...start, via: [] }];
+    for (let depth = 0; level.length && depth <= MAX_LEVELS; depth++) {
+      const next: typeof level = [];
+      for (const { node: fn, file, via } of level) {
+        const others = [...skip].filter((o) => o !== fn && o.start > fn.start && o.end <= fn.end);
+        for (const { node: c, scope } of this.callsIn(fn, file)) {
+          if (others.some((o) => c.start >= o.start && c.end <= o.end)) continue;
+          const callee: Js = c['callee'].type === 'ChainExpression' ? c['callee'].expression : c['callee'];
+          const target = this.values.of(callee, scope, file);
+          if (target?.t === 'outside' && !target.made) {
+            const member = target.path.join('.');
+            const key = `${target.module} ${member}`;
+            if (!found.has(key)) found.set(key, { module: target.module, member, via, at: { file: file.path, start: file.place(c.start), end: file.place(c.end) } });
+            if (found.size >= MAX_FOUND) return [...found.values()];
+          } else if ((target?.t === 'function' || target?.t === 'class') && !seen.has(target.node) && seen.size < MAX_FUNCTIONS && depth < MAX_LEVELS) {
+            seen.add(target.node);
+            const node = target.t === 'class' ? (target.node['body'].body as Js[]).find((m) => m['kind'] === 'constructor')?.['value'] as Js | undefined : target.node;
+            // One written right here is part of this code already.
+            if (!node || (target.file === file && node.start >= fn.start && node.end <= fn.end)) continue;
+            const name = target.node['id']?.name ?? (callee.type === 'Identifier' ? callee['name'] : callee.type === 'MemberExpression' && !callee['computed'] ? callee['property'].name : null);
+            next.push({ node, file: target.file, via: [...via, { name, file: target.file.path, line: target.file.place(node.start).line, calledAt: { file: file.path, start: file.place(callee.start), end: file.place(callee.end) } }] });
+          }
+        }
+      }
+      level = next;
+    }
+    return [...found.values()];
+  }
+}
+export { isFunction };

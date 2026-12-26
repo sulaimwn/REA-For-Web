@@ -163,7 +163,7 @@ export interface DirectAnswer { answer: string; path?: string }
 /** An exact answer from the map, as Markdown with links to parts, or null. */
 export function directAnswer(app: AppIndex, question: string): DirectAnswer | null {
   const q = question.trim();
-  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What does ${p.title} do?`)) ?? askedMessage(app, q);
+  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What happens when the page sends ${p.title}?`) || same(q, `What does ${p.title} do?`)) ?? askedMessage(app, q);
   if (path) return { answer: followed(app, path), path: path.id };
   const answer = fromTheMap(app, q);
   return answer === null ? null : { answer };
