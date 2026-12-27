@@ -175,7 +175,7 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
       const layer = await openLayer(place ? within(place.source, place.at, place.bytes) : inMemory(await found.archive.read(inner, onShare)), inner.path.split('/').at(-1)!, onShare);
       if (!layer) break;
       layers.push(layer.archive);
-      found = { ...found, archive: layer.archive, root: layer.root ?? '', starts: layer.archive.starts ?? [], about: together(found.about, layer.archive.about) };
+      found = { ...found, archive: layer.archive, root: layer.root ?? '', starts: layer.archive.starts?.length ? layer.archive.starts : found.starts, about: together(found.about, layer.archive.about) };
     } catch (e) {
       // What's around it is still something to look at, unless this is all there is.
       if (!(e instanceof Unreadable) || found.archive.files.length === 1) throw e;

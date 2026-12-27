@@ -41,7 +41,7 @@ const CODE_HERE = /^app(?:-(?:x64|arm64))?(?:\.asar(?:\.unpacked)?)?$/iu;
 /** Names that a map somebody passes on had better not hold: keys, passwords and settings that may have them. */
 export const isPrivateName = (name: string): boolean => /^\.|secret|credential|passw(?:or)?d|passphrase|(?:^|[^a-z])pwd(?:[^a-z]|$)|token(?!i[sz])|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:env|pem|key|p12|pfx|jks|keystore|kdbx|ppk|tfstate(?:\.backup)?)$/iu.test(name);
 /** Programs that come with another one: they install, update or remove it, or report when it falls over. */
-export const isHelper = (name: string): boolean => /^(?:unins\w*|\w*uninstall\w*|setup\w*|install\w*|update\w*|\w*updater|\w*crash\w*|\w*helper|squirrel|elevate|createdump|7z\w*|vc_?redist.*|dxsetup)\.exe$/iu.test(name);
+export const isHelper = (name: string): boolean => /^(?:unins.*|\w*uninstall\w*|setup\w*|install\w*|update\w*|\w*updater|\w*crash\w*|\w*helper|squirrel|elevate|createdump|7z\w*|vc_?redist.*|dxsetup)\.exe$/iu.test(name);
 const isProgramName = (name: string): boolean => /\.(?:node|exe|dll|dylib|so(?:\.[\d.]+)?)$/iu.test(name);
 /** Big enough to have a whole browser in it. */
 const isBig = (f: Opened): boolean => f.size > 40_000_000;

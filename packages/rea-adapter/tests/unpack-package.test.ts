@@ -50,6 +50,8 @@ describe('whatever an app comes in', () => {
   });
 
   it('knows the program that an app without Electron starts with', async () => {
+    // The app can be in an archive inside, and the shortcut to it in the installer around that.
+    assert.deepEqual((await openPackage(made('electron-builder.nsis.exe')))!.starts, []);
     const files = (paths: Record<string, number>) => ({ root: '', starts: [] as string[], about: {}, archive: { isSolid: false, files: Object.entries(paths).map(([path, size]) => ({ path, size, changed: 0 })), read: async () => new Uint8Array(0) } });
     const main = async (paths: Record<string, number>, starts: string[] = [], name = '') => (await mainProgram({ ...files(paths), starts }, name))?.path;
     assert.equal(await main({ 'Uninstall.exe': 900, 'crashpad_handler.exe': 800, 'notes.exe': 500, 'tools/convert.exe': 400 }), 'notes.exe');
@@ -57,6 +59,6 @@ describe('whatever an app comes in', () => {
     assert.equal(await main({ 'WiseUninstaller.exe': 100, 'monitor.exe': 900 }, ['unins000.exe', 'WiseUninstaller.exe']), 'WiseUninstaller.exe');
     assert.equal(await main({ 'bin/Zoom.exe': 100, 'bin/CptHost.exe': 900, 'bin/zo.exe': 5 }, [], 'ZoomInstaller-6.2.msi'), 'bin/Zoom.exe');
     assert.equal(await main({ 'Notes.app/Contents/MacOS/helper': 900, 'Notes.app/Contents/MacOS/Notes': 500, 'Notes.app/Contents/Frameworks/X.app/Contents/MacOS/X': 999 }), 'Notes.app/Contents/MacOS/Notes');
-    assert.equal(await main({ 'readme.txt': 5, 'setup.exe': 10 }), undefined);
+    assert.equal(await main({ 'readme.txt': 5, 'setup.exe': 10, 'Uninstall Tiny Notes.exe': 20 }), undefined);
   });
 });
