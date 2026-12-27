@@ -64,6 +64,15 @@ that isn't read here.
   main process, the pages and the source maps, and leaves the rest to the same reader that fills in REA's maps. Its
   `analysis.engine.package` is `rea-for-web`, and every node and link has a `studio-heuristic` origin: `first-look` for what's
   plain to see in the files, `code-reading` for what the code says.
+- **Browser extensions** are read by `extensionLook` (`@rea-studio/rea-adapter/extension`), since REA reads none. `manifest.ts` makes one
+  shape of the older and newer ways to write a manifest. `uses.ts` lists what each script asks of the browser and of the
+  pages it's in. `letters.ts` finds the messages: browsers give them no names, so it learns from the listeners which field
+  of a message they look at (`type`, `action`, `command`), reads that field where messages are sent, also through the
+  extension's own helper functions, and finds the branch, case or function that runs for each name. What that code leads to
+  comes from the same `Doing` as for Electron. A name that somebody sends and that a function is kept under elsewhere is
+  taken for the same, and marked as a match by name only. The words for permissions, features and events are in
+  `anatomy/names/extension.ts`. Of 64 extensions on the PC this was written on, it names 970 messages and finds the code
+  that answers two thirds of them.
 - **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and
   wasn't found uses it.
 - **It's the same map.** `tests/first-look.test.ts` and `tests/look.test.ts` hold these maps against REA's for our sample
