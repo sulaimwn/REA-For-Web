@@ -60,14 +60,15 @@ export const plainText = (s: Sentence): string => s.map((p) => (typeof p === 'st
 export function typeName(n: StudioNode): string {
   switch (n.kind) {
     case 'process':
+      if (n.mechanism.startsWith('editor:')) return 'Start file';
       // Those of a browser extension are named in its manifest, or opened with the browser's own functions.
       if (n.mechanism === 'manifest:background') return 'Background script';
       if (n.role === 'renderer' && /^(?:manifest:|call:\w+\.)/u.test(n.mechanism)) return 'Extension page';
       return { main: 'Main process', preload: 'Preload script', renderer: 'Page', utility: 'Helper process', 'content-script': 'Script for websites' }[n.role];
     case 'window': return 'Window';
     case 'bridge-api': return n.world === 'android-webview' ? 'WebView bridge' : 'Bridge';
-    case 'ipc-channel': return 'Message';
-    case 'ipc-handler': return 'Message handler';
+    case 'ipc-channel': return n.isCommand ? 'Command' : 'Message';
+    case 'ipc-handler': return n.isCommand ? 'What a command runs' : 'Message handler';
     case 'native-addon': return 'Native add-on';
     case 'endpoint': return n.endpointKind === 'route' ? 'Route' : 'Web address';
     case 'storage':
@@ -77,7 +78,7 @@ export function typeName(n: StudioNode): string {
     case 'package': return n.path === '' ? 'Library' : 'Package';
     case 'file': return n.path === '' ? 'App' : n.fileKind === 'html' ? 'Page file' : 'File';
     case 'module': return n.bundler ? 'Bundled module' : 'File';
-    case 'external-module': return isNodeBuiltin(n.specifier) ? 'Node.js module' : n.specifier === 'browser' ? 'The browser' : n.specifier === 'page' ? 'Website' : n.specifier.startsWith('program:') ? 'Program on the computer' : n.specifier.startsWith('extension:') ? 'Another extension' : 'Imported module';
+    case 'external-module': return isNodeBuiltin(n.specifier) ? 'Node.js module' : n.specifier === 'browser' ? 'The browser' : n.specifier === 'page' ? 'Website' : n.specifier === 'vscode' ? 'The editor' : n.specifier === 'computer' ? 'The computer' : n.specifier === 'web' ? 'Web request' : n.specifier.startsWith('program:') ? 'Program on the computer' : n.specifier.startsWith('extension:') ? 'Another extension' : 'Imported module';
     case 'bundle-chunk': return 'Bundle part';
     case 'source-file': return 'Original source file';
     case 'source-map': return 'Source map';
@@ -110,7 +111,13 @@ export const TYPE_MEANING: Record<string, string> = {
   'Script for websites': 'A script of the extension’s that runs in the pages of websites, and can read and change what’s on them.',
   'The browser': 'What the extension’s code asks of the browser itself.',
   Website: 'What the extension’s scripts do in the pages that they’re put into.',
-  'Program on the computer': 'A program that’s installed on the computer, and that the extension exchanges messages with.',
+  'Program on the computer': 'Another program on the computer, which this one starts or exchanges messages with.',
+  'Start file': 'The file of the extension that the editor runs first. It works inside of the editor, with all of your rights.',
+  Command: 'Something people can pick from the editor’s list of commands, a menu or a shortcut. Other code can start it, too.',
+  'What a command runs': 'The code that runs when somebody picks the command.',
+  'The editor': 'What the extension’s code asks of the editor that it’s in.',
+  'Web request': 'The code asks a server for something. Which one is only known while it runs.',
+  'The computer': 'Something in the extension’s code that any program could do.',
   'Another extension': 'An extension that this one sends messages to, by the name that browsers know it by.',
   'Access to websites': 'Websites that the extension may read and change.',
   Message: 'A named message from one part of the app to another.',

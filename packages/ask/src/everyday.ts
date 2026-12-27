@@ -28,6 +28,8 @@ const SERVERS = /\b(?:servers?|address(?:es)?|urls?|domains?|internet|online|net
 const INSTALLS = /\b(?:install(?:s|er|ing|ation)?|set ?up program|auto ?start\w*|starts? (?:by itself|automatically|on its own|with (?:windows|the system|my computer))|(?:at|on) (?:start-?up|login|boot)|runs? in the background)\b/iu;
 /** Of a browser extension: what it learns about the person who has it. */
 const WEBSITES = /\b(?:web ?sites?|sites|pages? (?:i|that)|tabs?|passwords?|(?:what|when) i type|typing|key ?(?:strokes?|logger|logs?)|browsing|histor(?:y|ies)|cookies|(?:see|read|watch|track|follow|spy on|record)s? (?:me|my|what i|everything|all)|spy(?:ing|ware)?|spies)\b/iu;
+/** Of a code editor's: what it does with the computer of the person who has it. It may do anything, so that's a question of what's in its code. */
+const RIGHTS = /\b(?:what (?:can|does|may|could) (?:it|this(?: extension)?) do|can (?:it|this(?: extension)?) (?:read|see|change|delete|edit|run|start|steal|use|access)|my (?:files?|computer|code|passwords?|keys?|clipboard|account|editor)|(?:what|when) i type|typing|rights|spy(?:ing|ware)?|(?:start|run|execute|launch)s? (?:other |any )?(?:programs?|commands?|scripts?|terminals?))\b/iu;
 const STORES = /\b(?:stores?|stored|storage|saves?|saved|databases?|remembers?|keeps?)\b/iu;
 /** These want more than a fact from the map. */
 const DEEPER = /\b(?:why|explain|compare|contrast|versus|vs|should|safe|secure|security|danger\w*|risk\w*|legal|better|worse|malware|virus|trust|recommend|algorithm|exactly|payload|encrypt\w*|format)\b|[\w$]+\.[\w$]+\(|\w\(\)/iu;
@@ -42,7 +44,7 @@ const WHAT_CHANGED = [
 /** Whether it's about what an update changed, which one map alone can't say. */
 export const asksWhatChanged = (question: string): boolean => { const q = question.trim(); return q.length < 160 && WHAT_CHANGED.some((p) => p.test(q)); };
 
-export type Everyday = { about: 'phone'; features: { id: string; what: string; use: PhoneUse | null }[] } | { about: 'trackers' | 'permissions' | 'servers' | 'stores' | 'installing' | 'websites' };
+export type Everyday = { about: 'phone'; features: { id: string; what: string; use: PhoneUse | null }[] } | { about: 'trackers' | 'permissions' | 'servers' | 'stores' | 'installing' | 'websites' | 'rights' };
 
 export function everydayQuestion(app: AppIndex, question: string): Everyday | null {
   const q = question.trim();
@@ -55,6 +57,7 @@ export function everydayQuestion(app: AppIndex, question: string): Everyday | nu
     if (TRACKERS.test(q)) return { about: 'trackers' };
   }
   if (ix.project.target.appKind === 'extension') { if (PERMISSIONS.test(q)) return { about: 'permissions' }; if (WEBSITES.test(q)) return { about: 'websites' }; }
+  if (ix.project.target.appKind === 'editor-extension' && (PERMISSIONS.test(q) || TRACKERS.test(q) || RIGHTS.test(q))) return { about: 'rights' };
   if (INSTALLS.test(q) && ix.project.installer) return { about: 'installing' };
   if (PERMISSIONS.test(q) && nodesOf(ix, 'android-permission').length) return { about: 'permissions' };
   if (SERVERS.test(q) && !STORES.test(q)) return { about: 'servers' };

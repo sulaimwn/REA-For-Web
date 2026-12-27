@@ -3,11 +3,14 @@
 import type { IpcOperation, IpcSide, IpcVariant } from '@rea-studio/schema';
 import type { Value } from './values.js';
 
-export interface MessageCall { what: 'message'; side: IpcSide; operation: IpcOperation; variant?: IpcVariant }
+/** `by`: the function, where it isn't one of Electron's. */
+export interface MessageCall { what: 'message'; side: IpcSide; operation: IpcOperation; variant?: IpcVariant; by?: string }
 /** `by`: the function, the way a reader knows it: `localStorage.getItem`, `fetch`. */
 export interface Keeps { what: 'setting'; by: string; kept: 'local-storage' | 'settings-file' }
 export interface Asks { what: 'address'; by: string }
-export type Sink = MessageCall | Keeps | Asks;
+/** Starts another program, by the name or the command line it's given. */
+export interface Runs { what: 'program'; by: string }
+export type Sink = MessageCall | Keeps | Asks | Runs;
 
 const message = (side: IpcSide, operation: IpcOperation, variant?: IpcVariant): MessageCall => ({ what: 'message', side, operation, ...(variant ? { variant } : {}) });
 const ANSWERS = {
@@ -36,6 +39,19 @@ const SOCKETS = new Set(['ws', 'isomorphic-ws', 'reconnecting-websocket', 'event
 const STORES = new Set(['electron-store', 'conf', 'configstore', 'electron-settings']);
 const STORE_CALLS = /^(?:get|set|has|delete|reset|onDidChange|getSync|setSync|hasSync|unset|unsetSync)$/u;
 
+/** Functions that start a program. `fork` starts Node.js once more, with a script of the app's own. */
+const STARTS = /^(?:exec|spawn|execFile)(?:Sync)?$/u;
+/** Packages that do the same, called themselves or through a function of theirs. */
+const STARTING = new Set(['cross-spawn', 'execa', 'node-pty', '@lydell/node-pty', 'shelljs', 'tinyexec', 'nano-spawn']);
+const STARTING_CALLS = /^(?:default|spawn|sync|exec|execa|execaSync|execaCommand|command|commandSync|x)?$/u;
+/** An editor's commands. Extensions offer theirs under a name, and can start those of the editor and of each other. */
+const COMMANDS: Record<string, MessageCall> = {
+  registerCommand: { ...message('main', 'handle'), by: 'commands.registerCommand' }, registerTextEditorCommand: { ...message('main', 'handle'), by: 'commands.registerTextEditorCommand' }, executeCommand: { ...message('main', 'invoke'), by: 'commands.executeCommand' },
+};
+
+/** Functions of something that a call gave back, where what they do goes further than the call: `createTerminal().sendText`, `axios.create().post`. */
+export const tellsOnWhatWasMade = (module: string, path: readonly string[]): boolean => (module === 'vscode' ? /\.(?:sendText|update|edit|sendRequest)$/u.test(path.join('.')) : ASKING.has(module) && path.length === 2 && path[1] !== '' && VERBS.test(path[1]!));
+
 /** What a call to this does. `isNew`: it's called with `new`. */
 export function sinkOf(callee: Value | null, isNew: boolean): Sink | null {
   if (callee?.t === 'page') {
@@ -55,10 +71,18 @@ export function sinkOf(callee: Value | null, isNew: boolean): Sink | null {
     }
     return callee.made && first === 'BrowserWindow' && last === 'loadURL' ? { what: 'address', by: 'loadURL' } : null;
   }
+  if (callee.module === 'vscode') {
+    // What's typed into a terminal for somebody runs like anything they'd type there, and so do tasks.
+    if (isNew ? /^(?:Shell|Process)Execution$/u.test(first ?? '') && callee.path.length === 1 : /^window\..*\.sendText$/u.test(callee.path.join('.'))) return { what: 'program', by: isNew ? first! : 'terminal.sendText' };
+    // One can be opened with another program than the usual shell in it.
+    if (!isNew && !callee.made && callee.path.join('.') === 'window.createTerminal') return { what: 'program', by: 'window.createTerminal' };
+    return !isNew && !callee.made && first === 'commands' && callee.path.length === 2 ? own(COMMANDS, last) : null;
+  }
+  if (!isNew && callee.path.length < 2 && (callee.module === 'child_process' ? STARTS.test(first ?? '') : STARTING.has(callee.module) && STARTING_CALLS.test(first ?? ''))) return { what: 'program', by: [callee.module, first].filter(Boolean).join('.') };
   if (STORES.has(callee.module) && !isNew && callee.path.length === 1 && STORE_CALLS.test(first!)) return { what: 'setting', by: `${callee.module} ${first}`, kept: 'settings-file' };
   if (isNew ? SOCKETS.has(callee.module) && !callee.path.length : ASKING.has(callee.module) && callee.path.length < 2 && VERBS.test(first ?? '')) return { what: 'address', by: [callee.module, first].filter(Boolean).join('.') };
   return null;
 }
 
 /** Tells sinks apart, for a function that hands one parameter to several. */
-export const sinkKey = (s: Sink) => (s.what === 'message' ? `${s.side} ${s.operation}` : `${s.what} ${s.by}`);
+export const sinkKey = (s: Sink) => (s.what === 'message' ? `${s.side} ${s.operation} ${s.by ?? ''}` : `${s.what} ${s.by}`);

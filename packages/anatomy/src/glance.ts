@@ -1,13 +1,14 @@
-// What one of many browser extensions can do, in the few words that fit on a line of a list with all that somebody has.
-// The manifest says how far it may go, and that's there at once. Reading its code adds what it was seen to do.
+// What one of many extensions can do, in the few words that fit on a line of a list with all that somebody has. For a
+// browser's the manifest says how far each may go. For an editor's nothing does: they may do everything, so there it's
+// about when each of them runs. Reading their code adds what it was seen to do.
+import { BRINGS, startOf } from './names/editor.js';
 import { siteOf } from './names/extension.js';
 import { readableName } from './text.js';
 import { capital, count, list, plainText } from './words.js';
 
-/** As much of a manifest as this looks at. */
-export interface Asks {
-  name: string | null;
-  version: string | null;
+interface Named { name: string | null; version: string | null }
+/** As much of a browser extension's manifest as this looks at. */
+export interface Asks extends Named {
   generation: number;
   isForFirefox: boolean;
   content: { scripts: readonly string[]; matches: readonly string[] }[];
@@ -15,23 +16,31 @@ export interface Asks {
   /** Websites, as patterns. */
   hosts: { name: string; isOptional: boolean }[];
 }
+/** The same for one of a code editor. */
+export interface EditorAsks extends Named { starts: readonly string[]; main: string | null; browser: string | null; brings: { kind: string; names: readonly string[] }[] }
+const isEditors = (asks: Asks | EditorAsks): asks is EditorAsks => 'starts' in asks;
+
+/** What was found in the code of one, the way its map's own checks have it: undefined before that's read, and null when it couldn't be. */
+export type Seen = readonly { id: string; short?: string | undefined; fact?: string | undefined }[] | null | undefined;
+export type Reach = 'none' | 'asked' | 'some' | 'every' | 'always' | 'needed' | 'nothing';
 export interface Glance {
-  /** Which websites it can read and change: none, the one where it's used, some, or every one. */
-  reach: 'none' | 'asked' | 'some' | 'every';
-  /** The same for people, to finish "It can read …". */
-  reads: string;
+  /** Which websites it can read and change: none, the one where it's used, some, or every one. In an editor: whether it always runs, when it's needed, or has nothing to run. */
+  reach: Reach;
+  /** Which websites or what else that is, as a sentence. */
+  on: string | null;
   /** To finish "It can also …", what says the most about it first. */
   also: string[];
-  /** The browser that it's in no longer runs it. */
-  isOff: boolean;
+  /** Whole sentences that come after. */
+  more: string[];
 }
 /** Each kind of reach, the furthest first, and what's said of one and of several that have it. */
-const TITLES: [reach: Glance['reach'], one: string, many: string][] = [
+const TITLES: [reach: Reach, one: string, many: string][] = [
   ['every', 'can read and change every website you open', 'can read and change every website you open'], ['some', 'can read and change some websites', 'can read and change some websites'],
   ['asked', 'can read and change only the page you use it on', 'can read and change only the page you use them on'], ['none', 'can’t read any website', 'can’t read any website'],
+  ['always', 'starts with the editor', 'start with the editor'], ['needed', 'starts when it’s needed', 'start when they’re needed'], ['nothing', 'has no code that runs', 'have no code that runs'],
 ];
 
-/** Found in its code, by the ids that the map's own checks have. */
+/** Found in the code of a browser's extension, by the ids that the map's own checks have. */
 const SEEN: [id: string, does: string][] = [
   ['passwords', 'look for password fields'], ['keys', 'notice what you type'], ['visits', 'contact a server when you open a page'],
 ];
@@ -44,52 +53,64 @@ const ALLOWED: [name: string, does: string][] = [
   ['sessions', 'see tabs that you closed'], ['browsingData', 'delete browsing data'], ['privacy', 'change privacy settings'], ['contentSettings', 'change what websites may do'], ['downloads.open', 'open downloaded files'],
   ['userScripts', 'run scripts that you give it'], ['background', 'keep the browser running'], ['enterprise.deviceAttributes', 'read which of a company’s computers this is'],
 ];
+/** The same for all of them together: those of a browser, and those of an editor. */
+const TOLD: Record<'browser' | 'editor', [id: string, one: string, many: string][]> = {
+  browser: [['passwords', 'looks for password fields', 'look for password fields'], ['keys', 'notices what you type', 'notice what you type'], ['visits', 'can contact a server when you open a page', 'can contact a server when you open a page']],
+  editor: [['programs', 'can start other programs', 'can start other programs'], ['downloads', 'can download a script and run it', 'can download a script and run it'], ['secret-places', 'names places where keys are kept', 'name places where keys are kept'],
+    ['visits', 'can contact a server while you work', 'can contact a server while you work'], ['keys', 'sees what you type', 'see what you type'], ['copied', 'can read what you’ve copied', 'can read what you’ve copied']],
+};
+/** Checks of an editor's extension that the list says in another way, or that say little about one of many. */
+const LEFT_OUT = new Set(['always', 'untrusted']);
 
-/** The same for all of them together. */
-const TOLD: [id: string, one: string, many: string][] = [
-  ['passwords', 'looks for password fields', 'look for password fields'], ['keys', 'notices what you type', 'notice what you type'], ['visits', 'can contact a server when you open a page', 'can contact a server when you open a page'],
-];
-
-/** `seen`: the ids of what was found in its code, once that's read. */
-export function glanceAt({ generation, isForFirefox, content, permissions, hosts }: Asks, seen: readonly string[] = []): Glance {
+function browserGlance({ generation, isForFirefox, content, permissions, hosts }: Asks, seen: Seen): Glance {
+  const has = (id: string) => seen?.some((s) => s.id === id) ?? false;
   const asked = new Set(permissions.filter((p) => !p.isOptional).map((p) => p.name));
   // A style changes how a page looks. It takes a script to read one.
   const sites = [...new Map([...content.filter((c) => c.scripts.length).flatMap((c) => c.matches), ...hosts.filter((h) => !h.isOptional).map((h) => h.name)].map(siteOf).filter((s) => !s.isFiles).map((s) => [s.name, s])).values()];
   const reach = sites.some((s) => s.isAll) ? 'every' : sites.length ? 'some' : asked.has('activeTab') ? 'asked' : 'none';
   const isLater = reach !== 'every' && hosts.some((h) => h.isOptional && siteOf(h.name).isAll);
   return {
-    reach,
-    reads: { every: 'Every website', some: plainText(list(sites.map((s) => readableName(s.name)), 2)), asked: 'The page you use it on', none: 'No website' }[reach],
+    reach, on: reach === 'some' ? `On ${plainText(list(sites.map((s) => readableName(s.name)), 2))}.` : null,
     also: [
-      ...SEEN.filter(([id]) => seen.includes(id)).map(([, does]) => does),
+      ...SEEN.filter(([id]) => has(id)).map(([, does]) => does),
       // Whoever reads every page knows that anyway.
       ...(reach !== 'every' && (asked.has('tabs') || asked.has('webNavigation')) ? ['see which pages you open'] : []),
       ...ALLOWED.filter(([name]) => asked.has(name)).map(([, does]) => does),
       ...(isLater ? ['ask to read every website'] : []),
     ],
-    isOff: generation < 3 && !isForFirefox,
+    more: [...(has('updates') ? ['Its updates come from outside the store.'] : []), ...(generation < 3 && !isForFirefox ? ['Chrome no longer runs it.'] : [])],
   };
 }
+function editorGlance({ starts, main, browser, brings }: EditorAsks, seen: Seen): Glance {
+  const reach = main === null && browser === null ? 'nothing' : starts.some((s) => startOf(s)?.always) ? 'always' : 'needed';
+  const brought = brings.flatMap(({ kind, names }) => { const words = Object.hasOwn(BRINGS, kind) ? BRINGS[kind] : undefined; return words && names.length ? [count(names.length, words[0], words[1])] : []; });
+  return { reach, on: reach === 'nothing' && brought.length ? `Brings ${plainText(list(brought, 4))}.` : null, also: (seen ?? []).flatMap((s) => (s.short === undefined || LEFT_OUT.has(s.id) ? [] : [s.short])), more: (seen ?? []).flatMap((s) => (s.fact === undefined ? [] : [s.fact])) };
+}
+/** `seen`: what was found in its code, once that's read. */
+export const glanceAt = (asks: Asks | EditorAsks, seen?: Seen): Glance => (isEditors(asks) ? editorGlance(asks, seen) : browserGlance(asks, seen));
 
-export interface Group<T> { reach: Glance['reach']; title: string; all: T[] }
+export interface Group<T> { reach: Reach; title: string; all: T[] }
 /** All of them by how far they get, those that ask for more first. What's found in their code later doesn't move them. */
-export function groupsOf<T extends { asks: Asks }>(all: readonly T[]): Group<T>[] {
+export function groupsOf<T extends { asks: Asks | EditorAsks }>(all: readonly T[]): Group<T>[] {
   const known = all.map((one) => ({ one, ...glanceAt(one.asks) })).sort((x, y) => y.also.length - x.also.length);
   return TITLES.flatMap(([reach, one, many]) => { const group = known.filter((x) => x.reach === reach).map((x) => x.one); return group.length ? [{ reach, title: capital(count(group.length, one, many)), all: group }] : []; });
 }
 
-/** What was found in the code of one: undefined before that's read, and null when it couldn't be. */
-export type Seen = readonly string[] | null | undefined;
-/** The line of one of them. `can`: null when nothing about it stands out. `more`: whole sentences that come after. */
-export function lineOf(asks: Asks, seen: Seen): { name: string; version: string; on: string | null; can: string | null; more: string[] } {
-  const { reach, reads, also, isOff } = glanceAt(asks, seen ?? []);
-  return { name: readableName(asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on: reach === 'some' ? `On ${reads}.` : null, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...(seen?.includes('updates') ? ['Its updates come from outside the store.'] : []), ...(isOff ? ['Chrome no longer runs it.'] : []), ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
+/** The line of one of them. `can`: what about it stands out. `plain`: that nothing does, once its code is read. `more`: whole sentences that come after. */
+export function lineOf(asks: Asks | EditorAsks, seen: Seen): { name: string; version: string; on: string | null; can: string | null; plain: string | null; more: string[] } {
+  const { reach, on, also, more } = glanceAt(asks, seen);
+  return { plain: seen && !also.length && !more.length && reach !== 'nothing' ? 'Nothing else stands out.' : null, name: readableName(asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...more, ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
 }
 
 /** What reading their code brought to light. */
-export function toldOf(all: readonly Seen[]): string {
-  const told = TOLD.flatMap(([id, one, many]) => { const n = all.filter((seen) => seen?.includes(id)).length; return n ? [count(n, one, many)] : []; });
-  return told.length ? `Their code was read as well: ${plainText(list(told))}.` : 'Their code was read as well, and nothing in it stands out.';
+export function toldOf(all: readonly Seen[], of: 'browser' | 'editor'): string {
+  const told = TOLD[of].flatMap(([id, one, many]) => { const n = all.filter((seen) => seen?.some((s) => s.id === id)).length; return n ? [count(n, one, many)] : []; });
+  return told.length ? `Their code was read as well: ${plainText(list(told, 6))}.` : 'Their code was read as well, and nothing in it stands out.';
 }
 /** For whoever looks at all of that. */
-export const NO_HARM = 'None of this means that an extension does harm. An ad blocker has to see every page, and shortcuts need to know which keys you press.';
+export const NO_HARM = {
+  browser: 'None of this means that an extension does harm. An ad blocker has to see every page, and shortcuts need to know which keys you press.',
+  editor: 'Nothing limits what an extension of a code editor may do: it has all of your rights. None of this means that one does harm. Tools for a language have to start its programs, and whatever completes code sees what you type.',
+};
+/** Which of the two kinds a list is of. */
+export const kindOf = (asks: Asks | EditorAsks): 'browser' | 'editor' => (isEditors(asks) ? 'editor' : 'browser');

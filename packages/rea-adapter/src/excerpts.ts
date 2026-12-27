@@ -3,6 +3,7 @@
 import type { CodeExcerpt, Evidence, EvidenceLocation, OriginalPlace, StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
 import type { Source } from './look/zip.js';
 import { Originals, withOriginals } from './originals.js';
+import { pushTo } from './push.js';
 
 export interface AppFiles {
   /** A file's text, by its path inside the app. Null when it isn't there, isn't a plain file or is too big. */
@@ -164,7 +165,7 @@ function cut(file: string, text: string, places: Omit<Place, 'file'>[]): Kept[] 
       if (start.column >= length) continue;
       const until = Math.min(end.line === start.line ? end.column : length, start.column + MAX_CHARS);
       const span = { from: Math.max(0, start.column - CHARS_AROUND), to: Math.min(length, until + CHARS_AROUND), rank };
-      stretches.set(start.line, [...(stretches.get(start.line) ?? []), span]);
+      pushTo(stretches, start.line, span);
       continue;
     }
     let from = start.line;
@@ -205,9 +206,7 @@ export async function withExcerpts(given: StudioProject, files: AppFiles, limits
       // What was written is easier to read than what was made of it, so it goes first.
       known.places.push({ start, end, rank: p.rank - 0.5 });
     }
-    const list = byFile.get(p.file);
-    if (list) list.push(p);
-    else byFile.set(p.file, [p]);
+    pushTo(byFile, p.file, p);
   }
   const pieces: Kept[] = [];
   for (const [file, list] of byFile) {

@@ -30,6 +30,7 @@ import { isKnownAndroidBodyGap, type AndroidMethodIdentity } from './android-met
 import { ReaOutputError } from './errors.js';
 import { assessEndpoints } from './heuristics.js';
 import type { AdapterOptions, AdapterReport } from './index.js';
+import { pushTo } from './push.js';
 
 interface Envelope {
   error?: unknown;
@@ -246,7 +247,7 @@ export function adaptAndroidBundle(raw: unknown, options: AdapterOptions): { pro
       };
       addNode(node);
       methodNodeId.set(key, node.id);
-      methodsOf.set(className, [...(methodsOf.get(className) ?? []), node]);
+      pushTo(methodsOf, className, node);
       contains(classNodeId.get(className) as string, node.id, evidence);
       // In REA 7.2 an inspection can succeed and explicitly report no body.
       // Keep the missing behavior visible without fabricating a tool failure.

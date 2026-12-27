@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { takeOut } from '../src/app-installer.js';
 import { inMemory, safePath, Unreadable } from '../src/unpack/archive.js';
-import { isAppCode, mainProgram, openPackage } from '../src/unpack/package.js';
+import { isAppCode, isExtension, mainProgram, openPackage } from '../src/unpack/package.js';
 import { bytesOf, made } from './helpers/archives.js';
 import { zipOf } from './helpers/small-app.js';
 import { lookAtProgram, whyUnread } from '../src/look/index.js';
@@ -50,6 +50,15 @@ describe('whatever an app comes in', () => {
   const zipped = async (name: string, ...files: Parameters<typeof zipOf>[0]) => openPackage(inMemory(new Uint8Array(zipOf(files))), name);
   /** The pictures of an app, in an archive that's bigger than the app. */
   const pictures = zipOf([{ name: 'a.png', data: Buffer.alloc(9_000, 7), isStored: true }]);
+  it('takes an editor’s or a browser’s extension for what it is, whatever came along with it', async () => {
+    const server = zipOf([{ name: 'server.exe', data: Buffer.concat([Buffer.from('MZ'), Buffer.alloc(20_000, 3)]), isStored: true }]);
+    const vsix = (await zipped('notes.vsix', { name: 'extension.vsixmanifest', data: Buffer.from('<x/>') }, { name: 'extension/package.json', data: Buffer.from('{}') }, { name: 'extension/bin/server.zip', data: server, isStored: true }))!;
+    assert.deepEqual([vsix.archive.files.some((f) => f.path === 'extension/package.json'), await isExtension(vsix)], [true, true]);
+    assert.equal(await isExtension((await zipped('notes.zip', { name: 'manifest.json', data: Buffer.from('{ "manifest_version": 3 }') }, { name: 'a.exe', data: Buffer.from('MZ') }))!), true);
+    // A web page has a manifest.json, too, and doesn't make a program that brings one an extension.
+    assert.equal(await isExtension((await zipped('notes.zip', { name: 'manifest.json', data: Buffer.from('{ "start_url": "/" }') }, { name: 'Notes.exe', data: Buffer.from('MZ') }))!), false);
+  });
+
   it('stays with an app that has its pictures or its data in an archive', async () => {
     const data = { name: 'data.zip', data: pictures, isStored: true };
     assert.equal((await mainProgram((await zipped('Notes.zip', { name: 'Notes.exe', data: Buffer.from('MZ') }, data))!))?.path, 'Notes.exe');

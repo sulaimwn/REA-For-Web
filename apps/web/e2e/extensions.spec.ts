@@ -103,6 +103,69 @@ test('Firefox keeps them packed, and shows all of them just the same', async ({ 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+const EDITORS = '../../fixtures/sample-apps/tiny-editor-extension';
+const inFolder = (root: string) => readdirSync(root, { recursive: true }).map((p) => String(p).replaceAll('\\', '/')).filter((p) => statSync(join(root, p)).isFile()).sort();
+
+test('an editor’s extension opens from its package, and says what each command does', async ({ page }) => {
+  const clean = noErrors(page);
+  await page.goto('/upload');
+  const packed = zip([['extension.vsixmanifest', Buffer.from('<PackageManifest/>')], ...inFolder(EDITORS).map((p): [string, Buffer] => [`extension/${p}`, readFileSync(join(EDITORS, p))]), ['extension/bin/helper.exe', Buffer.alloc(9000, 1)]]);
+  await appFile(page).setInputFiles({ name: 'tiny-notes-1.0.0.vsix', mimeType: '', buffer: packed });
+  await ready(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Tiny Notes for VS Code' })).toBeVisible();
+  await expect(page.getByText('1.0.0, VS Code extension')).toBeVisible();
+  const about = details(page);
+  await expect(about.getByRole('heading', { name: 'It can start other programs' })).toBeVisible();
+  await expect(about.getByRole('heading', { name: 'It brings a compiled program along' })).toBeVisible();
+  await button(about, 'Show the history of this note').click();
+  await expect(about.getByText('run() starts git, and also asks you to pick something')).toBeVisible();
+  await onMap(page, 'git').click();
+  await expect(about.getByText('Its code starts this program.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Ask' }).click();
+  await button(page, 'What can it do with my computer?').click();
+  await expect(page.getByText('An extension of this editor is a program with all of your rights.')).toBeVisible();
+  clean();
+});
+
+test('the folder where an editor keeps them shows all of them by when they run', async ({ page }) => {
+  const root = mkdtempSync(join(tmpdir(), 'rea-editor-'));
+  try {
+    const kept = join(root, '.vscode', 'extensions');
+    cpSync(EDITORS, join(kept, 'rea-for-web.tiny-notes-1.0.0'), { recursive: true });
+    const add = (name: string, manifest: object, code?: string) => { mkdirSync(join(kept, name), { recursive: true }); writeFileSync(join(kept, name, 'package.json'), JSON.stringify({ publisher: 'me', version: '1.0.0', engines: { vscode: '*' }, ...manifest })); if (code) writeFileSync(join(kept, name, 'main.js'), code); };
+    add('me.night-1.0.0', { name: 'night', displayName: 'Night colors', contributes: { themes: [{ label: 'Night' }] } });
+    add('me.always-1.0.0', { name: 'always', displayName: 'Always there', activationEvents: ['*'], main: 'main.js' }, "require('vscode').workspace.onDidChangeTextDocument(() => {});");
+    writeFileSync(join(kept, 'extensions.json'), '[]');
+    await page.goto('/upload');
+    await page.locator('input[webkitdirectory]').setInputFiles(join(root, '.vscode'));
+    const about = (name: string) => page.getByRole('listitem').filter({ has: button(page, name) });
+    for (const name of ['3 extensions are in .vscode', 'One starts with the editor', 'One starts when it’s needed', 'One has no code that runs']) await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(about('Tiny Notes for VS Code')).toContainText('Can start other programs (git and rm), contact a server while you work, see what you type and sign in with your GitHub account.');
+    await expect(about('Always there')).toContainText('Can see what you type.');
+    await expect(about('Night colors')).toContainText('Brings one color theme.');
+    await expect(page.getByText('it has all of your rights')).toBeVisible();
+    await button(page, 'Night colors').click();
+    await ready(page);
+    await expect(details(page).getByText('It has no code to run. It brings one color theme (Night).')).toBeVisible();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('well-known ones are among the examples, each with the license its code is under', async ({ page }) => {
+  const clean = noErrors(page);
+  await page.goto('/');
+  for (const [title, kind, owner] of [['Dark Reader', 'browser extension', 'Dark Reader Ltd.'], ['Live Server', 'VS Code extension', 'Ritwick Dey']] as const) {
+    await page.locator('#examples').getByRole('link', { name: new RegExp(`${title} ${kind}`, 'u') }).click();
+    await ready(page);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    const credits = page.locator('.credits');
+    await expect(credits).toContainText(`The code shown is ${title}’s own, © ${owner}, under the MIT license.`);
+    const license = await page.request.get((await credits.getByRole('link', { name: 'MIT license' }).getAttribute('href'))!);
+    expect(await license.text()).toContain(owner);
+    await page.goBack();
+  }
+  clean();
+});
+
 test('the example fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/explore/tiny-extension');

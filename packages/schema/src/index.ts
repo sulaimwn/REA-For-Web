@@ -126,6 +126,9 @@ export const ANDROID_FINDING_CATEGORIES = ['components', 'permissions', 'bridge-
 /** Finding categories of a browser extension, read by this site alone, in display order. */
 export const EXTENSION_FINDING_CATEGORIES = ['processes', 'permissions', 'ipc', 'endpoints', 'storage'] as const;
 
+/** The same for an extension of a code editor. Its commands count as messages: something names one, and something answers. */
+export const EDITOR_FINDING_CATEGORIES = ['ipc', 'endpoints', 'storage', 'imports'] as const;
+
 export const FINDING_CATEGORIES = [...JAVASCRIPT_FINDING_CATEGORIES, ...DOTNET_FINDING_CATEGORIES, 'functions', 'components', 'permissions'] as const;
 export type FindingCategory = (typeof FINDING_CATEGORIES)[number];
 
@@ -313,6 +316,8 @@ export interface NamedByCallers { heuristic: string; basis: string; names: numbe
 
 /** An IPC channel (REA `ipc-channel`). `channel` is null when its name is a runtime value. */
 export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
+  /** Extensions of a code editor: it's a command, which people pick and code can start. */
+  isCommand?: true;
   channel: string | null;
   /** Source text of the channel argument when dynamic, e.g. `e`. */
   channelExpression: string | null;
@@ -323,6 +328,8 @@ export interface IpcChannelNode extends NodeBase<'ipc-channel'> {
 
 /** An `ipcMain.handle/on` or `ipcRenderer.on` registration (REA `ipc-handler`). */
 export interface IpcHandlerNode extends NodeBase<'ipc-handler'> {
+  /** It's what a command runs. */
+  isCommand?: true;
   side: IpcSide;
   operation: IpcOperation;
   variant?: IpcVariant;
@@ -594,6 +601,29 @@ export interface ExtensionInfo {
   updates: string | null;
 }
 
+/** What an extension of a code editor says of itself in its package.json, besides what's on the map. */
+export interface EditorInfo {
+  /** The versions of the editor that it's for: `^1.90.0`. */
+  engine: string;
+  /** The file that it's meant to start from, when that isn't there. */
+  lost?: string;
+  /** When the editor starts it, in the editor's own words: `onLanguage:python`. `*` is whenever the editor itself starts. */
+  starts: string[];
+  /** The commands it offers, which are `ipc-channel` nodes by their id, and what people pick them by. */
+  commands: { id: string; title: string }[];
+  /** What else it adds: `themes`, `languages`, and what they're called. */
+  brings: { kind: string; names: string[] }[];
+  /** The names of its settings. */
+  settings: string[];
+  /** Other extensions that it needs, and those that are installed with it. */
+  needs: string[];
+  pack: string[];
+  /** Whether it runs in folders that somebody hasn't said they trust. Null when it doesn't say, and then it doesn't. */
+  untrusted: 'yes' | 'limited' | 'no' | null;
+  /** The command that's run when it's removed. */
+  uninstall: string | null;
+}
+
 /** Part of the artifact REA could not analyze (REA `unknown`). Shown so gaps are visible. */
 export interface AnalysisGapNode extends NodeBase<'analysis-gap'> {
   path: string;
@@ -773,17 +803,17 @@ export interface TargetInfo {
    * Extracted app directory or shipped ASAR archive, matching REA's artifact format; `pe` for a
    * Windows program (.NET or native) executable or DLL; `elf` for a Linux program or shared library;
    * `macho` for a macOS program; `apk` for an Android package; `url` for a website captured through a browser;
-   * `crx` for a browser extension's package, whether that's a .crx, an .xpi or a ZIP.
+   * `crx` for a browser extension's package, whether that's a .crx, an .xpi or a ZIP; `vsix` for one of a code editor.
    */
-  format: 'asar' | 'directory' | 'pe' | 'elf' | 'macho' | 'apk' | 'url' | 'crx';
+  format: 'asar' | 'directory' | 'pe' | 'elf' | 'macho' | 'apk' | 'url' | 'crx' | 'vsix';
   /**
    * `electron` when something in it only makes sense in Electron: the app's code imports `electron`, opens a window, sets
    * up a bridge, uses messages or has a preload script, or it's an .asar archive with a page or start file. Otherwise
    * `javascript`: a `main` in package.json or an HTML page is common to Node programs and websites too.
    * `dotnet` for managed PE/CLI programs; `native` for machine-code programs; `android` for an
-   * APK; `web` for a website (T021); `extension` for an extension of a browser.
+   * APK; `web` for a website (T021); `extension` for an extension of a browser, `editor-extension` for one of VS Code or an editor like it.
    */
-  appKind: 'electron' | 'javascript' | 'dotnet' | 'web' | 'native' | 'android' | 'extension';
+  appKind: 'electron' | 'javascript' | 'dotnet' | 'web' | 'native' | 'android' | 'extension' | 'editor-extension';
 }
 
 export interface AnalysisInfo {
@@ -903,6 +933,8 @@ export interface StudioProject {
   installer?: Installer;
   /** Browser extensions: what the manifest says besides what's on the map. */
   extension?: ExtensionInfo;
+  /** Extensions of a code editor: what they say of themselves besides what's on the map. */
+  editor?: EditorInfo;
   /** What those two lists leave out: how many files whose names sound like somebody's secrets, and whether there was more than a list holds. */
   unlisted?: { hushed?: number; isCut?: true };
 }

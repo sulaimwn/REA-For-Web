@@ -30,6 +30,7 @@ import { toEvidence } from './evidence.js';
 import { assessEndpoints } from './heuristics.js';
 import type { AdapterOptions, AdapterReport } from './index.js';
 import { isTellingString, STRING_LIMITATION, STRING_REFERENCE, stringNode, stringUse, type StringNode } from './program-strings.js';
+import { pushTo } from './push.js';
 import { bool, num, obj, str } from './read.js';
 import type { ReaCoverage, ReaEdge, ReaNode, ReaProps } from './rea-types.js';
 
@@ -97,10 +98,7 @@ const memberKey = (type: string | null, name: string | null) => JSON.stringify([
 function byMember(items: ReaProps[], typeKey: string): Map<string, ReaProps[]> {
   const out = new Map<string, ReaProps[]>();
   for (const m of items) {
-    const key = memberKey(str(m, typeKey), str(m, 'name'));
-    const known = out.get(key);
-    if (known) known.push(m);
-    else out.set(key, [m]);
+    pushTo(out, memberKey(str(m, typeKey), str(m, 'name')), m);
   }
   return out;
 }
@@ -236,7 +234,7 @@ export function adaptManagedBundle(raw: unknown, options: AdapterOptions): { pro
         // Fields are listed on their type, not drawn: they would double the graph for little insight.
         const typeToken = str(p, 'declaring_type_token');
         const name = str(p, 'name');
-        if (typeToken && name) fieldsByType.set(typeToken, [...(fieldsByType.get(typeToken) ?? []), name]);
+        if (typeToken && name) pushTo(fieldsByType, typeToken, name);
         dropped.add(n.node_id);
         break;
       }

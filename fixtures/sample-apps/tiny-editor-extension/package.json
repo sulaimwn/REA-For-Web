@@ -1,0 +1,22 @@
+{
+  "name": "tiny-notes",
+  "displayName": "%name%",
+  "description": "Hand-written ground-truth sample of an extension for VS Code. Not in any store",
+  "publisher": "rea-for-web",
+  "version": "1.0.0",
+  "license": "MIT",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./src/extension.js",
+  "activationEvents": ["onLanguage:markdown", "workspaceContains:**/notes.md"],
+  "contributes": {
+    "commands": [
+      { "command": "tinyNotes.add", "title": "%add%", "category": "Tiny Notes" },
+      { "command": "tinyNotes.share", "title": "Share this note", "category": "Tiny Notes" },
+      { "command": "tinyNotes.history", "title": "Show the history of this note", "category": "Tiny Notes" },
+      { "command": "tinyNotes.clean", "title": "Clean up", "category": "Tiny Notes" }
+    ],
+    "keybindings": [{ "command": "tinyNotes.add", "key": "ctrl+alt+n" }],
+    "views": { "explorer": [{ "id": "tinyNotes.list", "name": "Notes" }] },
+    "configuration": { "title": "Tiny Notes", "properties": { "tinyNotes.server": { "type": "string" }, "tinyNotes.folder": { "type": "string" } } }
+  }
+}

@@ -86,7 +86,8 @@ export function readableProject(p: StudioProject): StudioProject {
   const nodes = each(p.nodes, cleanNode);
   const edges = each(p.edges, cleanEdge);
   const target = cleanAll(p.target);
+  const editor = cleanAll(p.editor);
   const limitations = each(p.analysis.limitations, readableNote);
   const findings = each(p.findings, (f) => { const notes = each(f.notes, readableNote); return notes === f.notes ? f : { ...f, notes }; });
-  return nodes === p.nodes && edges === p.edges && target === p.target && limitations === p.analysis.limitations && findings === p.findings ? p : { ...p, nodes, edges, target, findings, analysis: { ...p.analysis, limitations } };
+  return nodes === p.nodes && edges === p.edges && target === p.target && editor === p.editor && limitations === p.analysis.limitations && findings === p.findings ? p : { ...p, ...(editor ? { editor } : {}), nodes, edges, target, findings, analysis: { ...p.analysis, limitations } };
 }

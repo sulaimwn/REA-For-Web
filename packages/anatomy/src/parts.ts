@@ -143,6 +143,34 @@ function whereFor(n: StudioNode): string | null {
   }
 }
 
+/** For a row that has the file's folder next to it, or above. */
+export const fileRow = (p: Part): { label: string; alone?: string } => (p.short === undefined ? { label: p.name } : { label: p.short, alone: p.name });
+/** Some apps have an `index.js` in every folder. Those are called by as much of their path as it takes to tell them apart: `background/index.js`. */
+function tellApart(parts: readonly Part[]): void {
+  const alike = new Map<string, { part: Part; path: string[] }[]>();
+  for (const part of parts) {
+    const n = part.nodes[0]!;
+    if (part.owner === null && (n.kind === 'file' || n.kind === 'module' || n.kind === 'process') && n.path.endsWith(`/${part.name}`) && !/^\w+:\/\//u.test(n.path)) pushTo(alike, part.name, { part, path: n.path.split('/') });
+    else if (part.owner === null && 'path' in n && n.path === part.name) pushTo(alike, part.name, { part, path: [part.name] });
+  }
+  for (const [name, same] of alike) {
+    if (same.length < 2) continue;
+    let left = same;
+    for (let depth = 2; left.length; depth++) {
+      const by = new Map<string, number>();
+      for (const { path } of same) { const end = path.slice(-depth).join('/'); by.set(end, (by.get(end) ?? 0) + 1); }
+      left = left.filter(({ part, path }) => {
+        // One at the top of the app has no more to its path.
+        if (path.length < depth) return false;
+        const end = path.slice(-depth).join('/');
+        if (by.get(end)! > 1 && path.length > depth) return true;
+        Object.assign(part, { name: end, short: name });
+        return false;
+      });
+    }
+  }
+}
+
 export function buildParts(ix: ProjectIndex): PartIndex {
   const ownerOf = ownerFinder(ix);
   const known = new Map<string, StudioNode[]>();
@@ -169,6 +197,8 @@ export function buildParts(ix: ProjectIndex): PartIndex {
     for (const n of nodes) partOf.set(n.id, part);
     return part;
   });
+
+  tellApart(parts);
 
   const outgoing = new Map<string, PartLink[]>();
   const incoming = new Map<string, PartLink[]>();

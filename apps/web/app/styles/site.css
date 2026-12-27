@@ -36,7 +36,7 @@
 .thumb { display: block; width: 100%; height: auto; }
 /* Two big ones, then the rest in one row */
 .examples { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 38px 26px; margin-top: 30px; }
-.example { grid-column: span 3; }
+.example { grid-column: span 4; }
 .example--wide { grid-column: span 6; }
 .example a { display: block; color: inherit; text-decoration: none; }
 .example__map { overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }

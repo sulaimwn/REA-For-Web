@@ -32,14 +32,16 @@ const INSIDE = 'It’s in the app.';
 /** A native add-on, by its name and size alone. */
 export const addonIn = (f: { path: string; bytes: number }): StudioNode => ({ id: `addon:${f.path}`, kind: 'native-addon', label: f.path, path: f.path, bytes: f.bytes, evidence: [seenIn(f.path)], origin: origin(INSIDE) });
 
+/** For kinds of apps that have more to them. `adds`: puts that on the map once everything else is there. They're worth one without code, too. */
+export interface Special extends Reading { adds?: (project: StudioProject) => StudioProject }
 /** Null when there's no code of the app's own in it. */
-export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Reading = {}): Promise<StudioProject | null> {
+export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory' | 'vsix'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Special = {}): Promise<StudioProject | null> {
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
   const prints = new Map<string, string>();
   const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && !prints.has(path) && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
   const all = files.list();
   const own = all.filter((f) => !inPackage(f.path));
-  if (!own.some((f) => kindOf(f.path) === 'javascript')) return null;
+  if (!how.adds && !own.some((f) => kindOf(f.path) === 'javascript')) return null;
   const nodes: StudioNode[] = [{ id: 'app', kind: 'file', label: app.name, path: '', fileKind: 'other', bytes: null, parseStatus: null, analysisIssue: null, evidence: [], origin: origin('The app itself.') }];
   const edges: StudioEdge[] = [];
   const link = (source: string, relation: StudioEdge['relation'], target: string, file: string, basis: string) => { edges.push({ id: `${FIRST_LOOK}:${source}:${relation}:${target}`, source, target, relation, evidence: seenIn(file), origin: origin(basis), details: {} }); };
@@ -103,8 +105,9 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
   const { cut, ...more } = await sources(originals, maps);
   const shortened = [...read.analysis.shortened ?? [], ...(shipped.length > MOST.packages ? ['packages' as const] : []), ...(shown.length > listed.length ? ['files' as const] : []), ...(cut ? ['sources' as const] : [])];
   const made = { ...read, analysis: { ...read.analysis, ...(shortened.length ? { shortened } : {}) }, nodes: [...read.nodes.map((n) => { const print = n.kind === 'file' ? prints.get(n.path) : undefined; return print === undefined ? n : { ...n, print }; }), ...more.nodes], edges: [...read.edges, ...more.edges] };
-  const ipcSummary = summaryOf(made.nodes);
-  return withExcerpts({ ...made, ipcSummary, findings: buildFindings(made.nodes, made.edges, ipcSummary, made.analysis.coverage.status) }, files, {}, originals);
+  const whole = how.adds?.(made) ?? made;
+  const ipcSummary = summaryOf(whole.nodes);
+  return withExcerpts({ ...whole, ipcSummary, findings: buildFindings(whole.nodes, whole.edges, ipcSummary, whole.analysis.coverage.status) }, files, {}, originals);
 }
 
 /** What the app was made from, as far as its source maps say. */

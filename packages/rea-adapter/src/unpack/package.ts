@@ -175,9 +175,11 @@ const WRAPPED = /\.(?:7z|zip|nupkg|msix|appx|msixbundle|appxbundle|msi|cab|exe|d
 /** The processor that most computers have comes first, wherever there's one of each. */
 const processor = (path: string): number => (/arm64|aarch64/iu.test(path) ? 1 : /(?:^|[^a-z\d])(?:x64|x86_64|amd64|win64|64)(?:[^a-z\d]|$)/iu.test(path) ? 0 : /(?:^|[^a-z\d])(?:ia32|x86|win32|i[36]86|32)(?:[^a-z\d]|$)/iu.test(path) ? 2 : 0.5);
 
+/** What the package of an extension for a code editor always has at its top. */
+const VSIX = 'extension.vsixmanifest';
 /** What the app itself is wrapped in once more, if it is: most of what's in there, and no part that Windows or .NET wants. */
 function wrappedIn({ files }: Archive): Kept | null {
-  if (files.some((f) => isAppCode(f.path))) return null;
+  if (files.some((f) => isAppCode(f.path) || f.path === VSIX)) return null;
   const nameOf = (f: Kept) => f.path.split('/').at(-1)!;
   const inner = files.filter((f) => WRAPPED.test(f.path) && !/-delta\.nupkg$/iu.test(f.path) && !/^(?:update\.exe$|vc_?redist|vcruntime|dotnet|windowsdesktop|webview2|microsoftedge|directx|dxwebsetup|oalinst|physx)/iu.test(nameOf(f)));
   const all = files.reduce((n, f) => n + roomOf(f), 0);
@@ -223,6 +225,16 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
   if (passed.length && !await holdsApp(found, name)) for (const [i, around] of [...passed.entries()].reverse()) if (await holdsApp(around, name)) { found = around; layers.length = i + 1; break; }
   return { ...found, installing: installingOf(layers) };
 }
+/** It's the package of an extension for a browser or a code editor. Whatever programs are in it only came along. */
+export async function isExtension({ archive, root }: Pick<Unpacked, 'archive' | 'root'>): Promise<boolean> {
+  if (archive.files.some((f) => f.path === VSIX)) return true;
+  const manifest = archive.files.find((f) => f.path === `${root}manifest.json`);
+  if (!manifest || roomOf(manifest) > 1_000_000) return false;
+  const text = await archive.read(manifest).then((b) => new TextDecoder().decode(b), () => '');
+  return /"manifest_version"\s*:/u.test(text);
+}
+/** A project that somebody packed has its package.json at the top, or in the one folder at the top. */
+export const isProject = ({ archive, root }: Pick<Unpacked, 'archive' | 'root'>): boolean => !archive.files.some((f) => isAppCode(f.path)) && archive.files.some((f) => f.path.startsWith(root) && /^(?:[^/]+\/)?(?:package|manifest)\.json$/u.test(f.path.slice(root.length)));
 /** Whether there's an app in it: Electron's code, a project that somebody packed, or a program. */
 const holdsApp = async (found: Unpacked, name: string): Promise<boolean> => found.archive.files.some((f) => isAppCode(f.path) || /^(?:[^/]+\/)?package\.json$/u.test(f.path)) || await mainProgram(found, name) !== null;
 

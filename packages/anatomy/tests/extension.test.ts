@@ -89,3 +89,10 @@ describe('an extension', () => {
     assert.equal(featureOf('management.getSelf'), null, 'looking at itself says nothing about others');
   });
 });
+
+it('calls files of the same name by as much of their path as it takes to tell them apart', async () => {
+  const code = 'chrome.storage.local.get("a");';
+  const { parts, anatomy } = await draw(await look({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'x', version: '1', background: { service_worker: 'background/index.js' }, action: { default_popup: 'ui/popup/index.html' }, content_scripts: [{ matches: ['<all_urls>'], js: ['index.js'] }] }), 'index.js': code, 'background/index.js': code, 'ui/popup/index.html': '<script src="index.js"></script>', 'ui/popup/index.js': code, 'old/ui/popup/index.js': code, 'only.js': code }));
+  assert.deepEqual(parts.parts.filter((p) => /\.js$/u.test(p.name)).map((p) => [p.name, p.short]).sort(), [['background/index.js', 'index.js'], ['index.js', undefined], ['old/ui/popup/index.js', 'index.js'], ['only.js', undefined], ['ui/popup/index.js', 'index.js']]);
+  assert.ok(anatomy.summary.map(plainText).includes('background/index.js works in the background.'));
+});

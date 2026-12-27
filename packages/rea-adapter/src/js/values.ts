@@ -2,13 +2,14 @@
 // functions or objects, or something from outside, such as `require('electron').shell`. Names are followed through
 // variables, imports, exports and what bundlers and compilers wrap around those. A name that isn't settled stands for
 // nothing: a parameter, something chosen while the app runs, what an unknown function gives back.
+import { pushTo } from '../push.js';
 import { children, isFunction, keyOf, type Binding, type Js, type JsFile, type Put, type Scope } from './scope.js';
 
 export type Value =
   | { t: 'text'; text: string }
   | { t: 'flag'; on: boolean }
   /** `by`: the call that made it, when a function of the app's gives it back: `const save = message('save')`. */
-  | { t: 'function'; node: Js; file: JsFile; by?: Js }
+  | { t: 'function'; node: Js; file: JsFile; by?: Js; /** The file that this call is in. */ byIn?: JsFile }
   | { t: 'class'; node: Js; file: JsFile }
   /** Something made with `new` from one of the app's classes. */
   | { t: 'instance'; of: Js; file: JsFile }
@@ -289,6 +290,8 @@ export class Values {
       }
     }
     const target = this.of(callee, scope, file);
+    // `tslib_1.__importStar(require('vscode'))` is what's loaded, and `(0, util.promisify)(cp.exec)` runs the same function in the end.
+    if (target?.t === 'outside' && !target.made && HANDS_BACK.test(target.path.at(-1) ?? '') && /^(?:util|tslib)$/u.test(target.module)) return this.of(first, scope, file);
     if (target?.t === 'outside') return this.pathTo(target, e, scope, file) ?? { ...target, made: true };
     if (callee.type === 'MemberExpression') {
       const [on, name] = [this.of(callee['object'], scope, file), callee['computed'] ? null : callee['property'].name as string];
@@ -313,7 +316,7 @@ export class Values {
       // `(() => ({ … }))()` and other functions that only give something back. What depends on their parameters isn't settled.
       const [text, late] = [returned(target.node), givenInTheEnd(target.node)];
       const given = text ? this.of(text, target.file.inside.get(target.node)!, target.file) : late && this.of(late, target.file.inside.get(target.node['body'])!, target.file);
-      if (given) return given.t === 'function' ? { ...given, by: e } : given;
+      if (given) return given.t === 'function' ? { ...given, by: e, byIn: file } : given;
     }
     // An unknown helper around an import nearly always gives the import back.
     const inner = e['arguments'].length <= 2 && first ? this.of(first, scope, file) : null;
@@ -388,7 +391,7 @@ export class Values {
         const [first, second, ...more]: Js[] = node['arguments'];
         if (node.type !== 'CallExpression' || first?.type !== 'Identifier' || !(more.length === 1 ? second!.type === 'Literal' || (second!.type === 'ObjectExpression' && more[0]!.type === 'ObjectExpression') : more.length === 0 && second?.type === 'ObjectExpression')) continue;
         const key = scope.find(first['name']) ?? (first['name'] === 'exports' ? 'exports' : null);
-        if (key) all.set(key, [...(all.get(key) ?? []), { node, scope }]);
+        if (key) pushTo(all, key, { node, scope });
       }
     }
     const own = new Map<string, () => Value | null>();

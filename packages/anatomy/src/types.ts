@@ -25,6 +25,8 @@ export type Certainty = 'observed' | 'inferred' | 'heuristic';
 
 /** One thing in the app, made of every node that describes it. */
 export interface Part {
+  /** The name of its file alone, where `name` has some of its path to tell it from others of that name. */
+  short?: string;
   /** The main node's id. Stable for a project, so links to parts can be shared. */
   id: string;
   /** All nodes that are this part, main node first. */
@@ -144,6 +146,9 @@ export interface Path {
 
 /** Something a reader may want to look at. Neutral: it isn't a finding of a flaw. */
 export interface Check {
+  /** The same on a line with others, to finish "It can …", or as a sentence of its own. Only for apps that people look at many of at once. */
+  short?: string;
+  fact?: string;
   id: string;
   title: string;
   text: Sentence;

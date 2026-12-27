@@ -1,6 +1,7 @@
 // The app in a folder that was dropped or picked: which one it is, its code in one file, and what else belongs to it.
 // Files are pointed to and not read, apart from the few that say what's what. Nothing is sent.
 import { appsIn, isHelper, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
+import { readEditorManifest, type EditorManifest } from '@rea-studio/rea-adapter/editor';
 import { readManifest, type Manifest } from '@rea-studio/rea-adapter/extension';
 import type { CameIn } from '@rea-studio/rea-adapter/installer';
 import { bodyOf, openFile, type Body } from './folder-entry.ts';
@@ -28,7 +29,7 @@ export interface Found {
   beside?: { take: (path: string) => Promise<File | null>; list: () => Promise<{ path: string; bytes: number }[]>; hushed: number };
   /** The rest of the folder that a desktop app is installed in, outside its own code. */
   around?: Surroundings;
-  /** It's an extension of a browser. That can be nothing but a few colors, or a link to a website, and still ask for a lot. */
+  /** It's an extension of a browser or an editor. That can be nothing but a few colors, or a link to a website, and still ask for a lot. */
   isExtension?: true;
   /** The release before this one, when both lay in the folder. */
   older?: { version: string; take: () => Promise<Found> };
@@ -49,8 +50,8 @@ export interface Surroundings {
 }
 /** `isPacked`: the folder is an archive, and its files aren't on the disk. `unpack`: what a file holds that is an archive itself. */
 type Search = How & { isPacked?: boolean; unpack?: (file: File) => Promise<Pick<Package, 'folder' | 'rest'> | null> };
-/** `manifest`: what an extension of a browser asks for, which says a lot about it before its code is read. */
-export interface Choice { label: string; take: () => Promise<Found>; manifest?: Manifest }
+/** `manifest`: what an extension of a browser or an editor says of itself, before its code is read. */
+export interface Choice { label: string; take: () => Promise<Found>; manifest?: Manifest | EditorManifest }
 /** Several apps are in the folder, and only the visitor knows which one is meant. */
 export interface Several { of: 'android' | 'desktop' | 'extension'; apps: Choice[] }
 
@@ -142,6 +143,29 @@ async function extensionIn(dir: FileSystemDirectoryEntry, entries: readonly File
   const read = (path: string) => new Promise<string | null>((ok) => { dir.getFile(path, {}, (e) => { openFile(e).then((f) => f.text()).then(ok, () => ok(null)); }, () => ok(null)); });
   return readManifest(await body.text(), read).catch(() => null);
 }
+const textIn = (dir: FileSystemDirectoryEntry) => (path: string) => new Promise<string | null>((ok) => { dir.getFile(path, {}, (e) => { openFile(e).then((f) => (f.size > MIB * 4 ? null : f.text())).then(ok, () => ok(null)); }, () => ok(null)); });
+/** The same for an extension of VS Code, or of an editor like it. */
+async function editorExtensionIn(dir: FileSystemDirectoryEntry): Promise<EditorManifest | null> {
+  const read = textIn(dir);
+  const written = await read('package.json');
+  return written !== null && /"vscode"/u.test(written) ? readEditorManifest(written, read).catch(() => null) : null;
+}
+/** Those that an editor has: `publisher.name-1.2.3`, each in a folder of its own, next to a list of them. */
+const IN_AN_EDITOR = /^[\w-]+\.[\w.-]+-\d+\.\d+/u;
+async function editorExtensionsIn(root: FileSystemDirectoryEntry, how: Search): Promise<Found | Several | null> {
+  const folders = (await listFolder(root)).filter((e) => e.isDirectory && !e.name.startsWith('.')) as FileSystemDirectoryEntry[];
+  const by = new Map<string, { dir: FileSystemDirectoryEntry; m: EditorManifest }[]>();
+  for (let i = 0; i < Math.min(folders.length, 1_000); i += 24) {
+    how.signal?.throwIfAborted();
+    for (const { dir, m } of await Promise.all(folders.slice(i, i + 24).map(async (dir) => ({ dir, m: await editorExtensionIn(dir) })))) if (m) { const known = by.get(m.id); if (known) known.push({ dir, m }); else by.set(m.id, [{ dir, m }]); }
+  }
+  const all = [...by.values()].map((v) => v.sort((a, b) => (b.m.version ?? '').localeCompare(a.m.version ?? '', 'en', { numeric: true }))).sort((a, b) => a[0]!.m.name.localeCompare(b[0]!.m.name));
+  const take = async ([newest, before]: (typeof all)[number]): Promise<Found> => ({
+    ...await packFolder(newest!.dir, `${newest!.m.name}.asar`, how, true),
+    ...(before && before.m.version !== newest!.m.version ? { older: { version: before.m.version ?? '', take: () => take([before]) } } : {}),
+  });
+  return all.length < 2 ? all[0] ? take(all[0]) : null : { of: 'extension', apps: all.map((v) => ({ label: `${v[0]!.m.name} ${v[0]!.m.version ?? ''}`.trim(), take: () => take(v), manifest: v[0]!.m })) };
+}
 /** Browsers keep each extension in a folder with 32 letters for a name, and each version of it in one inside. */
 const IN_A_BROWSER = /^[a-p]{32}$/u;
 /** The extensions in a folder of a browser's: all of them, or one with its versions. */
@@ -160,25 +184,32 @@ async function extensionsIn(root: FileSystemDirectoryEntry, how: Search): Promis
   if (found.length < 2) return found[0] ? take(found[0]) : null;
   return { of: 'extension', apps: found.sort((a, b) => a[0]!.name.localeCompare(b[0]!.name)).map((v) => ({ label: `${v[0]!.name} ${v[0]!.version}`.trim(), take: () => take(v), manifest: v[0]!.manifest })) };
 }
-/** Firefox keeps each of its extensions in one file. */
+/** Firefox keeps each of its extensions in one file, and those of an editor can be downloaded as one. */
 async function packedExtensionsIn(files: readonly FileSystemEntry[], how: Search): Promise<Found | Several | null> {
   const found: Choice[] = [];
   for (let i = 0; i < Math.min(files.length, 500); i += 4) {
     how.signal?.throwIfAborted();
     found.push(...(await Promise.all(files.slice(i, i + 4).map(async (e): Promise<Choice[]> => {
       const inside = await openFile(e).then(how.unpack!).catch(() => null);
-      const m = inside && await extensionIn(inside.folder, await listFolder(inside.folder));
+      const root = inside && await insideVsix(inside.folder, await listFolder(inside.folder));
+      const m = root && (await extensionIn(root, await listFolder(root)) ?? await editorExtensionIn(root));
       inside?.rest();
       const name = m?.name ?? stem(e.name);
-      return m ? [{ label: `${name} ${m.version ?? ''}`.trim(), take: () => packFolder(inside!.folder, `${name}.asar`, how, true), manifest: /\.xpi$/iu.test(e.name) ? { ...m, isForFirefox: true } : m }] : [];
+      return m ? [{ label: `${name} ${m.version ?? ''}`.trim(), take: () => packFolder(root!, `${name}.asar`, how, true), manifest: /\.xpi$/iu.test(e.name) ? { ...m, isForFirefox: true } as Manifest : m }] : [];
     }))).flat());
   }
   return found.length > 1 ? { of: 'extension', apps: found.sort((a, b) => a.label.localeCompare(b.label)) } : found[0]?.take() ?? null;
 }
 
+/** An editor's extension comes in a package that has it in a folder of its own. */
+async function insideVsix(root: FileSystemDirectoryEntry, top: readonly FileSystemEntry[]): Promise<FileSystemDirectoryEntry> {
+  const inner = top.some((e) => e.isFile && e.name === 'extension.vsixmanifest') ? top.find((e) => e.isDirectory && e.name === 'extension') : undefined;
+  return (inner as FileSystemDirectoryEntry | undefined) ?? root;
+}
+
 /**
  * For a dropped folder (a macOS .app is a folder too): the file worth reading, or null.
- * 0. A browser extension, or a folder where a browser keeps them.
+ * 0. An extension of a browser or a code editor, or the folder where one of those keeps them.
  * 1. An app that ships as a plain folder, when that's the one that was dropped, packed into an .asar.
  * 2. Android apps, such as in Downloads. Several are named, to pick one of.
  * 3. app.asar or resources/app, a few levels down. Of several releases side by side, the one that says it's the newest,
@@ -191,8 +222,16 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: S
   const extension = await extensionIn(root, top);
   if (extension) return packFolder(root, `${extension.name ?? root.name}.asar`, how, true);
   if (IN_A_BROWSER.test(root.name) || top.some((e) => e.isDirectory && IN_A_BROWSER.test(e.name))) { const found = await extensionsIn(root, how); if (found) return found; }
+  const inside = await insideVsix(root, top);
+  const forEditor = await editorExtensionIn(inside);
+  if (forEditor) return packFolder(inside, `${forEditor.name}.asar`, how, true);
   if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how);
-  const packed = top.filter((e) => e.isFile && /\.(?:xpi|crx)$/iu.test(e.name));
+  // `.vscode` has a folder for them. That one has a list, or names that say what they are.
+  const theirs = top.find((e) => e.isDirectory && e.name === 'extensions') as FileSystemDirectoryEntry | undefined;
+  const kept = theirs && /^\.[\w-]+$/u.test(root.name) ? theirs : top.some((e) => (e.isFile && e.name === 'extensions.json') || (e.isDirectory && IN_AN_EDITOR.test(e.name))) || /^extensions$/iu.test(root.name) ? root : null;
+  const extensions = kept && await editorExtensionsIn(kept, how);
+  if (extensions) return extensions;
+  const packed = top.filter((e) => e.isFile && /\.(?:xpi|crx|vsix)$/iu.test(e.name));
   if (how.unpack && packed.length && packed.length === top.filter((e) => e.isFile && !e.name.startsWith('.')).length) { const found = await packedExtensionsIn(packed, how); if (found) return found; }
   const phone = top.filter((e) => e.isFile && ANDROID.test(e.name)).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true })).slice(0, 40);
   const files = (await Promise.all(phone.map((e) => openFile(e).catch(() => null)))).filter((f) => f !== null);
@@ -348,7 +387,7 @@ export async function mergeUnpacked(archive: File, folder: FileSystemDirectoryEn
  */
 const READ = /(?:\.(?:[cm]?jsx?|[cm]?tsx?|html?|css|map|node|wasm|asar)|^package\.json)$/iu;
 /** What an extension says about itself, and its name in each language. */
-const READ_OF_AN_EXTENSION = /^(?:manifest\.json|_locales\/[\w-]+\/messages\.json)$/u;
+const READ_OF_AN_EXTENSION = /^(?:manifest\.json|package\.nls\.json|_locales\/[\w-]+\/messages\.json)$/u;
 /** A project folder also holds things nobody means to hand over: `.env`, `.git`, and files whose name says what's in them. `secretary.js`, `reset-password.tsx` and `url-without-credentials.ts` are code like any other. */
 const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_rsa)[^/]*\.(?:map|html?)$|^(?:secrets?|credentials?|passwords?|api[-_ ]?keys?)(?:\.[\w-]+)?\.[cm]?[jt]sx?$|(?:[-_ ]secrets|\.secrets?)\.[cm]?[jt]sx?$/iu;
 

@@ -1,4 +1,4 @@
-import { bridgeFunctions, isGuess, capital, count, isUnlikelyEndpoint, ownerWords, purposeOf, TYPE_MEANING, whereOf, type Anatomy, type Card, type Part, type PartIndex, type PartLink, type ProjectIndex, type Row, type SourceRange } from '@rea-studio/anatomy';
+import { bridgeFunctions, isGuess, capital, count, isUnlikelyEndpoint, ownerWords, purposeOf, pushTo, TYPE_MEANING, whereOf, type Anatomy, type Card, type Part, type PartIndex, type PartLink, type ProjectIndex, type Row, type SourceRange } from '@rea-studio/anatomy';
 import type { Evidence } from '@rea-studio/schema';
 import { useContext, useRef, useState, type ReactNode } from 'react';
 import { factsOf } from '../../lib/facts';
@@ -254,7 +254,7 @@ function Links({ links, side, parts, onPart }: { links: PartLink[]; side: 'from'
   const groups = new Map<string, PartLink[]>();
   for (const l of links) {
     const words = side === 'from' ? l.passive : l.verb;
-    groups.set(words, [...(groups.get(words) ?? []), l]);
+    pushTo(groups, words, l);
   }
   return [...groups].map(([words, group]) => <LinkGroup key={words} words={words} group={group} side={side} parts={parts} onPart={onPart} />);
 }

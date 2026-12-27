@@ -98,6 +98,16 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
           <p>On <a href="https://addons.mozilla.org">addons.mozilla.org</a>, right-click <strong>Add to Firefox</strong> and save the file. That <P>.xpi</P> can be dropped as it is, and so can a <P>.crx</P>.</p>
         </Guide>
       )}
+      {mine !== 'android' && (
+        <Guide id="editor" title="The extensions of VS Code">
+          <p>They run with all of your rights, and VS Code asks for no permissions on their behalf. Here’s how to see what each of them does:</p>
+          <ol className="numbered">
+            <li>Open your home folder. On Windows, type <P>%USERPROFILE%</P> into the address bar of a File Explorer window. In a Mac’s Finder, press <Keys>⇧ ⌘ H</Keys>, then <Keys>⇧ ⌘ .</Keys> to see hidden folders.</li>
+            <li>Drag the folder called <P>.vscode</P> onto the green box. For Cursor it’s <P>.cursor</P>, for Windsurf <P>.windsurf</P>, and for VSCodium <P>.vscode-oss</P>.</li>
+          </ol>
+          <p>To look at one before you install it, get its <P>.vsix</P>. On <a href="https://open-vsx.org">open-vsx.org</a> each has a <strong>Download</strong> button.</p>
+        </Guide>
+      )}
     </section></Mine.Provider>
   );
 }

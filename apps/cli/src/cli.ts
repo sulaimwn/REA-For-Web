@@ -19,6 +19,7 @@ import { plainText } from '@rea-studio/anatomy';
 import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
+import { editorLook } from '@rea-studio/rea-adapter/editor';
 import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
@@ -41,12 +42,14 @@ const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>
                    (Mach-O, single architecture) program (with
                    GHIDRA_INSTALL_DIR set, on a Linux or macOS machine),
                    an Android app (.apk, with REA_JADX_MCP_JAR set), a
-                   browser extension (.crx, .xpi, or its folder: read by
-                   this tool alone, REA knows none), or a
+                   extension of a browser (.crx, .xpi) or of VS Code
+                   (.vsix), or its folder: read by this tool alone,
+                   REA knows none, or a
                    website (https://…, opened in a headless Chrome with a
                    throwaway profile).
-                   For a browser's whole Extensions folder it says which
-                   websites each of them can read, and what else it can do.
+                   For the folder with all extensions of a browser or an
+                   editor it puts them side by side: which websites each
+                   can read, when it runs, and what else it can do.
   --out <file>     Where to write the project (default: <app name>.studio.json).
   --max-heap-mb    Heap for REA's JavaScript analyzer workers (REA default: 1024).
   --no-recover     Skip re-analyzing files whose relationships REA's whole-app
@@ -400,8 +403,9 @@ async function analyze(opts: Options & { kind: TargetKind }, called: string, tak
       try {
         const all = createHash('sha256');
         for (const f of files.list()) all.update(`${f.path}\0${f.bytes}\0`).update(await readFile(join(opts.target, f.path)));
-        const made = await extensionLook(files, { name: called, sha256: all.digest('hex'), format: 'directory' });
-        if (!made) throw new CliError(`${opts.target} has no manifest of a browser extension.`);
+        const about = { name: called, sha256: all.digest('hex'), format: 'directory' as const };
+        const made = await extensionLook(files, about) ?? await editorLook(files, about);
+        if (!made) throw new CliError(`${opts.target} has no manifest of an extension.`);
         project = made;
       } finally { await files.close(); }
     } else {

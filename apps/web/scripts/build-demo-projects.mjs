@@ -9,6 +9,7 @@ import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { withCode } from '@rea-studio/rea-adapter/code';
+import { editorLook } from '@rea-studio/rea-adapter/editor';
 import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { lookAtApp } from '@rea-studio/rea-adapter/look';
 import { openPackage } from '@rea-studio/rea-adapter/unpack';
@@ -25,6 +26,7 @@ const UPDATE_ON_LANDING = { slug: 'github-desktop', kinds: ['libraries', 'server
  * In the order the site lists them: well-known apps first, then our own small ones with answer keys.
  * `app`: the app itself, where it's in this repository, so its map can show its code.
  * `what`: what the app is, for people who have never heard of it. `source`: its folder in this repository.
+ * `license`: the one its code is under, for a map that shows lines of code somebody else wrote. It goes wherever they go.
  */
 const OURS = 'A small notes app that we wrote ourselves, to check this site’s maps against.';
 const DEMOS = [
@@ -35,13 +37,26 @@ const DEMOS = [
     slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json', changes: 'github-desktop-3.5.5-3.6.3',
     what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
     blurb: 'A Git client. Follow one of the 75 messages between its pages and its main process to the line of TypeScript that answers it, or see what the update from 3.5.5 changed.',
-    note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license',
+    note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license', license: 'github-desktop-3.6.3.LICENSE.txt',
   },
   {
     slug: 'vscode-core', title: 'VS Code', file: 'vscode-core-1.141.0.trimmed.rea-6.4.0.json',
     what: 'Microsoft’s code editor. This is the part of it that starts first.',
     blurb: 'The part of the editor that starts first, and the 17 named messages that run its built-in browser.',
     note: 'Core of the app only: its main process and three preload scripts',
+  },
+  // Both read by this site alone, on GitHub and from their authors' own releases: scripts/example-maps.mjs.
+  {
+    slug: 'dark-reader', title: 'Dark Reader', map: 'dark-reader-4.9.138.studio.json',
+    what: 'An extension for browsers that gives every website dark colors.',
+    blurb: 'It’s in every website you open. See what it does in there, which one address it asks, and the 34 messages between its parts.',
+    note: 'The code shown is Dark Reader’s own, © Dark Reader Ltd., under the MIT license', license: 'dark-reader-4.9.138.LICENSE.txt',
+  },
+  {
+    slug: 'live-server', title: 'Live Server', map: 'live-server-5.7.10.studio.json',
+    what: 'An extension for VS Code that shows the web page you’re working on, and loads it again whenever you save.',
+    blurb: 'Three commands and nine small files. Follow “Open with Live Server” to the code that answers it, and see what the packages are for.',
+    note: 'The code shown is Live Server’s own, © Ritwick Dey, under the MIT license', license: 'live-server-5.7.10.LICENSE.txt',
   },
   {
     slug: 'jq', title: 'jq for Windows', file: 'jq-1.8.2-windows.rea-6.4.0.json', targetName: 'jq.exe',
@@ -77,6 +92,7 @@ const DEMOS = [
   { slug: 'tiny-native', title: 'Tiny Notes for Windows', file: 'tiny-native.rea-7.2.0.json', what: OURS, source: 'tiny-native', blurb: 'A small C program: a file, a registry key and a web address.' },
   { slug: 'tiny-linux', title: 'Tiny Notes for Linux', file: 'tiny-linux.rea-7.2.0.json', what: OURS, source: 'tiny-linux', blurb: 'The same idea in C for Linux: two files and a web address.' },
   { slug: 'tiny-extension', title: 'Tiny Notes for browsers', extension: 'tiny-extension', what: 'A small notes extension for browsers that we wrote ourselves, to check this site’s maps against.', source: 'tiny-extension', blurb: 'A browser extension read by this site alone: where it runs, what it listens for, and what each message leads to.' },
+  { slug: 'tiny-editor-extension', title: 'Tiny Notes for VS Code', extension: 'tiny-editor-extension', what: 'A small notes extension for VS Code that we wrote ourselves, to check this site’s maps against.', source: 'tiny-editor-extension', blurb: 'An extension for a code editor read by this site alone: four commands, and what each does with the computer.' },
   {
     slug: 'reaforweb-site', title: 'reaforweb.com', file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
     what: 'The first version of the site you’re on.',
@@ -104,13 +120,13 @@ async function readHere(path) {
   return { raw: {}, project };
 }
 
-/** The same for a browser extension, from its folder. */
+/** The same for an extension of a browser or an editor, from its folder. */
 async function readExtension(folder) {
   const root = new URL(`../../../fixtures/sample-apps/${folder}/`, import.meta.url);
   const files = readdirSync(root, { recursive: true }).map((p) => p.replaceAll('\\', '/')).filter((p) => statSync(new URL(p, root)).isFile()).sort();
   const hash = createHash('sha256');
   for (const p of files) hash.update(p).update(readFileSync(new URL(p, root)));
-  const project = await extensionLook({ list: () => files.map((path) => ({ path, bytes: statSync(new URL(path, root)).size, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: folder, sha256: hash.digest('hex'), format: 'directory' });
+  const project = await (files.includes('manifest.json') ? extensionLook : editorLook)({ list: () => files.map((path) => ({ path, bytes: statSync(new URL(path, root)).size, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: folder, sha256: hash.digest('hex'), format: 'directory' });
   if (!project) throw new Error(`${folder} can’t be read`);
   return { raw: {}, project };
 }
@@ -133,10 +149,12 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, map, read, extension, what, source = null, blurb, note, targetName, app, changes } of DEMOS) {
+for (const { slug, title, file, map, read, extension, what, source = null, blurb, note, targetName, app, changes, license } of DEMOS) {
   const { raw, project: whole } = extension ? await readExtension(extension) : read ? await readHere(read) : map ? finished(map) : load(file, targetName ? { targetName } : {});
   const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
+  if (map && !license) throw new Error(`${title} shows code without its license`);
+  if (license) copyFileSync(new URL(license, samples), new URL(`${slug}.license.txt`, out));
 
   const comparison = changes ? JSON.parse(readFileSync(new URL(`${changes}.changes.json`, samples), 'utf8')) : null;
   if (comparison && comparison.after.version !== project.target.version) throw new Error(`${changes} is about ${comparison.after.version}, and the map of ${title} about ${project.target.version}`);
@@ -166,7 +184,7 @@ for (const { slug, title, file, map, read, extension, what, source = null, blurb
 
   const trim = raw._fixture_trim?.graph;
   index.push({
-    slug, title, what, source, blurb, since: comparison?.before.version ?? null,
+    slug, title, what, source, license: license ? `/projects/${slug}.license.txt` : null, blurb, since: comparison?.before.version ?? null,
     name: project.target.name, version: project.target.version, appKind: project.target.appKind,
     nodes: project.nodes.length, edges: project.edges.length, coverage: project.analysis.coverage.status,
     sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items found` : null].filter(Boolean).join('. ') || null,
@@ -184,12 +202,16 @@ writeFileSync(new URL('index.json', out), JSON.stringify(index));
   const shown = ['service', 'starts', 'firewall', 'links'].map((id) => deeds.find((d) => d.id === id));
   if (shown.some((d) => !d)) throw new Error('The installer on the front page doesn’t do all of that any more');
   // And what our own extension can do, with the lines that say so.
-  const { project } = await readExtension('tiny-extension');
-  await prepareAnatomy('extension');
-  const { checks } = buildAnatomy(project);
-  const lines = { keys: 'document.addEventListener(\'keydown\', (event) => {', 'may:cookies': '"permissions": ["storage", "contextMenus", "alarms", "cookies", "history"]' };
-  const all = readdirSync(new URL('../../../fixtures/sample-apps/tiny-extension/', import.meta.url), { recursive: true }).filter((p) => /\.js(?:on)?$/u.test(p)).map((p) => readFileSync(new URL(`../../../fixtures/sample-apps/tiny-extension/${p}`, import.meta.url), 'utf8')).join('\n');
-  const can = Object.entries(lines).map(([id, line]) => { const c = checks.find((x) => x.id === id); if (!c || !all.includes(line)) throw new Error(`The extension on the front page has no ${id} any more`); return { id, title: c.title, text: plainText(c.text).replace(/^It asks for .*? uses? it\. /u, ''), line }; });
-  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] })), extension: can }));
+  const theirs = async (folder, kind, lines) => {
+    const { project } = await readExtension(folder);
+    await prepareAnatomy(kind);
+    const { checks } = buildAnatomy(project);
+    const root = new URL(`../../../fixtures/sample-apps/${folder}/`, import.meta.url);
+    const all = readdirSync(root, { recursive: true }).filter((p) => /\.js(?:on)?$/u.test(p)).map((p) => readFileSync(new URL(p.replaceAll('\\', '/'), root), 'utf8')).join('\n');
+    return Object.entries(lines).map(([id, line]) => { const c = checks.find((x) => x.id === id); if (!c || !all.includes(line)) throw new Error(`An extension on the front page has no ${id} any more`); return { id, title: c.title, text: plainText(c.text).replace(/^It asks for .*? uses? it\. /u, ''), line }; });
+  };
+  const extension = await theirs('tiny-extension', 'extension', { keys: 'document.addEventListener(\'keydown\', (event) => {', 'may:cookies': '"permissions": ["storage", "contextMenus", "alarms", "cookies", "history"]' });
+  const editor = await theirs('tiny-editor-extension', 'editor-extension', { programs: 'const out = await run(\'git\', [\'log\', \'--oneline\', \'--\', file]);', visits: 'vscode.workspace.onDidSaveTextDocument((document) => { if (document.languageId === \'markdown\') share(context); }),' });
+  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] })), extension, editor }));
 }
 console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);

@@ -24,7 +24,7 @@ export interface Identified {
   /** What to do about it. */
   message: string;
   /** Which "find your file" section helps, or what to do instead: analyze it at home, open it as a map, or pick its folder. */
-  help?: 'windows' | 'windows-store' | 'macos' | 'linux' | 'android' | 'dotnet' | 'extension' | 'local' | 'map' | 'folder';
+  help?: 'windows' | 'windows-store' | 'macos' | 'linux' | 'android' | 'dotnet' | 'extension' | 'editor' | 'local' | 'map' | 'folder';
   file?: File;
   fixes?: { label: string; run: () => Promise<File> }[];
 }

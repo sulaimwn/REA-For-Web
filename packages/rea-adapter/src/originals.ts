@@ -5,6 +5,7 @@
 // place in the code that runs, and never stands in for it.
 import type { EvidenceLocation, OriginalPlace, StudioProject } from '@rea-studio/schema';
 import type { AppFiles } from './excerpts.js';
+import { pushTo } from './push.js';
 import { locate, partsOf, sourcePath, type FlatMap, type Lookup, type Point, type Spot } from './source-map.js';
 
 /** What bundlers write themselves, such as `webpack/bootstrap` and `external commonjs "electron"`. Nobody's file. */
@@ -152,7 +153,7 @@ export class Originals {
   /** Where each place was written, for those that a source map knows. */
   async find<R extends Range>(ranges: Iterable<R>): Promise<Map<R, OriginalPlace>> {
     const byFile = new Map<string, R[]>();
-    for (const at of ranges) byFile.set(at.file, [...(byFile.get(at.file) ?? []), at]);
+    for (const at of ranges) pushTo(byFile, at.file, at);
     const places = new Map<R, OriginalPlace>();
     for (const [file, list] of byFile) {
       const packed = await this.load(file);

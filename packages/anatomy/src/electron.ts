@@ -10,7 +10,7 @@ import { drawMessages, direction, messagesOf, themesOf, type Message } from './m
 import { memberDoing } from './members.js';
 import type { Built } from './built.js';
 import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
-import { edgesFrom, partNode, type PartIndex } from './parts.js';
+import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
 import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, onWindow, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import { ELECTRON_REACH, NODE_REACH } from './reach.js';
@@ -222,22 +222,22 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
       // Without a file of its own the "path" is the code that works it out. Minified, that's one letter.
       const unresolved = !partNode(p, 'file');
       const said = !unresolved || p.name.length > 2;
-      b.row(card, { id: p.id, label: said ? p.name : 'chosen while running', alone: said ? p.name : 'a helper process', detail: p.where, ids: idsOf(p), code: said, unresolved });
+      b.row(card, { id: p.id, label: said ? p.short ?? p.name : 'chosen while running', alone: said ? p.name : 'a helper process', detail: p.where, ids: idsOf(p), code: said, unresolved });
     }
   }
   const others = s.mainFiles.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (others.length) {
     const card = b.card(lane, { id: 'main-files', title: others.length === 1 ? 'Also uses' : `${capital(count(others.length, 'more file'))}`, note: others.length === 1 ? null : `used by ${s.main?.name ?? 'the main process'}`, family: 'code' });
-    for (const p of others) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of others) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
   const loose = s.loose.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (loose.length) {
     const card = b.card(lane, { id: 'loose-files', title: capital(count(loose.length, 'other script')), note: `${capital(ix.reader)} didn’t see what loads these`, family: 'code', quiet: true });
-    for (const p of loose) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of loose) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
   if (s.sources.length) {
     const card = b.card(lane, { id: 'typescript', title: capital(count(s.sources.length, 'TypeScript file')), note: 'shipped as source, not run', family: 'code', quiet: true });
-    for (const p of [...s.sources].sort(byDegree(parts))) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of [...s.sources].sort(byDegree(parts))) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
 }
 const startLine = (n: StudioNode) => {
@@ -270,9 +270,20 @@ function writtenServers(ix: ProjectIndex, ours: (n: StudioNode) => boolean): [se
 }
 
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
-function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
+/** Stands for the programs whose names only running the code would tell. */
+export const UNNAMED = 'program:?';
+/** The programs that its code starts, by name. */
+export const programsOf = (ix: ProjectIndex): NodeOf<'external-module'>[] => nodesOf(ix, 'external-module').filter((m) => m.specifier.startsWith('program:') && m.specifier !== UNNAMED).sort((x, y) => (ix.incoming.get(y.id)?.length ?? 0) - (ix.incoming.get(x.id)?.length ?? 0) || x.label.localeCompare(y.label));
+export function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
   const ownIds = new Set(own.flatMap(idsOf));
   const ours = inOwnCode(parts);
+  const programs = programsOf(ix);
+  const unnamed = nodesOf(ix, 'external-module').find((m) => m.specifier === UNNAMED);
+  if (programs.length || unnamed) {
+    const card = b.card(lane, { id: 'programs', title: programs.length + (unnamed ? 1 : 0) === 1 ? 'Another program' : 'Other programs', note: programs.length + (unnamed ? 1 : 0) === 1 ? 'its code starts it' : 'its code starts them', family: 'boundary', quiet: programs.length > 24 });
+    for (const p of programs) b.row(card, { id: p.id, label: p.label, ids: [p.id] });
+    if (unnamed) b.row(card, { id: unnamed.id, label: programs.length ? 'and others, named while it runs' : 'named while it runs', alone: 'a program named while it runs', ids: [unnamed.id], code: false, unresolved: true });
+  }
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !isOnlyWritten(e) && ours(e));
   if (addresses.length) {
     const card = b.card(lane, { id: 'addresses', title: 'Web addresses', note: 'named in the code', family: 'system' });
@@ -294,7 +305,7 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     const card = b.card(lane, { id: 'databases', title: databases.length === 1 ? 'Database' : 'Databases', note: 'kept on this computer', family: 'system' });
     for (const x of databases) b.row(card, { id: x.id, label: x.name ?? 'name not read', alone: x.name ?? 'a database', ids: [x.id], unresolved: x.name === null });
   }
-  const settings = stored.filter((x) => x.storageKind !== 'sqlite' && x.storageKind !== 'settings-file' && !x.namedByCallers);
+  const settings = stored.filter((x) => x.storageKind !== 'sqlite' && x.storageKind !== 'settings-file' && !x.storageKind.startsWith('editor-') && !x.namedByCallers);
   if (settings.length) {
     const card = b.card(lane, { id: 'storage', title: 'Saved settings', note: 'in the page’s local storage', family: 'system' });
     const named = settings.filter((x) => x.name !== null);
@@ -322,7 +333,8 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
     if (e.relation !== 'imports') continue;
     const to = ix.byId.get(e.target)!;
     const key = to.kind === 'external-module' ? importKey(to.specifier) : parts.partOf.get(to.id)!.owner;
-    if (key === null) continue;
+    // What an extension uses of its editor has a card of its own.
+    if (key === null || key === 'vscode') continue;
     if (key === 'electron') {
       const name = e.details.importedName;
       if (name && Object.hasOwn(ELECTRON_REACH, name)) pushTo(features, name, e);
@@ -369,7 +381,8 @@ function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, o
           const name = e.details.importedName;
           if (name && features.has(name)) b.wire(from, `electron:${name}`, 'use', certaintyOf(e));
         } else if (key) b.wire(from, key.startsWith('node:') ? key : `package:${key}`, 'use', certaintyOf(e));
-      } else if (to.kind === 'storage' && to.namedByCallers) continue;
+      } else if (to.kind === 'external-module' && to.specifier.startsWith('program:')) b.wire(from, to.id, 'use', certaintyOf(e));
+      else if (to.kind === 'storage' && to.namedByCallers) continue;
       else if (to.kind === 'storage' || to.kind === 'endpoint' || to.kind === 'native-addon' || to.kind === 'worker' || to.kind === 'link-scheme') {
         b.wire(from, to.kind === 'storage' && to.name === null && to.storageKind !== 'sqlite' ? 'storage:unread' : to.id, 'use', certaintyOf(e));
       }
@@ -382,13 +395,15 @@ const packageOrder = <T>(size: (use: T) => number) => ([a, x]: [string, T], [b, 
 
 
 /** The file whose code holds a message handler. */
-const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode): Part | null => {
+export const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode): Part | null => {
   const holder = (ix.incoming.get(h.id) ?? []).find((e) => e.relation === 'contains');
   return holder ? parts.partOf.get(holder.source)! : null;
 };
 
 /** Where on the map something a handler reaches is drawn. The app itself is its main file. */
-function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string, main: Part | null): string | null {
+export function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string, main: Part | null): string | null {
+  if (to.kind === 'ipc-channel' || (to.kind === 'external-module' && to.specifier.startsWith('program:'))) return b.at(to.id);
+  if (to.kind === 'external-module' && to.specifier === 'vscode') { const f = table('editor').featureOf(member); return f && b.has(`editor:${f.id}`); }
   if (to.kind === 'module') return b.has(`package:${parts.partOf.get(to.id)!.owner}`);
   if (to.kind !== 'external-module') return b.at(to.id);
   const key = importKey(to.specifier);
@@ -398,7 +413,7 @@ function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string
 
 /** Things like looking up a folder's name, which only matter when there's nothing else to say. */
 const MINOR = 5;
-interface Reach {
+export interface Reach {
   e: StudioEdge;
   to: StudioNode;
   member: string;
@@ -416,11 +431,16 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
     case 'endpoint':
       if (isUnlikelyEndpoint(to)) return null;
       return to.mechanism.startsWith('call:') ? same(say`makes a web request to ${ref(shownAddress(to.value), [to.id])}`, 1) : same(say`mentions ${ref(shownAddress(to.value), [to.id])}`, MINOR);
+    // One command of an extension can start another.
+    case 'ipc-channel': return to.isCommand ? same(say`starts the command ${ref(to.channel ?? '?', [to.id])}`, 3) : null;
     case 'storage': return same(say`uses ${to.storageKind === 'sqlite' ? 'the database' : 'the saved setting'} ${ref(to.name ?? 'without a name', [to.id], to.name !== null)}`, 2);
     case 'window': return same(say`opens ${ref('a window', [to.id], false)}`, 2);
     case 'worker': return same(say`starts ${ref('a background worker', [to.id], false)}`, 3);
     case 'native-addon': return { short: say`runs compiled code in ${ref(basename(to.path), [to.id])}`, full: say`${member ? say`calls ${ref(`${member}()`, [to.id])}, compiled code in ` : 'runs compiled code in '}${ref(basename(to.path), [to.id])}`, rank: 3 };
     case 'module': case 'external-module': {
+      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 1);
+      if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 1);
+      if (to.kind === 'external-module' && to.specifier === 'vscode') { const d = table('editor').doingOf(member); return d && same([d.does], d.rank); }
       const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);
       if (name === null) return null;
       const module = name.replace(/^node:/u, '');
@@ -429,14 +449,15 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
       if (doing) return { short: [doing.does], full: say`${doing.does} with ${ref(given ? `${member}()` : module === 'electron' || !member ? member || module : `${module}.${member}`, [to.id])}`, rank: doing.rank };
       // A package we know, used in a way we don't.
       const known = name === 'electron' || name.startsWith('node:') ? null : table('node').classifyModule(name);
-      return known ? { short: say`uses ${ref(name, [to.id])}`, full: say`uses ${ref(name, [to.id])}, which ${known.means.split(';')[0]!}`, rank: 4 } : null;
+      // One that serves pages or starts programs is most often what it's all for.
+      return known ? { short: say`uses ${ref(name, [to.id])}`, full: say`uses ${ref(name, [to.id])}, which ${known.means.split(';')[0]!}`, rank: known.purpose === 'network' || known.purpose === 'processes' ? 1.5 : 4 } : null;
     }
     default: return null;
   }
 }
 
 /** What the code behind a handler ends up doing, from REA's function-level analysis, most telling first, each thing once. */
-function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNode): Reach[] {
+export function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNode): Reach[] {
   const found = (ix.outgoing.get(handler.id) ?? []).filter((e) => e.relation === 'calls').flatMap((e): Reach[] => {
     const to = ix.byId.get(e.target);
     const member = e.details.member ?? '';
@@ -452,7 +473,7 @@ function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNode): Rea
  * The last step of a path: the most telling thing the code behind a handler does. What else it does is said along with
  * it, because the analysis knows that but not in which order, and a step of its own would claim one.
  */
-function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
+export function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
   const [r, ...more] = reachesOf(ix, parts, handler);
   if (!r) return [];
   const by = r.e.details.via?.at(-1)?.name;
@@ -642,11 +663,9 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const rest = pages.filter((p) => !shown.includes(p));
   const windowIds = windows.map((w) => w.id);
   const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
-  const shared = new Set(pages.map((p) => p.name).filter((name, i, all) => all.indexOf(name) !== i));
-  const page = (p: Part) => (shared.has(p.name) && p.where ? ref(`${p.where.split('/').at(-1)}/${p.name}`, idsOf(p)) : file(p));
   // Which window shows which page isn't always known. Naming one page for two windows would make it the page of both.
-  const showing: Sentence = !shown.length ? [] : windows.length <= Math.max(1, shown.length) ? say`, showing ${list(shown.map(page), 3)}` : say`. ${shown.length === 1 ? 'One of them shows' : `${capital(count(shown.length, '', '').trim())} of them show`} ${list(shown.map(page), 3)}`;
-  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${page(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(page), 3)}`);
+  const showing: Sentence = !shown.length ? [] : windows.length <= Math.max(1, shown.length) ? say`, showing ${list(shown.map(file), 3)}` : say`. ${shown.length === 1 ? 'One of them shows' : `${capital(count(shown.length, '', '').trim())} of them show`} ${list(shown.map(file), 3)}`;
+  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${file(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(file), 3)}`);
   out.push(...inTheirWords(ix.project.target));
   const { runsOn } = ix.project.target;
   out.push(say`It’s made with Electron${runsOn ? ` ${runsOn.electron}, which has Chromium ${runsOn.chromium.split('.')[0]!} inside` : ''}: web pages, plus a main process that can use the whole computer.`);
@@ -714,7 +733,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const own = parts.parts.filter((p) => p.owner === null && isScript(p));
   const using = (m: string) => own.filter((p) => edgesFrom(ix, p).some((e) => e.relation === 'imports' && importKey(specifierOf(ix.byId.get(e.target))) === `node:${m}`));
   const can: [who: Part[], what: string][] = [
-    [using('fs'), 'read and write files'], [using('child_process'), 'start other programs'],
+    [using('fs'), 'read and write files'], [using('child_process'), `start other programs${started(ix)}`],
     [[...new Set([...using('http'), ...using('https'), ...using('net')])], 'make network connections'],
   ];
   const able = can.filter(([who]) => who.length > 0);
@@ -732,6 +751,8 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   return out;
 }
 
+/** ` (git and node)`, where the code says which. */
+const started = (ix: ProjectIndex): string => { const all = programsOf(ix).map((p) => p.label); return all.length ? ` (${plainText(list(all, 3))})` : ''; };
 const specifierOf = (n: StudioNode | undefined) => (n?.kind === 'external-module' ? n.specifier : '');
 const uniqueRefs = (refs: Phrase[]) => {
   const seen = new Set<string>();
@@ -746,15 +767,15 @@ function byName(files: readonly { id: string; path: string }[]): Sentence[] {
 }
 
 /** Addresses, settings and native add-ons, in one sentence each. */
-function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
+export function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const out: Sentence[] = [];
   const own = inOwnCode(parts);
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !isOnlyWritten(e) && own(e));
   const servers = writtenServers(ix, own);
   const names = (found: typeof servers) => list(found.map(([server, es]) => ref(server, es.map((e) => e.id))), 4);
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.${servers.length ? say` ${servers.length === 1 ? 'Another server is' : `${capital(count(servers.length, 'other server'))} are`} written somewhere in it: ${names(servers)}.` : ''}`);
-  else if (servers.length) out.push(say`${servers.length === 1 ? 'One server is' : `${capital(count(servers.length, 'server'))} are`} written somewhere in its code: ${names(servers)}. ${capital(ix.reader)} didn’t find where it asks ${servers.length === 1 ? 'it' : 'them'}.`);
-  const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null && own(x));
+  else if (servers.length) out.push(say`${servers.length === 1 ? 'One server is' : `${capital(count(servers.length, 'server'))} are`} written somewhere in its code: ${names(servers)}. ${capital(ix.reader)} found no code that asks ${servers.length === 1 ? 'it' : 'them'}.`);
+  const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null && !x.storageKind.startsWith('editor-') && own(x));
   const databases = stored.filter((x) => x.storageKind === 'sqlite');
   if (databases.length) out.push(say`It keeps data in ${databases.length === 1 ? 'the database' : 'the databases'} ${list(databases.map((x) => ref(x.name!, [x.id])), 3)}.`);
   // Names in underscores are how libraries find out whether a page may keep anything.
@@ -795,14 +816,25 @@ export function buildJavascript(ix: ProjectIndex, parts: PartIndex): Built {
   const pages = parts.parts.filter((p) => p.owner === null && partNode(p, 'file')?.fileKind === 'html');
   if (entry) b.card(start, { id: entry.id, title: entry.name, note: 'named in package.json', ids: idsOf(entry), code: true, family: 'runtime', gap: issueOf(ix, entry) });
   for (const p of pages) b.card(start, { id: p.id, title: p.name, note: 'web page', ids: idsOf(p), code: true, family: 'runtime' });
+  filesByFolder(parts, b, files, own.filter((p) => p !== entry));
+  for (const p of own) for (const e of edgesFrom(ix, p)) if (e.relation === 'imports' && parts.partOf.get(e.target)!.owner === null) b.wire(b.at(p.id), b.at(e.target), 'call', certaintyOf(e));
+  system(ix, parts, b, reach, own);
+  const summary: Sentence[] = [];
+  if (entry) summary.push(say`It starts in ${ref(entry.name, idsOf(entry))} and has ${count(own.length, 'script')} of its own.`);
+  else if (own.length) summary.push(say`It has ${count(own.length, 'script')} of its own. ${capital(ix.reader)} didn’t find a starting file.`);
+  summary.push(...reachSentences(ix, parts));
+  return { b, paths: [], summary };
+}
+/** Its own files, a card for each folder. Of many folders, the smaller ones share one. */
+export function filesByFolder(parts: PartIndex, b: MapBuilder, files: Lane, own: readonly Part[]) {
   const folders = new Map<string, Part[]>();
-  for (const p of own) if (p !== entry) pushTo(folders, p.where ?? '', p);
+  for (const p of own) pushTo(folders, p.where ?? '', p);
   const sorted = [...folders].sort((x, y) => y[1].length - x[1].length);
   const MAX_FOLDERS = 9;
   const open = sorted.length > MAX_FOLDERS + 1 ? MAX_FOLDERS : sorted.length;
   for (const [where, list] of sorted.slice(0, open)) {
     const card = b.card(files, { id: `folder:${where}`, title: where || 'Top level', note: count(list.length, 'file'), code: where !== '', family: 'code' });
-    for (const p of list.sort(byDegree(parts))) b.row(card, { id: p.id, label: p.name, ids: idsOf(p) });
+    for (const p of list.sort(byDegree(parts))) b.row(card, { id: p.id, ...fileRow(p), ids: idsOf(p) });
   }
   if (sorted.length > open) {
     const rest = sorted.slice(open);
@@ -812,15 +844,8 @@ export function buildJavascript(ix: ProjectIndex, parts: PartIndex): Built {
       for (const p of list) for (const id of idsOf(p)) b.places.set(id, row.id);
     }
   }
-  for (const p of own) for (const e of edgesFrom(ix, p)) if (e.relation === 'imports' && parts.partOf.get(e.target)!.owner === null) b.wire(b.at(p.id), b.at(e.target), 'call', certaintyOf(e));
-  system(ix, parts, b, reach, own);
-  const summary: Sentence[] = [];
-  if (entry) summary.push(say`It starts in ${ref(entry.name, idsOf(entry))} and has ${count(own.length, 'script')} of its own.`);
-  else if (own.length) summary.push(say`It has ${count(own.length, 'script')} of its own. ${capital(ix.reader)} didn’t find a starting file.`);
-  summary.push(...reachSentences(ix, parts));
-  return { b, paths: [], summary };
 }
-const samePath = (a: string, declared: string) => {
+export const samePath = (a: string, declared: string) => {
   const clean = declared.replace(/^\.\//u, '');
   return a === clean || a === `${clean}.js` || a === `${clean}/index.js`;
 };

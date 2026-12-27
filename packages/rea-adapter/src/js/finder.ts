@@ -5,13 +5,14 @@
 // or register a table of them in a loop. This finds the functions that hand a text on to such a call, and then every
 // call that gives them one, through as many of them as there are. Saved settings and web addresses go the same way.
 import { children, isFunction, type Binding, type Js, type JsFile, type Scope } from './scope.js';
-import { messageCall, sinkKey, sinkOf, type Sink } from './sinks.js';
+import { givenTo } from './doing.js';
+import { messageCall, sinkKey, sinkOf, type Runs, type Sink } from './sinks.js';
 import { returned, Values, type Modules, type Value } from './values.js';
 
 export interface Point { line: number; column: number }
 export interface Range { file: string; start: Point; end: Point }
-/** A function of the app's, somewhere in its code. */
-export interface Code { node: Js; file: JsFile }
+/** A function of the app's, somewhere in its code. `also`: what a function that made it was given, which is what runs in the end: `debounce(() => { … })`. */
+export interface Code { node: Js; file: JsFile; also?: Code[] }
 
 /** One message, setting or address named somewhere in the code. */
 export interface Found {
@@ -27,7 +28,11 @@ export interface Found {
   member: string | null;
   /** The function that's run when the message arrives. */
   handler: Code | null;
+  /** Found by its name alone, next to a function: how that gets to what calls it couldn't be followed. */
+  isKept?: true;
 }
+/** Something outside is asked to run a function whenever something happens: `workspace.onDidSaveTextDocument`. */
+export interface Awaited { name: string; at: Range; handler: Code | null }
 /** The last call inside such a function: REA lists it as a message whose name it can't read. */
 export interface Helper { at: Range; names: number; unnamed: number }
 /** `new BrowserWindow({ … })`, with the settings that are written out. */
@@ -97,6 +102,13 @@ export class Finder {
   readonly loads: { specifier: string; at: Range }[] = [];
   readonly bridges: Bridge[] = [];
   readonly bridgeCalls: BridgeCall[] = [];
+  /** Added by readers of kinds of apps that have them. */
+  readonly events: Awaited[] = [];
+  /** Where it starts a program, and nothing in the code says which. */
+  readonly unnamed: { by: string; at: Range }[] = [];
+  /** The last call inside a function that's given a program's name or command line. */
+  private readonly starters = new Map<string, { by: string; at: Range }>();
+  private isInEditor = false;
   private readonly hands = new Map<Js, Hands[]>();
   /** The functions of the bridges, each with the name the page calls it by. For one that a call made, that call. */
   private readonly members = new Map<Js, string>();
@@ -106,11 +118,12 @@ export class Finder {
   private readonly givenTo = new Map<JsFile, Map<Js, { node: Js; scope: Scope }>>();
 
   /** `known`: names under `window` that are bridges, for scripts whose preload script isn't here. */
-  constructor(readonly files: readonly JsFile[], modules: Modules, private readonly known: ReadonlySet<string> = new Set()) {
+  constructor(readonly files: JsFile[], modules: Modules, private readonly known: ReadonlySet<string> = new Set()) {
     this.values = new Values(modules);
   }
 
   run(): this {
+    this.isInEditor = this.files.some((f) => f.loads.some((l) => l.specifier === 'vscode'));
     for (const file of this.files) {
       const all = new Map<Js, { node: Js; scope: Scope }>();
       for (const { node, scope } of file.calls) for (const a of node['arguments'] as Js[]) if (isFunction(a)) all.set(a, { node, scope });
@@ -131,6 +144,7 @@ export class Finder {
       fresh = new Set([...this.hands].filter(([fn, h]) => (before.get(fn) ?? 0) < h.length).map(([fn]) => fn));
     }
     for (const file of this.files) for (const c of file.calls) this.through(c, file, null);
+    for (const [key, starter] of this.starters) { const h = this.helpers.get(key); if (!h || h.names === 0 || h.unnamed > 0) this.unnamed.push(starter); }
     // `https://api.example.com/…`, once every call that finishes it is known, says nothing more.
     this.found.splice(0, this.found.length, ...this.found.filter((f) => { const h = this.unfinished.has(f) ? this.helpers.get(placeKey(f.at)) : undefined; return !h || h.names === 0 || h.unnamed > 0; }));
     return this;
@@ -143,6 +157,8 @@ export class Finder {
     const value = this.values.of(callee, scope, file);
     const known = sinkOf(value, isNew);
     if (known || isNew || callee.type !== 'MemberExpression' || callee['computed'] || value?.t === 'page') return known;
+    // Which terminal that is can't always be followed: `window.terminals.find(…) ?? window.createTerminal()`.
+    if (this.isInEditor && callee['property'].name === 'sendText' && value?.t !== 'function') return { what: 'program', by: 'terminal.sendText' };
     // A bundle can hide where `ipcRenderer` came from, but not its name. And `webContents` is never imported.
     const object: Js = bare(callee['object']);
     return object.type === 'MemberExpression' && !object['computed'] ? messageCall(object['property'].name, callee['property'].name) : null;
@@ -269,29 +285,53 @@ export class Finder {
   }
 
   /** What's behind an expression that's handed over to be run. */
-  private functionAt(e: Js | undefined, scope: Scope, file: JsFile): Code | null {
+  functionAt(e: Js | undefined, scope: Scope, file: JsFile): Code | null {
     if (!e) return null;
     const value = this.values.of(e, scope, file);
-    if (value?.t === 'function') return { node: value.node, file: value.file };
+    if (value?.t === 'function') { const also = value.by && value.byIn ? givenTo(value.by, this.values, value.byIn) : []; return { node: value.node, file: value.file, ...(also.length ? { also } : {}) }; }
     // `guarded(async () => { … })`: the function that's given is what runs in the end.
     if (e.type === 'CallExpression') for (const a of e['arguments'] as Js[]) { const inner = this.functionAt(a, scope, file); if (inner) return inner; }
     return null;
   }
 
+  /** Which program a call starts isn't always the first thing it's given. Null when it starts none. */
+  private starts(sink: Runs, args: Js[], scope: Scope, file: JsFile): { sink: Runs; args: Js[] } | null {
+    // Typed into a terminal, and left for somebody to press Enter.
+    if (sink.by === 'terminal.sendText') { const enter = args[1] ? this.values.of(args[1], scope, file) : null; return enter?.t === 'flag' && !enter.on ? null : { sink, args }; }
+    // With a list next to it, it's the program alone and no command line.
+    if (sink.by === 'ShellExecution' && args[1]?.type === 'ArrayExpression') return { sink: { ...sink, by: 'ProcessExecution' }, args };
+    if (sink.by !== 'window.createTerminal') return { sink, args };
+    const own = args[0]?.type === 'ObjectExpression' ? (args[0]['properties'] as Js[]).find((p) => p.type === 'Property' && (p['key'].name ?? p['key'].value) === 'shellPath')?.['value'] as Js | undefined : args[1];
+    return own ? { sink, args: [own] } : null;
+  }
   /** A call that leads out: it says its text on the spot, or hands on one it was given. */
   private direct(c: Js, scope: Scope, file: JsFile): void {
     const isNew = c.type === 'NewExpression';
-    const { callee, args } = called(c);
-    const sink = this.sinkAt(callee, isNew, scope, file);
+    const { callee, args: all } = called(c);
+    const found = this.sinkAt(callee, isNew, scope, file);
+    const run = found?.what === 'program' ? this.starts(found, all, scope, file) : null;
+    if (found?.what === 'program' && !run) return;
+    const [sink, args] = run ? [run.sink, run.args] : [found, all];
     if (sink) {
       const registers = sink.what === 'message' && (sink.operation === 'on' || sink.operation === 'handle');
-      if (sink.what !== 'address' && this.rows(args[0], scope, file, (text, at) => this.add(sink, text, c, scope, file, { handler: registers ? at(args[1]) : null }))) return;
+      if (sink.what !== 'address' && this.rows(args[0], scope, file, (text, at) => { for (const one of namesIn(sink, text)) this.add(sink, one, c, scope, file, { handler: registers ? at(args[1]) : null }); })) return;
       const from = this.textFrom(args[0], scope, file);
       if (from) {
         const listener = !registers ? null : args[0]!.type === 'SpreadElement' ? { index: from.index + 1, path: [] } : this.paramIn(args[1], scope, from.of, file);
         this.hand(from.of, { sink, index: from.index, path: from.path, before: from.before, after: from.after, listener, contents: null, later: scope.fn !== from.of && !isCalledHere(from.of, scope, file), last: { node: c, file } });
         // Whatever it's called with, this much of the address is certain.
         if (sink.what === 'address' && ADDRESS.test(from.before)) { this.add(sink, `${from.before}…${from.after}`, c, scope, file); this.unfinished.add(this.found.at(-1)!); }
+        if (sink.what === 'program') {
+          const names = namesIn(sink, `${from.before}…${from.after}`);
+          for (const name of names) this.add(sink, name, c, scope, file);
+          if (!names.length) this.starters.set(placeKey(this.range(c, file)), { by: sink.by, at: this.range(c, file) });
+        }
+      } else if (sink.what === 'program') {
+        const texts = this.addressesOf(args[0], scope, file, 'program');
+        const names = new Set(texts.flatMap((text) => namesIn(sink, text)));
+        for (const name of names) this.add(sink, name, c, scope, file);
+        // `cd folder` starts nothing. A line that begins with something unknown does.
+        if (!texts.length || texts.some((text) => text.trimStart().startsWith('…'))) this.unnamed.push({ by: sink.by, at: this.range(c, file) });
       } else if (sink.what === 'address') {
         for (const text of this.addressesOf(args[0], scope, file, sink.by)) this.add(sink, text, c, scope, file);
       } else for (const text of this.texts(args[0], scope, file)) this.add(sink, text, c, scope, file, { handler: registers ? this.functionAt(args[1], scope, file) : null });
@@ -444,7 +484,14 @@ export class Finder {
     for (const h of hands) {
       const given = (index: number, path: Way): Js | undefined => path.reduce<Js | undefined>((x, step) => (x?.type === 'ObjectExpression' ? (x['properties'] as Js[]).find((p) => p.type === 'Property' && (p['key'].name ?? p['key'].value) === step)?.['value'] : undefined), args[index]);
       const arg = given(h.index, h.path);
-      if (!arg) continue;
+      if (!arg) {
+        // `register(new Restart())`, where `register` takes the name from its `id` and runs its `execute`.
+        if (fresh || !h.path.length || h.contents !== null || h.later || h.sink.what === 'address') continue;
+        const at = ({ index, path }: { index: number; path: Way }) => path.reduce<Value | null>((v, step) => (typeof step === 'number' ? null : this.values.member(v, step)), this.values.of(args[index], scope, file));
+        const [text, runs] = [textOf(at(h)), h.listener && at(h.listener)];
+        if (text !== null) for (const one of namesIn(h.sink, around(h.before, text, h.after))) this.add(h.sink, one, c, scope, file, { helper: { name: nameOf(target.node, callee), at: this.range(h.last.node, h.last.file) }, bridge, handler: runs?.t === 'function' ? { node: runs.node, file: runs.file } : null });
+        continue;
+      }
       if (h.contents !== null) {
         const to = args[h.contents] && bare(args[h.contents]!);
         const name = to?.type === 'MemberExpression' && !to['computed'] ? to['property'].name : null;
@@ -464,10 +511,16 @@ export class Finder {
       const count = this.helpers.get(key) ?? { at: helper.at, names: 0, unnamed: 0 };
       this.helpers.set(key, count);
       const listener = h.listener ? given(h.listener.index, h.listener.path) : undefined;
-      const add = (text: string, handler: Code | null) => { count.names++; this.add(h.sink, around(h.before, text, h.after), c, scope, file, { helper, bridge, handler }); };
+      const add = (text: string, handler: Code | null) => { count.names++; for (const one of namesIn(h.sink, around(h.before, text, h.after))) this.add(h.sink, one, c, scope, file, { helper, bridge, handler }); };
       if (h.sink.what === 'address') {
         const text = this.address(arg, scope, file, h.sink.by);
         if (text === null) count.unnamed++; else add(text, null);
+        continue;
+      }
+      if (h.sink.what === 'program' && !isRow) {
+        const texts = this.addressesOf(arg, scope, file, 'program').filter((text) => namesIn(h.sink, around(h.before, text, h.after)).length);
+        if (!texts.length) count.unnamed++;
+        for (const text of texts) add(text, null);
         continue;
       }
       if (isRow) { this.rows(arg, scope, file, (text, at) => add(text, at(listener))); continue; }
@@ -479,6 +532,26 @@ export class Finder {
 }
 
 const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
+/** What shells do by themselves, without starting anything. */
+const BUILT_IN = /^(?:alias|break|case|cd|chcp|cls|command|compgen|continue|copy|del|dir|done|echo|esac|exit|export|false|fi|for|function|help|in|md|move|n|pause|popd|printf|pushd|rd|ren|return|set|source|start|test|title|true|type|unset|y)$|^[A-Z][A-Za-z]+-[A-Z]\w+$/iu;
+/** Words in front of a command that only say how, where or whether it runs. */
+const BEFORE = /^(?:sudo|env|exec|call|then|do|else|elif|if|while|until|not|!|&|\{|\(+)$/iu;
+/** The words of a command line, and what stands between two commands. What's between quotes belongs to the word it's in. */
+const WORDS = /(?:[^\s"'|;&]|"(?:[^"\\]|\\.)*"|'[^']*')+|&&|\|\|?|[;&\n]/gu;
+/** The programs by name: `git` of `git -C … status`, `where` of `C:\\Windows\\System32\\where.exe`. `…` stands for what's only known while it runs. `by`: the function that's given the text. */
+export function programsIn(text: string, by: string): string[] {
+  // Only a shell takes a whole line with several commands. The others are given a program, whose path may have blanks in it.
+  const isLine = /\bexec(?:Sync|aCommand)?$|\bcommand(?:Sync)?$|\bsendText$|\bShellExecution$/u.test(by);
+  const commands: string[][] = [[]];
+  if (!isLine) commands[0]!.push(text.trim()); else for (const [word] of text.slice(0, 2_000).matchAll(WORDS)) if (/^(?:&&?|\|\|?|;|\n)$/u.test(word)) commands.push([]); else commands.at(-1)!.push(word.replace(/["']/gu, ''));
+  return commands.flatMap((words) => {
+    // What stands behind `sudo` is what's started.
+    const name = words.find((w) => !BEFORE.test(w) && !/^[\w.]+=/u.test(w))?.split(/[\\/]/u).at(-1)?.replace(/\.(?:exe|cmd|bat|com)$/iu, '') ?? '';
+    return /^[\w][\w.+-]{0,60}$/u.test(name) && !(isLine && BUILT_IN.test(name)) ? [name] : [];
+  });
+}
+/** What a sink is given comes down to: its text, or the programs in it. */
+const namesIn = (sink: Sink, text: string): string[] => (sink.what === 'program' ? [...new Set(programsIn(text, sink.by))] : [text]);
 const textOf = (v: Value | null): string | null => (v?.t === 'text' ? v.text : null);
 const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 const sameLoop = (a: Binding, b: Binding): boolean => a.kind === b.kind && (a.kind === 'loop' ? a.init === b.init : a.of === b.of && a.index === b.index);

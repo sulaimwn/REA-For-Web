@@ -120,7 +120,7 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   };
   const first: Found = found ?? (inside ? { prepared: true, ...inside } : { file: files[0]!, missing: [] });
   // How big it may be depends on where it's read, so that's asked when it's sent.
-  const { found: what, file, taken }: Awaited<ReturnType<typeof openUp>> = first.isExtension ? { found: { verdict: 'ok', id: 'asar', title: 'Browser extension', message: '' }, file: first.file, taken: false } : await openUp(first.file, { unpackedAsarSupported: true, maxBytes: Infinity, signal });
+  const { found: what, file, taken }: Awaited<ReturnType<typeof openUp>> = first.isExtension ? { found: { verdict: 'ok', id: 'asar', title: 'Extension', message: '' }, file: first.file, taken: false } : await openUp(first.file, { unpackedAsarSupported: true, maxBytes: Infinity, signal });
   // Programs for Linux and the Mac have no ending. The server wants one, and people don't.
   const isRenamed = file.name.startsWith(`${first.file.name}.`);
   const name = isRenamed ? first.file.name : file.name;
@@ -162,12 +162,12 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took the app out of ${from.file} and read it, without uploading it` : 'Your browser read the app by itself, without uploading it', ...notes].filter(Boolean).join('. ') };
 }
 
-/** What stands out in the code of one extension among many: the ids of its map's checks. The map itself isn't kept. */
-export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<string[]> {
-  const { file } = await take();
-  const project = await readHere({ app: file, folder: true }, { signal });
+/** What stands out in the code of one extension among many: its map's checks, in short. The map itself isn't kept. */
+export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<{ id: string; short?: string | undefined; fact?: string | undefined }[]> {
+  const { file, beside } = await take();
+  const project = await readHere({ app: file, folder: true, ...(beside ? { beside: await beside.list() } : {}) }, { signal });
   await prepareFor(project);
-  return buildAnatomy(project).checks.map((c) => c.id);
+  return buildAnatomy(project).checks.map(({ id, short, fact }) => ({ id, short, fact }));
 }
 
 /** An app or a map, without a question on the way. Errors are written for whoever picked it. */
@@ -227,7 +227,7 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */
 export async function getReady(): Promise<void> {
-  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android', 'extension'] as const).map((kind) => prepareAnatomy(kind))]);
+  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android', 'extension', 'editor-extension'] as const).map((kind) => prepareAnatomy(kind))]);
 }
 
 export { nameOf };

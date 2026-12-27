@@ -4,6 +4,7 @@
 // The semantic graph has the place of every function, call, variable and read, and ties them together; the
 // application graph has the imports and exports between files. Nothing is parsed here.
 import { toLocation } from './evidence.js';
+import { pushTo } from './push.js';
 import type { ReaEvidence, ReaGraph, ReaProps, ReaSemanticGraph, ReaSemanticNode, ReaSemanticRelation } from './rea-types.js';
 import { str, strings } from './read.js';
 
@@ -117,12 +118,6 @@ export function calleeOf(reads: readonly Read[], call: Call): Read | undefined {
   return within(call.at, read.at) && !samePlace(call.at, read.at) ? read : undefined;
 }
 
-function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
-  const list = map.get(key);
-  if (list) list.push(value);
-  else map.set(key, [value]);
-}
-
 const pointOf = (p: { line?: number; column?: number } | undefined): Point | null =>
   typeof p?.line === 'number' && typeof p.column === 'number' ? { line: p.line, column: p.column } : null;
 function placeOf(n: ReaSemanticNode): Place | null {
@@ -195,7 +190,7 @@ export class AppCode {
     }
     for (const f of this.files.values()) {
       f.variablesInOrder = [...f.variables.values()].sort(inOrder);
-      for (const v of f.variablesInOrder) push(f.variablesByName, v.name, v);
+      for (const v of f.variablesInOrder) pushTo(f.variablesByName, v.name, v);
     }
     for (const r of relations) this.tie(r.relation, byId.get(r.source_node_id)!, byId.get(r.target_node_id)!);
     this.readImports(graph);
@@ -245,7 +240,7 @@ export class AppCode {
       this.fieldSetOf.set(n, set);
       const known = this.fields.get(cls) ?? new Map<string, FieldSet[]>();
       this.fields.set(cls, known);
-      push(known, membersOf(n)[0]!, set);
+      pushTo(known, membersOf(n)[0]!, set);
     }
   }
 
@@ -282,8 +277,8 @@ export class AppCode {
       };
       const exported = str(p, 'exported_name');
       const local = str(p, 'local_name');
-      if (exported !== null) push(this.file(at.file).passedOn, exported, from);
-      else if (local !== null) push(this.file(at.file).imports, local, from);
+      if (exported !== null) pushTo(this.file(at.file).passedOn, exported, from);
+      else if (local !== null) pushTo(this.file(at.file).imports, local, from);
       else this.ownerOf(at).loadedHere.push(from);
     }
   }
@@ -294,7 +289,7 @@ export class AppCode {
       for (const o of n.observations ?? []) {
         const name = str(o.properties, 'exported_name');
         const at = str(o.properties, 'semantic_role') === 'export-binding' ? placeIn(o.evidence) : null;
-        if (name !== null && at) push(this.file(at.file).exports, name, { name, localName: str(o.properties, 'local_name'), isModule: str(o.properties, 'relationship_kind') === 'export', at });
+        if (name !== null && at) pushTo(this.file(at.file).exports, name, { name, localName: str(o.properties, 'local_name'), isModule: str(o.properties, 'relationship_kind') === 'export', at });
       }
     }
   }

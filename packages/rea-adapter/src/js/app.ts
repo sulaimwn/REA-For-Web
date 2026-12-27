@@ -77,7 +77,7 @@ function* writtenIn(path: string, text: string, seen: Map<string, number>, known
 }
 
 /** `room`: how many characters of code there's memory for. `onRead`: called as it goes on, with the characters read and those to read. */
-export interface Reading { /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
+export interface Reading { /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; /** Called once the code is read, before a map is made of it: whoever knows more about this kind of app adds to what was found. */ onFound?: (finder: Finder) => void; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
 
 /**
  * Reads the files that say something about the app's surroundings, what they import, and scripts that call one of the
