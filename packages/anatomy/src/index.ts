@@ -6,6 +6,7 @@ import { buildParts, type PartIndex } from './parts.js';
 import { displayName, indexProject, isUnlikelyEndpoint, nodesOf, type ProjectIndex } from './project.js';
 import { drawingOf, tableIf } from './tables.js';
 import type { Anatomy } from './types.js';
+import { count, list, say } from './words.js';
 
 export * from './types.js';
 export * from './project.js';
@@ -40,9 +41,11 @@ export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexPro
     const file = s.range && files.get(s.range.file);
     if (file && file !== s.at && file !== s.from) s.file = file;
   }
+  const installing = (project.installer && tableIf('installing')?.buildInstalling(project.installer)) ?? [];
+  const further = installing.filter((d) => d.isNotable).map((d) => d.title[0]!.toLowerCase() + d.title.slice(1));
+  if (further.length) summary.push(say`Installing it does more than copy its files: ${list(further.length > 3 ? [...further.slice(0, 2), count(further.length - 2, 'more thing')] : further)}.`);
   return {
-    appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone,
-    installing: (project.installer && tableIf('installing')?.buildInstalling(project.installer)) ?? [],
+    appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone, installing,
   };
 }
 

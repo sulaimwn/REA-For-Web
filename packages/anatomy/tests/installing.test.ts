@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InstallerAct } from '@rea-studio/schema';
+import { prepareInstalling } from '../src/index.js';
 import { buildInstalling } from '../src/installing.js';
 import { plainText } from '../src/words.js';
+import { draw, FIXTURES, project } from './apps.js';
 
 const says = (acts: InstallerAct[], rights: 'administrator' | 'user' | null = null) => buildInstalling({ file: 'Setup.exe', rights, acts }).map((d) => `${d.title}. ${plainText(d.text)}`);
 const value = (key: string, name: string, v = ''): InstallerAct => ({ act: 'registry', key, name, value: v });
@@ -67,6 +69,15 @@ describe('what installing an app does', () => {
       says([...Array.from({ length: 300 }, () => runs(long)), { act: 'script', name: 'postinst', text: `${long}\n`.repeat(20), when: 'installing' }]);
     }
     assert.ok(performance.now() - start < 4_000, `${Math.round(performance.now() - start)} ms`);
+  });
+
+  it('is a part of what’s said of the app in short, where it goes further than most', async () => {
+    await prepareInstalling();
+    const short = async (acts: InstallerAct[]) => (await draw({ ...project(FIXTURES.find((f) => f.startsWith('tiny-electron'))!), installer: { file: 'Setup.exe', rights: null, acts } })).anatomy.summary.map(plainText).filter((s) => s.startsWith('Installing'));
+    const start = value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', 'Notes.exe');
+    assert.deepEqual(await short([value('HKCR\\.note', '', 'Notes.Document')]), []);
+    assert.deepEqual(await short([start, runs('sc create sync')]), ['Installing it does more than copy its files: it keeps running in the background and it starts by itself.']);
+    assert.deepEqual(await short([start, runs('sc create sync'), runs('schtasks /create /tn a'), runs('certutil -addstore root a.cer')]), ['Installing it does more than copy its files: it adds a certificate that the computer then trusts, it keeps running in the background and two more things.']);
   });
 
   it('names links, files, browsers and what else it brings along', () => {
