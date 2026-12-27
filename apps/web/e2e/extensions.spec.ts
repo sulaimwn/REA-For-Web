@@ -158,8 +158,8 @@ test('well-known ones are among the examples, each with the license its code is 
     await ready(page);
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
     const credits = page.locator('.credits');
-    await expect(credits).toContainText(`The code shown is ${title}’s own, © ${owner}, under the MIT license (the license).`);
-    const license = await page.request.get((await credits.getByRole('link', { name: 'the license' }).getAttribute('href'))!);
+    await expect(credits).toContainText(`The code shown is ${title}’s own, © ${owner}, under the MIT license.`);
+    const license = await page.request.get((await credits.getByRole('link', { name: 'MIT license' }).getAttribute('href'))!);
     expect(await license.text()).toContain(owner);
     await page.goBack();
   }

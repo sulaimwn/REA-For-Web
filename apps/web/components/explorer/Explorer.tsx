@@ -472,7 +472,7 @@ function Exploring({ project, title, what = null, source = null, note = null, li
             </Suspense>
           </div>
           <p className="credits">
-            {note && <>{note}{license && <> (<a href={license}>the license</a>)</>}. </>}
+            {note && (license ? <>{note.replace(/ [\w.-]+ license$/u, ' ')}<a href={license}>{/[\w.-]+ license$/u.exec(note)?.[0] ?? 'its license'}</a>. </> : <>{note}. </>)}
             {source && <>To check this map, <a href={source}>read the app’s source code</a>. </>}
             {hearsay ? <>The file says that {ix.reader === 'REA' ? <><a href={REA_REPO_URL}>REA</a>{version}</> : 'this site'} read the app. This page can’t check that: open the app itself to be sure. Drawn by <a href={REPO_URL}>REA for Web</a>.</>
               : ix.reader === 'REA' ? <>Read by <a href={REA_REPO_URL}>REA</a>{version}{alsoOurs && ' and by this site'}, {project.target.appKind === 'web' ? 'which opened the page once in Chrome and read its scripts' : 'without running the app'}. Drawn by <a href={REPO_URL}>REA for Web</a>.</>
