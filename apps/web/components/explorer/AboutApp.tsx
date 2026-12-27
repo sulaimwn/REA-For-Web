@@ -87,7 +87,7 @@ export function AboutApp({ title, what = null, anatomy, following, onFollow, onA
           {installing.map((d) => (
             <div key={d.id} className="check">
               <h4>{d.title}</h4>
-              <p>{d.text}</p>
+              <p><Words text={d.text} /></p>
               {d.lines.length > 0 && (
                 <details className="check__lines">
                   <summary>In its own words</summary>

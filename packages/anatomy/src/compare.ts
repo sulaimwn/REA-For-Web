@@ -230,7 +230,7 @@ const KINDS: readonly Kind[] = [
   }),
   // Two installers can be held against each other, and an installer can't be against a folder.
   kind('installing', 'What installing it does', 'thing that installing it does', 'things that installing it does', function* (ix, other) {
-    if (ix.project.installer && other.project.installer) for (const d of buildInstalling(ix.project.installer)) yield [d.id, { ...item(d.title, [], d.text), state: steady(d.text), ...(d.isNotable ? { big: true as const } : {}) }];
+    if (ix.project.installer && other.project.installer) for (const d of buildInstalling(ix.project.installer)) yield [d.id, { ...item(d.title, [], plainText(d.text)), state: steady(plainText(d.text)), ...(d.isNotable ? { big: true as const } : {}) }];
   }),
   kind('programs', 'Programs it brings along', 'program that comes along', 'programs that come along', function* (ix) {
     for (const f of [...ix.project.contents ?? [], ...ix.project.around ?? []]) if (/\.exe$/iu.test(f.path) && !f.files) yield [basename(f.path).toLowerCase(), { ...item(basename(f.path), [], null, true), state: size(f.bytes), size: f.bytes }];

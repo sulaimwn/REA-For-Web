@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InstallerAct } from '@rea-studio/schema';
 import { buildInstalling } from '../src/installing.js';
+import { plainText } from '../src/words.js';
 
-const says = (acts: InstallerAct[], rights: 'administrator' | 'user' | null = null) => buildInstalling({ file: 'Setup.exe', rights, acts }).map((d) => `${d.title}. ${d.text}`);
+const says = (acts: InstallerAct[], rights: 'administrator' | 'user' | null = null) => buildInstalling({ file: 'Setup.exe', rights, acts }).map((d) => `${d.title}. ${plainText(d.text)}`);
 const value = (key: string, name: string, v = ''): InstallerAct => ({ act: 'registry', key, name, value: v });
 const runs = (command: string): InstallerAct => ({ act: 'runs', command, when: 'installing' });
 
@@ -37,7 +38,7 @@ describe('what installing an app does', () => {
   it('knows what a package’s script does with all rights, line by line', () => {
     const text = '#!/bin/bash\nset -e\nln -sf "/opt/Notes/notes" /usr/bin/notes\nchmod 4755 \'/opt/Notes/chrome-sandbox\' || true\necho "deb [arch=amd64] https://packages.example.com/apt stable main" > /etc/apt/sources.list.d/notes.list\nsystemctl enable notes-sync.service\n';
     const deeds = buildInstalling({ file: 'notes.deb', rights: null, acts: [{ act: 'script', name: 'postinst', text, when: 'installing' }] });
-    assert.deepEqual(deeds.map((d) => `${d.title}. ${d.text}`), [
+    assert.deepEqual(deeds.map((d) => `${d.title}. ${plainText(d.text)}`), [
       'It keeps running in the background. It installs the service notes-sync.service. The system runs it, also when nobody is signed in.',
       'It adds a place that software comes from. https://packages.example.com/apt. The system then looks for updates there too, along with its own.',
       'It leaves a program that runs with all rights. Whoever starts chrome-sandbox, it runs as if the administrator had. Electron’s own sandbox needs that on some systems.',

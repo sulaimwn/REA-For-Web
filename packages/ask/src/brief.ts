@@ -116,7 +116,7 @@ export function askBrief(a: Anatomy, app: AboutApp, ids: Pick<IdCodec, 'short'>,
     paths: [question ? 'PATHS THROUGH THE APP, closest to the question first' : 'PATHS THROUGH THE APP', ...paths.slice(0, question ? 8 : 40)],
     parts: ['PARTS, in reading order', ...lanes],
     checks: ['WORTH KNOWING', ...a.checks.map((c) => `- ${c.title}. ${text(c.text)}`)],
-    installing: ['WHAT ITS INSTALLER DOES, by the installer’s own instructions', ...a.installing.map((d) => `- ${d.title}. ${cleanLabel(d.text, 400)}`)],
+    installing: ['WHAT ITS INSTALLER DOES, by the installer’s own instructions', ...a.installing.map((d) => `- ${d.title}. ${cleanLabel(plain(d.text), 400)}`)],
   };
   const order: (keyof typeof sections)[] = !question ? ['summary', 'paths', 'parts', 'checks', 'installing']
     : ABOUT_ACTION.test(question) ? ['paths', 'summary', 'parts', 'checks', 'installing']

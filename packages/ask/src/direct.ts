@@ -189,7 +189,7 @@ function installing(app: AppIndex): string | null {
   const deeds = app.anatomy.installing;
   const after = `\n\nThis goes by the instructions in ${words(installer.file)}. Nothing was installed to find out, and the app itself can do more once it runs.`;
   if (!deeds.length) return `Its installer copies the app’s files and makes its shortcuts. Nothing was found in there that goes further.${after}`;
-  return `Besides copying its files:\n\n${deeds.map((d) => `- **${d.title}.** ${words(d.text)}`).join('\n')}${after}`;
+  return `Besides copying its files:\n\n${deeds.map((d) => `- **${d.title}.** ${words(plainText(d.text))}`).join('\n')}${after}`;
 }
 
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
