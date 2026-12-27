@@ -110,7 +110,7 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
       )}
       {mine !== 'android' && (
         <Guide id="npm" title="Packages for npm">
-          <p>Many packages have npm run a script when they’re installed. Since version 12, npm leaves that out until you allow it for each of them. Here’s how to see what you’d allow:</p>
+          <p>Some packages have npm run a script when they’re installed. Since version 12, npm leaves that out until you allow it for each of them. Here’s how to see what you’d allow:</p>
           <ul>
             <li><strong>All packages of a project:</strong> drag its <P>node_modules</P> folder onto the green box. Those that want to run something come first, each with what that does.</li>
             <li><strong>One that you don’t have yet:</strong> this gets its archive, without installing or running anything. Then drop the <P>.tgz</P>.</li>

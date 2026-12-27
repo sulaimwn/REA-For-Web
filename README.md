@@ -115,6 +115,14 @@ The same tool says what changed between two versions, without REA and in seconds
 npm run compare -w rea-studio -- old.apk new.apk --fail-on permissions,features,libraries
 ```
 
+For a package that you get from npm, that's what npm would run when it's installed, what that code does, and which other packages come with it:
+
+```sh
+npm pack esbuild@0.28.1 esbuild@0.28.2
+npm run compare -w rea-studio -- esbuild-0.28.1.tgz esbuild-0.28.2.tgz --fail-on installs,install-deeds,needs
+npm run analyze -w rea-studio -- path/to/project/node_modules   # all of a project's packages, side by side
+```
+
 More in the [command's guide](apps/cli/README.md) and the [notes on each kind of app](docs/targets.md).
 
 ## Use it from Claude

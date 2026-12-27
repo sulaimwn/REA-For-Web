@@ -421,7 +421,7 @@ describe('rea-studio compare', () => {
     for (const name of ['calm', 'quiet']) { mkdirSync(join(kept, name)); writeFileSync(join(kept, name, 'package.json'), `{"name":"${name}","version":"2.0.0"}`); writeFileSync(join(kept, name, 'index.js'), 'exports.a = 1;'); }
     const all = run('analyze', kept);
     assert.equal(all.status, 0, all.stderr);
-    assert.match(all.stdout, /^3 packages in .*\n.*\n\nOne runs something when it’s installed\n {2}@rea-for-web\/tiny-notes 1\.0\.1\n {4}When it’s installed it runs node scripts\/setup\.js, and that makes a web request to downloads\.example\.net\/tiny-notes\/helper-…, starts curl, starts git and writes a file\. [^\n]*\n\nTwo run only when something uses them\n {2}Nothing stands out in any of them\.\n/u);
+    assert.match(all.stdout, /^3 packages in .*\n.*\n\nOne runs something when it’s installed\n {2}@rea-for-web\/tiny-notes 1\.0\.1\n {4}When it’s installed it runs node scripts\/setup\.js, and that makes a web request to downloads\.example\.net\/tiny-notes\/helper-…, starts git and curl and writes a file\. [^\n]*\n\nTwo run only when something uses them\n {2}Nothing stands out in any of them\.\n/u);
   });
 
   it('says what’s wrong with what it was given', () => {

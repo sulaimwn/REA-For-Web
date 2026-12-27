@@ -6,6 +6,7 @@ import type { NpmInfo, StudioNode } from '@rea-studio/schema';
 import type { Built } from './built.js';
 import { filesByFolder, reachesOf, reachSentences, reachSteps, spotFor, system, type Reach } from './electron.js';
 import { MapBuilder } from './map.js';
+import { UNNAMED } from './names/computer.js';
 import { checksOf, computerCard, eventsOf, finding, idsOf, isServer, listeners, loadedFrom, names, onComputer, type Event, type Finding } from './own-code.js';
 import { isScript } from './package-uses.js';
 import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
@@ -80,11 +81,14 @@ const telling = (r: Reach): number => (isServer(r) ? 0 : r.rank);
 function deedsOf(ix: ProjectIndex, parts: PartIndex, events: readonly Event[]): Sentence[] {
   const { toolFor } = table('npm');
   const said = new Map<string, { words: Sentence; rank: number }>();
-  for (const r of events.flatMap((n) => reachesOf(ix, parts, n))) {
-    const tool = r.to.kind === 'external-module' && r.to.specifier.startsWith('program:') ? toolFor(r.to.label) : null;
-    const words = tool && r.member === 'npm' ? say`${r.short}, which ${tool}` : r.short;
-    if (!said.has(plainText(words))) said.set(plainText(words), { words, rank: telling(r) });
+  const programs = new Map<string, Sentence>();
+  for (const r of events.flatMap((n) => reachesOf(ix, parts, n)).sort((x, y) => telling(x) - telling(y))) {
+    if (r.to.kind === 'external-module' && r.to.specifier.startsWith('program:')) {
+      const tool = r.member === 'npm' ? toolFor(r.to.label) : null;
+      programs.set(r.to.id, r.to.specifier === UNNAMED ? ['another program'] : say`${ref(r.to.label, [r.to.id])}${tool ? `, which ${tool}` : ''}`);
+    } else if (!said.has(plainText(r.short))) said.set(plainText(r.short), { words: r.short, rank: telling(r) });
   }
+  if (programs.size) said.set('programs', { words: say`starts ${list([...programs.values()], 4)}`, rank: 0.9 });
   return [...said.values()].sort((x, y) => x.rank - y.rank).map((x) => x.words);
 }
 

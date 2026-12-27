@@ -199,7 +199,7 @@ writeFileSync(new URL('index.json', out), JSON.stringify(index));
   const bytes = new Uint8Array(readFileSync(new URL('../archives/acts.nsis.exe', samples)));
   const { installing } = await openPackage({ size: bytes.length, read: async (at, n) => bytes.subarray(at, at + n) }, 'acts.nsis.exe');
   const deeds = buildInstalling({ file: 'acts.nsis.exe', ...installing });
-  const shown = ['service', 'starts', 'firewall', 'links'].map((id) => deeds.find((d) => d.id === id));
+  const shown = ['service', 'starts', 'firewall'].map((id) => deeds.find((d) => d.id === id));
   if (shown.some((d) => !d)) throw new Error('The installer on the front page doesn’t do all of that any more');
   // And what our own extension can do, with the lines that say so.
   const theirs = async (folder, kind, lines) => {
