@@ -24,7 +24,7 @@ describe('what installing an app does', () => {
 
   it('tells what it does from what it asks about', () => {
     const start = value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', 'Notes.exe');
-    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if you leave that ticked while installing.']);
+    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if the box for that is ticked while installing.']);
     assert.deepEqual(says([{ ...start, isChoice: true }, { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync.exe.']);
   });
 
@@ -52,6 +52,21 @@ describe('what installing an app does', () => {
     ]);
     assert.deepEqual(deeds[0]!.lines, ['systemctl enable notes-sync.service']);
     assert.match(deeds[3]!.lines[0]!, /^# postinst\n#!\/bin\/bash/u);
+  });
+
+  it('finds all that a script does, and only that', () => {
+    const script = (text: string) => says([{ act: 'script', name: 'postinst', text, when: 'installing' }]).slice(0, -1);
+    assert.deepEqual(script('# systemctl enable never.service\nsystemctl enable a.service\nsystemctl --now enable b.service\n  # ufw allow 80\n'), ['It keeps running in the background. It installs the services a.service and b.service. The system runs them, also when nobody is signed in.']);
+    assert.deepEqual(script('Register-ScheduledTask `\r\n  -TaskName "Notes Update" `\r\n  -Action $a'), ['It sets up a task that runs again and again. The system starts Notes Update on a schedule.']);
+  });
+
+  it('isn’t kept busy by an installer that somebody made for that', () => {
+    const start = performance.now();
+    for (const text of ['pnputil ', 'sc config a ', 'a.exe ', 'certutil ', 'schtasks /create ', 'chmod u+s ', 'powershell -File ', 'x', 'cmd /c ', 'taskkill /im "', 'deb [', 'msiexec ']) {
+      const long = text.repeat(Math.floor(60_000 / text.length));
+      says([...Array.from({ length: 300 }, () => runs(long)), { act: 'script', name: 'postinst', text: `${long}\n`.repeat(20), when: 'installing' }]);
+    }
+    assert.ok(performance.now() - start < 4_000, `${Math.round(performance.now() - start)} ms`);
   });
 
   it('names links, files, browsers and what else it brings along', () => {
