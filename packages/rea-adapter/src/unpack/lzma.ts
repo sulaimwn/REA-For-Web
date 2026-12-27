@@ -14,7 +14,7 @@ export class Lzma {
   private chances = new Uint16Array(LITERAL);
   private state = 0;
   private reps: [number, number, number, number] = [0, 0, 0, 0];
-  private coder = { input: new Uint8Array(0), next: 0, range: 0, code: 0 };
+  private coder: { input: Uint8Array; next: number; range: number; code: number } = { input: new Uint8Array(0), next: 0, range: 0, code: 0 };
   /** What's left of a repetition that didn't fit any more. */
   private left = 0;
   /** The mark that it's over was there. */

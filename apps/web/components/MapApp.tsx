@@ -50,8 +50,8 @@ interface Props {
 
 export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = false, heading, children }: Props) {
   const router = useRouter();
-  /** `seen`: how many files and folders of a big folder were looked at so far. */
-  const [looking, setLooking] = useState<{ name: string; seen: number } | null>(null);
+  /** `seen`: how many files and folders of a big folder were looked at so far. `unpacked`: how much of an installer is unpacked. */
+  const [looking, setLooking] = useState<{ name: string; seen: number; unpacked?: number } | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
   /** The same for one file of the app that's open. Its map stays in sight meanwhile. `trouble`: why there's none of this file. */
   const [inner, setInner] = useState<(Reading & { trouble?: string }) | null>(null);
@@ -79,7 +79,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
     busy.current = abort;
     const isMine = () => busy.current === abort;
     const name = 'again' in given ? given.again.name : nameOf(given);
-    const how = { signal: abort.signal, onShare: (share: number) => { if (isMine()) setReading({ name, share }); }, onSeen: (seen: number) => { if (isMine()) setLooking({ name, seen }); } };
+    const how = { signal: abort.signal, onShare: (share: number) => { if (isMine()) setReading({ name, share }); }, onSeen: (seen: number) => { if (isMine()) setLooking({ name, seen }); }, onUnpack: (unpacked: number) => { if (isMine()) setLooking({ name, seen: 0, unpacked }); } };
     let what: Picked | null = null;
     setProblem(null);
     setPicked(null);
@@ -230,10 +230,10 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
                     {/* No "accept": Mac and Linux programs have no ending, and a word on a wrong pick helps more than a greyed-out file. */}
                     <input ref={picker} id={forApps ? 'app-file' : 'map-file'} type="file" multiple aria-describedby="upload-found" onChange={(e) => { void run({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
                     <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking?.name ?? picked?.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
-                    <span className="drop__hint">{looking ? `Having a look at it…${looking.seen > MANY_SEEN ? ` ${looking.seen.toLocaleString('en-US')} files and folders so far.` : ''}` : picked?.which ? 'Click to pick a different file' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isApple ? 'The file of an Android, Windows, Mac or Linux app.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'For a desktop app, its whole folder is best. Or click to pick a file.'}</span>
+                    <span className="drop__hint">{looking?.unpacked !== undefined ? `Unpacking it, right here… ${Math.floor(looking.unpacked * 100)}%` : looking ? `Having a look at it…${looking.seen > MANY_SEEN ? ` ${looking.seen.toLocaleString('en-US')} files and folders so far.` : ''}` : picked?.which ? 'Click to pick a different file' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isApple ? 'The file of an Android, Windows, Mac or Linux app.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'The installer you downloaded, or the folder it’s installed in. Or click to pick a file.'}</span>
                   </label>
                 )}
-                {looking && looking.seen > MANY_SEEN && <p className="go"><button type="button" className="btn" onClick={stop}>Stop</button></p>}
+                {looking && (looking.seen > MANY_SEEN || looking.unpacked !== undefined) && <p className="go"><button type="button" className="btn" onClick={stop}>Stop</button></p>}
                 {!sending && !picked?.deeper && (
                   <>
                     {forApps && folders && !isPhone && (

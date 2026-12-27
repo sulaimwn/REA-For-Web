@@ -3,6 +3,7 @@ import type { Unread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
 import { notHere } from './not-here';
 
+export interface Around { list: { path: string; bytes: number }[]; hushed: number; isCut: boolean; addons: { path: string; file: File }[]; engines: { path: string; file: File }[]; info: File | null }
 export interface Job {
   app: File;
   /** What the visitor knows it as, where the file itself had to be given an ending. */
@@ -15,10 +16,12 @@ export interface Job {
   beside?: { path: string; bytes: number }[];
   hushed?: number;
   /** What's in the folder that a desktop app is installed in, outside its own code. `engines`: the programs that may have Electron in them. */
-  around?: { list: { path: string; bytes: number }[]; hushed: number; isCut: boolean; addons: { path: string; file: File }[]; engines: { path: string; file: File }[]; info: File | null };
+  around?: Around | Promise<Around | null> | null;
   /** Characters of code there's memory for. The reader has a number of its own when this says nothing. */
   room?: number | undefined;
 }
+/** What the thread is told: to get ready, to read, and what's around the app, which it can start without. */
+export type Asked = null | (Omit<Job, 'around'> & { hasMore: boolean }) | { around: Around | null };
 type Problem = 'other-app' | Unread;
 /** `ready`: the thread's own script is there and runs. */
 export type News = { ready: true } | { share: number } | { project: StudioProject } | { problem: Problem };
@@ -72,7 +75,10 @@ export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; 
     });
     // Before it runs, its script didn't load. After that, it ran out of memory.
     worker.addEventListener('error', () => end(new ReadHereError(runs ? 'broken' : 'not-loaded')));
-    worker.postMessage({ room: roomHere(), ...job } satisfies Job);
+    const { around, ...rest } = job;
+    worker.postMessage({ room: roomHere(), ...rest, hasMore: Boolean(around) } satisfies Asked);
+    // Looking through a big folder and unpacking an installer take their time. The code can be read meanwhile.
+    if (around) Promise.resolve(around).catch(() => null).then((more) => worker.postMessage({ around: more } satisfies Asked), () => {});
   });
 }
 

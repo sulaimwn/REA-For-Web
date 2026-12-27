@@ -104,6 +104,8 @@ a.ref:hover { color: var(--link); text-decoration-color: currentColor; text-deco
 
 .check h4 { margin-top: 0; }
 .check + .check { margin-top: 14px; }
+.check__lines { margin-top: 5px; font-size: 15px; }
+.check__lines .source { padding: 9px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .asks__item { display: block; width: 100%; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--link); text-align: left; }
 .asks li:first-child .asks__item { border-top: 0; }
 .asks__item:hover { text-decoration: underline; text-underline-offset: 3px; }

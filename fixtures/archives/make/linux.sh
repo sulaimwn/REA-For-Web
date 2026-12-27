@@ -119,6 +119,85 @@ SectionEnd
 NSI
 makensis -V1 "$W/eb.nsi"
 
+note "installers that do more than copy files"
+S1="$W/small/Tiny Notes"; mkdir -p "$S1/resources"; cp "$APP/resources/app.asar" "$S1/resources/"; cp "$APP/icudtl.dat" "$S1/"; printf 'MZ' > "$S1/Tiny Notes.exe"
+cat > "$W/acts.nsi" <<NSI
+Unicode true
+SetCompressor /SOLID lzma
+Name "Tiny Notes"
+OutFile "$OUT/acts.nsis.exe"
+InstallDir "\$PROGRAMFILES64\\Tiny Notes"
+RequestExecutionLevel admin
+Page instfiles
+Function .onInit
+  ReadRegStr \$0 HKLM "Software\\Tiny Notes" "Where"
+FunctionEnd
+Section "Main"
+  nsExec::Exec 'taskkill /F /IM "Tiny Notes.exe"'
+  SetOutPath "\$INSTDIR"
+  File /r "$S1/*.*"
+  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Tiny Notes" '"\$INSTDIR\\Tiny Notes.exe" --hidden'
+  WriteRegStr HKCU "Software\\Classes\\tinynotes" "" "URL:Tiny Notes"
+  WriteRegStr HKCU "Software\\Classes\\tinynotes" "URL Protocol" ""
+  WriteRegStr HKCU "Software\\Classes\\tinynotes\\shell\\open\\command" "" '"\$INSTDIR\\Tiny Notes.exe" "%1"'
+  WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tiny Notes" "DisplayName" "Tiny Notes"
+  WriteRegDWORD HKLM "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tiny Notes" "NoModify" 1
+  ExecWait 'sc.exe create TinySync binPath= "\$INSTDIR\\sync.exe" start= auto'
+  ExecWait '"\$SYSDIR\\netsh.exe" advfirewall firewall add rule name="Tiny Notes" dir=in action=allow program="\$INSTDIR\\Tiny Notes.exe"'
+  CreateShortCut "\$SMSTARTUP\\Tiny Notes.lnk" "\$INSTDIR\\Tiny Notes.exe" "--hidden"
+  CreateShortCut "\$DESKTOP\\Tiny Notes.lnk" "\$INSTDIR\\Tiny Notes.exe"
+  ExecShell "open" "https://example.com/welcome"
+  Exec '"\$INSTDIR\\Tiny Notes.exe"'
+  WriteUninstaller "\$INSTDIR\\Uninstall.exe"
+SectionEnd
+Section "Uninstall"
+  ExecWait 'sc.exe delete TinySync'
+  DeleteRegKey HKCU "Software\\Classes\\tinynotes"
+SectionEnd
+NSI
+makensis -V1 "$W/acts.nsi"
+X="$W/acts-deb"; mkdir -p "$X/DEBIAN" "$X/opt" "$X/usr/share/applications" "$X/lib/systemd/system" "$X/etc/cron.daily"; cp -r "$S1" "$X/opt/"
+printf 'Package: tiny-notes\nVersion: 1.0.0\nArchitecture: amd64\nMaintainer: Nobody <nobody@example.com>\nDescription: Notes, tiny ones\n' > "$X/DEBIAN/control"
+printf '[Desktop Entry]\nName=Tiny Notes\nExec="/opt/Tiny Notes/Tiny Notes.exe" %%U\nType=Application\nMimeType=x-scheme-handler/tinynotes;text/markdown;\n' > "$X/usr/share/applications/tiny-notes.desktop"
+printf '[Unit]\nDescription=Syncs notes\n[Service]\nExecStart="/opt/Tiny Notes/sync"\n[Install]\nWantedBy=multi-user.target\n' > "$X/lib/systemd/system/tiny-sync.service"
+printf '#!/bin/sh\n"/opt/Tiny Notes/update" --quiet\n' > "$X/etc/cron.daily/tiny-notes"
+cat > "$X/DEBIAN/postinst" <<'POST'
+#!/bin/bash
+set -e
+ln -sf '/opt/Tiny Notes/Tiny Notes.exe' /usr/bin/tiny-notes
+chmod 4755 '/opt/Tiny Notes/chrome-sandbox' || true
+echo "deb [arch=amd64] https://packages.example.com/apt stable main" > /etc/apt/sources.list.d/tiny-notes.list
+systemctl enable tiny-sync.service || true
+POST
+printf '#!/bin/sh\nrm -f /usr/bin/tiny-notes\n' > "$X/DEBIAN/prerm"; chmod 755 "$X/DEBIAN/postinst" "$X/DEBIAN/prerm" "$X/etc/cron.daily/tiny-notes"
+dpkg-deb --root-owner-group -Zxz --build "$X" "$OUT/acts.deb" >/dev/null
+Y="$W/acts-rpm"; mkdir -p "$Y"; rm -rf "$W/rpm-root"; mkdir -p "$W/rpm-root"; cp -r "$X/opt" "$X/lib" "$X/usr" "$W/rpm-root/"
+cat > "$Y/t.spec" <<SPEC
+Name: tiny-notes
+Version: 1.0.0
+Release: 1
+Summary: Notes, tiny ones
+License: MIT
+BuildArch: x86_64
+AutoReqProv: no
+%define _binary_payload w7.xzdio
+%define __os_install_post %{nil}
+%description
+Notes, tiny ones.
+%install
+cp -r "$W/rpm-root/." "%{buildroot}/"
+%post
+systemctl enable tiny-sync.service || :
+%preun
+systemctl disable tiny-sync.service || :
+%files
+"/opt/Tiny Notes"
+/lib/systemd/system/tiny-sync.service
+/usr/share/applications/tiny-notes.desktop
+SPEC
+rpmbuild --quiet -bb --define "_topdir $Y" "$Y/t.spec" >/dev/null 2>"$Y/log" || { tail -5 "$Y/log"; exit 1; }
+cp "$Y"/RPMS/x86_64/*.rpm "$OUT/acts.rpm"
+
 note "Squirrel, and archives that unpack themselves"
 N="$W/nupkg"; mkdir -p "$N/lib/net45" "$N/_rels"; cp -r "$APP/." "$N/lib/net45/"
 printf '<?xml version="1.0"?><package><metadata><id>TinyNotes</id><version>1.0.0</version><title>Tiny Notes</title></metadata></package>' > "$N/TinyNotes.nuspec"

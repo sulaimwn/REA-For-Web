@@ -1,6 +1,7 @@
 // 7z archives. Many installers have one inside, electron-builder's among them. Written after the format's public
 // description (7zFormat.txt in the LZMA SDK).
 import { damaged, exactly, inflated, MOST, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
+import { unpackBzip2 } from './bzip2.js';
 import { crc32 } from './crc.js';
 import { unmixArm64, unmixBcj2, unmixX86 } from './filters.js';
 import { unpackLzma, unpackLzma2 } from './lzma.js';
@@ -213,6 +214,7 @@ async function unpack(source: Source, s: Stretch, need: number, onShare?: (share
       case 0x21: return unpackLzma2(await input(first, all), size, onShare);
       case 0x030101: return unpackLzma(await input(first, all), props, size, onShare);
       case 0x040108: return inflated(await input(first, all), size);
+      case 0x040202: return unpackBzip2(await input(first, all), size);
       case 0x04: case 0x03030103: return unmixX86(await more()).subarray(0, size);
       case 0x0a: return unmixArm64(await more()).subarray(0, size);
       case 0x0303011b: {

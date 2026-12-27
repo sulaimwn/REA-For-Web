@@ -544,7 +544,7 @@ export function Legend({ kind }: { kind: AppKind }) {
 
 /** The first look, drawn from data built ahead of time, while the full project loads. */
 export function Preview({ anatomy, title, what = null, version, canCompare = false, children }: { anatomy: Pick<Anatomy, 'appKind' | 'lanes' | 'wires' | 'summary'>; title: string; what?: string | null; version: string | null; /** It comes with an earlier version. */ canCompare?: boolean; children?: ReactNode }) {
-  const told = { ...anatomy, checks: [], paths: [], questions: [] };
+  const told = { ...anatomy, checks: [], paths: [], questions: [], installing: [] };
   return (
     <div className="explorer" aria-busy="true">
       <ExplorerHead title={title} version={version} appKind={anatomy.appKind} />

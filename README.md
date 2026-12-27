@@ -53,7 +53,12 @@ We also wrote the same small notes app five times over, so you can check every l
 | **Go programs** | any of these | Its own packages, what each does, and the modules it was built from |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you, of several releases the newest, and with several apps in one folder it asks which. Then the map also knows which Electron runs the app, and the native modules that lie around its code. Two versions at once are compared.
+Hand it what you downloaded, or what's installed. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one.
+
+- **An installer or a package:** setup programs (electron-builder and others made with NSIS, Squirrel, Inno Setup, WiX, 7-Zip), `.msi`, `.msix`, `.dmg`, `.pkg`, `.deb`, `.rpm`, AppImages and snaps, and plain `.zip`, `.7z` and `.tar` archives. Your browser unpacks it by itself, as far in as the app. Nothing is installed or run.
+- **The folder it's installed in:** the right file is picked out for you, of several releases the newest, and with several apps in one folder it asks which.
+
+Either way the map also knows which Electron runs the app, and the native modules that lie around its code. Two versions at once are compared.
 
 No server is needed. Your browser reads the app and shows the map, usually within a few seconds: 2 for Discord's start-up code, 4 for GitHub Desktop, 4 for YouTube on Android, 5 for Excel with its 154,000 functions and 10 for Claude's desktop app with its 2,200 messages, on the PC this was written on. Once the page has loaded it works without a connection, so you can go offline first and see for yourself that nothing is sent. For our samples, these maps say all that REA's do.
 

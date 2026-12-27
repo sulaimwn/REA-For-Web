@@ -27,7 +27,7 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it a desktop program or an Android app. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, and your app is never run.</p>
+            <p className="hero__lead">Hand it an app: the installer you downloaded, its folder, or an Android app. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, installed or run.</p>
             <div className="hero__go">
               <a className="btn btn--main" href="/upload">Map your own app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
@@ -74,38 +74,33 @@ export default function HomePage() {
 
         <section className="band" id="files">
           <h2>What you can hand it</h2>
-          <p className="band__lead">The app’s folder, or the one file that holds its code. Not an installer: what ends up on the computer after installing.</p>
+          <p className="band__lead">What you downloaded, or what’s installed. Your browser takes the app out of its installer by itself. Nothing is installed, and nothing is run.</p>
           <table className="kinds">
-            <thead><tr><th scope="col">Kind of app</th><th scope="col">File</th><th scope="col">Where it usually is</th></tr></thead>
+            <thead><tr><th scope="col">An app for</th><th scope="col">What you downloaded</th><th scope="col">Or what’s installed already</th></tr></thead>
             <tbody>
               <tr>
-                <th scope="row">Electron apps <span>desktop programs made of web pages, such as Slack and Notion</span></th>
-                <td className="code">app.asar</td>
-                <td><p>Windows: right-click the app’s shortcut, open its file location, then look in <span className="code">resources</span>.</p><p>Mac: right-click the app, choose Show Package Contents, then <span className="code">Contents/Resources</span>.</p></td>
+                <th scope="row">Windows</th>
+                <td>Its setup <span className="code">.exe</span>, <span className="code">.msi</span>, <span className="code">.msix</span> or <span className="code">.zip</span></td>
+                <td>Its folder: right-click the app’s shortcut and open its file location.</td>
               </tr>
               <tr>
-                <th scope="row">Windows programs <span>native or .NET</span></th>
-                <td className="code">.exe, .dll</td>
-                <td>Right-click the shortcut and open its file location. Pick the program, not its setup file.</td>
+                <th scope="row">Mac</th>
+                <td>Its <span className="code">.dmg</span>, <span className="code">.pkg</span> or <span className="code">.zip</span></td>
+                <td>The app itself: drag it out of Applications.</td>
               </tr>
               <tr>
-                <th scope="row">Android apps</th>
-                <td className="code">.apk, .apks, .xapk</td>
-                <td>Download one from F-Droid or APKMirror, or copy it off your own phone with <span className="code">adb</span>.</td>
+                <th scope="row">Linux</th>
+                <td>Its <span className="code">.AppImage</span>, <span className="code">.deb</span>, <span className="code">.rpm</span>, <span className="code">.snap</span> or <span className="code">.tar.gz</span></td>
+                <td>Its folder. For a command, <span className="code">which name</span> tells you where its file is.</td>
               </tr>
               <tr>
-                <th scope="row">Linux programs</th>
-                <td className="code">.elf, .so</td>
-                <td><span className="code">which name</span> tells you where a command lives. For an app with windows, take its folder.</td>
-              </tr>
-              <tr>
-                <th scope="row">Mac programs</th>
-                <td className="code">.app</td>
-                <td>Drag the app itself out of Applications. Its program is in <span className="code">Contents/MacOS</span>.</td>
+                <th scope="row">Android</th>
+                <td>An <span className="code">.apk</span>, <span className="code">.apks</span> or <span className="code">.xapk</span>, from F-Droid or APKMirror</td>
+                <td>A copy off your own phone, made with <span className="code">adb</span>.</td>
               </tr>
             </tbody>
           </table>
-          <p className="samples">There’s <a href="/upload#where-title">step-by-step help</a> for finding each one.</p>
+          <p className="samples">It reads Electron apps such as Slack and Notion, .NET programs, and native ones for Intel and ARM. A single file of an app will do as well: its <span className="code">app.asar</span>, an <span className="code">.exe</span>, a <span className="code">.dll</span> or an <span className="code">.so</span>. There’s <a href="/upload#where-title">step-by-step help</a> for finding each one.</p>
         </section>
 
         <div className="pair">

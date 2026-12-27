@@ -116,10 +116,11 @@ export function askBrief(a: Anatomy, app: AboutApp, ids: Pick<IdCodec, 'short'>,
     paths: [question ? 'PATHS THROUGH THE APP, closest to the question first' : 'PATHS THROUGH THE APP', ...paths.slice(0, question ? 8 : 40)],
     parts: ['PARTS, in reading order', ...lanes],
     checks: ['WORTH KNOWING', ...a.checks.map((c) => `- ${c.title}. ${text(c.text)}`)],
+    installing: ['WHAT ITS INSTALLER DOES, by the installer’s own instructions', ...a.installing.map((d) => `- ${d.title}. ${cleanLabel(d.text, 400)}`)],
   };
-  const order: (keyof typeof sections)[] = !question ? ['summary', 'paths', 'parts', 'checks']
-    : ABOUT_ACTION.test(question) ? ['paths', 'summary', 'parts', 'checks']
-      : ABOUT_ACCESS.test(question) ? ['summary', 'checks', 'parts', 'paths'] : ['summary', 'parts', 'paths', 'checks'];
+  const order: (keyof typeof sections)[] = !question ? ['summary', 'paths', 'parts', 'checks', 'installing']
+    : ABOUT_ACTION.test(question) ? ['paths', 'summary', 'parts', 'checks', 'installing']
+      : ABOUT_ACCESS.test(question) ? ['summary', 'checks', 'installing', 'parts', 'paths'] : ['summary', 'parts', 'paths', 'checks', 'installing'];
   let out = `${cleanLabel(app.title)}${app.version ? ` ${cleanLabel(app.version, 30)}` : ''} is ${app.what}. Everything below comes from the analysis. Links are ready to copy.${app.partly ? ` ${app.partly}` : ''}`;
   for (const key of order) {
     const [title, ...lines] = sections[key] as [string, ...string[]];

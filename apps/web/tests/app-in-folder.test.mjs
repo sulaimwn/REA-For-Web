@@ -1,8 +1,9 @@
 // Folders the way people have them: several apps in one, files that nobody can open, and names that are nobody's business.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { fileInside, findInDroppedFolder, packFolder } from '../lib/app-in-folder.ts';
-import { asar, folder, readAsar } from './apps.ts';
+import { fileInside, findInDroppedFolder, findInPackage, packFolder } from '../lib/app-in-folder.ts';
+import { folderEntry, treeOf } from '../lib/folder-entry.ts';
+import { asar, folder, readAsar, UNPACKED } from './apps.ts';
 
 const app = (name, version, more = {}) => ({ 'icudtl.dat': 'x', [`${name}.exe`]: 'x', resources: { 'app.asar': asar({ 'package.json': JSON.stringify({ name: name.toLowerCase(), productName: name, version, main: 'main.js' }), 'main.js': `${name} ${version}` }) }, ...more });
 const says = async (found) => (await readAsar(found.file))['main.js'];
@@ -78,5 +79,44 @@ describe('a big folder', () => {
     assert.ok(seen.length > 5 && seen.at(-1) === 900 && seen.every((n, i) => i === 0 || n >= seen[i - 1]), seen.join());
     const abort = new AbortController();
     await assert.rejects(findInDroppedFolder(root(), { signal: abort.signal, onSeen: (n) => { if (n > 300) abort.abort(); } }), { name: 'AbortError' });
+  });
+});
+
+describe('what an installer holds', () => {
+  /** A package with these files. `read`: which of them were asked for. */
+  const packed = (files) => {
+    const read = [];
+    const inside = Object.entries(files).map(([path, body]) => [path, { size: typeof body === 'number' ? body : body.length, lastModified: 1, file: async () => { read.push(path); if (typeof body === 'number') throw new Error(`${path} wasn’t needed`); return new File([body], path.split('/').at(-1), { lastModified: 1 }); } }]);
+    return { folder: folderEntry('Notes-Setup-1.0.0', treeOf(inside)), read };
+  };
+  const code = asar({ 'package.json': '{"name":"notes","version":"1.0.0","main":"main.js"}', 'main.js': 'one', 'a.node': UNPACKED });
+
+  it('is only unpacked where it’s needed: the app’s code, and nothing around it', async () => {
+    const { folder, read } = packed({ 'Notes.exe': 200_000_000, 'icudtl.dat': 9_000_000, 'locales/en.pak': 5, 'resources/app.asar': code, 'resources/app.asar.unpacked/a.node': 'native', 'resources/tool.exe': 7 });
+    const found = await findInPackage({ folder, main: null });
+    assert.deepEqual(await readAsar(found.file), { 'package.json': '{"name":"notes","version":"1.0.0","main":"main.js"}', 'main.js': 'one', 'a.node': 'native' });
+    const { files } = await found.around.rest();
+    assert.deepEqual([...files].map(([path, { size }]) => [path, size]).sort(), [['Notes.exe', 200_000_000], ['icudtl.dat', 9_000_000], ['locales/en.pak', 5], ['resources/tool.exe', 7]]);
+    assert.deepEqual([...new Set(read)].sort(), ['resources/app.asar', 'resources/app.asar.unpacked/a.node']);
+  });
+
+  it('can lie in one folder after another, and a Mac app stays whole', async () => {
+    const deep = await findInPackage({ ...packed({ 'ProgramFiles64Folder/Notes/resources.pak': 'x', 'ProgramFiles64Folder/Notes/resources/app.asar': code }), main: null });
+    assert.deepEqual([...(await deep.around.rest()).files.keys()], ['resources.pak']);
+    const project = await findInPackage({ ...packed({ 'notes-main/package.json': '{"name":"notes"}', 'notes-main/index.js': 'x' }), main: null });
+    assert.deepEqual(Object.keys(await readAsar(project.file)), ['index.js', 'package.json']);
+    const mac = await findInPackage({ ...packed({ 'Notes.app/Contents/Info.plist': 'x', 'Notes.app/Contents/Resources/app.asar': code }), main: null });
+    assert.deepEqual([...(await mac.around.rest()).files.keys()], ['Contents/Info.plist']);
+  });
+
+  it('has a program of its own when it’s no Electron app, with everything next to it', async () => {
+    const windows = packed({ 'Notes/notes.exe': 'MZ', 'Notes/lib/a.dll': 5, '$TEMP/x.dll': 5 });
+    const found = await findInPackage({ folder: windows.folder, main: 'Notes/notes.exe' });
+    assert.deepEqual([found.file.name, [...(await found.around.rest()).files.keys()].sort()], ['notes.exe', ['lib/a.dll', 'notes.exe']]);
+    // On Linux an app’s files are all over the place, and all of the package is the app’s.
+    const linux = await findInPackage({ folder: packed({ 'usr/bin/notes': 'x', 'usr/share/notes/help.txt': 5 }).folder, main: 'usr/bin/notes' });
+    assert.deepEqual([...(await linux.around.rest()).files.keys()].sort(), ['usr/bin/notes', 'usr/share/notes/help.txt']);
+    const mac = await findInPackage({ folder: packed({ 'Notes.app/Contents/MacOS/Notes': 'x', 'Notes.app/Contents/Info.plist': 5, 'Read me.txt': 5 }).folder, main: 'Notes.app/Contents/MacOS/Notes' });
+    assert.deepEqual([...(await mac.around.rest()).files.keys()].sort(), ['Contents/Info.plist', 'Contents/MacOS/Notes']);
   });
 });

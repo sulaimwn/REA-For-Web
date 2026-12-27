@@ -21,6 +21,12 @@ hdiutil create -quiet -ov -volname "Tiny Notes" -srcfolder "$W/packed" -fs APFS 
 pkgbuild --quiet --root "$W/stage" --install-location /Applications --identifier com.example.tinynotes --version 1.0.0 "$OUT/component.pkg"
 productbuild --quiet --package "$OUT/component.pkg" "$OUT/product.pkg"
 pkgbuild --quiet --compression latest --min-os-version 12.0 --root "$W/stage" --install-location /Applications --identifier com.example.tinynotes --version 1.0.0 "$OUT/component-latest.pkg" || true
+# One that does more than copy files.
+R="$W/acts"; mkdir -p "$R/root/Applications/Tiny Notes.app/Contents/Resources" "$R/root/Library/LaunchAgents" "$R/root/Library/LaunchDaemons" "$R/scripts"; cp "$APP/resources/app.asar" "$R/root/Applications/Tiny Notes.app/Contents/Resources/"; cp "$B/Info.plist" "$R/root/Applications/Tiny Notes.app/Contents/"
+plist() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>%s</string><key>ProgramArguments</key><array><string>%s</string></array><key>RunAtLoad</key><true/></dict></plist>\n' "$1" "$2"; }
+plist com.example.tinynotes "/Applications/Tiny Notes.app/Contents/MacOS/Tiny Notes" > "$R/root/Library/LaunchAgents/com.example.tinynotes.plist"; plist com.example.tinysync /usr/local/bin/tiny-sync > "$R/root/Library/LaunchDaemons/com.example.tinysync.plist"
+printf '#!/bin/sh\nlaunchctl load /Library/LaunchDaemons/com.example.tinysync.plist\nexit 0\n' > "$R/scripts/postinstall"; printf '#!/bin/sh\nkillall "Tiny Notes" || true\nexit 0\n' > "$R/scripts/preinstall"; chmod 755 "$R/scripts/"*
+pkgbuild --quiet --root "$R/root" --scripts "$R/scripts" --install-location / --identifier com.example.tinynotes --version 1.0.0 "$OUT/acts.pkg"
 ditto -c -k --sequesterRsrc --keepParent "$W/stage/Tiny Notes.app" "$OUT/ditto.zip"
 (cd "$W/stage" && find "Tiny Notes.app" -type f | sort | while read -r f; do printf '%s\t%s\t%s\n' "$(stat -f %z "$f")" "$(crc32 "$f" 2>/dev/null || true)" "$f"; done) > "$OUT/mac-expected.txt"
 ls -la "$OUT"

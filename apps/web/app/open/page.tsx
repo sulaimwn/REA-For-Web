@@ -22,7 +22,7 @@ export default function OpenPage() {
         <div><dt>Windows, Linux and Mac programs</dt><dd>For Intel, AMD and 64-bit ARM processors, whatever they were written in. Go programs are told by their packages. Excel’s 80 MB take about five seconds.</dd></div>
         <div><dt>Android apps</dt><dd>An <span className="code">.apk</span>, an app in several parts (<span className="code">.apks</span>, <span className="code">.xapk</span> or <span className="code">.apkm</span>), or an App Bundle (<span className="code">.aab</span>). YouTube takes about four seconds.</dd></div>
       </dl>
-      <p>For a desktop app, the easiest way is to drop its whole folder: the right file is found for you. There’s also <a href="/upload#where-title">step-by-step help for finding it</a>.</p>
+      <p>For a desktop app, the easiest way is to drop its installer or its whole folder: the right file is found for you. There’s also <a href="/upload#where-title">step-by-step help for finding it</a>.</p>
       <p className="muted">Asking the open map a question is the one thing that can send something: when the map itself has no answer, the page asks you first.</p>
 
       <h2 id="rea">With REA, on your own computer</h2>
@@ -36,7 +36,7 @@ export default function OpenPage() {
         </li>
         <li>
           Point it at an app.
-          <CopyLine text={'npm run analyze -w rea-studio -- "path/to/app.asar"'} label="the analyze command" />
+          <CopyLine text={'npm run analyze -w rea-studio -- "path/to/installer-or-app"'} label="the analyze command" />
         </li>
         <li>It writes <span className="code">app.studio.json</span> in the REA-For-Web folder. Drop that on the green box above.</li>
       </ol>
@@ -44,7 +44,7 @@ export default function OpenPage() {
 
       <h2>What the command can read</h2>
       <dl className="reads">
-        <div><dt>Electron, JavaScript and .NET</dt><dd>An <span className="code">.asar</span> file, an unpacked app folder, an <span className="code">.exe</span> or a <span className="code">.dll</span>. Nothing else to install.</dd></div>
+        <div><dt>Electron, JavaScript and .NET</dt><dd>An installer or a package, the folder an app is installed in, an <span className="code">.asar</span> file, an <span className="code">.exe</span> or a <span className="code">.dll</span>. Nothing else to install.</dd></div>
         <div><dt>Native programs</dt><dd>Windows, Linux or Mac. Needs <a href="https://ghidra-sre.org">Ghidra</a> 12.2 and JDK 25, with <span className="code">GHIDRA_INSTALL_DIR</span> set to Ghidra’s folder. Linux and Mac programs can’t be read on Windows.</dd></div>
         <div><dt>Android apps</dt><dd>An <span className="code">.apk</span>. Needs a full JDK 17 or newer and <a href="https://github.com/1013503897/jadx-headless-mcp/releases/tag/v0.8.0">jadx-headless-mcp</a> 0.8.0, with <span className="code">REA_JADX_MCP_JAR</span> set to its JAR file.</dd></div>
         <div><dt>Websites</dt><dd>An <span className="code">https://</span> address. It opens in a fresh, hidden Chrome, so the page does run there.</dd></div>

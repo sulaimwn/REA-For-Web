@@ -2,7 +2,7 @@
 // may not be told as a change.
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
-import type { StudioNode, StudioProject } from '@rea-studio/schema';
+import type { InstallerAct, StudioNode, StudioProject } from '@rea-studio/schema';
 import { cantTell, changesText, changeWords, compareMaps, compareVersions, doubtsAbout, tellChanges, turned, type Comparison } from '../src/compare.js';
 import { prepareAnatomy } from '../src/index.js';
 import { project } from './apps.js';
@@ -299,6 +299,16 @@ describe('two versions of an app', () => {
     assert.ok(tellChanges(turned(more)).includes('It shrank from 269 MB to 209 MB. Most of that is copilot: 60.0 MB.'));
     const { around: _, ...alone } = folder('2', 200, 20);
     assert.equal(said(compareMaps(folder('1', 180, 20), alone), 'made'), null);
+  });
+
+  it('says what the newer installer does that the older one didn’t', () => {
+    const with_ = (version: string, acts: InstallerAct[]) => ({ ...app('electron', [], { version }), installer: { file: `Notes-${version}.exe`, rights: null, acts } });
+    const link: InstallerAct = { act: 'registers', what: 'link', name: 'notes' };
+    const [a, b] = [with_('1.0.0', [link]), with_('1.1.0', [link, { act: 'registers', what: 'link', name: 'notes-beta' }, { act: 'registry', key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'Notes', value: '$INSTDIR\\Notes.exe' }])];
+    assert.deepEqual(said(compareMaps(a, b), 'installing'), { added: ['It starts by itself'], gone: [], changed: ['Links can open it: Those that start with notes://. → Those that start with notes:// and notes-beta://.'] });
+    assert.ok(tellChanges(compareMaps(a, b)).some((t) => /starts by itself/u.test(t)), tellChanges(compareMaps(a, b)).join('\n'));
+    // A folder says nothing of how the app got there.
+    assert.equal(said(compareMaps(app('electron', []), b), 'installing'), null);
   });
 });
 

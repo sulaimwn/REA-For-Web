@@ -1,5 +1,5 @@
 // Checks a map that came as a file: made by hand, damaged, or by a newer version. The site and the commands use the same.
-import { CONFIDENCE_LEVELS, COVERAGE_STATUSES, EVIDENCE_STATES, FINDING_CATEGORIES, NODE_KINDS, RELATIONS, STUDIO_SCHEMA_VERSION, type StudioEdge, type StudioNode, type StudioProject } from './index.js';
+import { CONFIDENCE_LEVELS, COVERAGE_STATUSES, EVIDENCE_STATES, FINDING_CATEGORIES, NODE_KINDS, RELATIONS, STUDIO_SCHEMA_VERSION, type InstallerAct, type StudioEdge, type StudioNode, type StudioProject } from './index.js';
 
 /** `why`: whether another file has to be picked, or this one made again. */
 export class ProjectFileError extends Error { constructor(message: string, readonly why: 'other-file' | 'remake' = 'remake') { super(message); } }
@@ -70,6 +70,12 @@ const goodEdge = (e: unknown): e is StudioEdge => object(e) && text(e['id']) && 
 const goodFiles = listOf((f) => text(f['path']) && number(f['bytes']) && (f['files'] === undefined || number(f['files'])));
 const goodExcerpts = listOf((e) => text(e['file']) && number(e['line']) && number(e['column']) && text(e['text']) && (e['map'] === undefined || text(e['map'])));
 
+const ACTS: Record<InstallerAct['act'], (a: Loose) => boolean> = {
+  registry: (a) => text(a['key']) && text(a['name']) && text(a['value']), runs: (a) => text(a['command']) && text(a['when']), script: (a) => text(a['name']) && text(a['text']) && text(a['when']),
+  service: (a) => text(a['name']) && text(a['command']), shortcut: (a) => text(a['at']) && text(a['to']), variable: (a) => text(a['name']) && text(a['value']), file: (a) => text(a['path']), registers: (a) => text(a['what']) && text(a['name']),
+};
+const goodInstaller = (v: unknown) => object(v) && text(v['file']) && words(v['rights'] ?? null) && orNull(number)(v['more'] ?? null) && listOf((a) => text(a['act']) && Object.hasOwn(ACTS, a['act']) && ACTS[a['act'] as InstallerAct['act']](a))(v['acts']);
+
 const REMAKE = 'This map file is damaged or incomplete. Make it again with the analyze command.';
 
 function parseJson(source: string): unknown {
@@ -91,7 +97,7 @@ const without = (from: Loose, checks: Record<string, (v: unknown) => boolean>): 
 export function checkProject(given: unknown): StudioProject {
   if (!object(given)) throw new ProjectFileError('This isn’t a map file.', 'other-file');
   // The app's code and the lists of its files are extras: without them the map is still whole.
-  const raw = without(given, { excerpts: goodExcerpts, contents: goodFiles, around: goodFiles, unlisted: (v) => object(v) && orNull(number)(v['hushed'] ?? null) });
+  const raw = without(given, { excerpts: goodExcerpts, contents: goodFiles, around: goodFiles, installer: goodInstaller, unlisted: (v) => object(v) && orNull(number)(v['hushed'] ?? null) });
   if (object(raw['target'])) raw['target'] = without(raw['target'], { runsOn: (v) => object(v) && text(v['electron']) && text(v['chromium']) && words(v['path'] ?? null), madeWith: words, needs: texts, offers: texts });
   if (object(raw['analysis'])) raw['analysis'] = without(raw['analysis'], { shortened: texts });
   if ('project_managed_application_graph' in raw || 'binary_overview' in raw || 'inspect_android_package' in raw)

@@ -809,6 +809,39 @@ export interface CodeExcerpt {
   cut?: true;
 }
 
+/**
+ * Something an installer does besides putting the app's files in their place, as its own script, tables or settings have it.
+ * Variables stand for folders the way the installer writes them, such as `$INSTDIR` or `{app}`.
+ */
+export type InstallerAct =
+  /** A value it writes into the Windows registry. `name` is empty for the value of the key itself. */
+  | { act: 'registry'; key: string; name: string; value: string }
+  /** A program or a command that it starts. */
+  | { act: 'runs'; command: string; when: 'installing' | 'removing' }
+  /** A script that the system's own tool runs, with all rights: `postinst` of a Debian package. */
+  | { act: 'script'; name: string; text: string; when: 'installing' | 'removing' }
+  /** A program that the system keeps running. `isAutomatic`: the system starts it by itself. */
+  | { act: 'service'; name: string; command: string; isAutomatic: boolean }
+  /** A shortcut or a menu entry. */
+  | { act: 'shortcut'; at: string; to: string }
+  /** A variable of the system or the user, such as PATH. */
+  | { act: 'variable'; name: string; value: string }
+  /** A file outside the app's own folder, where it means something to the system. */
+  | { act: 'file'; path: string }
+  /** Something it registers the app for, in words of the package's own list: a kind of link, a file type, starting with the system. */
+  | { act: 'registers'; what: 'link' | 'file-type' | 'start-up'; name: string };
+
+/** What the app came in, when that was an installer or a package. */
+export interface Installer {
+  /** The file that was picked, such as `Notes-Setup-1.0.0.exe`. */
+  file: string;
+  /** Whose rights it needs. Null where it doesn't say. */
+  rights: 'administrator' | 'user' | null;
+  acts: InstallerAct[];
+  /** How many more there were than a map holds. */
+  more?: number;
+}
+
 export interface StudioProject {
   schemaVersion: typeof STUDIO_SCHEMA_VERSION;
   /** Equals target.sha256. */
@@ -828,6 +861,8 @@ export interface StudioProject {
   contents?: { path: string; bytes: number; files?: number }[];
   /** The same for the rest of the folder that a desktop app came in, by the place in that folder. */
   around?: { path: string; bytes: number; files?: number }[];
+  /** What the app's installer does with a computer. Only in maps made without REA, of apps that were taken out of one. */
+  installer?: Installer;
   /** What those two lists leave out: how many files whose names sound like somebody's secrets, and whether there was more than a list holds. */
   unlisted?: { hushed?: number; isCut?: true };
 }

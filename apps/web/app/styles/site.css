@@ -60,11 +60,9 @@
 .kinds { width: 100%; margin-top: 26px; border-collapse: collapse; }
 .kinds th, .kinds td { padding: 15px 22px 15px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; line-height: 1.42; }
 .kinds thead th { padding: 0 22px 8px 0; border: 0; font-weight: 600; color: var(--ink-3); }
-.kinds tbody th { width: 25%; font-size: 19px; font-weight: 700; }
-.kinds tbody th span { display: block; font-size: 16px; font-weight: 400; color: var(--ink-3); }
-.kinds td:nth-child(2) { width: 17%; white-space: nowrap; }
-.kinds .code { font-size: 15.5px; overflow-wrap: anywhere; }
-.kinds p + p { margin-top: 5px; }
+.kinds tbody th { width: 16%; font-size: 19px; font-weight: 700; }
+.kinds td:nth-child(2) { width: 42%; }
+.kinds .code { font-size: 15.5px; white-space: nowrap; }
 
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 64px; }
 .pair .band { padding-top: 0; }

@@ -1,5 +1,6 @@
 // What every kind of archive comes down to: a list of files, and a way to get at each of them. Installers, packages and
 // disk images are archives too. Nothing in one is ever run, and anything in it may be made up.
+import type { Installer } from '@rea-studio/schema';
 import type { Source } from '../look/zip.js';
 
 export type { Source } from '../look/zip.js';
@@ -10,6 +11,8 @@ export interface Kept {
   readonly path: string;
   /** Null where only unpacking it tells. */
   readonly size: number | null;
+  /** How many bytes it takes in the archive, where `size` is null: that tells big from small. */
+  readonly packed?: number;
   /** When it was last changed, in milliseconds since 1970. 0 where that isn't said. */
   readonly changed: number;
 }
@@ -22,6 +25,12 @@ export interface Archive {
   place?(file: Kept): Promise<{ source: Source; at: number; bytes: number } | null>;
   /** Many of its files are packed together: whoever wants one has to unpack all that come before it. */
   readonly isSolid: boolean;
+  /** Programs that its shortcuts and menu entries lead to, the main one first. Paths as in `files`. */
+  readonly starts?: readonly string[];
+  /** What installing it does besides putting files in their place. */
+  readonly installing?: Pick<Installer, 'rights' | 'acts'>;
+  /** What it says of the app in it. */
+  readonly about?: { readonly name?: string | undefined; readonly version?: string | undefined; readonly maker?: string | undefined };
 }
 
 const WORDS = {
@@ -46,8 +55,17 @@ export function safePath(path: string): string | null {
   return steps.length ? steps.join('/') : null;
 }
 
-/** A part of a file, as a file of its own. */
-export const within = (source: Source, at: number, size = source.size - at): Source => ({ size, read: (from, bytes) => source.read(at + from, Math.max(0, Math.min(bytes, size - from))) });
+/** A part of a file, as a file of its own. It remembers where it's from. */
+interface Part extends Source { readonly of: Source; readonly at: number }
+export function within(source: Source, at: number, size = source.size - at): Source {
+  const part: Part = { size, read: (from, bytes) => source.read(at + from, Math.max(0, Math.min(bytes, size - from))), of: source, at };
+  return part;
+}
+/** Where a place in a part of a file is in the file itself. */
+export function outermost(source: Source, at: number): { source: Source; at: number } {
+  for (let part = source as Partial<Part> & Source; part.of && part.at !== undefined; part = part.of) { at += part.at; source = part.of; }
+  return { source, at };
+}
 export const inMemory = (bytes: Uint8Array): Source => ({ size: bytes.length, read: async (at, n) => bytes.subarray(at, at + n) });
 
 /** All of it, or an error: what's cut short is damaged. */
@@ -60,10 +78,10 @@ export async function exactly(source: Source, at: number, bytes: number): Promis
 export const viewOf = (bytes: Uint8Array): DataView => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /** Unpacks what the web itself can: 'deflate-raw', 'deflate' and 'gzip'. Up to `size` bytes, or as much as there is. */
-export async function inflated(packed: Uint8Array, size: number | null, kind: 'deflate-raw' | 'deflate' | 'gzip' = 'deflate-raw'): Promise<Uint8Array> {
+export async function inflated(packed: Uint8Array, size: number | null, kind: 'deflate-raw' | 'deflate' | 'gzip' = 'deflate-raw', onShare?: (share: number) => void): Promise<Uint8Array> {
   const reader = new Blob([packed as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream(kind)).getReader();
   let out = new Uint8Array(size ?? Math.max(65_536, packed.length * 4));
-  let at = 0;
+  let [at, told] = [0, 0];
   for (;;) {
     // What follows the packed data is reported as an error, after all of it came.
     const { done, value } = await reader.read().catch(() => ({ done: true as const, value: undefined }));
@@ -76,6 +94,7 @@ export async function inflated(packed: Uint8Array, size: number | null, kind: 'd
     }
     out.set(value, at);
     at += value.length;
+    if (size !== null && at - told > 4_000_000) { told = at; onShare?.(at / size); }
   }
   if (size !== null && at !== size) throw damaged();
   return at === out.length ? out : out.subarray(0, at);

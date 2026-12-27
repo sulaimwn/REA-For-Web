@@ -66,7 +66,7 @@ describe('rea-studio analyze', () => {
     writeFileSync(notAsar, 'x');
     const wrong = run('analyze', notAsar);
     assert.equal(wrong.status, 1);
-    assert.match(wrong.stderr, /a directory, an \.asar file, an \.exe\/\.dll program, a Linux \(ELF\) or macOS \(Mach-O\) program or an \.apk/);
+    assert.match(wrong.stderr, /an installer or a package with one in it, a directory, an \.asar file, an \.exe\/\.dll program, a Linux \(ELF\) or macOS \(Mach-O\) program or an \.apk/);
   });
 
   it('recognizes a Linux program by its ELF header, and explains where it can be analyzed (T028)', () => {
@@ -92,7 +92,7 @@ describe('rea-studio analyze', () => {
     // A Java class file shares 0xCAFEBABE; its version field (major 52) keeps it out of the Mach-O path.
     const javaClass = join(work, 'Notes.class');
     writeFileSync(javaClass, Buffer.concat([Buffer.from('cafebabe00000034', 'hex'), Buffer.alloc(56)]));
-    assert.match(run('analyze', javaClass).stderr, /The app must be a directory/);
+    assert.match(run('analyze', javaClass).stderr, /The app must be an installer/);
   });
 
   it('analyzes the tiny .NET sample (T021)', () => {

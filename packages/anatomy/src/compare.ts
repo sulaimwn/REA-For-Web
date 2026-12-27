@@ -2,6 +2,7 @@
 // maps alone, by the names that things keep from one version to the next. Nothing here says why.
 import type { StudioProject } from '@rea-studio/schema';
 import { entriesOf, eventMeaning, isOpenDoor, permissionMeaning, upTo } from './android-words.js';
+import { buildInstalling } from './installing.js';
 import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
@@ -226,6 +227,10 @@ const KINDS: readonly Kind[] = [
     const purposes = ix.project.target.appKind === 'native' ? importPurposes(imports) : null;
     // Whether one counts as part of every program depends on what else is borrowed, so that's asked of both versions.
     for (const i of imports) { const p = purposes?.get(i.id); yield [`${i.library.toLowerCase()}!${i.entryPoint}`, { ...item(i.entryPoint, [i.id], p && p.purpose !== 'other' ? `for ${PURPOSE.get(p.purpose)!.noun}` : i.library || null, true), ...(p?.runtime ? { quiet: true as const } : {}) }]; }
+  }),
+  // Two installers can be held against each other, and an installer can't be against a folder.
+  kind('installing', 'What installing it does', 'thing that installing it does', 'things that installing it does', function* (ix, other) {
+    if (ix.project.installer && other.project.installer) for (const d of buildInstalling(ix.project.installer)) yield [d.id, { ...item(d.title, [], d.text), state: steady(d.text), ...(d.isNotable ? { big: true as const } : {}) }];
   }),
   kind('programs', 'Programs it brings along', 'program that comes along', 'programs that come along', function* (ix) {
     for (const f of [...ix.project.contents ?? [], ...ix.project.around ?? []]) if (/\.exe$/iu.test(f.path) && !f.files) yield [basename(f.path).toLowerCase(), { ...item(basename(f.path), [], null, true), state: size(f.bytes), size: f.bytes }];
@@ -493,6 +498,9 @@ export function tellChanges({ sections, isSame, isSameCode, before, after, tooMa
   const by = (id: string) => sections.find((s) => s.id === id);
   const big = (id: string, side: 'added' | 'gone') => (by(id)?.[side] ?? []).filter((x) => x.big);
   const tell = (id: string, side: 'added' | 'gone', of: (items: Item[]) => string) => { const items = big(id, side); if (items.length) out.push(of(items)); };
+  const small = (d: Item) => d.label[0]!.toLowerCase() + d.label.slice(1);
+  tell('installing', 'added', (x) => `Installing it now does more: ${said(x, small)}.`);
+  tell('installing', 'gone', (x) => `Installing it no longer does this: ${said(x, small)}.`);
   tell('permissions', 'added', (x) => `It asks the user for ${x.length === 1 ? 'one more thing' : 'more'}: ${said(x)}.`);
   tell('permissions', 'gone', (x) => `It no longer asks for ${said(x)}.`);
   tell('features', 'added', (x) => `Its code now also ${said(x, (f) => f.note!)}.`);

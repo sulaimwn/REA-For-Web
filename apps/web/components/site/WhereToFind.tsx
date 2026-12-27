@@ -47,7 +47,7 @@ export function WhereToFind({ userAgent }: { userAgent: string }) {
     <Mine.Provider value={mine}><section className="where" aria-labelledby="where-title">
       <h2 id="where-title">Finding your app’s file</h2>
       {mine === 'android' ? <p>Your browser reads the app right here on your phone. Nothing is sent anywhere.</p>
-        : <p>What you download for a computer is usually an installer. The app itself is what ends up on your computer afterwards. Pick that folder above, or drag it onto this page: your browser finds the right file in it, and reads it right there. Nothing is sent anywhere.</p>}
+        : <p>Do you still have what you downloaded, such as a setup program, a <P>.dmg</P> or a <P>.deb</P>? Drop that. Your browser takes the app out of it, right here, without installing or running anything. If not, the app is on your computer. Drop its folder, and the right file in there is found for you. Nothing is sent anywhere.</p>}
       {mine === 'android' && android}
 
       <Guide id="windows" title="An app on Windows">
@@ -70,7 +70,7 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
         <p>Take the <P>.dll</P> with your program’s name, in the same folder as the <P>.exe</P>. In newer .NET the <P>.exe</P> only starts it. Older .NET Framework programs have no such <P>.dll</P>: use the <P>.exe</P>.</p>
       </Guide>
       <Guide id="macos" title="An app on a Mac">
-        <p>In Finder, open Applications and drag the app itself onto the green box. The right file inside is found for you.</p>
+        <p>In Finder, open Applications and drag the app itself onto the green box. The right file inside is found for you. A <P>.dmg</P> can be dropped as it is, too.</p>
         <p>To pick it by hand: right-click the app, choose <strong>Show Package Contents</strong>, then open <P>Contents</P> and <P>Resources</P> and look for <P>app.asar</P>, or for <P>app-arm64.asar</P> and <P>app-x64.asar</P>, where either will do. If there’s no <P>.asar</P> file, open <P>Contents</P> and <P>MacOS</P> and pick the program named after the app.</p>
         <p>Many Mac programs hold one copy for Intel and one for Apple silicon. Your browser reads one of them. Both do the same.</p>
       </Guide>
@@ -79,7 +79,7 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
         <CopyLine label="the find command" text="find /opt /usr/lib /usr/share /snap /var/lib/flatpak ~/.local/share/flatpak -name app.asar 2>/dev/null" />
         <p>For any other program, such as htop:</p>
         <CopyLine label="the copy command" text={'cp "$(readlink -f "$(command -v htop)")" ~/htop.elf'} />
-        <p>An AppImage is a whole app in one file. Run it with <P>--appimage-extract</P>, then pick the new <P>squashfs-root</P> folder above.</p>
+        <p>An AppImage, a <P>.deb</P>, an <P>.rpm</P> or a snap can be dropped as it is.</p>
       </Guide>
       {mine !== 'android' && android}
     </section></Mine.Provider>

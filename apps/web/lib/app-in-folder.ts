@@ -1,16 +1,17 @@
 // The app in a folder that was dropped or picked: which one it is, its code in one file, and what else belongs to it.
 // Files are pointed to and not read, apart from the few that say what's what. Nothing is sent.
-import { appsIn, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
+import { appsIn, isHelper, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
+import { bodyOf, openFile, type Body } from './folder-entry.ts';
 import { extract, identifyUpload, MAX_DIRECTORY, MIB, read, rename, stem, text, utf8, zipEntries, type AsarEntry } from './identify-upload.ts';
 import { isProgram } from './programs.ts';
+import type { Package } from './unpack.ts';
 
 const listFolder = (dir: FileSystemEntry) => new Promise<FileSystemEntry[]>((resolve, reject) => {
   const reader = (dir as FileSystemDirectoryEntry).createReader(), all: FileSystemEntry[] = [];
   const next = () => reader.readEntries((batch) => { if (batch.length) { all.push(...batch); next(); } else resolve(all); }, reject);
   next();
 });
-const openFile = (entry: FileSystemEntry) => new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-const disk: Disk<FileSystemEntry, File> = { list: listFolder, open: openFile, text: (f) => f.text(), manifest: (f) => asarText(f, 'package.json') };
+const disk: Disk<FileSystemEntry, Body> = { list: listFolder, open: bodyOf, text: async (b) => (await b.file()).text(), manifest: async (b) => asarText(await b.file(), 'package.json') };
 
 /** What a folder, or a file that was picked, came down to. */
 export interface Found {
@@ -33,7 +34,7 @@ export interface Found {
 export interface Packed { sent: string[]; kept: string[] }
 /** Files in a folder, by their place in it. They're only listed once somebody wants to know. */
 export interface Surroundings {
-  rest: () => Promise<Rest<File>>;
+  rest: () => Promise<Rest<Body>>;
   /** The folder is the app's own. In any other, only the programs in it are listed, and nothing says that they belong to it. */
   isInstalled: boolean;
   take: (path: string) => Promise<File | null>;
@@ -153,6 +154,26 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: H
   return found && { ...found, around: surroundings({ folder: root, release: null }, false, how) };
 }
 
+const entryAt = (root: FileSystemDirectoryEntry, path: string, isFolder: boolean) => new Promise<FileSystemEntry>((ok, no) => { if (!path) ok(root); else if (isFolder) root.getDirectory(path, {}, ok, no); else root.getFile(path, {}, ok, no); });
+
+/** The same for what an installer or an archive holds. All of that is the app's, and it's known which program it's for. */
+export async function findInPackage({ folder, main }: Pick<Package, 'folder' | 'main'>, how: How = {}): Promise<Found | Several | null> {
+  if (main === null) {
+    // Many have everything in one folder, and some that in another one. A Mac app is a folder too, and stays whole.
+    let root = folder;
+    for (let inside = await listFolder(root); inside.length === 1 && inside[0]!.isDirectory && !/\.app$/iu.test(root.name); inside = await listFolder(root)) root = inside[0] as FileSystemDirectoryEntry;
+    return findInDroppedFolder(root, how);
+  }
+  const dir = main.slice(0, Math.max(0, main.lastIndexOf('/')));
+  // Linux keeps the programs of all apps together, so there it's everything in the package.
+  const own = /^(.*?\.app)\//iu.exec(main)?.[1] ?? (/^(?:usr(?:\/local)?(?:\/(?:bin|sbin|lib|games))?|s?bin)$/u.test(dir) ? '' : dir);
+  const around = surroundings({ folder: await entryAt(folder, own, true), release: null }, true, how);
+  const file = await openFile(await entryAt(folder, main, false));
+  // .NET's .exe may only start the program. The code is in the .dll beside it.
+  const code = (await identifyUpload(file, { maxBytes: Infinity })).id === 'dotnet-apphost' ? await entryAt(folder, `${dir ? `${dir}/` : ''}${stem(file.name)}.dll`, false).catch(() => null) : null;
+  return { file: code ? await openFile(code) : file, missing: [], around };
+}
+
 /** The app in its newest release here, with what lies around it, and the release before. */
 async function take([newest, before]: readonly AppHere<FileSystemEntry>[], root: FileSystemDirectoryEntry, how: How): Promise<Found> {
   const { code, isArchive, dir, home } = newest!;
@@ -176,9 +197,9 @@ async function whole(code: FileSystemEntry, dir: FileSystemEntry): Promise<Found
 }
 
 function surroundings(home: Home<FileSystemEntry>, isInstalled: boolean, { signal }: How, isCode: (path: string) => boolean = () => false): Surroundings {
-  let found: Promise<Rest<File>> | null = null;
+  let found: Promise<Rest<Body>> | null = null;
   const rest = () => found ??= restOf(disk, home, { signal, skip: isCode, ...(isInstalled ? {} : { only: isProgram }) });
-  return { rest, isInstalled, take: async (path) => (await rest()).files.get(path) ?? null };
+  return { rest, isInstalled, take: async (path) => await (await rest()).files.get(path)?.file() ?? null };
 }
 
 /** The first file with such a name, the newest folder of each level first. `path`: from the folder that the search began in. */
@@ -190,9 +211,6 @@ async function deepFile(dir: FileSystemEntry, name: RegExp, depth: number, at = 
   return null;
 }
 
-/** Programs that come with another one: they install, update or remove it, or report when it falls over. */
-const HELPER = /^(?:unins\w*|\w*uninstall\w*|setup\w*|install\w*|update\w*|\w*updater|\w*crash\w*|\w*helper|squirrel|elevate|createdump|7z\w*|vc_?redist.*|dxsetup)\.exe$/iu;
-
 /** A program for Linux, by its first bytes: nothing in its name says so. */
 async function isLinuxProgram(file: File): Promise<boolean> {
   const head = await read(file, 0, 20);
@@ -203,7 +221,7 @@ async function findProgram(root: FileSystemDirectoryEntry): Promise<Found | null
   let folders = [root];
   for (let depth = 0; depth < 2 && folders.length; depth++) {
     const inside = await Promise.all(folders.slice(0, 40).map(async (dir) => ({ dir, entries: await listFolder(dir).catch(() => []) })));
-    const named = (pattern: RegExp) => Promise.all(inside.flatMap(({ dir, entries }) => entries.filter((e) => e.isFile && pattern.test(e.name) && !HELPER.test(e.name)).slice(0, 40).map(async (e) => ({ dir, entries, file: await openFile(e).catch(() => null) })))).then((all) => all.flatMap((p) => (p.file ? [{ ...p, file: p.file }] : [])));
+    const named = (pattern: RegExp) => Promise.all(inside.flatMap(({ dir, entries }) => entries.filter((e) => e.isFile && pattern.test(e.name) && !isHelper(e.name)).slice(0, 40).map(async (e) => ({ dir, entries, file: await openFile(e).catch(() => null) })))).then((all) => all.flatMap((p) => (p.file ? [{ ...p, file: p.file }] : [])));
     let programs = await named(/\.exe$/iu);
     if (!programs.length) { const plain = await named(/^[^.]+$|\.(?:bin|x86_64|elf)$/iu); const fits = await Promise.all(plain.map((p) => isLinuxProgram(p.file))); programs = plain.filter((_, i) => fits[i]); }
     const plain = (name: string) => stem(name).toLowerCase().replace(/[^a-z0-9]/gu, '');
@@ -352,7 +370,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
     list: async () => {
       const all = [...others].slice(0, 20_000);
       const sizes: { path: string; bytes: number }[] = [];
-      for (let i = 0; i < all.length; i += 200) { signal?.throwIfAborted(); sizes.push(...await Promise.all(all.slice(i, i + 200).map(async ([path, entry]) => ({ path, bytes: await openFile(entry).then((f) => f.size, () => 0) })))); }
+      for (let i = 0; i < all.length; i += 200) { signal?.throwIfAborted(); sizes.push(...await Promise.all(all.slice(i, i + 200).map(async ([path, entry]) => ({ path, bytes: await bodyOf(entry).then((b) => b.size, () => 0) })))); }
       return sizes;
     },
   };

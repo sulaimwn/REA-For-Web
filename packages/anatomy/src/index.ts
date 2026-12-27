@@ -1,6 +1,7 @@
 // @rea-studio/anatomy: retells a StudioProject the way a person would explain the app. See types.ts.
 import type { StudioProject } from '@rea-studio/schema';
 import { buildChecks } from './checks.js';
+import { buildInstalling } from './installing.js';
 import { knownPurpose } from './known.js';
 import { buildParts, type PartIndex } from './parts.js';
 import { displayName, indexProject, isUnlikelyEndpoint, nodesOf, type ProjectIndex } from './project.js';
@@ -11,6 +12,7 @@ export * from './types.js';
 export * from './project.js';
 export { buildParts, partRank, type PartIndex } from './parts.js';
 export { buildAround, type Around } from './around.js';
+export { buildInstalling, type Deed } from './installing.js';
 export { topicsOf, type Topic } from './topics.js';
 export { codeIn, codeText, type CodeLine, type FindCode, type Snippet, type SourceRange } from './code.js';
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName, wordFor } from './words.js';
@@ -41,6 +43,7 @@ export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexPro
   }
   return {
     appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone,
+    installing: project.installer ? buildInstalling(project.installer) : [],
   };
 }
 
@@ -54,6 +57,7 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   const path = paths.find((p) => p.code && kind !== 'android');
   if (path && kind === 'electron') out.push(`What happens when the page ${path.title.endsWith('()') ? 'calls' : 'sends'} ${path.title}?`);
   else if (path) out.push(`What does ${path.title} do?`);
+  if (ix.project.installer?.acts.length) out.push('What does installing it do to the computer?');
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
   if (addresses.length) out.push('Which servers does it mention, and from which code?');
   if (nodesOf(ix, 'android-permission').length) out.push('Why might it need the permissions it asks for?');

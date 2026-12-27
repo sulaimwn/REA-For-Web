@@ -1,0 +1,40 @@
+// What an installer does with a computer, in words. The acts are the way real installers have them.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { InstallerAct } from '@rea-studio/schema';
+import { buildInstalling } from '../src/installing.js';
+
+const says = (acts: InstallerAct[], rights: 'administrator' | 'user' | null = null) => buildInstalling({ file: 'Setup.exe', rights, acts }).map((d) => `${d.title}. ${d.text}`);
+const value = (key: string, name: string, v = ''): InstallerAct => ({ act: 'registry', key, name, value: v });
+const runs = (command: string): InstallerAct => ({ act: 'runs', command, when: 'installing' });
+
+describe('what installing an app does', () => {
+  it('is nothing worth a word when it only copies files and lists itself', () => {
+    assert.deepEqual(says([value('HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Notes', 'DisplayName', 'Notes'), { act: 'shortcut', at: '$SMPROGRAMS\\Notes.lnk', to: '$INSTDIR\\Notes.exe' }, { act: 'runs', command: '"$INSTDIR\\old.exe" /S', when: 'removing' }], 'user'), []);
+  });
+
+  it('says what starts by itself, and how', () => {
+    assert.deepEqual(says([value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', '"$INSTDIR\\Notes.exe" --hidden'), { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync.exe.']);
+    assert.deepEqual(says([{ act: 'service', name: 'NotesSync', command: 'sync.exe', isAutomatic: true }, runs('sc.exe create "NotesUpdate" binPath= "$INSTDIR\\update.exe"')]), ['It keeps running in the background. It installs the services NotesSync and NotesUpdate. The system runs them, also when nobody is signed in.']);
+    assert.deepEqual(says([runs('schtasks /create /tn "Notes Update" /tr "$INSTDIR\\update.exe" /sc daily')]), ['It sets up a task that runs again and again. The system starts Notes Update on a schedule.']);
+    assert.deepEqual(says([{ act: 'file', path: 'Library/LaunchDaemons/com.example.notes.plist' }, { act: 'file', path: 'etc/cron.daily/notes' }]).map((s) => s.split('.')[0]), ['It keeps running in the background', 'It sets up a task that runs again and again']);
+  });
+
+  it('knows what a package’s script does with all rights, line by line', () => {
+    const text = '#!/bin/bash\nset -e\nln -sf "/opt/Notes/notes" /usr/bin/notes\nchmod 4755 \'/opt/Notes/chrome-sandbox\' || true\necho "deb [arch=amd64] https://packages.example.com/apt stable main" > /etc/apt/sources.list.d/notes.list\nsystemctl enable notes-sync.service\n';
+    const deeds = buildInstalling({ file: 'notes.deb', rights: null, acts: [{ act: 'script', name: 'postinst', text, when: 'installing' }] });
+    assert.deepEqual(deeds.map((d) => `${d.title}. ${d.text}`), [
+      'It keeps running in the background. It installs the service notes-sync.service. The system runs it, also when nobody is signed in.',
+      'It adds a place that software comes from. https://packages.example.com/apt. The system then looks for updates there too, along with its own.',
+      'It leaves a program that runs with all rights. Whoever starts chrome-sandbox, it runs as if the administrator had. Electron’s own sandbox needs that on some systems.',
+      'It runs a script with all rights. The system runs postinst as the administrator, as part of installing the package.',
+    ]);
+    assert.deepEqual(deeds[0]!.lines, ['systemctl enable notes-sync.service']);
+    assert.match(deeds[3]!.lines[0]!, /^# postinst\n#!\/bin\/bash/u);
+  });
+
+  it('names links, files, browsers and what else it brings along', () => {
+    assert.deepEqual(says([value('HKCU\\Software\\Classes\\notes', 'URL Protocol'), value('HKCU\\Software\\Classes\\notes\\shell\\open\\command', '', '"$INSTDIR\\Notes.exe" "%1"'), value('HKCR\\.note', '', 'Notes.Document'), { act: 'registers', what: 'file-type', name: '.md' }]), ['Links can open it. Those that start with notes://.', 'It opens files. Those that end in .note and .md.']);
+    assert.deepEqual(says([value('HKLM\\Software\\Google\\Chrome\\NativeMessagingHosts\\com.example.notes', '', '$INSTDIR\\host.json'), runs('"$PLUGINSDIR\\vc_redist.x64.exe" /quiet /norestart'), runs('taskkill /F /IM Notes.exe'), runs('"$INSTDIR\\Notes.exe"')], 'administrator').map((s) => s.split('.')[0]), ['Browser extensions can start it', 'It installs other things too', 'It closes programs that are running', 'It starts programs while it installs', 'It asks for the administrator’s rights']);
+  });
+});

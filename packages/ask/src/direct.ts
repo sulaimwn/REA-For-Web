@@ -182,6 +182,16 @@ function trackers(app: AppIndex): string {
   return `It brings along ${rows.length === 1 ? 'a library' : `${rows.length} libraries`} for ads or tracking:\n\n${capped(rows, 20)}\n\n${others.trim()} Being in the app doesn’t show what they send, or when.${partly(app)}`.replace('\n\n Being', '\n\nBeing');
 }
 
+/** What its installer does with a computer, by the installer's own instructions. */
+function installing(app: AppIndex): string | null {
+  const { installer } = app.ix.project;
+  if (!installer) return null;
+  const deeds = app.anatomy.installing;
+  const after = `\n\nThis goes by the instructions in ${words(installer.file)}. Nothing was installed to find out, and the app itself can do more once it runs.`;
+  if (!deeds.length) return `Its installer copies the app’s files and makes its shortcuts. Nothing was found in there that goes further.${after}`;
+  return `Besides copying its files:\n\n${deeds.map((d) => `- **${d.title}.** ${words(d.text)}`).join('\n')}${after}`;
+}
+
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** `path`: the answer retells this path, so the map can follow it. */
@@ -197,7 +207,7 @@ export function directAnswer(app: AppIndex, question: string): DirectAnswer | nu
   const about = everydayQuestion(app, q);
   if (!about) return null;
   if (about.about === 'phone') return phone(app, about.features);
-  const plain = { trackers, permissions, servers, stores: stored }[about.about](app);
+  const plain = { trackers, permissions, servers, stores: stored, installing }[about.about](app);
   return plain === null ? null : { answer: plain };
 }
 
@@ -207,6 +217,7 @@ function fromTheMap(app: AppIndex, q: string): string | null {
   if (same(q, 'Which libraries is this page built with?')) return libraries(app);
   if (same(q, 'Which servers does it mention, and from which code?')) return servers(app);
   if (same(q, 'What does it store, and which code writes it?')) return stored(app);
+  if (same(q, 'What does installing it do to the computer?')) return installing(app);
   if (same(q, 'How are its windows set up?')) return windows(app);
   if (same(q, 'What does it do with files and the network?')) return reaching(app, ['files', 'network']);
   if (same(q, 'Which of its methods touch files or the network?')) return reaching(app, ['files', 'network']);

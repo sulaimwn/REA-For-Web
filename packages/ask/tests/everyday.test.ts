@@ -100,3 +100,15 @@ it('a .NET method’s network use counts, though the compiler keeps its code in 
     assert.doesNotMatch(answer, /MoveNext|d__/u);
   }
 });
+
+it('what installing it does is answered from the installer’s own instructions', async () => {
+  const made = await look('tiny-electron.asar');
+  assert.equal(directAnswer(await app(made), 'What does the installer do?'), null, 'an app that came without one leaves that to the model');
+  const run = { act: 'registry' as const, key: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'Notes', value: '"$INSTDIR\\Notes.exe" --hidden' };
+  const a = await app({ ...made, installer: { file: 'Notes-Setup-1.0.0.exe', rights: 'user', acts: [run] } });
+  assert.ok(a.anatomy.questions.includes('What does installing it do to the computer?'));
+  for (const question of ['What does installing it do to the computer?', 'Does it start by itself?', 'does it start with windows', 'What does the installer do?']) {
+    assert.match(plain(a, question)!, /^Besides copying its files:\n\n- \*\*It starts by itself\.\*\* Whenever somebody signs in, the system starts Notes\.exe\.\n\nThis goes by the instructions in Notes-Setup-1\.0\.0\.exe\./u, question);
+  }
+  assert.match(plain(await app({ ...made, installer: { file: 'Notes.exe', rights: null, acts: [{ act: 'shortcut', at: 'Notes.lnk', to: 'Notes.exe' }] } }), 'Is there anything it installs?')!, /^Its installer copies the app’s files and makes its shortcuts\./u);
+});
