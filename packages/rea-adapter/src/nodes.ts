@@ -27,7 +27,7 @@ const IPC_OPERATIONS: readonly string[] = ['send', 'send-sync', 'invoke', 'on', 
 
 const toSide = (v: string | null): IpcSide | null => (v === 'renderer' || v === 'main' ? v : null);
 /** Calls REA tells apart that the schema files under their nearest relative. */
-const RELATIVE_OF: Readonly<Record<IpcVariant, IpcOperation>> = { once: 'on', 'handle-once': 'handle', 'post-message': 'send', 'send-to-host': 'send' };
+const RELATIVE_OF: Readonly<Record<IpcVariant, IpcOperation>> = { once: 'on', 'handle-once': 'handle', 'post-message': 'send', 'send-to-host': 'send', 'to-website': 'send' };
 
 /** What an IPC call does, or null for a call this adapter doesn't know. */
 export function toIpcCall(v: string | null): { operation: IpcOperation; variant?: IpcVariant } | null {

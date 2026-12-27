@@ -16,15 +16,17 @@ interface Tables {
   go: typeof import('./names/go.js');
   windows: typeof import('./names/windows-files.js');
   installing: typeof import('./installing.js');
+  extension: typeof import('./names/extension.js');
 }
 const LOAD: { [K in keyof Tables]: () => Promise<Tables[K]> } = {
   native: () => import('./names/native.js'), dotnet: () => import('./names/dotnet.js'), node: () => import('./names/node.js'), android: () => import('./names/android.js'),
   androidParts: () => import('./names/android-parts.js'), androidEvents: () => import('./names/android-events.js'),
   go: () => import('./names/go.js'), windows: () => import('./names/windows-files.js'),
   installing: () => import('./installing.js'),
+  extension: () => import('./names/extension.js'),
 };
 const NEEDS: Record<AppKind, readonly (keyof Tables)[]> = {
-  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet', 'windows'], native: ['native', 'go', 'windows'], android: ['android', 'androidParts', 'androidEvents'],
+  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet', 'windows'], native: ['native', 'go', 'windows'], android: ['android', 'androidParts', 'androidEvents'], extension: ['extension'],
 };
 const loaded: Partial<Tables> = {};
 
@@ -32,6 +34,7 @@ type Draw = (ix: ProjectIndex, parts: PartIndex) => Built;
 const DRAW: Record<AppKind, () => Promise<Draw>> = {
   electron: async () => (await import('./electron.js')).buildElectron, javascript: async () => (await import('./electron.js')).buildJavascript, native: async () => (await import('./native.js')).buildNative,
   dotnet: async () => (await import('./dotnet.js')).buildDotnet, android: async () => (await import('./android.js')).buildAndroid, web: async () => (await import('./web.js')).buildWeb,
+  extension: async () => (await import('./extension.js')).buildExtension,
 };
 const drawn: Partial<Record<AppKind, Draw>> = {};
 

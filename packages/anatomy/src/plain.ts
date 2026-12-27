@@ -23,6 +23,12 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       const m = permissionMeaning(n.name);
       return m && `In plain words: ${m.label}. ${m.reserved ? 'Only apps from the phone’s maker get it.' : m.sensitive ? 'Android asks the user before the app gets it.' : 'Android grants it without asking.'}`;
     }
+    case 'browser-permission': {
+      if (kind !== 'extension') return null;
+      if (n.isHost) { const { name, isAll } = table('extension').siteOf(n.name); return isAll ? 'It’s a pattern that fits every website.' : `It fits ${name}${/^\w+:\/\/\*\.|^\*:\/\/\*\./u.test(n.name) ? ' and all addresses that end in it' : ''}.`; }
+      const m = table('extension').permissionMeaning(n.name);
+      return m && `${m.allows}.${n.isOptional ? ' The extension asks for that later, if at all.' : ''}`;
+    }
     case 'external-module': {
       if (kind !== 'electron' && kind !== 'javascript') return null;
       const m = table('node').classifyModule(n.specifier);

@@ -279,6 +279,15 @@ export class Values {
       if (isFunction(wrapped) && b!.init!['arguments'].length === 1 && wrapped['params'].length >= 1 && wrapped['params'].length <= 2) return this.packedExports(wrapped, file, wrapped['params']);
       if (HANDS_BACK.test(callee['name'])) return this.of(first, scope, file);
     }
+    // What newer compilers make of an enum: `((E) => { E.Save = 'save'; return E; })(E || {})`.
+    if (isFunction(callee) && callee['params'].length === 1 && callee['params'][0]!.type === 'Identifier' && (first?.type === 'ObjectExpression' || first?.type === 'LogicalExpression')) {
+      const [name, last] = [callee['params'][0]!['name'] as string, callee['body'].type === 'BlockStatement' ? (callee['body']['body'] as Js[]).at(-1) : undefined];
+      const on = last?.type === 'ReturnStatement' && last['argument']?.type === 'Identifier' && last['argument'].name === name ? file.inside.get(callee)!.names.get(name) : undefined;
+      if (on?.members.size) {
+        const get = (key: string): Value | null => { const puts = on.members.get(key) ?? []; return puts.length === 1 ? this.of(puts[0]!.value, puts[0]!.scope, file) : null; };
+        return { t: 'object', get, entries: () => ({ all: [...on.members.keys()].map((k) => [k, get(k)]), more: on.open === true }) };
+      }
+    }
     const target = this.of(callee, scope, file);
     if (target?.t === 'outside') return this.pathTo(target, e, scope, file) ?? { ...target, made: true };
     if (callee.type === 'MemberExpression') {

@@ -9,7 +9,7 @@ export const LIMITS = { room: 14_000_000, files: 8_000, looked: 200_000_000, add
 /** Ten mentions in a million characters: less isn't an app's own code for windows and messages. */
 const LITTLE = 1e-5;
 /** What a file has to mention to be worth reading: first the messages between page and app, then the rest, and modules that others share. */
-const TELLS = [/\b(?:ipcRenderer|ipcMain|webContents|exposeInMainWorld|exposeInIsolatedWorld|BrowserWindow)\b|\.ipc\.(?:handle|on)\(/gu, /\b(?:localStorage|electron|electron-store|WebSocket|EventSource|fetch)\b|\bhttps?:\/\/|\bexports\.modules\s*=|\bwebpackChunk/u];
+const TELLS: readonly [RegExp, RegExp] = [/\b(?:ipcRenderer|ipcMain|webContents|exposeInMainWorld|exposeInIsolatedWorld|BrowserWindow)\b|\.ipc\.(?:handle|on)\(/gu, /\b(?:localStorage|electron|electron-store|WebSocket|EventSource|fetch)\b|\bhttps?:\/\/|\bexports\.modules\s*=|\bwebpackChunk/u];
 const EXPOSES = /\bexposeIn(?:MainWorld|IsolatedWorld)\(\s*(?:\d+\s*,\s*)?["'`]([\w$]+)["'`]/gu;
 const IS_SCRIPT = /\.[cm]?js$/iu;
 /** Names that scripts use anyway. A bridge that's called like one is only meant after `window.`. */
@@ -77,14 +77,14 @@ function* writtenIn(path: string, text: string, seen: Map<string, number>, known
 }
 
 /** `room`: how many characters of code there's memory for. `onRead`: called as it goes on, with the characters read and those to read. */
-export interface Reading { room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
+export interface Reading { /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
 
 /**
  * Reads the files that say something about the app's surroundings, what they import, and scripts that call one of the
  * page's own bridges. `paths`: the app's own scripts. `bridges`: the names pages find under `window`. `starts`: files the
  * app starts from, which are read first.
  */
-export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), room = LIMITS.room, onRead }: { bridges?: readonly string[]; starts?: ReadonlySet<string> } & Reading = {}): Promise<Finder> {
+export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), room = LIMITS.room, tells = TELLS, onRead }: { bridges?: readonly string[]; starts?: ReadonlySet<string> } & Reading = {}): Promise<Finder> {
   // One file may take most of it: that's often the main process.
   const longest = room * 0.75;
   // Only messages, windows and bridges are worth more than the usual room, where a computer has it.
@@ -122,10 +122,10 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
     await pause();
     if (text === null || text.length > longest) { if (text !== null || starts.has(path)) skipped.add(path); } else {
       for (const [, name] of text.matchAll(EXPOSES)) keys.add(name!);
-      const told = text.match(TELLS[0]!)?.length ?? 0;
+      const told = text.match(tells[0])?.length ?? 0;
       // A page can start with megabytes that say nothing about the app around it, and a library may mention windows once.
       const worth = told / text.length;
-      const rank = starts.has(path) ? (told ? 0 : 2) : worth > LITTLE ? 1 : told ? 3 : TELLS[1]!.test(text) ? 4 : null;
+      const rank = starts.has(path) ? (told ? 0 : 2) : worth > LITTLE ? 1 : told ? 3 : tells[1].test(text) ? 4 : null;
       if (rank !== 0 && rank !== 1) quiet.push(path);
       if (rank !== null) found.push({ path, size: text.length, rank, worth });
     }

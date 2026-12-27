@@ -22,7 +22,7 @@ export const ownTypeName = (type: string) => type.split(/[./+](?![^<]*>)/u).pop(
 const isGeneratedType = (fullName: string) => table('dotnet').dotnetGenerated(ownTypeName(fullName)) !== null || table('dotnet').DOTNET_GENERATED_TYPES.test(fullName);
 
 /** Which node speaks for a part when several describe it. */
-const MAIN_NODE_ORDER = ['process:main', 'process:preload', 'process:renderer', 'process:utility', 'package', 'file', 'module'];
+const MAIN_NODE_ORDER = ['process:main', 'process:preload', 'process:renderer', 'process:utility', 'process:content-script', 'package', 'file', 'module'];
 function mainNodeRank(n: StudioNode): number {
   const i = MAIN_NODE_ORDER.indexOf(n.kind === 'process' ? `process:${n.role}` : n.kind);
   return i === -1 ? MAIN_NODE_ORDER.length : i;

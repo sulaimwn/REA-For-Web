@@ -28,7 +28,7 @@ export { importPurposes, memberPurpose, type MemberPurpose, type NamePurpose } f
  * them twice.
  */
 export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexProject(project), parts: PartIndex = buildParts(ix)): Anatomy {
-  const { b, paths, summary, borrowing = [], phone = [] } = drawingOf(project.target.appKind)(ix, parts);
+  const { b, paths, summary, borrowing = [], phone = [], checks = [] } = drawingOf(project.target.appKind)(ix, parts);
   // Where each step's code is, so following a path shows the file as well.
   const files = new Map<string, string>();
   for (const p of parts.parts) for (const n of p.nodes) {
@@ -41,7 +41,7 @@ export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexPro
     if (file && file !== s.at && file !== s.from) s.file = file;
   }
   return {
-    appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone,
+    appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: [...checks, ...buildChecks(ix, parts)], questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone,
     installing: (project.installer && tableIf('installing')?.buildInstalling(project.installer)) ?? [],
   };
 }
@@ -54,12 +54,14 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   if (kind === 'android' && ix.reader !== 'REA') out.push('Does it have ads or trackers?', 'What does it do with the camera, the microphone and the location?');
   // Android's paths are named for what they show, so the page offers them by themselves.
   const path = paths.find((p) => p.code && kind !== 'android');
+  if (kind === 'extension') out.push('What can it see of the websites I visit?');
   if (path && kind === 'electron') out.push(`What happens when the page ${path.title.endsWith('()') ? 'calls' : 'sends'} ${path.title}?`);
+  else if (path && kind === 'extension') out.push(`What happens when it sends ${path.title}?`);
   else if (path) out.push(`What does ${path.title} do?`);
   if (ix.project.installer?.acts.length) out.push('What does installing it do to the computer?');
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e));
   if (addresses.length) out.push('Which servers does it mention, and from which code?');
-  if (nodesOf(ix, 'android-permission').length) out.push('Why might it need the permissions it asks for?');
+  if (nodesOf(ix, 'android-permission').length || nodesOf(ix, 'browser-permission').length) out.push('Why might it need the permissions it asks for?');
   if (nodesOf(ix, 'window').length) out.push('How are its windows set up?');
   if (nodesOf(ix, 'storage').length) out.push('What does it store, and which code writes it?');
   const addon = nodesOf(ix, 'native-addon').find((n) => own(n.id) && knownPurpose(displayName(n)) !== null);
