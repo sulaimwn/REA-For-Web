@@ -86,7 +86,7 @@ export function typeName(n: StudioNode): string {
     case 'managed-type': return 'Class';
     case 'managed-method': return n.pinvoke ? 'Native method' : 'Method';
     case 'native-import': return 'System function';
-    case 'external-member': return n.feature === undefined ? 'Library method' : n.feature === 'events' ? 'Event' : n.feature === 'handoffs' ? 'Request to other apps' : 'Android method';
+    case 'external-member': return n.feature === undefined ? 'Library method' : n.feature === 'events' ? n.name.startsWith('call:') ? 'Function for other code' : n.name.startsWith('run:') ? 'Command' : n.name === 'load' ? 'The package itself' : /^(?:pre|post)?install$/u.test(n.name) ? 'Install script' : 'Event' : n.feature === 'handoffs' ? 'Request to other apps' : 'Android method';
     case 'native-function': return 'Function';
     case 'android-component':
       return { activity: 'Screen', service: 'Service', receiver: 'Receiver', provider: 'Data provider' }[n.componentType];

@@ -199,6 +199,8 @@ export function displayName(n: StudioNode): string {
       return (number && tableIf('native')?.ORDINAL_NAMES[n.library.toLowerCase()]?.[Number(number)]) || n.entryPoint;
     }
     case 'external-member':
+      // What makes a package's code run: `build()`, `node install.js`.
+      if (n.feature === 'events' && /^(?:call|run):|^(?:load|(?:pre|post)?install)$/u.test(n.name)) return n.label;
       if (isAction(n)) return n.name.replace(/^android\.(?:\w+\.)*/u, '');
       // Android keeps some of the phone's lists behind a fixed value rather than a method.
       return n.feature !== undefined && /^[A-Z][A-Z\d_]+$/u.test(n.name) ? `${n.declaringType ? `${shortType(n.declaringType)}.` : ''}${n.name}` : memberName(n.name, n.declaringType ? shortType(n.declaringType) : null);

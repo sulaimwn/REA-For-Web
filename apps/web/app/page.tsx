@@ -13,7 +13,7 @@ import { SITE_JSON_LD } from '../lib/site';
 // Nothing here depends on the visitor. A build that would make it depend on one should fail.
 export const dynamic = 'error';
 
-const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website', extension: 'browser extension', 'editor-extension': 'VS Code extension' };
+const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website', extension: 'browser extension', 'editor-extension': 'VS Code extension', 'npm-package': 'npm package' };
 
 export default function HomePage() {
   const demos = loadDemos();
@@ -123,6 +123,11 @@ export default function HomePage() {
                 <th scope="row">VS Code</th>
                 <td>An extension’s <span className="code">.vsix</span>, for Cursor and others like it, too</td>
                 <td>The folder <span className="code">.vscode/extensions</span> in your home folder, with all of them.</td>
+              </tr>
+              <tr>
+                <th scope="row">npm</th>
+                <td>A package’s <span className="code">.tgz</span>, which <span className="code">npm pack</span> gets you</td>
+                <td>Your project’s <span className="code">node_modules</span>. You’ll see which packages want to run something when they’re installed, and what that does.</td>
               </tr>
             </tbody>
           </table>

@@ -225,9 +225,12 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
   if (passed.length && !await holdsApp(found, name)) for (const [i, around] of [...passed.entries()].reverse()) if (await holdsApp(around, name)) { found = around; layers.length = i + 1; break; }
   return { ...found, installing: installingOf(layers) };
 }
-/** It's the package of an extension for a browser or a code editor. Whatever programs are in it only came along. */
+/** npm puts everything into a folder of this name. */
+const IN_NPMS = 'package/';
+/** It's the package of an extension for a browser or a code editor, or one for npm that has code. Whatever programs are in it only came along. */
 export async function isExtension({ archive, root }: Pick<Unpacked, 'archive' | 'root'>): Promise<boolean> {
   if (archive.files.some((f) => f.path === VSIX)) return true;
+  if (archive.files.some((f) => f.path === `${IN_NPMS}package.json`) && archive.files.some((f) => f.path.startsWith(IN_NPMS) && /\.[cm]?js$/iu.test(f.path))) return true;
   const manifest = archive.files.find((f) => f.path === `${root}manifest.json`);
   if (!manifest || roomOf(manifest) > 1_000_000) return false;
   const text = await archive.read(manifest).then((b) => new TextDecoder().decode(b), () => '');

@@ -78,6 +78,8 @@ function* named(p: Js | null, path: (string | number)[] = []): Generator<[name: 
 export interface JsFile {
   path: string;
   code: string;
+  /** The whole of it. */
+  top: Js;
   root: Scope;
   /** Every call and `new`, with the scope it's written in, in reading order. `used`: something is done with what it gives back. */
   calls: { node: Js; scope: Scope; parent: Js | null; used: boolean }[];
@@ -110,7 +112,7 @@ export function readFile(path: string, code: string): JsFile | null {
 
   const root = new Scope(null, null, null);
   const methods = new Map<Js, Self>();
-  const file: JsFile = { path, code, root, calls: [], inside: new Map([[ast, root]]), methods, loads: [], exports: [], place: placesIn(code) };
+  const file: JsFile = { path, code, top: ast, root, calls: [], inside: new Map([[ast, root]]), methods, loads: [], exports: [], place: placesIn(code) };
   const declare = (scope: Scope, name: string, b: Partial<Binding> & Pick<Binding, 'kind'>) => {
     const known = scope.names.get(name);
     // The declaration itself is met as a name too, and isn't a read. Imports are passed over whole.

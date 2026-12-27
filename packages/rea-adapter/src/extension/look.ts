@@ -216,7 +216,7 @@ class Look {
   /** What code leads to, outside of the extension's own. `source`: what the code belongs to. */
   private leads(source: string, doing: Doing, code: readonly { node: Js; file: JsFile }[], start: string): void {
     const seen = new Set<string>();
-    for (const c of code) for (const d of doing.of(c, new Set())) {
+    for (const c of code) for (const d of doing.of(c, new Map())) {
       const address = this.askedAt.get(placeKey(d.at));
       const what = address ?? `${d.module} ${d.member}`;
       if (seen.has(what)) continue;

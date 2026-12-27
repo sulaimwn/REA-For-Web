@@ -19,7 +19,7 @@ export { asarFiles, type ListedFiles } from './excerpts.js';
 const MOST = { files: 4_000, pages: 100, packages: 2_000, sources: 6_000, page: 2_000_000, packageJson: 1_000_000, maps: 120_000_000 };
 
 const inPackage = (path: string) => /(?:^|\/)node_modules\//u.test(path);
-const kindOf = (path: string): FileNode['fileKind'] => (/(?:^|\/)package\.json$/iu.test(path) ? 'package-json' : /\.[cm]?js$/iu.test(path) ? 'javascript' : /\.html?$/iu.test(path) ? 'html' : /\.json$/iu.test(path) ? 'json' : 'other');
+const kindByName = (path: string): FileNode['fileKind'] => (/(?:^|\/)package\.json$/iu.test(path) ? 'package-json' : /\.[cm]?js$/iu.test(path) ? 'javascript' : /\.html?$/iu.test(path) ? 'html' : /\.json$/iu.test(path) ? 'json' : 'other');
 const origin = (basis: string): Origin => ({ source: 'studio-heuristic', heuristic: FIRST_LOOK, basis });
 const seenIn = (file: string): Evidence => ({ state: 'observed', confidence: 'exact', authority: 'artifact-bytes', extractor: FIRST_LOOK, location: { kind: 'artifact-path', file }, limitations: [] });
 const parse = (text: string | null): Record<string, unknown> => { try { const v: unknown = JSON.parse(text ?? ''); return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {}; } catch { return {}; } };
@@ -36,6 +36,7 @@ export const addonIn = (f: { path: string; bytes: number }): StudioNode => ({ id
 export interface Special extends Reading { adds?: (project: StudioProject) => StudioProject }
 /** Null when there's no code of the app's own in it. */
 export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory' | 'vsix'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Special = {}): Promise<StudioProject | null> {
+  const kindOf = (path: string): FileNode['fileKind'] => (how.scripts?.has(path) ? 'javascript' : kindByName(path));
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
   const prints = new Map<string, string>();
   const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && !prints.has(path) && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };

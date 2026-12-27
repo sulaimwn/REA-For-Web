@@ -116,7 +116,7 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   if (folder && !inside) throw new ProjectFileError(`No program was found in ${folder.name}. Pick the app’s own file instead.`);
   if (inside && 'apps' in inside) return {
     app: { file: new File([], outside), missing: [] }, name: outside, called: outside, changed: 0, deeper, which: inside.apps.map((one) => ({ ...one, label: readableName(one.label) })),
-    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length} ${{ android: 'Android apps', extension: 'extensions', desktop: 'apps' }[inside.of]} are in ${/^extensions$/iu.test(outside) ? 'this folder' : outside}`, message: inside.of === 'extension' ? 'Each name opens its map.' : 'Which one shall it be?' },
+    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length.toLocaleString('en-US')} ${{ android: 'Android apps', extension: 'extensions', package: 'packages', desktop: 'apps' }[inside.of]} are in ${/^extensions$/iu.test(outside) ? 'this folder' : outside}`, message: inside.of === 'extension' || inside.of === 'package' ? 'Each name opens its map.' : 'Which one shall it be?' },
   };
   const first: Found = found ?? (inside ? { prepared: true, ...inside } : { file: files[0]!, missing: [] });
   // How big it may be depends on where it's read, so that's asked when it's sent.
@@ -153,7 +153,7 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   let isRead = () => {};
   const around = app.around ? surroundings(app.around, new Promise((ok) => { isRead = ok; })) : null;
   const beside = await app.beside?.list();
-  const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, { ...how, onShare: (share) => { if (share >= 1) isRead(); how.onShare(share); } });
+  const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, isPackage: app.isPackage, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, { ...how, onShare: (share) => { if (share >= 1) isRead(); how.onShare(share); } });
   const { from } = app;
   const project = from ? withInstaller(made, from) : made;
   await prepareFor(project);
@@ -164,8 +164,8 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
 
 /** What stands out in the code of one extension among many: its map's checks, in short. The map itself isn't kept. */
 export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<{ id: string; short?: string | undefined; fact?: string | undefined }[]> {
-  const { file, beside } = await take();
-  const project = await readHere({ app: file, folder: true, ...(beside ? { beside: await beside.list() } : {}) }, { signal });
+  const { file, beside, isPackage } = await take();
+  const project = await readHere({ app: file, folder: true, isPackage, ...(beside ? { beside: await beside.list() } : {}) }, { signal });
   await prepareFor(project);
   return buildAnatomy(project).checks.map(({ id, short, fact }) => ({ id, short, fact }));
 }
@@ -227,7 +227,7 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */
 export async function getReady(): Promise<void> {
-  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android', 'extension', 'editor-extension'] as const).map((kind) => prepareAnatomy(kind))]);
+  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android', 'extension', 'editor-extension', 'npm-package'] as const).map((kind) => prepareAnatomy(kind))]);
 }
 
 export { nameOf };

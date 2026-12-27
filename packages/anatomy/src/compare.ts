@@ -8,6 +8,7 @@ import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
 import { importKey } from './package-uses.js';
 import { importPurposes, PURPOSE } from './purposes.js';
+import { computerWords } from './names/computer.js';
 import { ELECTRON_REACH, NODE_REACH, TELLING_REACH } from './reach.js';
 import { madeUp } from './scrambled.js';
 import { growthOf, sizeText as size, spaceOf, type Growth } from './space.js';
@@ -115,7 +116,8 @@ const item = (label: string, ids: string[], note: string | null = null, code = f
 const own = (path: string | null | undefined) => !/(?:^|\/)node_modules\//u.test(path ?? '');
 const hasSources = (ix: ProjectIndex) => nodesOf(ix, 'source-file').length > 0;
 const isEditors = (ix: ProjectIndex) => ix.project.target.appKind === 'editor-extension';
-const isScripted = (ix: ProjectIndex) => ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript' || isEditors(ix);
+const isPackages = (ix: ProjectIndex) => ix.project.target.appKind === 'npm-package';
+const isScripted = (ix: ProjectIndex) => ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript' || isEditors(ix) || isPackages(ix);
 const number = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /** Some names have a part that's made up anew for every build. */
 const MADE_UP = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|(?<![\da-z])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{16,}(?![\da-z])/giu;
@@ -141,6 +143,12 @@ function* usesOf(ix: ProjectIndex, module: string, of: (member: string) => { nam
 
 /** The most telling first. */
 const KINDS: readonly Kind[] = [
+  kind('installs', 'What npm runs when it’s installed', 'command that npm runs when it’s installed', 'commands that npm runs when it’s installed', function* (ix) {
+    for (const i of ix.project.npm?.installs ?? []) yield [i.when, { ...item(i.command, nodesOf(ix, 'external-member').flatMap((n) => (n.feature === 'events' && n.name === i.when ? [n.id] : [])), i.when, true), big: true, state: i.command }];
+  }),
+  kind('needs', 'Packages that are installed with it', 'package that’s installed with it', 'packages that are installed with it', function* (ix) {
+    for (const [all, note] of [[ix.project.npm?.needs, null], [ix.project.npm?.optional, 'if it fits the computer']] as const) for (const name of all ?? []) yield [name, { ...item(name, [], note, true), big: true }];
+  }),
   kind('permissions', 'Permissions', 'permission', 'permissions', function* (ix) {
     for (const p of nodesOf(ix, 'android-permission')) {
       const m = permissionMeaning(p.name);
@@ -168,7 +176,7 @@ const KINDS: readonly Kind[] = [
   }),
   kind('starts', 'Programs that it starts', 'program that it starts', 'programs that it starts', function* (ix) { for (const m of nodesOf(ix, 'external-module')) if (m.specifier.startsWith('program:') && ix.project.target.appKind !== 'extension') yield [m.label, { ...item(m.label, [m.id], null, true), big: true }]; }),
   kind('on-computer', 'What else its code does', 'thing that its code does', 'things that its code does', function* (ix) {
-    if (isEditors(ix)) yield* usesOf(ix, 'computer', (member) => { const name = table('editor').computerWords(member); return { name, does: null, isBig: true }; });
+    if (isEditors(ix) || isPackages(ix)) yield* usesOf(ix, 'computer', (member) => { const name = computerWords(member); return { name, does: null, isBig: true }; });
   }),
   kind('editor', 'What its code uses of the editor', 'part of the editor that its code uses', 'parts of the editor that its code uses', function* (ix) {
     if (isEditors(ix)) yield* usesOf(ix, 'vscode', (member) => { const f = table('editor').featureOf(member); return f ? { name: f.label, does: f.does, isBig: f.rank < MANY_TELLING_THERE } : null; });

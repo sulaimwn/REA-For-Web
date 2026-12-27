@@ -62,8 +62,8 @@ export async function withCodeReading(project: StudioProject, files: AppFiles, o
   const { appKind } = project.target;
   if (appKind !== 'electron' && appKind !== 'javascript') return project;
   const bridges = project.nodes.flatMap((n) => (n.kind === 'bridge-api' && n.apiKey ? [n.apiKey] : []));
-  const starts = startsOf(project);
-  const found = await readApp(files, scriptsOf(project, starts), { bridges, starts, ...how });
+  const starts = new Set([...startsOf(project), ...how.starts ?? []]);
+  const found = await readApp(files, scriptsOf(project, starts), { bridges, ...how, starts });
   how.onFound?.(found);
   if (!isOwn(project) && (!found.files.length || (appKind === 'javascript' && !isElectron(found)))) return project;
   // Packing leaves one letter of a function's name. The source map often has the rest.
@@ -420,9 +420,9 @@ class Merge {
   private async reaches(running: { id: string; name: string; handler: Code }[]): Promise<void> {
     const done = new Set(this.project.edges.flatMap((e) => (e.origin.source !== 'rea' && e.origin.heuristic === HANDLER_REACH ? [e.source] : [])));
     const doing = new Doing(this.read.values, asksTheWeb(this.read.values));
-    const others = new Set<Js>(running.map((r) => r.handler.node));
+    const others = new Map<Js, JsFile>(running.map((r) => [r.handler.node, r.handler.file]));
     const found: { id: string; name: string; does: Outside[] }[] = [];
-    for (const r of running) for (const more of r.handler.also ?? []) others.add(more.node);
+    for (const r of running) for (const more of r.handler.also ?? []) others.set(more.node, more.file);
     for (const { id, name, handler } of running) {
       const node = this.byId.get(id);
       if (((node?.kind === 'ipc-handler' && node.side === 'main') || node?.kind === 'external-member') && !done.has(id)) found.push({ id, name, does: doing.of(handler, others) });

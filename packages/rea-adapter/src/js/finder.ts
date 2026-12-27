@@ -6,7 +6,7 @@
 // call that gives them one, through as many of them as there are. Saved settings and web addresses go the same way.
 import { children, isFunction, type Binding, type Js, type JsFile, type Scope } from './scope.js';
 import { givenTo } from './doing.js';
-import { messageCall, sinkKey, sinkOf, type Runs, type Sink } from './sinks.js';
+import { bare, messageCall, sinkKey, sinkOf, type Runs, type Sink } from './sinks.js';
 import { returned, Values, type Modules, type Value } from './values.js';
 
 export interface Point { line: number; column: number }
@@ -536,6 +536,8 @@ const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
 const BUILT_IN = /^(?:alias|break|case|cd|chcp|cls|command|compgen|continue|copy|del|dir|done|echo|esac|exit|export|false|fi|for|function|help|in|md|move|n|pause|popd|printf|pushd|rd|ren|return|set|source|start|test|title|true|type|unset|y)$|^[A-Z][A-Za-z]+-[A-Z]\w+$/iu;
 /** Words in front of a command that only say how, where or whether it runs. */
 const BEFORE = /^(?:sudo|env|exec|call|then|do|else|elif|if|while|until|not|!|&|\{|\(+)$/iu;
+/** Where what a command prints goes: `2>&1`, `&> log.txt`. The `&` in there parts no commands. */
+const ELSEWHERE = /\d*[<>]&\s*[\d-]*|&>{1,2}/gu;
 /** The words of a command line, and what stands between two commands. What's between quotes belongs to the word it's in. */
 const WORDS = /(?:[^\s"'|;&]|"(?:[^"\\]|\\.)*"|'[^']*')+|&&|\|\|?|[;&\n]/gu;
 /** The programs by name: `git` of `git -C … status`, `where` of `C:\\Windows\\System32\\where.exe`. `…` stands for what's only known while it runs. `by`: the function that's given the text. */
@@ -543,17 +545,16 @@ export function programsIn(text: string, by: string): string[] {
   // Only a shell takes a whole line with several commands. The others are given a program, whose path may have blanks in it.
   const isLine = /\bexec(?:Sync|aCommand)?$|\bcommand(?:Sync)?$|\bsendText$|\bShellExecution$/u.test(by);
   const commands: string[][] = [[]];
-  if (!isLine) commands[0]!.push(text.trim()); else for (const [word] of text.slice(0, 2_000).matchAll(WORDS)) if (/^(?:&&?|\|\|?|;|\n)$/u.test(word)) commands.push([]); else commands.at(-1)!.push(word.replace(/["']/gu, ''));
+  if (!isLine) commands[0]!.push(text.trim()); else for (const [word] of text.slice(0, 2_000).replace(ELSEWHERE, ' ').matchAll(WORDS)) if (/^(?:&&?|\|\|?|;|\n)$/u.test(word)) commands.push([]); else commands.at(-1)!.push(word.replace(/["']/gu, ''));
   return commands.flatMap((words) => {
     // What stands behind `sudo` is what's started.
     const name = words.find((w) => !BEFORE.test(w) && !/^[\w.]+=/u.test(w))?.split(/[\\/]/u).at(-1)?.replace(/\.(?:exe|cmd|bat|com)$/iu, '') ?? '';
-    return /^[\w][\w.+-]{0,60}$/u.test(name) && !(isLine && BUILT_IN.test(name)) ? [name] : [];
+    return /^(?!\d+$)\w[\w.+-]{0,60}$/u.test(name) && !(isLine && BUILT_IN.test(name)) ? [name] : [];
   });
 }
 /** What a sink is given comes down to: its text, or the programs in it. */
 const namesIn = (sink: Sink, text: string): string[] => (sink.what === 'program' ? [...new Set(programsIn(text, sink.by))] : [text]);
 const textOf = (v: Value | null): string | null => (v?.t === 'text' ? v.text : null);
-const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 const sameLoop = (a: Binding, b: Binding): boolean => a.kind === b.kind && (a.kind === 'loop' ? a.init === b.init : a.of === b.of && a.index === b.index);
 
 /** What a text is put together from: `app-${name}`, `'app-' + name`, `'app-'.concat(name)`. */

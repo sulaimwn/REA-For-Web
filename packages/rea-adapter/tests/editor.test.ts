@@ -88,6 +88,7 @@ describe('a map of an extension for a code editor', () => {
     assert.deepEqual(programsIn('git log --pretty=format:"%h | author %an | date %ad" && grep -E "error|warning" build.log', 'child_process.exec'), ['git', 'grep']);
     assert.deepEqual(programsIn('git commit -m \'Save; update\'', 'child_process.exec'), ['git']);
     assert.deepEqual(programsIn('if [ -d x ]; then npm ci; else yarn; fi', 'terminal.sendText'), ['npm', 'yarn']);
+    assert.deepEqual(programsIn('getconf GNU_LIBC_VERSION 2>&1 || true; ldd --version &> out.txt & 7z x a.7z', 'child_process.exec'), ['getconf', 'ldd', '7z']);
     assert.deepEqual(programsIn('y', 'terminal.sendText'), []);
     assert.deepEqual(programsIn('cd "my folder"', 'terminal.sendText'), []);
   });

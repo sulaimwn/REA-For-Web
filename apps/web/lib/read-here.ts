@@ -12,6 +12,8 @@ export interface Job {
   project?: StudioProject;
   /** The app came as a folder and was put together here. */
   folder?: boolean;
+  /** It was where only packages for npm are. */
+  isPackage?: boolean | undefined;
   /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. `hushed`: how many of them aren't named. */
   beside?: { path: string; bytes: number }[];
   hushed?: number;

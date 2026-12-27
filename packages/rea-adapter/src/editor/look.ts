@@ -40,7 +40,7 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
   const project = await firstLook(files, app, {
     ...how, tells: TELLS,
     onFound: (finder) => {
-      loaded = entry === null ? { files: new Set(), named: [] } : loadedFrom(entry, scripts, finder);
+      loaded = entry === null ? { files: new Set(), named: [] } : loadedFrom([entry], scripts, finder);
       if (loaded) keepOnly(finder, loaded.files);
       uses = new Uses(finder).run();
       finder.events.push(...uses.listens.map(({ event, at, code }) => ({ name: event, at, handler: code })));
@@ -50,7 +50,7 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
       if (starts?.t === 'function') finder.events.push({ name: 'activate', at: { file: starts.file.path, start: starts.file.place(starts.node.start), end: starts.file.place(starts.node.start) }, handler: { node: starts.node, file: starts.file } });
       // Nothing has to be guessed for a command that's handed over with its function. `() => command.execute()` says nothing, though.
       const doing = new Doing(finder.values);
-      const known = new Set(finder.found.flatMap((f) => (f.sink.what === 'message' && f.sink.operation === 'handle' && f.handler && (f.handler.node.end - f.handler.node.start > 200 || doing.of(f.handler, new Set()).length) ? [f.text] : [])));
+      const known = new Set(finder.found.flatMap((f) => (f.sink.what === 'message' && f.sink.operation === 'handle' && f.handler && (f.handler.node.end - f.handler.node.start > 200 || doing.of(f.handler, new Map()).length) ? [f.text] : [])));
       const kept = keptCommands(finder.files, finder.values, new Set(manifest.commands.map((c) => c.id).filter((id) => !known.has(id))));
       finder.found.push(...kept.map(({ name, at, code }) => ({ sink: { what: 'message' as const, side: 'main' as const, operation: 'handle' as const, by: 'commands.registerCommand' }, text: name, at, helper: null, bridge: null, member: null, handler: code, isKept: true as const })));
     },

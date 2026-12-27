@@ -18,11 +18,15 @@ export interface Asks extends Named {
 }
 /** The same for one of a code editor. */
 export interface EditorAsks extends Named { starts: readonly string[]; main: string | null; browser: string | null; brings: { kind: string; names: readonly string[] }[] }
-const isEditors = (asks: Asks | EditorAsks): asks is EditorAsks => 'starts' in asks;
+/** The same for a package for npm. */
+export interface PackageAsks extends Named { installs: readonly { command: string }[] }
+type AnyAsks = Asks | EditorAsks | PackageAsks;
+const isEditors = (asks: AnyAsks): asks is EditorAsks => 'starts' in asks;
+const isPackages = (asks: AnyAsks): asks is PackageAsks => 'installs' in asks;
 
 /** What was found in the code of one, the way its map's own checks have it: undefined before that's read, and null when it couldn't be. */
 export type Seen = readonly { id: string; short?: string | undefined; fact?: string | undefined }[] | null | undefined;
-export type Reach = 'none' | 'asked' | 'some' | 'every' | 'always' | 'needed' | 'nothing';
+export type Reach = 'none' | 'asked' | 'some' | 'every' | 'always' | 'needed' | 'nothing' | 'installs' | 'used';
 export interface Glance {
   /** Which websites it can read and change: none, the one where it's used, some, or every one. In an editor: whether it always runs, when it's needed, or has nothing to run. */
   reach: Reach;
@@ -38,6 +42,7 @@ const TITLES: [reach: Reach, one: string, many: string][] = [
   ['every', 'can read and change every website you open', 'can read and change every website you open'], ['some', 'can read and change some websites', 'can read and change some websites'],
   ['asked', 'can read and change only the page you use it on', 'can read and change only the page you use them on'], ['none', 'can’t read any website', 'can’t read any website'],
   ['always', 'starts with the editor', 'start with the editor'], ['needed', 'starts when it’s needed', 'start when they’re needed'], ['nothing', 'has no code that runs', 'have no code that runs'],
+  ['installs', 'runs something when it’s installed', 'run something when they’re installed'], ['used', 'runs only when something uses it', 'run only when something uses them'],
 ];
 
 /** Found in the code of a browser's extension, by the ids that the map's own checks have. */
@@ -53,8 +58,12 @@ const ALLOWED: [name: string, does: string][] = [
   ['sessions', 'see tabs that you closed'], ['browsingData', 'delete browsing data'], ['privacy', 'change privacy settings'], ['contentSettings', 'change what websites may do'], ['downloads.open', 'open downloaded files'],
   ['userScripts', 'run scripts that you give it'], ['background', 'keep the browser running'], ['enterprise.deviceAttributes', 'read which of a company’s computers this is'],
 ];
-/** The same for all of them together: those of a browser, and those of an editor. */
-const TOLD: Record<'browser' | 'editor', [id: string, one: string, many: string][]> = {
+/** What a list is of. */
+export type Kind = 'browser' | 'editor' | 'package';
+/** The same for all of them together: those of a browser, those of an editor, and packages for npm. */
+const TOLD: Record<Kind, [id: string, one: string, many: string][]> = {
+  package: [['downloads', 'can download a script and run it', 'can download a script and run it'], ['scrambled', 'hides what some of its code does', 'hide what some of their code does'], ['environment', 'collects all environment variables', 'collect all environment variables'],
+    ['secret-places', 'names places where keys are kept', 'name places where keys are kept'], ['home', 'contacts a server as soon as it’s loaded', 'contact a server as soon as they’re loaded'], ['programs', 'can start other programs', 'can start other programs'], ['eval', 'runs text as code', 'run text as code'], ['compiled', 'brings compiled programs along', 'bring compiled programs along']],
   browser: [['passwords', 'looks for password fields', 'look for password fields'], ['keys', 'notices what you type', 'notice what you type'], ['visits', 'can contact a server when you open a page', 'can contact a server when you open a page']],
   editor: [['programs', 'can start other programs', 'can start other programs'], ['downloads', 'can download a script and run it', 'can download a script and run it'], ['secret-places', 'names places where keys are kept', 'name places where keys are kept'],
     ['visits', 'can contact a server while you work', 'can contact a server while you work'], ['keys', 'sees what you type', 'see what you type'], ['copied', 'can read what you’ve copied', 'can read what you’ve copied']],
@@ -86,31 +95,39 @@ function editorGlance({ starts, main, browser, brings }: EditorAsks, seen: Seen)
   const brought = brings.flatMap(({ kind, names }) => { const words = Object.hasOwn(BRINGS, kind) ? BRINGS[kind] : undefined; return words && names.length ? [count(names.length, words[0], words[1])] : []; });
   return { reach, on: reach === 'nothing' && brought.length ? `Brings ${plainText(list(brought, 4))}.` : null, also: (seen ?? []).flatMap((s) => (s.short === undefined || LEFT_OUT.has(s.id) ? [] : [s.short])), more: (seen ?? []).flatMap((s) => (s.fact === undefined ? [] : [s.fact])) };
 }
+function packageGlance({ installs }: PackageAsks, seen: Seen): Glance {
+  const read = seen?.find((s) => s.id === 'installs')?.fact;
+  return {
+    reach: installs.length ? 'installs' : 'used', on: read ?? (installs.length ? `When it’s installed it runs ${plainText(list(installs.map((i) => readableName(i.command)), 3))}.` : null),
+    also: (seen ?? []).flatMap((s) => (s.short === undefined ? [] : [s.short])), more: (seen ?? []).flatMap((s) => (s.fact === undefined || s.id === 'installs' ? [] : [s.fact])),
+  };
+}
 /** `seen`: what was found in its code, once that's read. */
-export const glanceAt = (asks: Asks | EditorAsks, seen?: Seen): Glance => (isEditors(asks) ? editorGlance(asks, seen) : browserGlance(asks, seen));
+export const glanceAt = (asks: AnyAsks, seen?: Seen): Glance => (isEditors(asks) ? editorGlance(asks, seen) : isPackages(asks) ? packageGlance(asks, seen) : browserGlance(asks, seen));
 
 export interface Group<T> { reach: Reach; title: string; all: T[] }
 /** All of them by how far they get, those that ask for more first. What's found in their code later doesn't move them. */
-export function groupsOf<T extends { asks: Asks | EditorAsks }>(all: readonly T[]): Group<T>[] {
+export function groupsOf<T extends { asks: AnyAsks }>(all: readonly T[]): Group<T>[] {
   const known = all.map((one) => ({ one, ...glanceAt(one.asks) })).sort((x, y) => y.also.length - x.also.length);
   return TITLES.flatMap(([reach, one, many]) => { const group = known.filter((x) => x.reach === reach).map((x) => x.one); return group.length ? [{ reach, title: capital(count(group.length, one, many)), all: group }] : []; });
 }
 
 /** The line of one of them. `can`: what about it stands out. `plain`: that nothing does, once its code is read. `more`: whole sentences that come after. */
-export function lineOf(asks: Asks | EditorAsks, seen: Seen): { name: string; version: string; on: string | null; can: string | null; plain: string | null; more: string[] } {
+export function lineOf(asks: AnyAsks, seen: Seen): { name: string; version: string; on: string | null; can: string | null; plain: string | null; more: string[] } {
   const { reach, on, also, more } = glanceAt(asks, seen);
   return { plain: seen && !also.length && !more.length && reach !== 'nothing' ? 'Nothing else stands out.' : null, name: readableName(asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...more, ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
 }
 
 /** What reading their code brought to light. */
-export function toldOf(all: readonly Seen[], of: 'browser' | 'editor'): string {
+export function toldOf(all: readonly Seen[], of: Kind): string {
   const told = TOLD[of].flatMap(([id, one, many]) => { const n = all.filter((seen) => seen?.some((s) => s.id === id)).length; return n ? [count(n, one, many)] : []; });
   return told.length ? `Their code was read as well: ${plainText(list(told, 6))}.` : 'Their code was read as well, and nothing in it stands out.';
 }
 /** For whoever looks at all of that. */
-export const NO_HARM = {
+export const NO_HARM: Record<Kind, string> = {
+  package: 'None of this means that a package does harm. Many get their compiled part when they’re installed, and tools have to start other programs. npm 12 and later run nothing of it when it’s installed, until you allow that for each: npm approve-scripts and its name.',
   browser: 'None of this means that an extension does harm. An ad blocker has to see every page, and shortcuts need to know which keys you press.',
   editor: 'Nothing limits what an extension of a code editor may do: it has all of your rights. None of this means that one does harm. Tools for a language have to start its programs, and whatever completes code sees what you type.',
 };
-/** Which of the two kinds a list is of. */
-export const kindOf = (asks: Asks | EditorAsks): 'browser' | 'editor' => (isEditors(asks) ? 'editor' : 'browser');
+/** Which kind of list one is in. */
+export const kindOf = (asks: AnyAsks): Kind => (isEditors(asks) ? 'editor' : isPackages(asks) ? 'package' : 'browser');

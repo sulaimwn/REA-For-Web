@@ -12,7 +12,8 @@ export interface Listed { kind: Kind; root: string; files: [path: string, size: 
 export type Told = { ready: true } | { listed: Listed | null } | { id?: number; share: number } | { id?: number; stuck: string } | { id: number; file: File };
 
 /** `rest`: lets go of the threads until somebody asks for another file. */
-export interface Package extends Pick<Listed, 'kind' | 'main' | 'about' | 'installing'> { folder: FileSystemDirectoryEntry; rest: () => void }
+/** `isPublished`: it's the archive that npm sends around for a package. */
+export interface Package extends Pick<Listed, 'kind' | 'main' | 'about' | 'installing'> { folder: FileSystemDirectoryEntry; rest: () => void; isPublished?: true }
 /** Its message is for whoever picked the file. */
 export class Locked extends Error { override name = 'Locked'; }
 const stopped = () => new DOMException('Stopped.', 'AbortError');
@@ -111,6 +112,6 @@ export async function openPackage(file: File, name: string, { signal, onShare }:
     if (!listed) { thread.close(); return null; }
     const unpacker = new Unpacker(file, thread, listed.isSolid ? 1 : 2);
     const inside = listed.files.flatMap(([path, size, changed], i): [string, Body][] => (path.startsWith(listed.root) ? [[path.slice(listed.root.length), { size, lastModified: changed || file.lastModified, file: () => unpacker.take(i) }]] : []));
-    return { kind: listed.kind, about: listed.about, installing: listed.installing, main: listed.main?.slice(listed.root.length) ?? null, folder: folderEntry(name, treeOf(inside)), rest: () => unpacker.rest() };
+    return { kind: listed.kind, about: listed.about, installing: listed.installing, main: listed.main?.slice(listed.root.length) ?? null, folder: folderEntry(name, treeOf(inside)), rest: () => unpacker.rest(), ...(listed.root === '' && inside.some(([path]) => path === 'package/package.json') ? { isPublished: true as const } : {}) };
   } catch (e) { thread.close(); throw e; } finally { signal?.removeEventListener('abort', stop); }
 }

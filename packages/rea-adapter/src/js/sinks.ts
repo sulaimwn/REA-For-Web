@@ -1,6 +1,7 @@
 // The calls that lead out of an app's own code and say something with the text they're given: the name of a message,
 // a key to keep something under, an address to ask.
 import type { IpcOperation, IpcSide, IpcVariant } from '@rea-studio/schema';
+import type { Js } from './scope.js';
 import type { Value } from './values.js';
 
 /** `by`: the function, where it isn't one of Electron's. */
@@ -51,6 +52,9 @@ const COMMANDS: Record<string, MessageCall> = {
 
 /** Functions of something that a call gave back, where what they do goes further than the call: `createTerminal().sendText`, `axios.create().post`. */
 export const tellsOnWhatWasMade = (module: string, path: readonly string[]): boolean => (module === 'vscode' ? /\.(?:sendText|update|edit|sendRequest)$/u.test(path.join('.')) : ASKING.has(module) && path.length === 2 && path[1] !== '' && VERBS.test(path[1]!));
+
+/** `a?.b()` is a call of `a.b` with something around it. */
+export const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 
 /** What a call to this does. `isNew`: it's called with `new`. */
 export function sinkOf(callee: Value | null, isNew: boolean): Sink | null {

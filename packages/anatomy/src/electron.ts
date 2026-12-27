@@ -438,7 +438,7 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
     case 'worker': return same(say`starts ${ref('a background worker', [to.id], false)}`, 3);
     case 'native-addon': return { short: say`runs compiled code in ${ref(basename(to.path), [to.id])}`, full: say`${member ? say`calls ${ref(`${member}()`, [to.id])}, compiled code in ` : 'runs compiled code in '}${ref(basename(to.path), [to.id])}`, rank: 3 };
     case 'module': case 'external-module': {
-      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 1);
+      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 1.2);
       if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 1);
       if (to.kind === 'external-module' && to.specifier === 'vscode') { const d = table('editor').doingOf(member); return d && same([d.does], d.rank); }
       const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);
@@ -473,8 +473,8 @@ export function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNod
  * The last step of a path: the most telling thing the code behind a handler does. What else it does is said along with
  * it, because the analysis knows that but not in which order, and a step of its own would claim one.
  */
-export function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
-  const [r, ...more] = reachesOf(ix, parts, handler);
+export function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null, /** Puts what matters most for this kind of path first. */ rank: (r: Reach) => number = (r) => r.rank): PathStep[] {
+  const [r, ...more] = reachesOf(ix, parts, handler).sort((x, y) => rank(x) - rank(y));
   if (!r) return [];
   const by = r.e.details.via?.at(-1)?.name;
   return [{

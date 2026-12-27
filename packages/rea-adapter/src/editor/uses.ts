@@ -1,29 +1,21 @@
 // What an extension's code asks of the editor and of the computer, call by call: `vscode.window.createTerminal`, a
 // listener for what's typed, a key it keeps. Programs that it runs and addresses that it asks come from the finder.
+import { onComputer } from '../js/computer.js';
 import type { Code, Finder, Range } from '../js/finder.js';
 import { children, isFunction, type Js, type JsFile, type Scope } from '../js/scope.js';
+import { bare } from '../js/sinks.js';
 
 /** `editor`: one of the editor's functions. `computer`: something that any program could do. `of`: what it's for, where that says something: \`github\` for an account. */
 export interface Asks { on: 'editor' | 'computer'; member: string; of: string | null; at: Range }
 export interface Listens { event: string; at: Range; code: Code | null }
 export interface Keeps { name: string; as: 'secret' | 'state'; at: Range }
 
-const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 /** Functions whose first text says whom or what it's about. */
 const OF_WHAT = /^(?:authentication\.getSession|authentication\.registerAuthenticationProvider|lm\.registerTool|chat\.createChatParticipant|window\.register(?:TreeDataProvider|WebviewViewProvider|CustomEditorProvider)|window\.create(?:TreeView|WebviewPanel)|workspace\.register(?:TextDocumentContent|FileSystem)Provider)$/u;
-/** Places on a computer where passwords and keys are kept, by names that nothing else has. */
-const SECRET_PLACES: [name: string, is: RegExp][] = [
-  ['.ssh', /["'`\\/]\.ssh\b(?!\.)|\bid_(?:rsa|ed25519|ecdsa)\b/u], ['.aws', /["'`\\/]\.aws["'`\\/]/u], ['.kube', /["'`\\/]\.kube["'`\\/]/u], ['.gnupg', /["'`\\/]\.gnupg\b/u], ['.git-credentials', /\.git-credentials\b/u], ['.netrc', /["'`\\/][._]netrc\b/u],
-  ['.npmrc', /["'`\\/]\.npmrc\b/u], ['.docker', /["'`\\/]\.docker["'`\\/]/u], ['a browser’s passwords', /["'`\\/]Login Data["'`]|\blogins\.json\b|\bkey4\.db\b/u], ['a wallet', /\bwallet\.dat\b/u],
-];
-
 /** Places that belong to the extension itself: what it came with, and what the editor keeps for it. */
 const OWN_PLACE = /^(?:extensionUri|extensionPath|globalStorageUri|globalStoragePath|storageUri|storagePath|logUri|logPath|asAbsolutePath|__dirname)$/u;
 /** Functions that are told which file they're for. */
 const FOR_A_FILE = /^workspace\.(?:fs\.\w+|openTextDocument)$/u;
-/** A script from the internet that's run without a look at it: `curl … | sh`. */
-const DOWNLOADS_AND_RUNS = /\b(?:curl|wget)\b[^"'`\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\b(?:irm|iwr|Invoke-(?:WebRequest|RestMethod)|DownloadString)\b[^"'`\n]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\s*[("'&$][^\n]{0,80}\b(?:irm|iwr|DownloadString|Invoke-(?:WebRequest|RestMethod))\b/iu;
-
 export class Uses {
   readonly asks: Asks[] = [];
   readonly listens: Listens[] = [];
@@ -33,8 +25,6 @@ export class Uses {
 
   run(): this {
     const { values } = this.finder;
-    // Where a program is started, on the spot or through a function of the extension's own.
-    const runs = new Set(this.finder.found.flatMap((f) => (f.sink.what === 'program' ? [`${f.at.file}:${f.at.start.line}:${f.at.start.column}`] : [])));
     for (const file of this.finder.files) {
       const seen = new Set<string>();
       const add = (on: Asks['on'], member: string, at: Range, of: string | null = null) => { const key = `${on} ${member} ${of ?? ''}`; if (!seen.has(key)) { seen.add(key); this.asks.push({ on, member, of, at }); } };
@@ -43,22 +33,12 @@ export class Uses {
         const args = c['arguments'] as Js[];
         const at = () => this.range(c.start, c.end, file);
         const value = values.of(callee, scope, file);
-        // The line has to be what's handed over. In a message next to it, it's there to be read.
-        const start = runs.size ? file.place(c.start) : null;
-        if (start && runs.has(`${file.path}:${start.line}:${start.column}`)) for (const a of args.slice(0, 3)) {
-          const m = isFunction(a) ? null : DOWNLOADS_AND_RUNS.exec(file.code.slice(a.start, Math.min(a.end, a.start + 20_000)));
-          if (m) { add('computer', 'download and run', this.range(a.start + m.index, a.start + m.index + m[0].length, file)); break; }
-        }
         if (value?.t === 'outside' && value.module === 'vscode') this.editor(value.path, c, args, scope, file, add);
-        else if (value?.t === 'page' && /^(?:eval|Function)$/u.test(value.path.join('.'))) {
-          // `Function('return this')()` is how packed code gets at the page. What it runs is written right there.
-          if (args.length && !args.every((a) => values.of(a, scope, file)?.t === 'text')) add('computer', 'eval', at());
-        } else if (value?.t === 'outside' && value.module === 'vm' && /^(?:runIn\w*Context|Script|compileFunction)$/u.test(value.path[0] ?? '')) add('computer', 'eval', at());
         this.kept(callee, c, args, scope, file);
       }
       for (const [pattern, member] of [[/\.env\??\.machineId\b/u, 'env.machineId']] as const) { const m = pattern.exec(file.code); if (m) add('editor', member, this.range(m.index, m.index + m[0].length, file)); }
-      for (const [name, pattern] of SECRET_PLACES) { const m = pattern.exec(file.code); if (m) add('computer', 'secret place', this.range(m.index, m.index + m[0].length, file), name); }
     }
+    this.asks.push(...onComputer(this.finder).map(({ member, of, at }) => ({ on: 'computer' as const, member, of, at })));
     return this;
   }
 

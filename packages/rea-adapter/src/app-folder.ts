@@ -5,6 +5,7 @@ import { appsIn, enginesIn, releasesOf, restOf, type Disk, type Entry, type Home
 import { fileSource, openListed } from './app-files.js';
 import { readEditorManifest, type EditorManifest } from './editor/manifest.js';
 import { readManifest, type Manifest } from './extension/manifest.js';
+import { readNpmManifest, type NpmManifest } from './npm/manifest.js';
 import type { Around } from './around.js';
 
 interface OnDisk extends Entry { readonly path: string }
@@ -14,8 +15,9 @@ export interface FoundApp {
   path: string;
   /** The folder it's installed in, with Electron and whatever else it brought along. Null for one that lies somewhere by itself. */
   home: Home<OnDisk> | null;
-  /** It's an extension of a browser or of a code editor. */
+  /** It's an extension of a browser or of a code editor, or a package for npm. `isSure`: a package that lies where npm puts them. */
   isExtension?: true;
+  isSure?: true;
 }
 /** Several apps are in the folder, and only whoever asked knows which one is meant. */
 export class SeveralApps extends Error { override name = 'SeveralApps'; constructor(readonly apps: readonly string[]) { super(`Several apps are in there: ${apps.join(', ')}. Give the folder of one of them.`); } }
@@ -28,13 +30,33 @@ const disk: Disk<OnDisk, OpenFile> = {
 };
 const at = (path: string): OnDisk => ({ name: basename(path), isFile: false, isDirectory: true, path });
 
-/** What an extension of a browser or an editor says of itself. Null for any other folder. */
-async function extensionIn(dir: string): Promise<Manifest | EditorManifest | null> {
+export type Told = Manifest | EditorManifest | NpmManifest;
+/** npm puts packages into folders of this name, those of one owner into one more, and what it sends around into `package`. */
+const isWhereNpmPuts = (dir: string): boolean => /(?:^|[\\/])node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+$/u.test(dir);
+/** What an extension of a browser or an editor, or a package for npm, says of itself. Null for any other folder. */
+async function extensionIn(dir: string, isSure = isWhereNpmPuts(dir)): Promise<Told | null> {
   const text = (path: string) => readFile(join(dir, path), 'utf8').catch(() => null);
   const written = await text('manifest.json');
   const found = written === null ? null : await readManifest(written, text);
   const project = found ? null : await text('package.json');
-  return found ?? (project !== null && project.includes('"vscode"') ? readEditorManifest(project, text) : null);
+  const forEditor = found ?? (project !== null && project.includes('"vscode"') ? await readEditorManifest(project, text) : null);
+  return forEditor ?? (project === null ? null : readNpmManifest(project, new Set((await disk.list(at(dir))).map((e) => e.name)), isSure));
+}
+/** All the packages of a project, each version once: npm puts some into the folder of another one, and pnpm all of them into one of its own. */
+async function packagesIn(root: string): Promise<Awaited<ReturnType<typeof extensionsIn>>> {
+  const folders = async (dir: string) => (await disk.list(at(dir)).catch(() => [])).filter((e) => e.isDirectory);
+  const found = new Map<string, Awaited<ReturnType<typeof extensionsIn>>[number]>();
+  const waiting = [root];
+  for (const folder of waiting) for (const e of await folders(folder)) {
+    if (e.name === '.pnpm') { for (const inner of await folders(e.path)) waiting.push(join(inner.path, 'node_modules')); continue; }
+    if (e.name.startsWith('.')) continue;
+    for (const dir of e.name.startsWith('@') ? await folders(e.path) : [e]) {
+      const manifest = await extensionIn(dir.path, true);
+      if (manifest && 'installs' in manifest && !found.has(`${manifest.name}@${manifest.version}`)) found.set(`${manifest.name}@${manifest.version}`, { name: manifest.name, path: dir.path, at: relative(root, dir.path).split(sep).join('/'), manifest });
+      if ((await folders(dir.path)).some((x) => x.name === 'node_modules')) waiting.push(join(dir.path, 'node_modules'));
+    }
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 /** An editor keeps each version of each one in a folder of its own: `publisher.name-1.2.3`. */
 const IN_AN_EDITOR = /^[\w-]+\.[\w.-]+-\d+\.\d+/u;
@@ -52,9 +74,10 @@ async function editorExtensionsIn(root: string): Promise<Awaited<ReturnType<type
 }
 /** Browsers keep each extension in a folder with 32 letters for a name, and each version of it in one inside. */
 const IN_A_BROWSER = /^[a-p]{32}$/u;
-/** All of them in there, each in its newest version. `at`: its place in the folder. */
-export async function extensionsIn(folder: string): Promise<{ name: string; path: string; at: string; manifest: Manifest | EditorManifest }[]> {
+/** All of them in there, each in its newest version, or all the packages that npm put there. `at`: its place in the folder. */
+export async function extensionsIn(folder: string): Promise<{ name: string; path: string; at: string; manifest: Told }[]> {
   const root = await realpath(folder);
+  if (basename(root) === 'node_modules') return packagesIn(root);
   const inEditor = await editorExtensionsIn(root);
   if (inEditor.length) return inEditor;
   const inside = (await disk.list(at(root))).filter((e) => e.isDirectory);
@@ -66,9 +89,11 @@ export async function extensionsIn(folder: string): Promise<{ name: string; path
 }
 
 /** Null when there's none. Of several releases of one app it's the newest. */
-export async function findAppIn(folder: string): Promise<FoundApp | null> {
+export async function findAppIn(folder: string, /** It came out of npm's own archive. */ isPublished = false): Promise<FoundApp | null> {
   const root = await realpath(folder);
-  if (await extensionIn(root)) return { path: root, home: null, isExtension: true };
+  // What came out of npm's archive is in a folder called `package`, if it's still in one.
+  const said = await extensionIn(root, isWhereNpmPuts(root) || isPublished);
+  if (said) return { path: root, home: null, isExtension: true, ...(isWhereNpmPuts(root) || isPublished ? { isSure: true as const } : {}) };
   // Out of its package it's in a folder of its own.
   const inner = join(root, 'extension');
   if ((await disk.list(at(root))).some((e) => e.isFile && e.name === 'extension.vsixmanifest') && await extensionIn(inner)) return { path: inner, home: null, isExtension: true };

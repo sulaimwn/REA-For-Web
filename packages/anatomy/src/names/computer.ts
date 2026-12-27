@@ -1,0 +1,12 @@
+// What code does that any program could, by what the reader calls it, in everyday words.
+
+/** What stands in brackets behind a member: whose account, which place. */
+export const givenIn = (member: string): string | null => /\(([^()]+)\)$/u.exec(member)?.[1] ?? null;
+export const computerWords = (member: string): string => {
+  const of = givenIn(member);
+  if (member === 'eval') return 'Runs text as code';
+  if (member === 'download and run') return 'Downloads a script and runs it';
+  if (member === 'scrambled') return 'Hides what some of it does';
+  if (member.startsWith('environment')) return of === 'all' ? 'Puts all environment variables into one text' : `Reads the environment variable ${of ?? '?'}`;
+  return `Names ${of ?? 'a place'}, where keys are kept`;
+};

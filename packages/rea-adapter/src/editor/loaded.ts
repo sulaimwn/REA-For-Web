@@ -11,15 +11,15 @@ export interface Loaded {
   /** Scripts that are named and not imported: a server that's started, or what runs in a page of the extension's. */
   named: { from: string; to: string; at: Range }[];
 }
-/** `entry`: what the editor starts. Null when that couldn't be read, and then nothing can be told. */
-export function loadedFrom(entry: string, scripts: ReadonlySet<string>, finder: Finder): Loaded | null {
+/** `entries`: what's started from outside. Null when none of those could be read, and then nothing can be told. */
+export function loadedFrom(entries: readonly string[], scripts: ReadonlySet<string>, finder: Finder): Loaded | null {
   const read = new Map(finder.files.map((f) => [f.path, f]));
-  if (!read.has(entry)) return null;
+  if (!entries.some((e) => read.has(e))) return null;
   const imports = new Map<string, string[]>();
   for (const f of finder.files) imports.set(f.path, f.loads.flatMap(({ specifier }) => { const to = /^\.{0,2}\//u.test(specifier) ? resolveIn(scripts, f.path, specifier) : null; return to ? [to] : []; }));
   const byName = new Map<string, string[]>();
   for (const path of scripts) { const name = path.split('/').at(-1)!.replace(/\.[cm]?js$/iu, ''); const known = byName.get(name); if (known) known.push(path); else byName.set(name, [path]); }
-  const files = new Set([entry]);
+  const files = new Set(entries);
   const named: Loaded['named'] = [];
   for (const path of files) {
     for (const to of imports.get(path) ?? []) files.add(to);

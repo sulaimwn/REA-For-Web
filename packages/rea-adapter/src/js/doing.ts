@@ -1,9 +1,10 @@
 // What a function of the app does with things from outside its own code: which of Electron's, Node.js's or a package's
 // functions it calls, itself or through the app's other functions.
+import { pushTo } from '../push.js';
 import type { Js, JsFile, Scope } from './scope.js';
 import { isFunction } from './scope.js';
 import type { Range } from './finder.js';
-import { sinkOf, tellsOnWhatWasMade } from './sinks.js';
+import { bare, sinkOf, tellsOnWhatWasMade } from './sinks.js';
 import type { Values } from './values.js';
 
 export interface Outside {
@@ -13,12 +14,18 @@ export interface Outside {
   at: Range;
   via: Through[];
 }
+/** Functions that something else runs, with their files. Setting one up doesn't run it. */
+export type Skip = ReadonlyMap<Js, JsFile>;
 /** One of the app's own functions on the way: where it's written, and where it's called. */
 export interface Through { name: string | null; file: string; line: number; calledAt: Range }
 
 const MAX_LEVELS = 5;
 const MAX_FUNCTIONS = 400;
 const MAX_FOUND = 40;
+/** For a whole file, which has the place of many functions. */
+const MAX_FOUND_IN_FILE = 200;
+/** Functions that give back another one. Handing them one runs nothing yet. */
+const ONLY_WRAPS = /^(?:promisify|callbackify|deprecate|inherits|wrap|debounce|throttle|once|memoize|memo|bind|curry|partial|negate|lazy)$/iu;
 
 export class Doing {
   /** Calls by where they start, to find the ones inside a function quickly. */
@@ -40,30 +47,88 @@ export class Doing {
     return false;
   }
 
-  /** The functions to skip that are in this one, in the order of the code. There can be thousands, and every function on the way asks for them. */
-  private inside(skip: ReadonlySet<Js>, fn: Js): Js[] {
-    let all = this.sorted.get(skip);
-    if (!all) this.sorted.set(skip, all = [...skip].sort((a, b) => a.start - b.start));
+  /**
+   * What runs as soon as a file is loaded: the calls outside of any function, and those in functions that are called on the
+   * spot or handed to something that runs them. `here`: those functions.
+   */
+  atLoad(file: JsFile): { calls: JsFile['calls']; here: ReadonlySet<Js> } {
+    const known = this.loading.get(file);
+    if (known) return known;
+    const here = new Set<Js>();
+    const isHere = (scope: Scope): boolean => { for (let s: Scope | null = scope; s; s = s.parent) if (s.fn && !here.has(s.fn)) return false; return true; };
+    // A call comes before what's in the functions that it's given, so it's settled by then whether those run.
+    const calls = file.calls.filter((c) => {
+      if (!isHere(c.scope)) return false;
+      const callee = bare(c.node['callee']);
+      // `(() => { … })()`, `(function () { … }).call(this)`
+      const on = callee.type === 'MemberExpression' ? bare(callee['object']) : callee;
+      if (isFunction(on)) here.add(on);
+      if (this.runsWhatItsGiven(c, callee, file)) for (const a of c.node['arguments'] as Js[]) if (isFunction(a)) here.add(a);
+      return true;
+    });
+    const all = { calls, here };
+    this.loading.set(file, all);
+    return all;
+  }
+  private readonly loading = new Map<JsFile, { calls: JsFile['calls']; here: ReadonlySet<Js> }>();
+  /** `get(url, (answer) => { … })` runs it sooner or later. `const send = debounce(() => { … })` only makes another function of it. */
+  private runsWhatItsGiven({ node, scope, parent, used }: JsFile['calls'][number], callee: Js, file: JsFile): boolean {
+    const name: string = callee.type === 'MemberExpression' && !callee['computed'] ? callee['property'].name : callee.type === 'Identifier' ? callee['name'] : '';
+    if (!used || parent?.type === 'AwaitExpression' || (node.type === 'NewExpression' && name === 'Promise')) return true;
+    if (ONLY_WRAPS.test(name)) return false;
+    const target = this.values.of(callee, scope, file);
+    return target?.t === 'outside' || (target?.t !== 'function' && callee.type === 'MemberExpression');
+  }
+
+  /** The files that are loaded together with this one, itself first: what it imports, and what it asks for outside of functions that may never run. */
+  loadedWith(first: JsFile, resolve: (from: JsFile, specifier: string) => JsFile | null): JsFile[] {
+    const all = new Set([first]);
+    for (const f of all) {
+      const { calls, here } = this.atLoad(f);
+      const now = new Set(calls.map((c) => c.node));
+      const later = [...f.inside.keys()].filter((n) => isFunction(n) && !here.has(n));
+      for (const { specifier, node } of f.loads) {
+        const isNow = node.type === 'CallExpression' ? now.has(node) : node.type !== 'ImportExpression' || !later.some((fn) => fn.start < node.start && node.end <= fn.end);
+        const to = isNow && /^\.{0,2}\//u.test(specifier) ? resolve(f, specifier) : null;
+        if (to) all.add(to);
+      }
+    }
+    return [...all];
+  }
+
+  /** The functions of this file to skip that are in this one, in the order of the code. There can be thousands, and every function on the way asks for them. */
+  private inside(skip: Skip, fn: Js, file: JsFile): Js[] {
+    let sorted = this.sorted.get(skip);
+    if (!sorted) {
+      this.sorted.set(skip, sorted = new Map());
+      for (const [node, of] of skip) if (node !== of.top) pushTo(sorted, of, node);
+      for (const list of sorted.values()) list.sort((a, b) => a.start - b.start);
+    }
+    const all = sorted.get(file) ?? [];
     let [low, high] = [0, all.length];
     while (low < high) { const middle = (low + high) >> 1; if (all[middle]!.start <= fn.start) low = middle + 1; else high = middle; }
     const found: Js[] = [];
     for (let i = low; i < all.length && all[i]!.start < fn.end; i++) if (all[i]!.end <= fn.end) found.push(all[i]!);
     return found;
   }
-  private readonly sorted = new WeakMap<ReadonlySet<Js>, Js[]>();
+  private readonly sorted = new WeakMap<Skip, Map<JsFile, Js[]>>();
 
-  /** `skip`: functions that answer other messages. Setting one up doesn't run it. */
-  of(start: { node: Js; file: JsFile; also?: readonly { node: Js; file: JsFile }[] }, skip: ReadonlySet<Js>): Outside[] {
+  /** `start`: a function, or a whole file for what runs once that's loaded. `skip`: functions that answer other messages. */
+  of(start: { node: Js; file: JsFile; also?: readonly { node: Js; file: JsFile }[] }, skip: Skip): Outside[] {
+    const most = start.node === start.file.top ? MAX_FOUND_IN_FILE : MAX_FOUND;
     const found = new Map<string, Outside>();
     const seen = new Set<Js>([start.node, ...(start.also ?? []).map((x) => x.node)]);
     let level: { node: Js; file: JsFile; via: Outside['via'] }[] = [start, ...start.also ?? []].map(({ node, file }) => ({ node, file, via: [] }));
     for (let depth = 0; level.length && depth <= MAX_LEVELS; depth++) {
       const next: typeof level = [];
       for (const { node: fn, file, via } of level) {
-        const others = this.inside(skip, fn);
+        // Most of the functions in a file only run when something calls them.
+        const whole = fn === file.top ? this.atLoad(file) : null;
+        const isPart = (node: Js, of: JsFile) => of === file && (whole ? whole.here.has(node) : node.start >= fn.start && node.end <= fn.end);
+        const others = this.inside(skip, fn, file);
         // Both come in the order of the code, and functions are in one another or apart. So it's enough to know how far the ones that began reach.
         let [i, reach] = [0, 0];
-        for (const { node: c, scope } of this.callsIn(fn, file)) {
+        for (const { node: c, scope } of whole ? whole.calls : this.callsIn(fn, file)) {
           for (; i < others.length && others[i]!.start <= c.start; i++) reach = Math.max(reach, others[i]!.end);
           if (c.end <= reach) continue;
           const callee: Js = c['callee'].type === 'ChainExpression' ? c['callee'].expression : c['callee'];
@@ -75,14 +140,14 @@ export class Doing {
             const what = sinkOf({ t: 'outside', module: out.module, path: out.member ? out.member.split('.') : [] }, false)?.what;
             const key = `${out.module} ${out.member}${what === 'program' || what === 'address' || what === 'message' || out.module === 'web' ? ` ${at.file}:${c.start}${via.length ? ` ${via.at(-1)!.file}:${via.at(-1)!.calledAt.start.line}:${via.at(-1)!.calledAt.start.column}` : ''}` : ''}`;
             if (!found.has(key)) found.set(key, { ...out, via, at });
-            if (found.size >= MAX_FOUND) return [...found.values()];
+            if (found.size >= most) return [...found.values()];
           } else if ((target?.t === 'function' || target?.t === 'class') && !seen.has(target.node) && seen.size < MAX_FUNCTIONS && depth < MAX_LEVELS) {
             // `const sync = debounce(() => { … })`: what debounce was given is what runs in the end.
-            if (target.t === 'function' && target.by && target.byIn) for (const { node, file: at } of givenTo(target.by, this.values, target.byIn)) if (!seen.has(node) && !(at === file && node.start >= fn.start && node.end <= fn.end)) { seen.add(node); next.push({ node, file: at, via }); }
+            if (target.t === 'function' && target.by && target.byIn) for (const { node, file: at } of givenTo(target.by, this.values, target.byIn)) if (!seen.has(node) && !isPart(node, at)) { seen.add(node); next.push({ node, file: at, via }); }
             seen.add(target.node);
             const node = target.t === 'class' ? (target.node['body'].body as Js[]).find((m) => m['kind'] === 'constructor')?.['value'] as Js | undefined : target.node;
             // One written right here is part of this code already.
-            if (!node || (target.file === file && node.start >= fn.start && node.end <= fn.end)) continue;
+            if (!node || isPart(node, target.file)) continue;
             const name = target.node['id']?.name ?? (callee.type === 'Identifier' ? callee['name'] : callee.type === 'MemberExpression' && !callee['computed'] ? callee['property'].name : null);
             next.push({ node, file: target.file, via: [...via, { name, file: target.file.path, line: target.file.place(node.start).line, calledAt: { file: file.path, start: file.place(callee.start), end: file.place(callee.end) } }] });
           }

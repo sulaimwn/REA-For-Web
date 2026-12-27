@@ -3,6 +3,8 @@
 //
 // Nothing in here is a permission. An extension of these editors is a program with all the rights of whoever installed it.
 
+import { givenIn } from './computer.js';
+
 export interface Feature { id: string; label: string; /** Finishes "Its code can …". */ does: string; /** A lower number says more about it. */ rank: number }
 const FEATURES: [member: RegExp, id: string, label: string, does: string][] = [
   [/\.sendText$/u, 'types', 'Typing into terminals', 'type into terminals'],
@@ -33,11 +35,6 @@ const FEATURES: [member: RegExp, id: string, label: string, does: string][] = [
 ];
 /** Null for what says nothing about an extension, such as `Position`. */
 export function featureOf(member: string): Feature | null { const i = FEATURES.findIndex(([is]) => is.test(member)); return i < 0 ? null : { id: FEATURES[i]![1], label: FEATURES[i]![2], does: FEATURES[i]![3], rank: i }; }
-/** What stands in brackets behind a member: whose account, which view. */
-export const givenIn = (member: string): string | null => /\(([^()]+)\)$/u.exec(member)?.[1] ?? null;
-
-/** What its code does that any program could, by what the reader calls it. */
-export const computerWords = (member: string): string => (member === 'eval' ? 'Runs text as code' : member === 'download and run' ? 'Downloads a script and runs it' : `Names ${givenIn(member) ?? 'a place'}, where keys are kept`);
 
 /** What a single function does, to finish "That code …". A lower number says more about what a command is for. */
 const DOES: [RegExp, string, number][] = [

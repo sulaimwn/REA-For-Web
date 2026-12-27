@@ -77,14 +77,15 @@ function* writtenIn(path: string, text: string, seen: Map<string, number>, known
 }
 
 /** `room`: how many characters of code there's memory for. `onRead`: called as it goes on, with the characters read and those to read. */
-export interface Reading { /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; /** Called once the code is read, before a map is made of it: whoever knows more about this kind of app adds to what was found. */ onFound?: (finder: Finder) => void; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
+export interface Reading { /** Files that are scripts though their names don't say so. */ scripts?: ReadonlySet<string>; /** Files that something starts from, besides those that the map has. */ starts?: ReadonlySet<string>; /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; /** Called once the code is read, before a map is made of it: whoever knows more about this kind of app adds to what was found. */ onFound?: (finder: Finder) => void; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
 
 /**
  * Reads the files that say something about the app's surroundings, what they import, and scripts that call one of the
  * page's own bridges. `paths`: the app's own scripts. `bridges`: the names pages find under `window`. `starts`: files the
  * app starts from, which are read first.
  */
-export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), room = LIMITS.room, tells = TELLS, onRead }: { bridges?: readonly string[]; starts?: ReadonlySet<string> } & Reading = {}): Promise<Finder> {
+export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), scripts: more = new Set(), room = LIMITS.room, tells = TELLS, onRead }: { bridges?: readonly string[] } & Reading = {}): Promise<Finder> {
+  const isScript = (path: string) => IS_SCRIPT.test(path) || more.has(path);
   // One file may take most of it: that's often the main process.
   const longest = room * 0.75;
   // Only messages, windows and bridges are worth more than the usual room, where a computer has it.
@@ -112,8 +113,8 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
   const named: NamedAddress[] = [];
   const [servers, addresses] = [new Map<string, number>(), new Set<string>()];
   let looked = 0;
-  const scripts = paths.filter((p) => IS_SCRIPT.test(p)).sort((a, b) => Number(starts.has(b)) - Number(starts.has(a)));
-  for (const path of starts) if (all.has(path) && !IS_SCRIPT.test(path)) skipped.add(path);
+  const scripts = paths.filter(isScript).sort((a, b) => Number(starts.has(b)) - Number(starts.has(a)));
+  for (const path of starts) if (all.has(path) && !isScript(path)) skipped.add(path);
   let seen = 0;
   for await (const [path, text] of textsOf(files, scripts)) {
     seen++;
