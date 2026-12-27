@@ -50,6 +50,7 @@ export async function openZip(source: Source): Promise<Archive | null> {
       let q = p + 4;
       const long = (n: number) => { if (n !== 0xffffffff || q + 8 > last) return n; q += 8; return Number(d.getBigUint64(q - 8, true)); };
       [size, packed, place] = [long(size), long(packed), long(place)];
+      if (![size, packed, place].every(Number.isSafeInteger)) throw damaged();
     }
     at += 46 + nameLength + extra + comment;
     const path = safePath(name);

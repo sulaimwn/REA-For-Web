@@ -5,6 +5,7 @@ import { damaged, exactly, inflated, MOST, safePath, Unreadable, viewOf, type Ar
 import { openCpio } from './cpio.js';
 import { unpackStream } from './stream.js';
 import { archiveOf, textIn, whole, type Linked, type Placed } from './tar.js';
+import { plain, tagsIn } from './xml.js';
 import { unpackXz } from './xz.js';
 
 type OnShare = (share: number) => void;
@@ -57,15 +58,6 @@ export async function openPkg(source: Source, onShare?: OnShare): Promise<Archiv
   return { ...archiveOf([...files.values()]), about, installing: { rights, acts } };
 }
 
-const WORDS = new Map([['amp', '&'], ['lt', '<'], ['gt', '>'], ['quot', '"'], ['apos', '\'']]);
-/** Text the way it was before it went into XML. */
-const plain = (text: string): string => text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/giu, (as, ten?: string, sixteen?: string, word?: string) => {
-  const code = ten ? parseInt(ten, 10) : parseInt(sixteen ?? '', 16);
-  return word ? WORDS.get(word) ?? as : code <= 0x10ffff ? String.fromCodePoint(code) : as;
-});
-/** What each tag of that name says. */
-const tagsIn = (xml: string, name: string): Record<string, string>[] => Array.from(xml.matchAll(new RegExp(`<${name}(\\s[^<>]*)>`, 'gu')), ([, inside]) => Object.fromEntries(Array.from(inside!.matchAll(/\s([\w:-]+)="([^"]*)"/gu), ([, key, value]) => [key!, plain(value!)])));
-
 /** What the xar holds, by path. Null when it isn't one. */
 async function partsOf(source: Source): Promise<Map<string, Part> | null> {
   const head = await source.read(0, 28);
@@ -90,7 +82,7 @@ async function partsOf(source: Source): Promise<Map<string, Part> | null> {
       continue;
     }
     if (name === 'file') open.push({ path: '', at: 0, packed: 0, size: 0, packing: '' });
-    else if (parent === 'file' && name === 'name') file!.path = `${open.length > 1 ? `${open.at(-2)!.path}/` : ''}${/base64/u.test(tag) ? fromBase64(text) : plain(text)}`;
+    else if (parent === 'file' && name === 'name') file!.path = safePath(`./${open.at(-2)?.path ?? ''}/${/base64/u.test(tag) ? fromBase64(text) : plain(text)}`) ?? '';
     else if (parent === 'data' && file) {
       // Places count from the end of this table.
       if (name === 'offset') file.at = from + packed + whole(Number(text));

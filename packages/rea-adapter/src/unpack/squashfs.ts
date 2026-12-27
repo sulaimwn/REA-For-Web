@@ -162,6 +162,7 @@ function contentsOf(tables: Tables, root: Place, folders: number): Contents {
   };
 
   add('', root);
+  if (!found.length) throw damaged();
   // More folders are found while this goes through them.
   for (const { path, names, bytes } of found) {
     const reader = new Reader(tables, [folders + names[0], names[1]]);

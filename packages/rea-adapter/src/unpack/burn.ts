@@ -4,6 +4,7 @@ import type { InstallerAct } from '@rea-studio/schema';
 import { damaged, exactly, MOST, safePath, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
 import { nothingYet, openCab } from './cab.js';
 import { programIn } from './program.js';
+import { tagsIn } from './xml.js';
 
 /** `file`: the same one in its cabinet. */
 interface Payload extends Kept { readonly cab: Archive; readonly file: Kept }
@@ -57,10 +58,4 @@ export async function openBurn(source: Source): Promise<Archive | null> {
     installing: { rights: registration?.['PerMachine'] === 'yes' ? 'administrator' : null, acts },
     async read(file, onShare) { const { cab, file: inner } = file as Payload; return cab.read(inner, onShare); },
   };
-}
-
-const SIGNS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' };
-/** The attributes of each tag of that name. The list is written by a program, always in the same way. */
-function tagsIn(xml: string, name: string): Record<string, string>[] {
-  return [...xml.matchAll(new RegExp(`<${name}(\\s[^<>]*)>`, 'gu'))].map(([, inside]) => Object.fromEntries([...inside!.matchAll(/\s([\w:]+)="([^"]*)"/gu)].map(([, key, value]) => [key!, value!.replace(/&(\w+);/gu, (all, sign: string) => SIGNS[sign] ?? all)])));
 }

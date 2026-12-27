@@ -133,17 +133,18 @@ function filesIn(h: Header, { inside }: Streams): SevenFile[] {
   }
   if (names.length !== n) throw damaged();
   let [stretch, k, from, hollow] = [0, 0, 0, 0];
-  const files: SevenFile[] = [];
+  const files = new Map<string, SevenFile>();
+  const add = (file: SevenFile) => { if (!files.has(file.path)) files.set(file.path, file); };
   for (const [i, name] of names.entries()) {
     const path = safePath(name);
-    if (empty[i]) { if (isFile[hollow++] && path) files.push({ path, size: 0, changed: changed[i] ?? 0, stretch: -1, from: 0, sum: null }); continue; }
+    if (empty[i]) { if (isFile[hollow++] && path) add({ path, size: 0, changed: changed[i] ?? 0, stretch: -1, from: 0, sum: null }); continue; }
     while (stretch < inside.length && k >= inside[stretch]!.length) { stretch++; k = 0; from = 0; }
     const inner = inside[stretch]?.[k++];
     if (!inner) throw damaged();
-    if (path) files.push({ path, ...inner, changed: changed[i] ?? 0, stretch, from });
+    if (path) add({ path, ...inner, changed: changed[i] ?? 0, stretch, from });
     from += inner.size;
   }
-  return files;
+  return [...files.values()];
 }
 
 /** Null when it isn't one. */

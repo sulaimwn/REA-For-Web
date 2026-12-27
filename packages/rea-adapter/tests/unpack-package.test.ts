@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { inMemory, Unreadable } from '../src/unpack/archive.js';
+import { inMemory, safePath, Unreadable } from '../src/unpack/archive.js';
 import { isAppCode, mainProgram, openPackage } from '../src/unpack/package.js';
 import { made } from './helpers/archives.js';
+import { zipOf } from './helpers/small-app.js';
 import { lookAtProgram, whyUnread } from '../src/look/index.js';
 
 const KINDS: [RegExp, string][] = [[/\.(?:nsis\.exe|msi)$|^(?:squirrel|sfx-7z|sfx-zip|burn)\.exe$/u, 'installer'], [/\.(?:deb|rpm|pkg|AppImage|squashfs|msix|msixbundle)$/u, 'package'], [/\.dmg$/u, 'image'], [/\.(?:7z|zip|cab|tar\.\w+)$/u, 'archive']];
@@ -23,6 +24,23 @@ describe('whatever an app comes in', () => {
 
   it('says so when it’s locked', async () => {
     for (const name of all.filter((f) => /^locked/u.test(f))) await assert.rejects(async () => { const { archive } = (await openPackage(made(name), name))!; await archive.read(archive.files.find((f) => f.size !== 0)!); }, (e: unknown) => e instanceof Unreadable && e.why === 'locked', name);
+  });
+
+  it('keeps names inside, and in one piece', async () => {
+    assert.deepEqual(['a/b', '\\a\\..\\b\\', '/../../a', 'C:\\a', './a//b/.', '..', '', 'a\0/b\r', `${'a/'.repeat(5000)}b`].map(safePath), ['a/b', 'a/b', 'a', 'a', 'a/b', null, null, 'a\ufffd/b\ufffd', null]);
+    // These packages write names the way that addresses on the web are written.
+    const named = (name: string) => ({ name, data: Buffer.from('x') });
+    const { archive } = (await openPackage(inMemory(new Uint8Array(zipOf(['[Content_Types].xml', 'AppxManifest.xml', 'a%20b.txt', 'a b.txt', '%2e%2e%2fup.txt', 'nul%00.txt', '100%.txt'].map(named))))))!;
+    assert.deepEqual(archive.files.map((f) => f.path), ['[Content_Types].xml', 'AppxManifest.xml', 'a b.txt', 'up.txt', 'nul\ufffd.txt', '100%.txt']);
+  });
+
+  it('gives no place for what isn’t all there', async () => {
+    const bytes = new Uint8Array(zipOf([{ name: 'notes.txt', data: Buffer.from('notes'), isStored: true }]));
+    const place = async () => { const { archive } = (await openPackage(inMemory(bytes)))!; return archive.place!(archive.files[0]!); };
+    assert.equal((await place())!.bytes, 5);
+    const v = new DataView(bytes.buffer), entry = Buffer.from(bytes).indexOf('PK\x01\x02', 0, 'latin1');
+    for (const at of [20, 24]) v.setUint32(entry + at, 50_000, true);
+    await assert.rejects(place, Unreadable);
   });
 
   it('leaves alone what is an app by itself', async () => {

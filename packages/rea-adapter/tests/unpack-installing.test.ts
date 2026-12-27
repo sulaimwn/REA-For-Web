@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InstallerAct } from '@rea-studio/schema';
+import { inMemory } from '../src/unpack/archive.js';
 import { openPackage } from '../src/unpack/package.js';
 import { made } from './helpers/archives.js';
+import { zipOf } from './helpers/small-app.js';
 
 const actsOf = async (name: string) => { const found = await openPackage(made(name), name); assert.ok(found?.installing, name); return found.installing; };
 const of = <A extends InstallerAct['act']>(acts: InstallerAct[], act: A) => acts.filter((a): a is Extract<InstallerAct, { act: A }> => a.act === act);
@@ -13,6 +15,20 @@ describe('what an installer does', () => {
   it('is in the manifest of a Windows app package', async () => {
     const { acts } = await actsOf('acts.msix');
     assert.deepEqual(acts, [{ act: 'registers', what: 'link', name: 'tinynotes' }, { act: 'registers', what: 'file-type', name: '.tiny' }, { act: 'registers', what: 'start-up', name: 'TinyNotes' }]);
+  });
+
+  it('is read from a manifest however that’s written, and in no time', async () => {
+    const manifest = (text: string) => openPackage(inMemory(new Uint8Array(zipOf([{ name: '[Content_Types].xml', data: Buffer.from('x') }, { name: 'AppxManifest.xml', data: Buffer.from(text) }]))));
+    const found = (await manifest(`<Package><Identity Version='1.2.3.0' Name="x.Notes"/><Properties><DisplayName>Notes &amp; More</DisplayName></Properties>
+      <Applications><Application Id="App" Executable="app\\Notes.exe"><Extensions>
+      <desktop6:Extension Executable="sync.exe" Category="windows.service"><desktop6:Service StartupType="auto" Name="NotesSync"/></desktop6:Extension>
+      <uap5:Extension Category="windows.startupTask"><uap5:StartupTask Enabled="true" TaskId="NotesStart"/></uap5:Extension></Extensions></Application></Applications></Package>`))!;
+    assert.deepEqual([found.about, found.starts], [{ name: 'Notes & More', version: '1.2.3.0' }, ['app/Notes.exe']]);
+    assert.deepEqual(found.installing!.acts, [{ act: 'registers', what: 'start-up', name: 'NotesStart' }, { act: 'service', name: 'NotesSync', command: 'sync.exe', isAutomatic: true }]);
+    // Whoever writes thousands of tags without an end isn’t kept company for long.
+    const start = performance.now();
+    for (const tag of ['<Extension Category="windows.service" Executable="x">', '<Application ', '<Identity ', '<a:', '<FileType>\n']) await manifest(tag.repeat(Math.floor(990_000 / tag.length)));
+    assert.ok(performance.now() - start < 3_000);
   });
 
   it('is in its script, its tables or its scripts, whatever it was made with', async () => {

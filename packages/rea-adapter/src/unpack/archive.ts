@@ -49,9 +49,11 @@ export const damaged = (): Unreadable => new Unreadable('damaged');
 /** The most of anything that an archive may have. What says it has more is made up, or nothing a browser could hold. */
 export const MOST = { files: 200_000, list: 64 * 1024 * 1024, unpacked: 1_900_000_000 } as const;
 
-/** A path the way it's kept here: with slashes, and never leading out of the archive. Null for one that's nothing but that. */
+/** A path the way it's kept here: with slashes, without anything that can't be seen, and never leading out of the archive. Null for one that's nothing but that. */
 export function safePath(path: string): string | null {
-  const steps = path.replaceAll('\\', '/').replace(/^[a-z]:/iu, '').split('/').filter((s) => s !== '' && s !== '.' && s !== '..');
+  // No system has longer ones. Folders in folders in folders could make them endless.
+  if (path.length > 4_096) return null;
+  const steps = path.replace(/[\0-\x1f\x7f]/gu, '\ufffd').replaceAll('\\', '/').replace(/^[a-z]:/iu, '').split('/').filter((s) => s !== '' && s !== '.' && s !== '..');
   return steps.length ? steps.join('/') : null;
 }
 

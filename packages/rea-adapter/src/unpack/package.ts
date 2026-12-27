@@ -2,7 +2,7 @@
 // that the app. Which kind of file it is, its bytes say: people rename things.
 import type { Installer, InstallerAct } from '@rea-studio/schema';
 import { isHelper } from '../app-finder.js';
-import { inMemory, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
+import { damaged, inMemory, safePath, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
 import { openAdvanced } from './advanced.js';
 import { openBurn } from './burn.js';
 import { openCab } from './cab.js';
@@ -17,6 +17,7 @@ import { openRpm } from './rpm.js';
 import { openSevenZip, SEVEN_ZIP } from './seven.js';
 import { openAppImage, openSquashfs } from './squashfs.js';
 import { openTar } from './tar.js';
+import { tagsIn, wordsIn } from './xml.js';
 import { openZip } from './zip.js';
 
 /** What was picked, for whoever has to be told: a program that installs, a package for a system's own tools, an archive, or a disk image. */
@@ -38,6 +39,13 @@ const isAt = (bytes: Uint8Array, mark: string | readonly number[], at = 0): bool
 
 /** One layer of what an app is wrapped in. Null when it's none that's known. */
 async function openLayer(source: Source, name: string, onShare?: OnShare): Promise<Layer | null> {
+  const layer = await layerIn(source, name, onShare);
+  const { place } = layer?.archive ?? {};
+  if (!layer || !place) return layer;
+  // Whoever takes a file from where it lies gets what's there, and doesn't notice when that's less than it should be.
+  return { ...layer, archive: { ...layer.archive, async place(file) { const at = await place.call(layer.archive, file); if (at && (at.at < 0 || at.at + at.bytes > at.source.size)) throw damaged(); return at; } } };
+}
+async function layerIn(source: Source, name: string, onShare?: OnShare): Promise<Layer | null> {
   const head = await source.read(0, 512);
   const as = (kind: Kind, archive: Archive | null): Layer | null => archive && { kind, archive };
   if (isAt(head, 'MZ')) return installerIn(source, onShare);
@@ -89,10 +97,11 @@ async function pastSettings(source: Source, part: Part): Promise<Part> {
 type About = Unpacked['about'];
 /** What the one doesn't say, the other may. */
 const together = (a: About = {}, b: About = {}): About => ({ name: a.name ?? b.name, version: a.version ?? b.version, maker: a.maker ?? b.maker });
-const letters = async (archive: Archive, path: string): Promise<string> => { const file = archive.files.find((f) => f.path === path); return file && (file.size ?? 0) < 1_000_000 ? new TextDecoder().decode(await archive.read(file)) : ''; };
-/** The same archive with other names for its files. */
-function renamed(archive: Archive, nameOf: (path: string) => string, more: Partial<Archive> = {}): Archive {
-  const real = new Map<Kept, Kept>(archive.files.map((f) => [{ ...f, path: nameOf(f.path) }, f]));
+const textOf = async (archive: Archive, path: string): Promise<string> => { const file = archive.files.find((f) => f.path === path); return file && (file.size ?? 0) < 1_000_000 ? new TextDecoder().decode(await archive.read(file)) : ''; };
+/** The same archive with the names that its files have once they're installed: these packages write a space as %20. */
+function renamed(archive: Archive, more: Partial<Archive> = {}): Archive {
+  const by = new Map(archive.files.map((f) => [safePath(decoded(f.path)) ?? f.path, f]));
+  const real = new Map<Kept, Kept>([...by].map(([path, f]) => [{ ...f, path }, f]));
   const { place } = archive;
   return { ...more, files: [...real.keys()], isSolid: archive.isSolid, read: (f, onShare) => archive.read(real.get(f)!, onShare), ...(place ? { place: (f) => place.call(archive, real.get(f)!) } : {}) };
 }
@@ -110,7 +119,7 @@ function installingOf(layers: readonly Archive[]): Unpacked['installing'] {
 
 const decoded = (path: string): string => { try { return decodeURIComponent(path); } catch { return path; } };
 
-/** Packages for Windows' own store and for Squirrel are ZIPs that say so. Both write a space in a name as %20. */
+/** Packages for Windows' own store and for Squirrel are ZIPs that say so. */
 async function fromZip(zip: Archive | null): Promise<Layer | null> {
   if (!zip) return null;
   const has = (path: string) => zip.files.some((f) => f.path === path);
@@ -121,24 +130,25 @@ async function fromZip(zip: Archive | null): Promise<Layer | null> {
   if (phone !== undefined) return { kind: 'package', root: `Payload/${phone}.app/`, archive: { ...zip, starts: [`Payload/${phone}.app/${phone}`], about: { name: phone } } };
   if (!has('[Content_Types].xml')) return { kind: 'archive', archive: zip };
   const spec = zip.files.find((f) => /^[^/]+\.nuspec$/iu.test(f.path));
-  const xml = await letters(zip, has('AppxManifest.xml') ? 'AppxManifest.xml' : spec?.path ?? '').catch(() => '');
-  const said = (pattern: RegExp) => pattern.exec(xml)?.[1]?.trim();
+  const xml = await textOf(zip, has('AppxManifest.xml') ? 'AppxManifest.xml' : spec?.path ?? '').catch(() => '');
+  const said = (tag: string) => wordsIn(xml, tag)[0];
   if (has('AppxManifest.xml')) {
-    const starts = [...xml.matchAll(/<Application\b[^>]*\bExecutable="([^"]+)"/gu)].map((m) => m[1]!.replaceAll('\\', '/'));
-    const name = said(/<DisplayName>([^<]+)</u);
-    const all = (pattern: RegExp) => [...xml.matchAll(pattern)].map((m) => m[1]!);
+    const all = (tag: string, key: string) => tagsIn(xml, tag).flatMap((t) => t[key] || []);
+    const services = tagsIn(xml, 'Extension').filter((t) => t['Category'] === 'windows.service');
     const acts: InstallerAct[] = [
-      ...all(/<(?:\w+:)?Protocol\b[^>]*\bName="([^"]+)"/gu).map((name): InstallerAct => ({ act: 'registers', what: 'link', name })),
-      ...all(/<(?:\w+:)?FileType>\s*([^<\s]+)\s*</gu).map((name): InstallerAct => ({ act: 'registers', what: 'file-type', name })),
-      ...all(/<(?:\w+:)?StartupTask\b[^>]*\bTaskId="([^"]+)"[^>]*\bEnabled="true"/gu).map((name): InstallerAct => ({ act: 'registers', what: 'start-up', name })),
-      ...[...xml.matchAll(/<(?:\w+:)?Extension\b[^>]*\bCategory="windows\.service"[^>]*\bExecutable="([^"]+)"[^]*?<(?:\w+:)?Service\b[^>]*\bName="([^"]+)"([^>]*)/gu)].map((m): InstallerAct => ({ act: 'service', name: m[2]!, command: m[1]!, isAutomatic: /StartupType="auto"/iu.test(m[3]!) })),
+      ...all('Protocol', 'Name').map((name): InstallerAct => ({ act: 'registers', what: 'link', name })),
+      ...wordsIn(xml, 'FileType').map((name): InstallerAct => ({ act: 'registers', what: 'file-type', name })),
+      ...tagsIn(xml, 'StartupTask').filter((t) => t['Enabled'] === 'true').map((t): InstallerAct => ({ act: 'registers', what: 'start-up', name: t['TaskId'] ?? '' })),
+      // The first of these is in the first of those, and so on.
+      ...tagsIn(xml, 'Service').map((t, i): InstallerAct => ({ act: 'service', name: t['Name'] ?? '', command: services[i]?.['Executable'] ?? '', isAutomatic: /^auto$/iu.test(t['StartupType'] ?? '') })),
     ];
-    return { kind: 'package', archive: renamed(zip, decoded, { starts, installing: { rights: null, acts }, about: { name: name && !name.startsWith('ms-resource:') ? name : said(/<Identity\b[^>]*\bName="([^"]+)"/u), version: said(/<Identity\b[^>]*\bVersion="([^"]+)"/u) } }) };
+    const [[identity], name] = [tagsIn(xml, 'Identity'), said('DisplayName')];
+    return { kind: 'package', archive: renamed(zip, { starts: all('Application', 'Executable').map((path) => path.replaceAll('\\', '/')), installing: { rights: null, acts }, about: { name: name && !name.startsWith('ms-resource:') ? name : identity?.['Name'], version: identity?.['Version'] } }) };
   }
   // The app is under the name of a version of .NET, whether it has to do with that or not.
   const folders = new Map<string, number>();
   for (const f of zip.files) { const at = /^lib\/[^/]+\//u.exec(f.path)?.[0]; if (at) folders.set(at, (folders.get(at) ?? 0) + (f.size ?? 0)); }
-  return { kind: 'package', root: [...folders].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '', archive: renamed(zip, decoded, { about: { name: said(/<title>([^<]+)</u) ?? said(/<id>([^<]+)</u), version: said(/<version>([^<]+)</u) } }) };
+  return { kind: 'package', root: [...folders].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '', archive: renamed(zip, { about: { name: said('title') ?? said('id'), version: said('version') } }) };
 }
 
 const roomOf = (f: Kept): number => f.size ?? f.packed ?? 0;

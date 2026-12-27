@@ -2,6 +2,7 @@
 // where installers have what they install.
 import type { Installer } from '@rea-studio/schema';
 import { viewOf, type Source } from './archive.js';
+import { tagsIn } from './xml.js';
 
 export interface Part { at: number; bytes: number }
 export interface Program {
@@ -65,7 +66,7 @@ export async function programIn(source: Source): Promise<Program | null> {
     carried: () => resourcesOf(10),
     async rights() {
       for (const { at, bytes } of await resourcesOf(24)) {
-        const level = bytes < 100_000 ? /requestedExecutionLevel\b[^>]*\blevel\s*=\s*["'](\w+)["']/u.exec(new TextDecoder().decode(await source.read(at, bytes)))?.[1] : undefined;
+        const level = bytes < 100_000 ? tagsIn(new TextDecoder().decode(await source.read(at, bytes)), 'requestedExecutionLevel')[0]?.['level'] : undefined;
         if (level) return level === 'requireAdministrator' ? 'administrator' : level === 'asInvoker' ? 'user' : null;
       }
       return null;
