@@ -85,7 +85,8 @@ describe('an extension of a code editor', () => {
     const theme = await says(await look({ 'package.json': JSON.stringify({ name: 'night', publisher: 'me', version: '1.0.0', engines: { vscode: '*' }, contributes: { themes: [{ label: 'Night' }] } }), 'scripts/build.js': "require('child_process').execSync('vsce package');" }));
     assert.deepEqual([theme.summary.slice(1), theme.checks, theme.lanes[2]], [['It has no code to run. It brings one color theme (Night).'], [], 'Its code: One script [build.js]']);
     const lost = await says(await one({ main: './gone.js' }, 'x();'));
-    assert.deepEqual(lost.summary.slice(1), ['Its package.json has ./gone.js for the editor to run, and that isn’t in it.', 'It has no code to run.']);
+    // That it does nothing isn't what this says.
+    assert.deepEqual([lost.summary.slice(1), lost.checks], [['The editor would run ./gone.js, and there’s no such file in it.'], ['Its code isn’t in here']]);
   });
 
   it('says who does what when several files wait for the same, and that some names aren’t known', async () => {

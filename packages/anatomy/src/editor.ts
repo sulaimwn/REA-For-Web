@@ -217,7 +217,9 @@ export function buildEditor(ix: ProjectIndex, parts: PartIndex): Built {
     if (file) b.wire(b.at(file.id), spotFor(b, parts, to, e.details.member ?? '', null), 'use', certaintyOf(e));
   }
   const paths = pathsOf(ix, parts, b, all.own);
-  const found = entry ? findings(ix, parts) : [];
+  // Half of an extension, or a project that nobody has built yet. What it does is nowhere in these files, which isn't the same as doing nothing.
+  const lost = infoOf(ix).lost;
+  const found: Finding[] = entry ? findings(ix, parts) : lost ? [{ id: 'lost', title: 'Its code isn’t in here', short: 'The file that the editor would run isn’t in it.', ids: [], text: ['So this map can’t say what it does. If this is a project that somebody works on, it has to be built first.'] }] : [];
   return { b, paths, summary: summaryOf(ix, parts, all, entry), checks: checksOf(found), sees: seesOf(ix, found) };
 }
 
@@ -294,8 +296,7 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, all: ReturnType<typeof co
   // The biggest group says the most about what they're for.
   const size = (c: Command) => all.own.filter((x) => x.isOffered && x.group === c.group).length;
   const offered = all.own.filter((c) => c.isOffered).map((c) => ({ c, n: size(c) })).sort((x, y) => y.n - x.n).map(({ c }) => c);
-  if (info.lost) out.push(say`Its package.json has ${info.lost.slice(0, 200)} for the editor to run, and that isn’t in it.`);
-  if (!entry) out.push(brings.length ? say`It has no code to run. It brings ${list(brings, 5)}.` : ['It has no code to run.']);
+  if (!entry) out.push(say`${info.lost ? `The editor would run ${info.lost.slice(0, 200)}, and there’s no such file in it.` : 'It has no code to run.'}${brings.length ? say` It brings ${list(brings, 5)}.` : ''}`);
   else {
     const known = reasonsOf(ix);
     const file = ref(entry.name, idsOf(entry));

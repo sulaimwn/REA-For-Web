@@ -400,7 +400,7 @@ describe('rea-studio compare', () => {
     writeFileSync(join(kept, 'me.night-1.0.0', 'package.json'), '{"name":"night","publisher":"me","displayName":"Night colors","version":"1.0.0","engines":{"vscode":"*"},"contributes":{"themes":[{"label":"Night"}]}}');
     const all = run('analyze', join(work, '.vscode'));
     assert.equal(all.status, 0, all.stderr);
-    assert.match(all.stdout, /\nOne starts when it’s needed\n {2}Tiny Notes for VS Code 1\.1\.0 {2}\(rea-for-web\.tiny-notes-1\.1\.0\)\n {4}Can start other programs \(git, powershell and rm\), contact a server while you work, [^\n]*\n\nOne has no code that runs\n {2}Night colors 1\.0\.0 {2}\(me\.night-1\.0\.0\)\n {4}Brings one color theme\.\n/u);
+    assert.match(all.stdout, /\nOne starts when it’s needed\n {2}Tiny Notes for VS Code 1\.1\.0 {2}\(rea-for-web\.tiny-notes-1\.1\.0\)\n {4}Can start other programs \(git, rm and powershell\), contact a server while you work, [^\n]*\n\nOne has no code that runs\n {2}Night colors 1\.0\.0 {2}\(me\.night-1\.0\.0\)\n {4}Brings one color theme\.\n/u);
   });
 
   it('says what’s wrong with what it was given', () => {
