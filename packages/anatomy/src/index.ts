@@ -58,6 +58,7 @@ function questionsFor(ix: ProjectIndex, parts: PartIndex, paths: Anatomy['paths'
   const path = paths.find((p) => p.code && kind !== 'android');
   if (kind === 'extension') out.push('What can it see of the websites I visit?');
   if (kind === 'editor-extension') out.push('What can it do with my computer?');
+  if (kind === 'npm-package') out.push(...(ix.project.npm?.installs.length ? ['What happens when I install it?'] : []), 'What can it do with my computer?');
   if (path && kind === 'electron') out.push(`What happens when the page ${path.title.endsWith('()') ? 'calls' : 'sends'} ${path.title}?`);
   else if (path && kind === 'extension') out.push(`What happens when it sends ${path.title}?`);
   else if (path) out.push(`What does ${path.title} do?`);

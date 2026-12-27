@@ -1,0 +1,20 @@
+{
+  "name": "@rea-for-web/tiny-notes",
+  "version": "1.0.0",
+  "description": "Hand-written ground-truth sample of a package for npm. Not published anywhere",
+  "author": "REA for Web",
+  "license": "MIT",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./format": "./lib/format.js"
+  },
+  "bin": { "tiny-notes": "bin/tiny-notes" },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "postinstall": "npm run setup",
+    "test": "node test/run.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": { "picocolors": "^1.1.0" },
+  "optionalDependencies": { "clipboardy": "^4.0.0" }
+}

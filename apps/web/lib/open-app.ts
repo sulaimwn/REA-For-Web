@@ -148,6 +148,7 @@ async function surroundings({ rest, isInstalled, isPacked }: Surroundings, isRea
   return { list, hushed, isCut, addons, engines, info: info ?? null, snapshot: snapshot?.[0] ? { path: programs[0]!.path, file: snapshot[0].file } : null };
 }
 
+const WHAT: Partial<Record<StudioProject['target']['appKind'], string>> = { extension: 'the extension', 'editor-extension': 'the extension', 'npm-package': 'the package' };
 /** Its map, made here. */
 export async function mapOf({ app, name, called, changed }: Picked, how: How): Promise<Opened> {
   let isRead = () => {};
@@ -159,7 +160,7 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   await prepareFor(project);
   const [lost, unread] = [app.missing.length, app.unread?.length ?? 0];
   const notes = [lost ? `It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : '', unread ? `${unread === 1 ? 'One file or folder in it' : `${unread.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so ${unread === 1 ? 'that one is' : 'those are'} missing here` : ''];
-  return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took the app out of ${from.file} and read it, without uploading it` : 'Your browser read the app by itself, without uploading it', ...notes].filter(Boolean).join('. ') };
+  return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took ${WHAT[project.target.appKind] ?? 'the app'} out of ${from.file} and read it, without uploading it` : `Your browser read ${WHAT[project.target.appKind] ?? 'the app'} by itself, without uploading it`, ...notes].filter(Boolean).join('. ') };
 }
 
 /** What stands out in the code of one extension among many: its map's checks, in short. The map itself isn't kept. */

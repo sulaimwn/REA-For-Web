@@ -626,8 +626,12 @@ export interface EditorInfo {
 
 /** What a package for npm says of itself in its package.json, besides what's on the map. */
 export interface NpmInfo {
-  /** What npm runs when somebody installs it, if they let it. `files`: the scripts of its own in there. `isNpms`: npm does it by itself, because there's something to compile. */
-  installs: { when: 'preinstall' | 'install' | 'postinstall'; command: string; files: string[]; isNpms?: true }[];
+  /**
+   * What npm runs when somebody installs it, if they let it, with other scripts of its package.json written out. `as`: what
+   * it says there, when that's something else: `npm run setup`. `files`: the scripts of its own in there. `isNpms`: npm does
+   * it by itself, because there's something to compile.
+   */
+  installs: { when: 'preinstall' | 'install' | 'postinstall'; command: string; as?: string; files: string[]; isNpms?: true }[];
   /** The commands it adds, with their files. */
   commands: { name: string; file: string }[];
   /** What other code gets when it asks for the package (`.`) or for a part of it (`./promises`). */

@@ -6,9 +6,9 @@ import { buildInstalling } from './installing.js';
 import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
+import { computerWords, UNNAMED } from './names/computer.js';
 import { importKey } from './package-uses.js';
 import { importPurposes, PURPOSE } from './purposes.js';
-import { computerWords } from './names/computer.js';
 import { ELECTRON_REACH, NODE_REACH, TELLING_REACH } from './reach.js';
 import { madeUp } from './scrambled.js';
 import { growthOf, sizeText as size, spaceOf, type Growth } from './space.js';
@@ -146,6 +146,14 @@ const KINDS: readonly Kind[] = [
   kind('installs', 'What npm runs when it’s installed', 'command that npm runs when it’s installed', 'commands that npm runs when it’s installed', function* (ix) {
     for (const i of ix.project.npm?.installs ?? []) yield [i.when, { ...item(i.command, nodesOf(ix, 'external-member').flatMap((n) => (n.feature === 'events' && n.name === i.when ? [n.id] : [])), i.when, true), big: true, state: i.command }];
   }),
+  kind('install-deeds', 'What the code does that npm runs then', 'thing that it does when it’s installed', 'things that it does when it’s installed', function* (ix) {
+    if (!isPackages(ix)) return;
+    for (const n of nodesOf(ix, 'external-member')) if (n.feature === 'events' && /^(?:pre|post)?install$/u.test(n.name)) for (const e of ix.outgoing.get(n.id) ?? []) {
+      const to = e.relation === 'calls' ? ix.byId.get(e.target) : undefined;
+      const words = to?.kind === 'endpoint' ? isUnlikelyEndpoint(to) ? null : `asks ${shownAddress(to.value)}` : to?.kind !== 'external-module' ? null : to.specifier === 'web' ? 'asks a server' : to.specifier === UNNAMED ? 'starts another program' : to.specifier.startsWith('program:') ? `starts ${to.label}` : null;
+      if (words) yield [words, { ...item(words, [n.id]), big: true }];
+    }
+  }),
   kind('needs', 'Packages that are installed with it', 'package that’s installed with it', 'packages that are installed with it', function* (ix) {
     for (const [all, note] of [[ix.project.npm?.needs, null], [ix.project.npm?.optional, 'if it fits the computer']] as const) for (const name of all ?? []) yield [name, { ...item(name, [], note, true), big: true }];
   }),
@@ -259,12 +267,14 @@ const KINDS: readonly Kind[] = [
     if (isEditors(ix)) for (const n of nodesOf(ix, 'external-member')) { const words = n.feature === 'events' && n.name !== 'activate' ? table('editor').eventWords(n.name) : null; if (words) yield [words, item(capital(words), [n.id], n.name)]; }
   }),
   kind('commands', 'Its commands', 'command', 'commands', function* (ix) {
+    if (isPackages(ix)) for (const c of ix.project.npm?.commands ?? []) yield [c.name, item(c.name, nodesOf(ix, 'external-member').flatMap((n) => (n.name === `run:${c.name}` ? [n.id] : [])), null, true)];
     if (!isEditors(ix)) return;
     const titles = new Map((ix.project.editor?.commands ?? []).map((c) => [c.id, c.title]));
     for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null && titles.has(m.channel)) yield [m.channel, item(titles.get(m.channel)!, [m.id], m.channel)];
   }),
+  kind('offers', 'Functions that it offers', 'function that it offers', 'functions that it offers', function* (ix) { if (isPackages(ix)) for (const n of nodesOf(ix, 'external-member')) if (n.name.startsWith('call:')) yield [n.name, { ...item(n.label, [n.id], null, true), big: true }]; }),
   kind('letters', 'Messages between its parts', 'message between its parts', 'messages between its parts', function* (ix) { if (ix.project.target.appKind === 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [steady(m.channel), item(m.channel, [m.id], null, true)]; }, hasRoomFor('messages')),
-  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { if (ix.project.target.appKind !== 'extension' && !isEditors(ix)) for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
+  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { if (ix.project.target.appKind !== 'extension' && !isEditors(ix) && !isPackages(ix)) for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
   kind('bridges', 'What pages may call', 'function that pages may call', 'functions that pages may call', function* (ix) { for (const api of nodesOf(ix, 'bridge-api')) for (const f of bridgeFunctions(api)) yield [`${api.apiKey}.${f}`, item(`window.${api.apiKey ?? '?'}.${f}()`, [api.id], null, true)]; }),
   kind('stored', 'Stored data', 'place where data is stored', 'places where data is stored', function* (ix) {
     for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', 'settings-file': 'setting', registry: 'registry', file: 'file' }, x.storageKind) ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }];
@@ -559,6 +569,13 @@ export function tellChanges({ sections, isSame, isSameCode, before, after, tooMa
   const small = (d: Item) => d.label[0]!.toLowerCase() + d.label.slice(1);
   tell('installing', 'added', (x) => `Installing it now does more: ${said(x, small)}.`);
   tell('installing', 'gone', (x) => `Installing it no longer does this: ${said(x, small)}.`);
+  tell('installs', 'added', (x) => `Installing it now runs ${said(x)}.`);
+  tell('installs', 'gone', (x) => `Installing it no longer runs ${said(x)}.`);
+  tell('install-deeds', 'added', (x) => `When it’s installed it now also ${said(x)}.`);
+  tell('install-deeds', 'gone', (x) => `When it’s installed it no longer ${said(x)}.`);
+  tell('needs', 'added', (x) => `${x.length === 1 ? 'One more package is' : 'More packages are'} installed with it: ${said(x)}.`);
+  tell('needs', 'gone', (x) => `No longer installed with it: ${said(x)}.`);
+  tell('offers', 'gone', (x) => `Code can no longer call ${said(x)}.`);
   tell('permissions', 'added', (x) => `It asks the user for ${x.length === 1 ? 'one more thing' : 'more'}: ${said(x)}.`);
   tell('permissions', 'gone', (x) => `It no longer asks for ${said(x)}.`);
   tell('sites', 'added', (x) => `It may now also read and change ${said(x)}.`);
@@ -610,7 +627,7 @@ export function newIn({ sections }: Comparison, id: string): string[] {
   return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
 }
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
-const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'starts', 'on-computer', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'starts', 'on-computer', 'install-deeds', 'offers', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
 export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';

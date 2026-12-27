@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+const { add, list, share } = require('../index.js');
+
+const [command, ...words] = process.argv.slice(2);
+if (command === 'add') add(words.join(' '));
+else if (command === 'share') share(Number(words[0])).then(console.log);
+else console.log(list().join('\n'));

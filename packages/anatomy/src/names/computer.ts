@@ -1,5 +1,7 @@
 // What code does that any program could, by what the reader calls it, in everyday words.
 
+/** Stands for the programs whose names only running the code would tell. */
+export const UNNAMED = 'program:?';
 /** What stands in brackets behind a member: whose account, which place. */
 export const givenIn = (member: string): string | null => /\(([^()]+)\)$/u.exec(member)?.[1] ?? null;
 export const computerWords = (member: string): string => {

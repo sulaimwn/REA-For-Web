@@ -533,7 +533,9 @@ export class Finder {
 
 const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
 /** What shells do by themselves, without starting anything. */
-const BUILT_IN = /^(?:alias|break|case|cd|chcp|cls|command|compgen|continue|copy|del|dir|done|echo|esac|exit|export|false|fi|for|function|help|in|md|move|n|pause|popd|printf|pushd|rd|ren|return|set|source|start|test|title|true|type|unset|y)$|^[A-Z][A-Za-z]+-[A-Z]\w+$/iu;
+const BUILT_IN = /^(?:alias|break|case|cd|chcp|cls|command|compgen|continue|copy|del|dir|done|echo|esac|exit|export|false|fi|for|function|help|in|md|move|n|pause|popd|printf|pushd|rd|ren|return|set|source|start|test|title|true|type|unset|y)$/iu;
+/** PowerShell's own: `Get-Command`. Programs with a name in two parts are written small: `docker-compose`. */
+const CMDLET = /^[A-Z][A-Za-z]+-[A-Z]\w+$/u;
 /** Words in front of a command that only say how, where or whether it runs. */
 const BEFORE = /^(?:sudo|env|exec|call|then|do|else|elif|if|while|until|not|!|&|\{|\(+)$/iu;
 /** Where what a command prints goes: `2>&1`, `&> log.txt`. The `&` in there parts no commands. */
@@ -549,7 +551,7 @@ export function programsIn(text: string, by: string): string[] {
   return commands.flatMap((words) => {
     // What stands behind `sudo` is what's started.
     const name = words.find((w) => !BEFORE.test(w) && !/^[\w.]+=/u.test(w))?.split(/[\\/]/u).at(-1)?.replace(/\.(?:exe|cmd|bat|com)$/iu, '') ?? '';
-    return /^(?!\d+$)\w[\w.+-]{0,60}$/u.test(name) && !(isLine && BUILT_IN.test(name)) ? [name] : [];
+    return /^(?!\d+$)\w[\w.+-]{0,60}$/u.test(name) && !(isLine && (BUILT_IN.test(name) || CMDLET.test(name))) ? [name] : [];
   });
 }
 /** What a sink is given comes down to: its text, or the programs in it. */

@@ -100,7 +100,7 @@ const goodEditor = (v: unknown): boolean => object(v) && text(v['engine']) && wo
   && listOf((c) => text(c['id']) && text(c['title']))(v['commands']) && listOf((b) => text(b['kind']) && texts(b['names']))(v['brings']);
 
 /** What a package for npm says of itself. */
-const goodNpm = (v: unknown): boolean => object(v) && listOf((i) => text(i['when']) && text(i['command']) && texts(i['files']))(v['installs']) && [v['commands'], v['entries']].every(listOf((c) => text(c['name']) && text(c['file']))) && texts(v['needs']) && texts(v['optional']) && texts(v['peers']);
+const goodNpm = (v: unknown): boolean => object(v) && listOf((i) => text(i['when']) && text(i['command']) && words(i['as'] ?? null) && texts(i['files']))(v['installs']) && [v['commands'], v['entries']].every(listOf((c) => text(c['name']) && text(c['file']))) && texts(v['needs']) && texts(v['optional']) && texts(v['peers']);
 
 export function checkProject(given: unknown): StudioProject {
   if (!object(given)) throw new ProjectFileError('This isn’t a map file.', 'other-file');

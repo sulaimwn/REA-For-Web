@@ -73,7 +73,7 @@ function entriesIn(m: Loose, paths: ReadonlySet<string>): { name: string; files:
 }
 /** `npm run build && node x.js`, with what `build` says in its place. */
 function writtenOut(command: string, scripts: Loose, depth = 0): string {
-  if (depth > 4) return command;
+  if (depth > 4 || !/\b(?:npm|pnpm|yarn|bun)\b/u.test(command)) return command;
   return command.replace(/\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?(?:-{1,2}\w[\w-]*\s+)*([\w:.-]+)/gu, (whole, name: string) => { const said = text(of(scripts, name)); return said === null || !/\brun\b/u.test(whole) && /^(?:install|ci|test|start|exec|add)$/u.test(name) ? whole : writtenOut(said.slice(0, MOST.line), scripts, depth + 1); }).slice(0, MOST.line);
 }
 

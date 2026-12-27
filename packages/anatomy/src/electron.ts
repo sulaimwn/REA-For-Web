@@ -8,6 +8,7 @@ import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { MapBuilder } from './map.js';
 import { drawMessages, direction, messagesOf, themesOf, type Message } from './messages.js';
 import { memberDoing } from './members.js';
+import { UNNAMED } from './names/computer.js';
 import type { Built } from './built.js';
 import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
 import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
@@ -270,8 +271,7 @@ function writtenServers(ix: ProjectIndex, ours: (n: StudioNode) => boolean): [se
 }
 
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
-/** Stands for the programs whose names only running the code would tell. */
-export const UNNAMED = 'program:?';
+export { UNNAMED };
 /** The programs that its code starts, by name. */
 export const programsOf = (ix: ProjectIndex): NodeOf<'external-module'>[] => nodesOf(ix, 'external-module').filter((m) => m.specifier.startsWith('program:') && m.specifier !== UNNAMED).sort((x, y) => (ix.incoming.get(y.id)?.length ?? 0) - (ix.incoming.get(x.id)?.length ?? 0) || x.label.localeCompare(y.label));
 export function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
@@ -438,8 +438,8 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
     case 'worker': return same(say`starts ${ref('a background worker', [to.id], false)}`, 3);
     case 'native-addon': return { short: say`runs compiled code in ${ref(basename(to.path), [to.id])}`, full: say`${member ? say`calls ${ref(`${member}()`, [to.id])}, compiled code in ` : 'runs compiled code in '}${ref(basename(to.path), [to.id])}`, rank: 3 };
     case 'module': case 'external-module': {
-      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 1.2);
-      if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 1);
+      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 0.95);
+      if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 0.9);
       if (to.kind === 'external-module' && to.specifier === 'vscode') { const d = table('editor').doingOf(member); return d && same([d.does], d.rank); }
       const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);
       if (name === null) return null;

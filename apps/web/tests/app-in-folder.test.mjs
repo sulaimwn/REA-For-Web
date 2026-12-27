@@ -37,6 +37,31 @@ describe('a folder with several apps in it', () => {
   });
 });
 
+describe('packages for npm', () => {
+  const pack = (name, version = '1.0.0', more = {}, manifest = {}) => ({ 'package.json': JSON.stringify({ name, version, main: 'main.js', ...manifest }), 'main.js': `${name} ${version}`, ...more });
+
+  it('are found wherever npm and pnpm put them, each version once', async () => {
+    const { of, apps } = await findInDroppedFolder(folder('node_modules', {
+      '.bin': { x: 'x' }, '.package-lock.json': '{}', a: pack('a', '1.0.0', { node_modules: { b: pack('b', '1.0.0'), c: pack('c') } }), b: pack('b', '2.0.0', {}, { scripts: { postinstall: 'node main.js' } }),
+      '@me': { d: pack('@me/d', '1.0.0', { node_modules: { c: pack('c') } }) }, '.pnpm': { 'e@1.0.0': { node_modules: { e: pack('e'), a: pack('a') } } }, 'no-package': { 'x.js': 'x' }, broken: { 'package.json': '{' },
+    }));
+    assert.deepEqual([of, apps.map((x) => x.label)], ['package', ['@me/d 1.0.0', 'a 1.0.0', 'b 2.0.0', 'b 1.0.0', 'c 1.0.0', 'e 1.0.0']]);
+    assert.deepEqual(apps.map((x) => x.manifest.installs.length), [0, 0, 1, 0, 0, 0]);
+    // What's in the folder of one has a map of its own.
+    const a = await apps[1].take();
+    assert.deepEqual([a.isPackage, a.isExtension, a.packed.sent, a.packed.kept], [true, true, ['main.js', 'package.json'], ['node_modules/']]);
+  });
+
+  it('come out of npm’s archive whole, with commands that have no ending', async () => {
+    const inside = folder('esbuild-1.0.0', { package: pack('esbuild', '1.0.0', { bin: { esbuild: '#!/usr/bin/env node', notes: 'x' }, 'token-store.js': 'x', 'helper.exe': 'x' }, { bin: { esbuild: 'bin/esbuild' } }) });
+    const found = await findInPackage({ folder: inside, main: null, isPublished: true });
+    assert.deepEqual([found.isPackage, found.packed.sent, found.packed.kept], [true, ['bin/esbuild', 'main.js', 'package.json', 'token-store.js'], ['bin/notes', 'helper.exe']]);
+    // A project of somebody's own keeps what's private to itself.
+    const own = await findInDroppedFolder(folder('notes', pack('notes', '1.0.0', { 'secrets.js': 'x', bin: { notes: 'x' } }, { bin: 'bin/notes' })));
+    assert.deepEqual([own.isPackage, own.packed.sent, own.beside.hushed], [undefined, ['bin/notes', 'main.js', 'package.json'], 1]);
+  });
+});
+
 describe('a browser extension', () => {
   const ID = ['abcdefghijklmnopabcdefghijklmnop', 'ponmlkjihgfedcbaponmlkjihgfedcba'];
   const one = (name, version, more = {}) => ({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: '__MSG_name__', version, default_locale: 'en', background: { service_worker: 'bg.js' } }), 'bg.js': `${name} ${version}`, _locales: { en: { 'messages.json': JSON.stringify({ name: { message: name } }) } }, ...more });

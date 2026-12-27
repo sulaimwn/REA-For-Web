@@ -77,6 +77,13 @@ that isn't read here.
   JavaScript with all the rights of whoever installed them. Their commands are messages with a title: `js/sinks.ts` knows the
   editor's functions for them, and `editor/kept.ts` finds those that the code keeps in classes and tables by the names that
   package.json lists. The words are in `anatomy/names/editor.ts`.
+- **Packages for npm** are read by `npmLook` (`@rea-studio/rea-adapter/npm`), on top of `firstLook` as well. `npm/manifest.ts` says
+  what makes their code run: what npm runs when one is installed (with `npm run …` written out, and `node-gyp` for a
+  `binding.gyp`), what other code can ask for, and commands. Each of those is an `external-member` node with the feature
+  `events`: `postinstall`, `load`, `run:<command>`, `call:<function>`. What it leads to comes from `Doing`, which can start
+  from a whole file: `atLoad` tells the calls that run when a file is loaded from those that wait in functions. A package in a
+  `node_modules` folder or in npm's own archive is always taken for one. Any other folder has to say something that's only for
+  others: `exports`, `bin`, `repository`. `installedLook` (`@rea-studio/rea-adapter/installed`) tries all three kinds.
 - **Programs that code starts** are `external-module` nodes by the name of the program (`program:git`), for every app in JavaScript.
   `programsIn` takes the names out of command lines, as far as the code settles them.
 - **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and

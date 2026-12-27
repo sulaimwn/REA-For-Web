@@ -1,7 +1,7 @@
 // A line for each extension of a browser: how far it gets, and what else about it stands out.
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { glanceAt, groupsOf, kindOf, lineOf, toldOf, type Asks, type EditorAsks } from '../src/glance.js';
+import { glanceAt, groupsOf, isQuiet, kindOf, lineOf, quietWords, toldOf, type Asks, type EditorAsks, type PackageAsks } from '../src/glance.js';
 
 const asks = (more: Partial<Record<'permissions' | 'hosts' | 'later' | 'on', string[]>> & { generation?: number; isForFirefox?: boolean; scripts?: string[] }): Asks => ({
   name: 'Notes', version: '1.0', generation: more.generation ?? 3, isForFirefox: more.isForFirefox ?? false,
@@ -61,4 +61,18 @@ it('says when an editor’s extension runs, and what its code can do then', () =
   assert.deepEqual([lineOf(all[1]!.asks, null).plain, lineOf(all[1]!.asks, null).more], [null, ['Its code couldn’t be read.']]);
   assert.equal(toldOf([[{ id: 'programs' }], [{ id: 'programs' }, { id: 'keys' }]], 'editor'), 'Their code was read as well: two can start other programs and one sees what you type.');
   assert.deepEqual([kindOf(all[0]!.asks), kindOf(asks({}))], ['editor', 'browser']);
+});
+
+it('puts packages that have something run when they’re installed first, and the many that do nothing special into one line', () => {
+  const pack = (name: string, ...installs: string[]): PackageAsks => ({ name, version: '1.0.0', installs: installs.map((command) => ({ command })) });
+  const [plain, build] = [pack('a'), pack('b', 'node install.js')];
+  assert.deepEqual([kindOf(plain), groupsOf([{ asks: plain }, { asks: build }]).map((g) => [g.title, g.all.length])], ['package', [['One runs something when it’s installed', 1], ['One runs only when something uses it', 1]]]);
+  assert.equal(lineOf(build, undefined).on, 'When it’s installed it runs node install.js.');
+  // Once its code is read, that says what the script does.
+  const seen = [{ id: 'installs', fact: 'When it’s installed it runs node install.js, and that starts npm.' }, { id: 'programs', short: 'start other programs (npm)' }];
+  assert.deepEqual([lineOf(build, seen).on, lineOf(build, seen).can, lineOf(build, seen).more], [seen[0]!.fact, 'Can start other programs (npm).', []]);
+  const compiled = [{ id: 'compiled', fact: 'It brings compiled programs along.' }];
+  assert.deepEqual([isQuiet(plain, []), isQuiet(plain, compiled), isQuiet(plain, undefined), isQuiet(plain, null), isQuiet(plain, seen), isQuiet(build, [])], [true, true, false, false, false, false]);
+  assert.deepEqual([quietWords([[], compiled, []], 5), quietWords([[], []], 2), quietWords([], 2)], ['Nothing stands out in the other 3, but one brings compiled programs along.', 'Nothing stands out in any of them.', null]);
+  assert.equal(toldOf([[{ id: 'downloads' }], [{ id: 'environment' }, { id: 'eval' }]], 'package'), 'Their code was read as well: one can download a script and run it, one collects all environment variables and one runs text as code.');
 });

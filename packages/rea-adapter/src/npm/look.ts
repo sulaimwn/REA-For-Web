@@ -116,10 +116,11 @@ function withPackage(project: StudioProject, m: NpmManifest, written: string, { 
   };
   for (const { when, command, runs, isNpms, files: own } of installs) {
     const said = isNpms ? inManifest('name', m.name) : inManifest(when, command);
+    const label = shown({ command, runs });
     const basis = isNpms ? 'It has a binding.gyp and says nothing else, so npm compiles it.' : 'package.json has this command for npm to run.';
     const ids = own.map((file) => `event:${when}@${file}`).filter((id) => nodes.has(id));
-    for (const id of ids) { const n = nodes.get(id)!; nodes.set(id, { ...n, label: command, evidence: [said], origin: origin(basis) }); }
-    if (!ids.length) ids.push(add({ id: `event:${when}@package.json`, kind: 'external-member', label: command, name: when, declaringType: null, parameterTypes: [], returnType: null, feature: 'events', evidence: [said], origin: origin(basis) }));
+    for (const id of ids) { const n = nodes.get(id)!; nodes.set(id, { ...n, label, evidence: [said], origin: origin(basis) }); }
+    if (!ids.length) ids.push(add({ id: `event:${when}@package.json`, kind: 'external-member', label, name: when, declaringType: null, parameterTypes: [], returnType: null, feature: 'events', evidence: [said], origin: origin(basis) }));
     for (const file of own) link(files.get(file), 'references', ids[0]!, said, basis);
     for (const name of programsIn(runs, 'exec')) if (!ONLY_RUNS.test(name)) link(ids[0], 'calls', add({ id: `program:${name}`, kind: 'external-module', label: name, specifier: `program:${name}`, resolution: 'external', evidence: [said], origin: origin(`package.json has npm run “${name}”.`) }), said, basis, { member: 'npm' });
   }
@@ -132,13 +133,15 @@ function withPackage(project: StudioProject, m: NpmManifest, written: string, { 
   for (const { when, runs } of installs) { const line = DOWNLOADS_AND_RUNS.exec(runs); if (line) link(files.get('package.json'), 'calls', computer(), inManifest(when, line[0]), 'package.json has this in it.', { member: 'download and run' }, `${when} download and run`); }
 
   const npm: NpmInfo = {
-    installs: installs.map(({ when, command, isNpms, files: own }) => ({ when, command, files: own, ...(isNpms ? { isNpms: true as const } : {}) })), commands, entries: entries.map(({ name, files: all }) => ({ name, file: all[0]! })),
+    installs: installs.map((i) => ({ when: i.when, command: shown(i), ...(shown(i) === i.command ? {} : { as: i.command }), files: i.files, ...(i.isNpms ? { isNpms: true as const } : {}) })), commands, entries: entries.map(({ name, files: all }) => ({ name, file: all[0]! })),
     needs: m.needs, optional: m.optional, peers: m.peers,
   };
   const about = { ...project.target.about, productName: m.name, ...(m.description ? { description: m.description } : {}), ...(m.author ? { author: m.author } : {}), ...(m.license ? { license: m.license } : {}) };
   return { ...project, target: { ...project.target, name: m.name, version: m.version, appKind: 'npm-package', about, ...(m.node ? { madeWith: `Node.js ${m.node}` } : {}) }, npm, nodes: [...nodes.values()], edges: [...edges.values()] };
 }
 
+/** `npm run setup` says little. What's behind it says more, unless that's a long story. */
+const shown = ({ command, runs }: { command: string; runs: string }): string => (runs.length <= 200 ? runs : command);
 /** Where `"key": "value"` is written. A key can be there twice, and only one of them has this value. */
 function placeIn(json: string, key: string, value: string): [Range['start'], Range['end']] {
   const quoted = JSON.stringify(key);

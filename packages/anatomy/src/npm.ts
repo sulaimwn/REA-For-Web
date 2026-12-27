@@ -26,14 +26,16 @@ const functionsOf = (ix: ProjectIndex): Event[] => eventsOf(ix).filter((n) => n.
 /** `build()`, or the package's own name when it's a function itself. */
 const calledAs = (ix: ProjectIndex, n: Event): string => `${n.name.slice(CALL.length) || ix.project.target.name}()`;
 
+/** Where a step is, without a line of code: a file that runs from its top, or what somebody else does. */
+const inFile = (file: Part | null) => ({ where: file ? fileRow(file).label : null });
 /** One of its install scripts, and the nodes for when it runs: one for each script of its own that's in the command. */
-interface Install { when: string; command: string; isNpms: boolean; events: Event[]; files: Part[]; programs: StudioNode[] }
+interface Install { when: string; command: string; as: string | null; isNpms: boolean; events: Event[]; files: Part[]; programs: StudioNode[] }
 function installsOf(ix: ProjectIndex, parts: PartIndex): Install[] {
   const events = eventsOf(ix);
-  return infoOf(ix).installs.map(({ when, command, isNpms, files }) => {
+  return infoOf(ix).installs.map(({ when, command, as = null, isNpms, files }) => {
     const mine = events.filter((n) => n.name === when);
     const programs = mine.flatMap((n) => (ix.outgoing.get(n.id) ?? []).flatMap((e) => { const to = ix.byId.get(e.target); return e.details.member === 'npm' && to?.kind === 'external-module' ? [to] : []; }));
-    return { when, command, isNpms: isNpms === true, events: mine, files: [...new Set(mine.flatMap((n) => listeners(ix, parts, n)))].filter((p) => files.some((f) => p.nodes.some((n) => 'path' in n && n.path === f))), programs };
+    return { when, command, as, isNpms: isNpms === true, events: mine, files: [...new Set(mine.flatMap((n) => listeners(ix, parts, n)))].filter((p) => files.some((f) => p.nodes.some((n) => 'path' in n && n.path === f))), programs };
   });
 }
 
@@ -92,9 +94,9 @@ function pathsOf(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, installs: re
   const paths: { path: Path; rank: number }[] = [];
   const answered = (n: Event) => { const [file] = listeners(ix, parts, n); return file && partNode(file, 'file') && isScript(file) ? file : null; };
   for (const [k, i] of installs.entries()) {
-    const first = { from: null, at: b.at(i.events[0]?.id), ids: i.events.map((n) => n.id), ...seenAt(i.events[0]?.evidence ?? []), certainty: 'observed' as const, text: say`npm runs ${ref(i.command, i.events.map((n) => n.id))} ${stepWords(i.when)}${i.isNpms ? ', because there’s something to compile' : ''}` };
+    const first = { from: null, at: b.at(i.events[0]?.id), ids: i.events.map((n) => n.id), ...seenAt(i.events[0]?.evidence ?? []), certainty: 'observed' as const, text: say`npm runs ${ref(i.command, i.events.map((n) => n.id))} ${stepWords(i.when)}${i.isNpms ? ', because there’s something to compile' : i.as ? `, as “${i.as.slice(0, 80)}”` : ''}` };
     const programs = i.programs.map((p) => { const what = toolFor(p.label); return { from: b.at(i.events[0]?.id), at: b.at(p.id), ids: [p.id], ...seenAt(p.evidence), certainty: 'observed' as const, text: say`That starts ${ref(p.label, [p.id])}${what ? `, which ${what}` : ''}` }; });
-    const scripts = i.events.flatMap((n) => { const file = answered(n); return file ? [{ from: b.at(n.id), at: b.at(file.id), ids: idsOf(file), ...seenAt(n.evidence), certainty: 'observed' as const, text: say`${ref(file.name, idsOf(file))} runs from the top` }, ...reachSteps(ix, parts, b, n, null, telling).map((s) => ({ ...s, from: b.at(file.id) }))] : []; });
+    const scripts = i.events.flatMap((n) => { const file = answered(n); return file ? [{ from: b.at(n.id), at: b.at(file.id), ids: idsOf(file), ...inFile(file), certainty: 'observed' as const, text: say`${ref(file.name, idsOf(file))} runs from the top` }, ...reachSteps(ix, parts, b, n, null, telling).map((s) => ({ ...s, from: b.at(file.id) }))] : []; });
     paths.push({ rank: -2 + k / 10, path: { id: `installing:${i.when}`, title: 'Installing it', code: false, steps: [first, ...programs, ...scripts] } });
   }
   // One title for all of them would tell nobody which is which.
@@ -107,10 +109,11 @@ function pathsOf(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, installs: re
     const isCall = n.name.startsWith(CALL);
     const [title, text, code, rank] = isCall ? [calledAs(ix, n), say`Some code calls ${ref(calledAs(ix, n), [n.id])}`, true, best.rank]
       : n.name.startsWith(RUN) ? [`The command ${n.name.slice(RUN.length)}`, say`Somebody uses the command ${ref(n.name.slice(RUN.length), [n.id])}`, false, best.rank - 1] : ['Loading it', say`Some code asks for ${ref(ix.project.target.name, [n.id])}`, false, best.rank - 0.5];
-    if (isCall && best.rank > 3) continue;
+    // Joining a few folder names or asking for the time isn't worth a path.
+    if (!n.name.startsWith(RUN) && best.rank > 3) continue;
     paths.push({ rank, path: { id: n.id, title, code, steps: [
-      { from: null, at: b.at(n.id), ids: [n.id], ...seenAt(n.evidence), certainty: isCall ? 'inferred' : 'observed', text },
-      { from: b.at(n.id), at: b.at(file.id), ids: idsOf(file), ...seenAt(n.evidence), certainty: isCall ? 'inferred' : 'observed', text: say`${ref(file.name, idsOf(file))} ${isCall ? 'has the code for that' : 'runs from the top'}` },
+      { from: null, at: b.at(n.id), ids: [n.id], ...(isCall ? inFile(null) : seenAt(n.evidence)), certainty: isCall ? 'inferred' : 'observed', text },
+      { from: b.at(n.id), at: b.at(file.id), ids: idsOf(file), ...(isCall ? seenAt(n.evidence) : inFile(file)), certainty: isCall ? 'inferred' : 'observed', text: say`${ref(file.name, idsOf(file))} ${isCall ? 'has the code for that' : 'runs from the top'}` },
       ...reachSteps(ix, parts, b, n, null).map((s) => ({ ...s, from: b.at(file.id) })),
     ] } });
   }
