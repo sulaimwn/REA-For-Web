@@ -51,6 +51,8 @@ function foldersFor(files: readonly Kept[]): number {
 /** One layer of what an app is wrapped in. Null when it's none that's known. */
 async function openLayer(source: Source, name: string, onShare?: OnShare): Promise<Layer | null> {
   const layer = await layerIn(source, name, onShare);
+  // Some formats have room for sizes that no number here can hold. Whoever adds such sizes up, or makes room for one, would do something odd.
+  if (layer?.archive.files.some((f) => f.size !== null && (!Number.isSafeInteger(f.size) || f.size < 0))) throw damaged();
   // Somebody can write folders in folders in folders into a small file, until there's no room for all of them. Only long paths can have that many.
   if (layer && layer.archive.files.reduce((n, f) => n + f.path.length, 0) > MOST.files * 2 && foldersFor(layer.archive.files) > MOST.files) throw new Unreadable('too-big');
   const { place } = layer?.archive ?? {};

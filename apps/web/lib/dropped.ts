@@ -1,6 +1,6 @@
 // Files and folders that land on a page, and what one page hands on to the next.
 import type { Found } from './app-in-folder';
-import { boxed, folderEntry, treeOf, type Body } from './folder-entry';
+import { boxed, folderEntry, treeOf, type Body } from './folder-entry.ts';
 
 /** What was dropped: one folder, which a Mac app is too, or files. */
 export interface Dropped {

@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 import { inMemory, Unreadable, type Archive, type Source } from '../src/unpack/archive.js';
 import { inflateSync } from '../src/unpack/inflate.js';
+import { openPackage } from '../src/unpack/package.js';
 import { openAppImage, openSquashfs } from '../src/unpack/squashfs.js';
 import { bytesOf, hasApp, made } from './helpers/archives.js';
 
@@ -93,6 +94,17 @@ describe('Squashfs images', () => {
 });
 
 describe('AppImages', () => {
+  it('don’t get away with a size that no file can have', async () => {
+    const head = (kind: number, id: number) => [number(kind, 2), number(0o644, 2), number(0, 4), number(0, 4), number(id, 4)];
+    const imageOfOne = (size: number): Uint8Array => {
+      const file = Buffer.concat([...head(9, 2), number(96, 8), number(size, 8), number(0, 8), number(1, 4), number(-1, 4), number(0, 4), number(-1, 4)]);
+      const names = Buffer.concat([number(0, 4), number(0, 4), number(1, 4), number(0, 2), number(0, 2), number(2, 2), number(0, 2), Buffer.from('a')]);
+      return imageWith(Buffer.alloc(0), piece(file, ...head(1, 1), number(0, 4), number(2, 4), number(names.length + 3, 2), number(0, 2), number(1, 4)), piece(names), file.length, 2);
+    };
+    const opening = (size: number) => openPackage(inMemory(imageOfOne(size)), 'notes.squashfs');
+    assert.deepEqual((await opening(5_000_000_000))!.archive.files.map((f) => [f.path, f.size]), [['a', 5_000_000_000]]);
+    await assert.rejects(opening(2 ** 62), fails('damaged'));
+  });
   it('open, and say what they start', async () => {
     const archive = await openAppImage(made('gzip.AppImage'));
     assert.deepEqual((await hasApp(archive!)).map((f) => f.path), ['tiny-notes.desktop']);

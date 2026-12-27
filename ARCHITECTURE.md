@@ -71,8 +71,8 @@ that isn't read here.
   extension's own helper functions, and finds the branch, case or function that runs for each name. What that code leads to
   comes from the same `Doing` as for Electron. A name that somebody sends and that a function is kept under elsewhere is
   taken for the same, and marked as a match by name only. The words for permissions, features and events are in
-  `anatomy/names/extension.ts`. Of 64 extensions on the PC this was written on, it names 970 messages and finds the code
-  that answers two thirds of them.
+  `anatomy/names/extension.ts`. Over 64 extensions from the stores, big ones among them, it names 970 messages and finds the
+  code that answers two thirds of them.
 - **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and
   wasn't found uses it.
 - **It's the same map.** `tests/first-look.test.ts` and `tests/look.test.ts` hold these maps against REA's for our sample

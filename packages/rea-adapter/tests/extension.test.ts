@@ -95,7 +95,8 @@ describe('a map of an extension', () => {
   it('takes a function that’s kept under a message’s name for its answer, and says that it’s a guess', async () => {
     const p = await look({ 'page.js': `chrome.runtime.sendMessage({ type: 'notes.save' }); chrome.runtime.sendMessage({ type: 'notes.load' }); chrome.runtime.sendMessage({ type: 'start' })`, 'bg.js': `port.on('notes.save', () => chrome.downloads.download({})); port.on('start', () => chrome.tabs.create({})); emitter.emit('notes.load', () => {})` });
     assert.deepEqual(messages(p), ['page.js > notes.load > -', 'page.js > notes.save > bg.js downloads.download', 'page.js > start > -']);
-    assert.match(ofKind(p, 'ipc-handler')[0]!.origin.source === 'studio-heuristic' ? ofKind(p, 'ipc-handler')[0]!.origin.basis : '', /couldn’t be followed/u);
+    const { origin } = ofKind(p, 'ipc-handler')[0]!;
+    assert.match(origin.source === 'studio-heuristic' ? origin.basis : '', /couldn’t be followed/u);
   });
 
   it('knows whose words are only its own, and which scripts its code brings', async () => {
