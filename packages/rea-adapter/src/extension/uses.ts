@@ -42,6 +42,9 @@ export class Uses {
         if (path) this.browser(path, c, args, scope, file, add);
         else if (value?.t === 'page' && value.path.length) {
           const name = value.path.join('.');
+          // `Function('return this')()` is how packed code gets at the page. What it runs is written right there.
+          const isWritten = /^(?:eval|Function)$/u.test(name) && args.length > 0 && args.every((a) => values.of(a, scope, file)?.t === 'text');
+          if (isWritten) continue;
           if (PAGE.test(name)) add('page', name, c);
           else if (name === 'XMLHttpRequest' || name === 'WebSocket' || name === 'EventSource') add('page', name, c);
         }

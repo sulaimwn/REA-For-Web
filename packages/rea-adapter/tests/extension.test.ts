@@ -98,7 +98,7 @@ describe('a map of an extension', () => {
   it('knows whose words are only its own, and which scripts its code brings', async () => {
     const p = await look({
       'bg.js': `chrome.scripting.executeScript({ target: { tabId: 1 }, files: ['late.js'] }); chrome.offscreen.createDocument({ url: 'hidden.html', reasons: ['BLOBS'] }); chrome.runtime.sendNativeMessage('com.example.helper', {}); chrome.runtime.sendMessage('${'a'.repeat(32)}', { type: 'hello' });
-        importScripts('lib/one.js', '/two.js'); eval('1'); const tabs = { create() {} }; tabs.create();`,
+        importScripts('lib/one.js', '/two.js'); eval(got); Function('return this')(); const tabs = { create() {} }; tabs.create();`,
       'page.js': `const s = document.createElement('script'); s.src = chrome.runtime.getURL('inject.js'); document.addEventListener('keydown', () => {}); document.querySelector('input[type="password"]'); document.cookie;`,
       'late.js': 'fetch("https://api.example.com/late")', 'inject.js': '1', 'hidden.html': '<script src="hidden.js"></script>', 'hidden.js': '', 'lib/one.js': 'chrome.alarms.create("x", {})', 'two.js': 'chrome.idle.queryState(5, () => {})',
     }, { web_accessible_resources: [{ resources: ['inject*.js'], matches: ['<all_urls>'] }] });

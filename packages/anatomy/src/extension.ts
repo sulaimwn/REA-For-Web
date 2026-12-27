@@ -81,7 +81,8 @@ function ownPages(parts: PartIndex, b: MapBuilder, lane: Lane, s: Sides) {
   for (const p of [...s.pages].sort((x, y) => Number(isMain(y)) - Number(isMain(x)))) {
     const part = parts.partOf.get(p.id)!;
     const card = b.card(lane, { id: part.id, title: part.name, note: OPENS[p.mechanism] ?? 'opened by its own code', ids: idsOf(part), code: true, family: 'runtime', quiet: s.pages.length > MANY && !isMain(p) });
-    for (const x of s.scripts.get(p.id)!.first) if (uses.get(x) === 1 && !b.has(x.id)) b.row(card, { id: x.id, label: x.name, ids: idsOf(x) });
+    // One that also works in the background has its place there.
+    for (const x of s.scripts.get(p.id)!.first) if (uses.get(x) === 1) b.row(card, { id: b.has(x.id) ? `${part.id}#${x.id}` : x.id, label: x.name, ids: idsOf(x) });
   }
   const shared = [...uses].filter(([x, n]) => n > 1 && !b.has(x.id)).map(([x]) => x);
   if (shared.length) {
@@ -95,7 +96,7 @@ const lineNumber = (n: StudioNode) => { const at = n.evidence.find((e) => e.loca
 /** What a script asks of the browser, by the names in the code. */
 const asksOf = (ix: ProjectIndex, from: { id: string } | Part, module: string): StudioEdge[] => ('nodes' in from ? edgesFrom(ix, from) : ix.outgoing.get(from.id) ?? []).filter((e) => { const to = ix.byId.get(e.target); return e.relation === 'calls' && to?.kind === 'external-module' && to.specifier === module && e.details.member !== undefined; });
 
-function background(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, s: Sides, own: Part[]) {
+function background(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, s: Sides) {
   const reached = s.background ? s.scripts.get(s.background.id)!.all : new Set<Part>();
   const addHandlers = (card: Card, found: Handler[]) => { for (const h of found.sort((x, y) => lineNumber(x) - lineNumber(y))) b.row(card, { id: h.id, label: h.channel ?? '?', alone: spotIn(card.title, h.evidence), detail: lineOf(h.evidence), ids: [h.id] }); };
   const answers = new Map<Part, Handler[]>();
@@ -120,6 +121,10 @@ function background(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lan
     const card = b.card(lane, { id: 'events', title: 'Waits for', note: 'and then does something by itself', family: 'boundary' });
     for (const [name, es] of events) b.row(card, { id: `event:${name}`, label: capital(table('extension').eventWords(name)!), alone: name, detail: null, ids: [es[0]!.target], code: false });
   }
+}
+
+/** Whatever has no place on the map yet. */
+function leftOver(b: MapBuilder, lane: Lane, own: Part[]) {
   const loose = own.filter((p) => !b.has(p.id));
   if (loose.length) {
     const card = b.card(lane, { id: 'loose-files', title: capital(count(loose.length, 'other script')), note: 'this site didn’t see what loads these', family: 'code', quiet: true });
@@ -261,11 +266,13 @@ export function buildExtension(ix: ProjectIndex, parts: PartIndex): Built {
   const main = b.lane('background', 'Background', 'Works without being seen', 'Nothing runs in the background');
   const reach = b.lane('system', 'What it uses', 'The browser and servers', 'Nothing found');
   const own = parts.parts.filter((p) => p.owner === null && partNode(p, 'file')?.fileKind === 'javascript');
+  // The background first: a script that several parts load is drawn where it does the most.
+  background(ix, parts, b, main, s);
   websites(parts, b, sites, s);
   ownPages(parts, b, pages, s);
+  leftOver(b, main, own);
   const all = messagesOf(ix, parts);
   drawMessages(all, b, messages, { ways: { 'to app': null, 'to page': 'to websites' }, asks: 'Sent to the background', tells: 'Sent to the background', told: 'Sent to websites' });
-  background(ix, parts, b, main, s, own);
   wireMessages(ix, parts, b, all);
   reaches(ix, b, reach, own);
   const at = b.linkedPositions('from');
