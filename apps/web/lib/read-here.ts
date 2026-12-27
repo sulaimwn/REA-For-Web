@@ -54,16 +54,28 @@ export function warmUp(): Promise<void> {
   });
 }
 
-/** Reads an app in a thread of its own, which ends as soon as it's done, stopped or out of time. */
-export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; onShare?: (share: number) => void } = {}): Promise<StudioProject> {
+/** Threads that are done with one of many apps and can take the next. Getting one ready takes longer than most packages do. */
+const kept: { worker: Worker; read: number }[] = [];
+/** After this many bytes a thread has had enough. The memory it took only comes back when it ends. */
+const ENOUGH = 40_000_000;
+/** Ends the threads that were kept for more. */
+export const letGo = (): void => { for (const { worker } of kept.splice(0)) worker.terminate(); };
+
+/** Reads an app in a thread of its own, which ends as soon as it's done, stopped or out of time. `isOneOfMany`: it's kept for the next one, until `letGo`. */
+export function readHere(job: Job, { signal, onShare, isOneOfMany = false }: { signal?: AbortSignal; onShare?: (share: number) => void; isOneOfMany?: boolean } = {}): Promise<StudioProject> {
   return new Promise((done, fail) => {
-    const worker = waiting ?? start();
-    waiting = null;
+    const before = isOneOfMany ? kept.pop() : undefined;
+    const worker = before?.worker ?? waiting ?? start();
+    if (!before) waiting = null;
+    const hears = new AbortController();
     let runs = false;
     const end = (result: StudioProject | ReadHereError) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
-      worker.terminate();
+      hears.abort();
+      const read = (before?.read ?? 0) + job.app.size;
+      // One that got into trouble with an app isn't given another.
+      if (isOneOfMany && !(result instanceof ReadHereError) && read < ENOUGH) kept.push({ worker, read }); else worker.terminate();
       if (result instanceof ReadHereError) fail(result); else done(result);
     };
     const stop = () => end(new ReadHereError('stopped'));
@@ -74,9 +86,9 @@ export function readHere(job: Job, { signal, onShare }: { signal?: AbortSignal; 
       if ('ready' in data) runs = true;
       else if ('share' in data) onShare?.(data.share);
       else end('project' in data ? data.project : new ReadHereError(data.problem));
-    });
+    }, { signal: hears.signal });
     // Before it runs, its script didn't load. After that, it ran out of memory.
-    worker.addEventListener('error', () => end(new ReadHereError(runs ? 'broken' : 'not-loaded')));
+    worker.addEventListener('error', () => end(new ReadHereError(runs ? 'broken' : 'not-loaded')), { signal: hears.signal });
     const { around, ...rest } = job;
     worker.postMessage({ room: roomHere(), ...rest, hasMore: Boolean(around) } satisfies Asked);
     // Looking through a big folder and unpacking an installer take their time. The code can be read meanwhile.

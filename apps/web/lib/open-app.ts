@@ -163,10 +163,11 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took ${WHAT[project.target.appKind] ?? 'the app'} out of ${from.file} and read it, without uploading it` : `Your browser read ${WHAT[project.target.appKind] ?? 'the app'} by itself, without uploading it`, ...notes].filter(Boolean).join('. ') };
 }
 
-/** What stands out in the code of one extension among many: its map's checks, in short. The map itself isn't kept. */
+export { letGo } from './read-here';
+/** What stands out in the code of one extension or package among many: its map's checks, in short. The map itself isn't kept. */
 export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<{ id: string; short?: string | undefined; fact?: string | undefined }[]> {
   const { file, beside, isPackage } = await take();
-  const project = await readHere({ app: file, folder: true, isPackage, ...(beside ? { beside: await beside.list() } : {}) }, { signal });
+  const project = await readHere({ app: file, folder: true, isPackage, ...(beside ? { beside: await beside.list() } : {}) }, { signal, isOneOfMany: true });
   await prepareFor(project);
   return buildAnatomy(project).checks.map(({ id, short, fact }) => ({ id, short, fact }));
 }

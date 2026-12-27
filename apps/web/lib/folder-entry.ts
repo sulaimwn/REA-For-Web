@@ -6,7 +6,8 @@ export interface Body { readonly size: number; readonly lastModified: number; fi
 export type Tree = Map<string, Tree | Body>;
 type Boxed = FileSystemFileEntry & { body?: Body };
 
-export const boxed = (file: File): Body => ({ size: file.size, lastModified: file.lastModified, file: async () => file });
+/** A browser looks on the disk for each of these, and waits for that: a folder with 60,000 files would hold up the page for 13 seconds. So they're only asked for once somebody wants to know. */
+export const boxed = (file: File): Body => ({ get size() { return file.size; }, get lastModified() { return file.lastModified; }, file: async () => file });
 export const openFile = (entry: FileSystemEntry) => new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
 export const bodyOf = async (entry: FileSystemEntry): Promise<Body> => (entry as Boxed).body ?? boxed(await openFile(entry));
 

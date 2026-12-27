@@ -8,8 +8,8 @@ import type { Choice } from '../lib/app-in-folder';
 
 /** What was found in the code of each. A map opens in the place of the list, which goes on where it was afterwards. */
 const KNOWN = new WeakMap<readonly Choice[], Map<Choice, Seen>>();
-/** Reading takes a whole processor, and up to a few hundred megabytes. */
-const AT_ONCE = 2;
+/** Reading an extension takes a whole processor, and up to a few hundred megabytes. Most packages are small, and there are hundreds. */
+const atOnce = (of: ReturnType<typeof kindOf>): number => (of === 'package' ? Math.min(4, Math.max(2, Math.floor((navigator.hardwareConcurrency || 4) / 2))) : 2);
 
 /** Those in which nothing was found, in a line for all of them. */
 function Rest({ text, isOpen, onOpen }: { text: string | null; isOpen: boolean; onOpen: () => void }) {
@@ -21,13 +21,16 @@ export function Extensions({ which, onPick }: { which: readonly Choice[]; onPick
   const [known] = useState(() => { const before = KNOWN.get(which) ?? new Map<Choice, Seen>(); KNOWN.set(which, before); return before; });
   const [done, setDone] = useState(known.size);
   const groups = useMemo(() => groupsOf(which.flatMap((choice) => (choice.manifest ? [{ choice, asks: choice.manifest }] : []))), [which]);
+  const of = which[0]?.manifest ? kindOf(which[0].manifest) : 'browser';
   const all = useMemo(() => groups.flatMap((g) => g.all.map((x) => x.choice)), [groups]);
 
   useEffect(() => {
     const abort = new AbortController();
     const waiting = all.filter((c) => !known.has(c));
+    let end = () => {};
     const work = async () => {
-      const { seenInCode } = await import('../lib/open-app');
+      const { letGo, seenInCode } = await import('../lib/open-app');
+      end = letGo;
       for (let next = waiting.shift(); next && !abort.signal.aborted; next = waiting.shift()) {
         const found = await seenInCode(next, abort.signal).catch(() => null);
         if (abort.signal.aborted) return;
@@ -35,13 +38,13 @@ export function Extensions({ which, onPick }: { which: readonly Choice[]; onPick
         setDone(known.size);
       }
     };
-    for (let i = 0; i < AT_ONCE; i++) void work().catch(() => { /* a part of the site isn't there: the list says what it knows */ });
-    return () => abort.abort();
-  }, [all, known]);
+    // The threads that did it are kept from one to the next, and end with the last.
+    void Promise.all(Array.from({ length: atOnce(of) }, () => work().catch(() => { /* a part of the site isn't there: the list says what it knows */ }))).then(() => end());
+    return () => { abort.abort(); end(); };
+  }, [all, known, of]);
 
   const [isOpen, setOpen] = useState(false);
   const isDone = done >= all.length;
-  const of = which[0]?.manifest ? kindOf(which[0].manifest) : 'browser';
   // Whoever has the page read to them hears of what's found once, and not of each line as it changes.
   return (
     <div aria-live="off">
