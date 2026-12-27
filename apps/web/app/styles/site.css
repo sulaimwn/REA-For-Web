@@ -60,6 +60,7 @@
 .deeds { width: 100%; margin: 26px 0 22px; border-collapse: collapse; }
 .deeds caption { caption-side: bottom; padding-top: 12px; text-align: left; }
 .deeds th { padding: 0 22px 8px 0; font-weight: 600; text-align: left; color: var(--ink-3); }
+.deeds tbody + tbody th { padding-top: 30px; }
 .deeds td { width: 50%; padding: 14px 30px 14px 0; border-top: 1px solid var(--line); vertical-align: top; line-height: 1.42; }
 .deeds td:last-child { padding-right: 0; }
 .deeds strong, .deeds span { display: block; }
@@ -175,8 +176,8 @@
   .reads > div { grid-template-columns: 1fr; }
   .band, .pair { padding-top: 64px; }
   .example, .example--wide { grid-column: 1 / -1; }
-  .deeds thead, .kinds thead { display: none; }
-  .deeds, .deeds tbody, .deeds tr, .deeds td, .deeds caption { display: block; width: auto; }
+  .kinds thead { display: none; }
+  .deeds, .deeds tbody, .deeds tr, .deeds th, .deeds td, .deeds caption { display: block; width: auto; }
   .deeds caption { padding: 0 0 14px; }
   .deeds td { padding: 14px 0 0; }
   .deeds td:last-child { padding: 8px 0 16px; border: 0; }

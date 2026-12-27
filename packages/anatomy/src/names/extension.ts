@@ -77,6 +77,6 @@ export function siteOf(pattern: string): Site {
   if (pattern === '<all_urls>') return { name: 'every website', isAll: true, isFiles: false };
   const [, scheme = '', host = '', path = ''] = /^([^:]+):\/\/([^/]*)(.*)$/u.exec(pattern) ?? [];
   if (scheme === 'file') return { name: 'files on the computer', isAll: false, isFiles: true };
-  if (host === '*' || host === '*.*') return /^\/?\*?$/u.test(path) ? { name: 'every website', isAll: true, isFiles: false } : { name: `pages with ${path.replace(/^\/\*?|\*$/gu, '')} in their address`, isAll: false, isFiles: false };
+  if (host === '*' || host === '*.*') return /^\/?\*?$/u.test(path) ? { name: 'every website', isAll: true, isFiles: false } : { name: `Pages with ${path.replace(/^\/\*?|\*$/gu, '')} in their address`, isAll: false, isFiles: false };
   return { name: host.replace(/^(?:\*\.|www\.)+/u, '').replace(/:\*$/u, '') || pattern, isAll: false, isFiles: false };
 }

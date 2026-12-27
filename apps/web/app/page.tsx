@@ -28,7 +28,7 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it an app: the installer you downloaded, its folder, or an Android app. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, installed or run.</p>
+            <p className="hero__lead">Hand it an app: the installer you downloaded, its folder, an Android app or a browser extension. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, installed or run.</p>
             <div className="hero__go">
               <a className="btn btn--main" href="/upload">Map your own app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
@@ -45,20 +45,24 @@ export default function HomePage() {
           <ul className="examples">
             {known.map((d, i) => <Example key={d.slug} demo={d} wide={i < 2} />)}
           </ul>
-          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app five times over, for{' '}
+          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app six times over, for{' '}
             {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
         </section>
 
         <section className="band" id="installers">
-          <h2>See what an installer does before you run it</h2>
-          <p className="band__lead">Hand it a setup program, or a package for Linux or a Mac. You’ll read in plain words what it does to a computer besides copying files, next to the lines that say so.</p>
+          <h2>Look before you install</h2>
+          <p className="band__lead">Hand it a setup program, a package for Linux or a Mac, or a browser extension. You’ll read in plain words what it does besides what it’s there for, next to the lines that say so.</p>
           <table className="deeds">
-            <caption className="muted small">From the installer of a little app that we wrote ourselves.</caption>
-            <thead><tr><th scope="col">What it means</th><th scope="col">What’s in the installer</th></tr></thead>
-            <tbody>{installing.map((d) => <tr key={d.id}><td><strong>{d.title}</strong><span>{d.text}</span></td><td><code>{d.line}</code></td></tr>)}</tbody>
+            <caption className="muted small">From two little samples that we wrote ourselves.</caption>
+            {([['An installer', installing.installer], ['A browser extension', installing.extension]] as const).map(([of, deeds]) => (
+              <tbody key={of}>
+                <tr><th scope="rowgroup" colSpan={2}>{of}</th></tr>
+                {deeds.map((d) => <tr key={d.id}><td><strong>{d.title}</strong><span>{d.text}</span></td><td><code>{d.line}</code></td></tr>)}
+              </tbody>
+            ))}
           </table>
-          <p><a className="btn" href="/upload">Look into an installer</a></p>
+          <p><a className="btn" href="/upload">Look into one of yours</a></p>
         </section>
 
         <section className="band" id="updates">
@@ -109,6 +113,11 @@ export default function HomePage() {
                 <th scope="row">Android</th>
                 <td>An <span className="code">.apk</span>, <span className="code">.apks</span> or <span className="code">.xapk</span>, from F-Droid or APKMirror</td>
                 <td>A copy off your own phone, made with <span className="code">adb</span>.</td>
+              </tr>
+              <tr>
+                <th scope="row">A browser</th>
+                <td>An extension’s <span className="code">.crx</span>, <span className="code">.xpi</span> or <span className="code">.zip</span></td>
+                <td>The folder where your browser keeps its extensions. You’ll be asked which one.</td>
               </tr>
             </tbody>
           </table>

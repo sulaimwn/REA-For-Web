@@ -38,7 +38,7 @@ Press **Ctrl K** (**⌘ K** on a Mac) to jump to any part by name. The address b
 
 [GitHub Desktop](https://reaforweb.com/explore/github-desktop), [VS Code](https://reaforweb.com/explore/vscode-core), [jq for Windows](https://reaforweb.com/explore/jq), [jq for macOS](https://reaforweb.com/explore/jq-macos), [Binary Eye](https://reaforweb.com/explore/binary-eye) for Android and [Caprine](https://reaforweb.com/explore/caprine). Some are cut down to their core, and say so.
 
-We also wrote the same small notes app five times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native) and [Linux](https://reaforweb.com/explore/tiny-linux). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps), with a second, richer Android app to try.
+We also wrote the same small notes app six times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native), [Linux](https://reaforweb.com/explore/tiny-linux) and [browsers](https://reaforweb.com/explore/tiny-extension). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps), with a second, richer Android app to try.
 
 ## What it can read
 
@@ -48,6 +48,7 @@ We also wrote the same small notes app five times over, so you can check every l
 | **.NET** | `.exe`, `.dll` | Classes and methods, what they use of .NET, of Windows and of the program's other files, and the addresses and files they name |
 | **Windows programs** | `.exe`, `.dll` | Where its own code starts, its functions, what it borrows from the system and from other files, grouped by use, the libraries built into it, and the files, addresses and registry keys it names. For a library, what it offers other programs |
 | **Android** | `.apk`; `.apks`, `.xapk` and `.apkm`, where an app comes in several parts; `.aab` | What can start it, its screens and background parts, what its code does with the phone and which screen does it, what it listens for and hands to other apps, stored data and addresses, every permission in plain words, and the libraries inside, ads and trackers first |
+| **Browser extensions** | `.crx`, `.xpi`, `.zip`, or the folder they're kept in | Which websites it can read and change, its own pages, the messages between its parts and what the code behind each does, what it waits for in the background, what it uses of the browser and of the pages it's in, every permission in plain words, and the servers it talks to |
 | **Linux programs** | `.elf`, `.so` | As for Windows programs, with the libraries it needs |
 | **Mac programs** | `.app`, `.dylib` | As for Windows programs |
 | **iPhone apps** | `.ipa`, if it isn't encrypted | As for Windows programs. What comes from the App Store is encrypted, and only the iPhone it was downloaded for can read it |

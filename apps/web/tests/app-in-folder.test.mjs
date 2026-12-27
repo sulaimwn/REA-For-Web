@@ -37,6 +37,29 @@ describe('a folder with several apps in it', () => {
   });
 });
 
+describe('a browser extension', () => {
+  const ID = ['abcdefghijklmnopabcdefghijklmnop', 'ponmlkjihgfedcbaponmlkjihgfedcba'];
+  const one = (name, version, more = {}) => ({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: '__MSG_name__', version, default_locale: 'en', background: { service_worker: 'bg.js' } }), 'bg.js': `${name} ${version}`, _locales: { en: { 'messages.json': JSON.stringify({ name: { message: name } }) } }, ...more });
+
+  it('goes in whole, with its manifest, its names and all of its code', async () => {
+    const found = await findInDroppedFolder(folder('build', one('Notes', '1.0', { 'package.json': '{"name":"notes"}', 'passwords.js': 'its own code', 'icon.png': 'x', '.env': 'KEY=1', data: { 'rules.json': '[]' } })));
+    assert.deepEqual(Object.keys(await readAsar(found.file)).sort(), ['_locales/en/messages.json', 'bg.js', 'manifest.json', 'package.json', 'passwords.js']);
+    assert.deepEqual([found.file.name, found.packed.kept, found.beside.hushed], ['Notes.asar', ['.env', 'data/rules.json', 'icon.png'], 1]);
+    // A website can have a manifest.json, too.
+    const site = await findInDroppedFolder(folder('site', { 'package.json': '{"name":"site"}', 'manifest.json': '{"name":"Site","start_url":"/"}', 'main.js': 'x' }));
+    assert.deepEqual(Object.keys(await readAsar(site.file)).sort(), ['main.js', 'package.json']);
+  });
+
+  it('is found where a browser keeps it, in its newest version', async () => {
+    const versions = { '1.9.0_0': one('Notes', '1.9.0'), '1.10.0_0': one('Notes', '1.10.0'), Temp: {} };
+    const found = await findInDroppedFolder(folder(ID[0], versions));
+    assert.deepEqual([(await readAsar(found.file))['bg.js'], found.older.version, (await readAsar((await found.older.take()).file))['bg.js']], ['Notes 1.10.0', '1.9.0', 'Notes 1.9.0']);
+    const { of, apps } = await findInDroppedFolder(folder('Extensions', { [ID[1]]: { '2.0_0': one('Reader', '2.0') }, [ID[0]]: versions, Temp: { x: 'x' } }));
+    assert.deepEqual([of, apps.map((a) => a.label)], ['extension', ['Notes 1.10.0', 'Reader 2.0']]);
+    assert.equal((await readAsar((await apps[1].take()).file))['bg.js'], 'Reader 2.0');
+  });
+});
+
 describe('a folder with things in it that can’t be opened', () => {
   it('still gives its app', async () => {
     const found = await findInDroppedFolder(locked(folder('Notes', { 'System Volume Information': { x: 'x' }, app: app('Notes', '1.0.0') }), ['System Volume Information']));

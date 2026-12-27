@@ -82,6 +82,18 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
         <p>An AppImage, a <P>.deb</P>, an <P>.rpm</P> or a snap can be dropped as it is.</p>
       </Guide>
       {mine !== 'android' && android}
+      {mine !== 'android' && (
+        <Guide id="extension" title="An extension of your browser">
+          <h3>Chrome, Edge, Brave and others like them</h3>
+          <ol className="numbered">
+            <li>Type <P>chrome://version</P> into the address bar. In Edge it’s <P>edge://version</P>. Copy what it says next to <strong>Profile path</strong>.</li>
+            <li>Paste that into the address bar of a File Explorer window. In a Mac’s Finder, press <Keys>⇧ ⌘ G</Keys> first.</li>
+            <li>Drag the folder called <P>Extensions</P> from there onto the green box. It has all of your extensions in it, and you’ll be asked which one you mean.</li>
+          </ol>
+          <h3>Firefox</h3>
+          <p>Find the extension on <a href="https://addons.mozilla.org">addons.mozilla.org</a>, right-click <strong>Add to Firefox</strong> and save the file. That <P>.xpi</P> can be dropped as it is, and so can a <P>.crx</P>.</p>
+        </Guide>
+      )}
     </section></Mine.Provider>
   );
 }

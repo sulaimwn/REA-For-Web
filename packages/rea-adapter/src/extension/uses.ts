@@ -99,7 +99,8 @@ export class Uses {
 /** What a call leads to outside of the extension's own code, for whoever follows what an answer does. */
 export const outsideOf = (values: Values) => (callee: Js, scope: Scope, file: JsFile): { module: string; member: string } | null => {
   const path = browserCall(callee, scope, file, values);
-  if (path) return path.length < 2 || /^(?:runtime|extension)$/u.test(path[0]!) || /Listener$/u.test(path.at(-1)!) || path[0] === 'i18n' ? null : { module: 'browser', member: path[0] === 'storage' && path.length > 2 ? `storage.${path[1]}.${path[2]}` : path.join('.') };
+  // Messages have a place of their own on the map.
+  if (path) return path.length < 2 || /^(?:runtime|extension)$/u.test(path[0]!) || path[1] === 'sendMessage' || /Listener$/u.test(path.at(-1)!) || path[0] === 'i18n' ? null : { module: 'browser', member: path[0] === 'storage' && path.length > 2 ? `storage.${path[1]}.${path[2]}` : path.join('.') };
   const value = values.of(callee, scope, file);
   return value?.t === 'page' && sinkOf(value, false)?.what === 'address' ? { module: 'page', member: value.path.join('.') } : null;
 };

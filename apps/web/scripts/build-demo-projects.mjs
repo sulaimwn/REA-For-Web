@@ -2,13 +2,14 @@
 // that lets its page draw the map before the project loads, and a manifest with a thumbnail and summary for each.
 // Output: apps/web/public/projects/ (gitignored; rebuilt before dev, build and typecheck).
 import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
 import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { withCode } from '@rea-studio/rea-adapter/code';
+import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { lookAtApp } from '@rea-studio/rea-adapter/look';
 import { openPackage } from '@rea-studio/rea-adapter/unpack';
 import { thumbOf } from '../lib/preview.ts';
@@ -75,6 +76,7 @@ const DEMOS = [
   { slug: 'tiny-dotnet', title: 'Tiny Notes for .NET', file: 'tiny-dotnet.rea-7.2.0.json', what: OURS, source: 'tiny-dotnet', blurb: 'A small C# program with three calls into native code.' },
   { slug: 'tiny-native', title: 'Tiny Notes for Windows', file: 'tiny-native.rea-7.2.0.json', what: OURS, source: 'tiny-native', blurb: 'A small C program: a file, a registry key and a web address.' },
   { slug: 'tiny-linux', title: 'Tiny Notes for Linux', file: 'tiny-linux.rea-7.2.0.json', what: OURS, source: 'tiny-linux', blurb: 'The same idea in C for Linux: two files and a web address.' },
+  { slug: 'tiny-extension', title: 'Tiny Notes for browsers', extension: 'tiny-extension', what: 'A small notes extension for browsers that we wrote ourselves, to check this site’s maps against.', source: 'tiny-extension', blurb: 'A browser extension read by this site alone: where it runs, what it listens for, and what each message leads to.' },
   {
     slug: 'reaforweb-site', title: 'reaforweb.com', file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
     what: 'The first version of the site you’re on.',
@@ -102,6 +104,17 @@ async function readHere(path) {
   return { raw: {}, project };
 }
 
+/** The same for a browser extension, from its folder. */
+async function readExtension(folder) {
+  const root = new URL(`../../../fixtures/sample-apps/${folder}/`, import.meta.url);
+  const files = readdirSync(root, { recursive: true }).map((p) => p.replaceAll('\\', '/')).filter((p) => statSync(new URL(p, root)).isFile()).sort();
+  const hash = createHash('sha256');
+  for (const p of files) hash.update(p).update(readFileSync(new URL(p, root)));
+  const project = await extensionLook({ list: () => files.map((path) => ({ path, bytes: statSync(new URL(path, root)).size, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: folder, sha256: hash.digest('hex'), format: 'directory' });
+  if (!project) throw new Error(`${folder} can’t be read`);
+  return { raw: {}, project };
+}
+
 const PREVIEW_ROWS = 8;
 /** The project with what its code says and the lines behind it, read from the same file REA read. */
 async function codeOf(project, app) {
@@ -120,8 +133,8 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, map, read, what, source = null, blurb, note, targetName, app, changes } of DEMOS) {
-  const { raw, project: whole } = read ? await readHere(read) : map ? finished(map) : load(file, targetName ? { targetName } : {});
+for (const { slug, title, file, map, read, extension, what, source = null, blurb, note, targetName, app, changes } of DEMOS) {
+  const { raw, project: whole } = extension ? await readExtension(extension) : read ? await readHere(read) : map ? finished(map) : load(file, targetName ? { targetName } : {});
   const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
 
@@ -170,6 +183,13 @@ writeFileSync(new URL('index.json', out), JSON.stringify(index));
   const deeds = buildInstalling({ file: 'acts.nsis.exe', ...installing });
   const shown = ['service', 'starts', 'firewall', 'links'].map((id) => deeds.find((d) => d.id === id));
   if (shown.some((d) => !d)) throw new Error('The installer on the front page doesn’t do all of that any more');
-  writeFileSync(new URL('installing.json', out), JSON.stringify(shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] }))));
+  // And what our own extension can do, with the lines that say so.
+  const { project } = await readExtension('tiny-extension');
+  await prepareAnatomy('extension');
+  const { checks } = buildAnatomy(project);
+  const lines = { keys: 'document.addEventListener(\'keydown\', (event) => {', 'may:cookies': '"permissions": ["storage", "contextMenus", "alarms", "cookies", "history"]' };
+  const all = readdirSync(new URL('../../../fixtures/sample-apps/tiny-extension/', import.meta.url), { recursive: true }).filter((p) => /\.js(?:on)?$/u.test(p)).map((p) => readFileSync(new URL(`../../../fixtures/sample-apps/tiny-extension/${p}`, import.meta.url), 'utf8')).join('\n');
+  const can = Object.entries(lines).map(([id, line]) => { const c = checks.find((x) => x.id === id); if (!c || !all.includes(line)) throw new Error(`The extension on the front page has no ${id} any more`); return { id, title: c.title, text: plainText(c.text).replace(/^It asks for .*? uses? it\. /u, ''), line }; });
+  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] })), extension: can }));
 }
 console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);
