@@ -102,7 +102,8 @@ describe('packages for Linux', () => {
   for (const name of ['gzip.deb', 'xz.deb', 'zstd.deb']) it(`${name} opens`, async () => {
     const archive = (await openDeb(made(name)))!;
     assert.deepEqual(paths(await hasApp(archive, 'opt/Tiny Notes/')), ['usr/share/applications/tiny-notes.desktop']);
-    assert.deepEqual(archive.about, { ...about, maker: 'Nobody' });
+    // In the menu it has a better name than the package.
+    assert.deepEqual(archive.about, { ...about, name: 'Tiny Notes', maker: 'Nobody' });
     assert.deepEqual(archive.starts, ['opt/Tiny Notes/Tiny Notes.exe']);
   });
   for (const name of ['gzdio.rpm', 'bzdio.rpm', 'xzdio.rpm', 'zstdio.rpm']) it(`${name} opens`, async () => {
