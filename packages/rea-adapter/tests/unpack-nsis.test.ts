@@ -23,21 +23,25 @@ const VERSIONS = {
   fork: { isWide: true, variable: (n: number) => `\ue001${String.fromCharCode(0x8000 | n)}` },
   old: { isWide: false, variable: (n: number) => `\xfd${String.fromCharCode(0x80 | (n & 127), 0x80 | (n >> 7))}` },
 };
-interface How { version?: keyof typeof VERSIONS; is64?: boolean }
+interface How { version?: keyof typeof VERSIONS; is64?: boolean; /** What kind it is, and the steps for before it's shown, while it is, and when somebody goes on. */ pages?: number[][]; sections?: [name: string, marks: number, from: number, count: number][] }
 type Step = (number | string | Uint8Array)[];
 /** An installer with nothing packed, made from the steps of its script. A text goes to the other texts, with variables by their number: `{21}\\notes.exe`. Bytes are what's in a file. */
-function installer(steps: Step[], { version = 'now', is64 = false }: How = {}): Uint8Array {
+function installer(steps: Step[], { version = 'now', is64 = false, pages = [], sections = [] }: How = {}): Uint8Array {
   const { isWide, variable } = VERSIONS[version];
   let [texts, files]: [string, Uint8Array] = ['\0', new Uint8Array(0)];
   const text = (t: string) => { const at = texts.length; texts += `${t.replace(/\{(\d+)\}/gu, (_, n) => variable(Number(n)))}\0`; return at; };
   const file = (bytes: Uint8Array) => { const at = files.length; files = join(files, numbers(bytes.length), bytes); return at; };
   const list = numbers(...steps.flatMap((step) => Array.from({ length: 7 }, (_, i) => { const x = step[i] ?? 0; return typeof x === 'string' ? text(x) : typeof x === 'number' ? x : file(x); })));
+  const names = sections.map(([name]) => (name ? text(name) : 0));
   // The name of the app, in French and in English.
   const languages = join(...([[1036, 'Petites notes'], [1033, 'Tiny Notes 1.0']] as const).map(([language, name]) => join(numbers(language).subarray(0, 2), new Uint8Array(8), numbers(0, 0, text(name)))));
   const letters = new Uint8Array(Buffer.from(texts, isWide ? 'utf16le' : 'latin1'));
-  const first = is64 ? 100 : 68;
-  const parts = [[0, 0], [0, 0], [first, steps.length], [first + list.length, 0], [first + list.length + letters.length, 2], [first + list.length + letters.length + languages.length, 0], [0, 0], [0, 0]];
-  const script = join(numbers(0, ...parts.flatMap(([at, count]) => (is64 ? [at!, 0, count!] : [at!, count!]))), list, letters, languages);
+  const rows = (of: number[][], size: number) => join(...of.map((row) => join(numbers(...row), new Uint8Array(size - row.length * 4))));
+  const front = is64 ? 100 : 68;
+  const before = join(rows(pages.map((page) => [0, ...page]), 64), rows(sections.map(([, marks, from, count], i) => [names[i]!, 0, marks, from, count]), 2072));
+  const first = front + before.length;
+  const parts = [[front, pages.length], [front + pages.length * 64, sections.length], [first, steps.length], [first + list.length, 0], [first + list.length + letters.length, 2], [first + list.length + letters.length + languages.length, 0], [0, 0], [0, 0]];
+  const script = join(numbers(0, ...parts.flatMap(([at, count]) => (is64 ? [at!, 0, count!] : [at!, count!]))), before, list, letters, languages);
   const whole = bytesOf('zlib-each.nsis.exe');
   return join(whole.subarray(0, endOfProgram(whole)), headOf(script.length, 4 + script.length + files.length), numbers(script.length), script, files);
 }
@@ -124,6 +128,21 @@ describe('the script of an NSIS installer', () => {
     assert.deepEqual((await opened([[20, 0, '{26}\\app-64.7z', some], link('Notes.exe')])).starts, ['Notes.exe'], 'when it’s in an archive in there');
   });
 
+  it('tells what’s done anyway from what somebody has to want, and leaves out what’s never done', async () => {
+    const run = (name: string): Step => [41, `"{21}\\${name}.exe"`];
+    const steps: Step[] = [
+      run('always'), [1], run('extra'), [5, 10], [1],
+      // The two texts are never the same. So it goes on two steps later.
+      run('needed'), [26, 'no', 'yes', 0, 9], run('never'), [1], run('called by extra'), [1],
+      // On the last page: a look at the box, and over the next step if it's not ticked. That one calls something by a place in a variable.
+      [33, 10, '{30}', '0x00F0'], [28, '{10}', '1', 0, 15, 15], [25, 11, '19'], [41, '"{21}\\page.exe"'], [1], [1], [2, 20], run('app'), [1],
+    ];
+    const sections: How['sections'] = [['', 1, 0, 1], ['Extra', 1, 2, 2], ['Needed', 17, 5, 3]];
+    const doneIn = async (pages: number[][]) => (await opened(steps, { pages, sections })).installing!.acts.map((a) => `${a.act === 'runs' && /(\w[\w ]*)\.exe/u.exec(a.command)![1]}${a.isChoice ? '?' : ''}`);
+    assert.deepEqual(await doneIn([[1, -1, -1, -1], [6, -1, -1, 11]]), ['always', 'extra?', 'needed', 'called by extra?', 'page', 'app?']);
+    assert.deepEqual(await doneIn([[3, -1, -1, -1]]), ['always', 'extra', 'needed', 'called by extra', 'page', 'app'], 'without a page where parts can be left out');
+  });
+
   it('says what the app is called, and whose it is', async () => {
     const list = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Notes';
     assert.deepEqual((await opened([[51, 0, list, 'DisplayVersion', '1.0'], [51, 0, list, 'Publisher', 'Nobody']])).about, { name: 'Tiny Notes', version: '1.0', maker: 'Nobody' });
@@ -146,11 +165,13 @@ describe('what NSIS packs', () => {
 });
 
 describe('damaged NSIS installers', () => {
-  it('say so by their checksum, when all of it is read anyway', async () => {
-    const bytes = bytesOf('lzma-solid.nsis.exe');
-    await assert.rejects(openNsis(inMemory(bytes.subarray(0, -100))), isDamaged);
-    bytes[bytes.length - 5_000]! ^= 1;
-    await assert.rejects(openNsis(inMemory(bytes)), isDamaged);
+  it('say so by their checksum', async () => {
+    for (const name of ['lzma-solid', 'zlib-each']) {
+      const bytes = bytesOf(`${name}.nsis.exe`);
+      await assert.rejects(openNsis(inMemory(bytes.subarray(0, -100))), isDamaged);
+      bytes[bytes.length - 5_000]! ^= 1;
+      await assert.rejects(openNsis(inMemory(bytes)), isDamaged, name);
+    }
   });
 
   it('open or say that they’re damaged, whatever is in them', async () => {
@@ -158,7 +179,7 @@ describe('damaged NSIS installers', () => {
     const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
     const isTold = (e: unknown) => { assert.ok(e instanceof Unreadable, String(e)); };
     const readAll = async (source: Source) => { const archive = await openNsis(source); for (const f of archive?.files ?? []) await archive!.read(f).catch(isTold); };
-    // One with the script as it's read, so that changes to it aren't lost in unpacking, and three as they are.
+    // One with the script as it's read, so that changes to it aren't lost in unpacking, and three as they are. All say that they have no checksum: whoever means harm would get it right.
     const solid = bytesOf('zlib-solid.nsis.exe');
     const from = endOfProgram(solid);
     const unpacked = unpackNsis(solid.subarray(from + 28));
@@ -166,7 +187,7 @@ describe('damaged NSIS installers', () => {
     for (const [bytes, most] of [[plain, 6_500], ...['lzma-each', 'zlib-each', 'bzip2-each'].map((name) => [bytesOf(`${name}.nsis.exe`), 90_000] as const)] as const) {
       const [begin, room] = [endOfProgram(bytes), Math.min(most, bytes.length - endOfProgram(bytes))];
       for (let i = 0; i < 10; i++) await readAll(inMemory(bytes.subarray(0, begin + next(room)))).catch(isTold);
-      for (let i = 0; i < 50; i++) { const changed = bytes.slice(); for (let k = 0; k < 3; k++) changed[begin + next(room)] = next(256); await readAll(inMemory(changed)).catch(isTold); }
+      for (let i = 0; i < 50; i++) { const changed = bytes.slice(); for (let k = 0; k < 3; k++) changed[begin + next(room)] = next(256); changed[begin] = 4; await readAll(inMemory(changed)).catch(isTold); }
     }
   });
 });

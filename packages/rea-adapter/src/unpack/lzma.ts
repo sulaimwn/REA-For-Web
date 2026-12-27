@@ -49,6 +49,8 @@ export class Lzma {
   }
   /** How far it read. */
   get read(): number { return this.coder.next; }
+  /** Nothing is left over in what it read, which is how a stretch ends. */
+  get isEven(): boolean { return this.coder.code === 0; }
   /** Makes room for this much, if there isn't. */
   grow(size: number): void {
     if (size <= this.out.length) return;
@@ -257,7 +259,8 @@ export function unpackLzma2(input: Uint8Array, size: number, onShare?: (share: n
     to.begin(input, at);
     to.run(Math.min(end, size));
     at += packed;
-    if (to.at !== Math.min(end, size) || to.read > at) throw damaged();
+    // A piece takes just as many bytes as it says, and nothing is left over. That's hardly ever so when a bit in it is wrong.
+    if (to.at !== Math.min(end, size) || to.read > at || (end <= size && (to.read < at || !to.isEven))) throw damaged();
     if (to.at - told >= PIECE) { told = to.at; onShare?.(to.at / size); }
   }
   return to.at === size ? to.out : to.out.subarray(0, to.at);

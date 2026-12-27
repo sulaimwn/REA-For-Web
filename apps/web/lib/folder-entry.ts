@@ -39,7 +39,8 @@ export function treeOf(files: Iterable<readonly [path: string, body: Body]>): Tr
       if (next !== known) at.set(name, next);
       at = next;
     }
-    at.set(names.at(-1)!, body);
+    // Where something is both, it's the folder that has to stay: other files are in it.
+    if (!(at.get(names.at(-1)!) instanceof Map)) at.set(names.at(-1)!, body);
   }
   return tree;
 }

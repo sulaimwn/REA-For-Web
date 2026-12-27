@@ -1,6 +1,6 @@
 // Windows' cabinets (.cab). Files lie one after another in folders, each folder is cut into blocks of 32 KB, and a block is
 // packed so that it goes on from the ones before. Windows Installer packages have their files in cabinets.
-import { damaged, exactly, MOST, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
+import { damaged, exactly, MOST, mostIn, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
 import { inflateSync } from './inflate.js';
 import { Lzx } from './lzx.js';
 
@@ -37,7 +37,9 @@ export async function openCab(source: Source, last = nothingYet()): Promise<Arch
     async read(file, onShare) {
       const { folder, from, size, isPart } = file as CabFile;
       if (isPart || folder.isRest) throw new Unreadable('unknown');
-      if (from + size > MOST.unpacked) throw new Unreadable('too-big');
+      // A block of 32 KB takes 40 bytes at the very least.
+      if (from + size > source.size * 1_000) throw damaged();
+      if (from + size > mostIn(source.size)) throw new Unreadable('too-big');
       if (size === 0) return new Uint8Array(0);
       const mine = last.turn.then(async () => {
         if (last.opened?.folder !== folder) last.opened = new Unpacking(source, folder, 8 + spareBlock);

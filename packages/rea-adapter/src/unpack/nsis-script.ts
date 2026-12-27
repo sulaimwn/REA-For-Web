@@ -4,7 +4,11 @@ import type { InstallerAct } from '@rea-studio/schema';
 import { damaged, MOST, viewOf } from './archive.js';
 
 // The kinds of steps that matter here, by their numbers.
-const GO_TO = 2, SET_FOLDER = 11, MOVE = 16, PUT_FILE = 20, SET_VARIABLE = 25, PUSH_OR_POP = 31, OPEN = 40, RUN = 41, CALL_DLL = 44, ADD_SHORTCUT = 45, REGISTER = 51;
+const GO_TO = 2, CALL = 5, SET_FOLDER = 11, MOVE = 16, PUT_FILE = 20, ASK = 22, SET_VARIABLE = 25, COMPARE = 26, PUSH_OR_POP = 31, SEND = 33, OPEN = 40, RUN = 41, CALL_DLL = 44, ADD_SHORTCUT = 45, READ_SETTING = 49, REGISTER = 51;
+/** These end what a section or a function does: a return, and two that leave off altogether. */
+const ENDS = [1, 3, 4];
+/** Which numbers of a step say where it may go on: after a jump, a look at a file or a mark, a question, or when two things are compared. */
+const JUMPS: Partial<Record<number, readonly number[]>> = { [GO_TO]: [1], 12: [2, 3], 14: [1, 2], [ASK]: [4, 6], [COMPARE]: [3, 4], 28: [3, 4, 5], 34: [2, 3] };
 
 /** The variables that come after $0 to $9 and $R0 to $R9. Then there are some that don't matter, and the script's own. Their names aren't kept. */
 const VARIABLES = ['CMDLINE', 'INSTDIR', 'OUTDIR', 'EXEDIR', 'LANGUAGE', 'TEMP', 'PLUGINSDIR'];
@@ -28,6 +32,10 @@ class Script {
   readonly variables = new Map([[FOLDER, '$INSTDIR']]);
   /** How many steps there are. */
   readonly count: number;
+  /** The first five numbers of each page and of each section, and the steps that begin what's done at certain times: at the start, in the end, when it fails. -1 where there's nothing. */
+  readonly pages: readonly number[][];
+  readonly sections: readonly number[][];
+  readonly times: readonly number[];
   private readonly view: DataView;
   private readonly steps: number;
   private language: number;
@@ -49,6 +57,10 @@ class Script {
     this.steps = place(2);
     this.count = countOf(2);
     if (this.count > MOST_STEPS || this.steps + this.count * 28 > bytes.length) throw damaged();
+    const at = (from: number) => (from + 4 <= bytes.length ? v.getInt32(from, true) : -1);
+    const rows = (part: number) => { const each = (place(part + 1) - place(part)) / countOf(part); return each >= 20 ? Array.from({ length: Math.min(countOf(part), 10_000) }, (_, i) => [0, 1, 2, 3, 4].map((k) => at(place(part) + i * each + k * 4))) : []; };
+    const own = 4 + size * 8 + 40;
+    [this.pages, this.sections, this.times] = [rows(0), rows(1), place(0) < own + 40 ? [] : Array.from({ length: 10 }, (_, i) => at(own + i * 4))];
     this.isWide = v.getUint16(place(3), true) === 0;
     this.texts = new TextDecoder(this.isWide ? 'utf-16le' : 'windows-1252', { ignoreBOM: true }).decode(bytes.subarray(place(3), place(4)));
     // Some texts are there in several languages. English is best here, or else the first.
@@ -73,6 +85,28 @@ class Script {
   /** One of the numbers of a step. The first says what kind of step it is. */
   number(step: number, n: number): number { return this.view.getInt32(this.steps + step * 28 + n * 4, true); }
   kind(step: number): number { const kind = this.number(step, 0); return kind < CALL_DLL ? kind : kind - this.more; }
+  /** The steps that can follow one. Where that's in a variable, nobody knows it, and it's as if there was no jump. */
+  after(step: number): number[] {
+    const kind = this.number(step, 0);
+    const to = (n: number) => { const at = this.number(step, n); return at > 0 ? at - 1 : step + 1; };
+    if (ENDS.includes(kind)) return [];
+    // Two texts without a variable are the same each time, or never. Whoever made the installer has switched something on or off that way.
+    if (kind === COMPARE) { const [a, b] = [this.text(this.number(step, 1)), this.text(this.number(step, 2))]; if (!`${a}${b}`.includes('$')) return [to(a === b || (!this.number(step, 5) && a.toLowerCase() === b.toLowerCase()) ? 3 : 4)]; }
+    return JUMPS[kind]?.map(to) ?? [step + 1];
+  }
+  /** Whether a step finds out what somebody answered or ticked: it asks a question, or looks at a box, by a message to that or in the file that older pages leave their answers in. */
+  asks(step: number): boolean {
+    const kind = this.kind(step);
+    return kind === ASK || kind === READ_SETTING || (kind === SEND && /^(?:0x0*f0|240)$/iu.test(this.text(this.number(step, 3))));
+  }
+  /** Where the function begins that a step calls, or whose place it keeps, for a plugin or a button to call it. Below 0 when it does neither. */
+  called(step: number): number {
+    const kind = this.number(step, 0);
+    if (kind === CALL) return this.number(step, 1) - 1;
+    // Such a place looks like any other number. But nothing goes on there from the step before it.
+    const at = kind === SET_VARIABLE ? Number(/^\d{1,6}$/u.exec(this.text(this.number(step, 2)))?.[0] ?? 0) - 1 : -1;
+    return at > 0 && at < this.count && (this.number(at - 1, 0) === 0 || !this.after(at - 1).includes(at)) ? at : -1;
+  }
   /** Somebody may have made a script that keeps us busy forever. */
   spend(work: number): void { if ((this.work += work) > MOST.list) throw damaged(); }
 
@@ -130,9 +164,51 @@ const timeOf = (low: number, high: number): number => (high === -1 ? 0 : Math.ma
 /** The program in a command, with quotes around it or not. */
 const programOf = (command: string): string | null => { const path = /^"?([^"]+?\.exe)(?=["\s]|$)/iu.exec(command)?.[1]; return path ? slashed(path) : null; };
 
+/** When a step is taken: not as long as all goes well, only when whoever installs it wants that, or always, as far as the script alone tells. */
+const NEVER = 1, ASKED = 2, ALWAYS = 3;
+/** The kinds of pages with boxes for parts that can be left out, and of those where it installs. */
+const BOXES = 1, INSTALLS = 3;
+/** One of those for each step. */
+function timesOf(script: Script): Uint8Array {
+  // It stays 0 where nothing leads, unless it's by a variable.
+  const times = new Uint8Array(script.count);
+  const isIn = (step: number) => step >= 0 && step < script.count;
+  /** A step, and all that can come after it. */
+  const follows = (first: number, time: number) => {
+    for (const todo = [first]; todo.length;) {
+      const step = todo.pop()!;
+      if (!isIn(step) || times[step]! >= time) continue;
+      times[step] = time;
+      todo.push(...script.after(step), script.called(step));
+    }
+  };
+  const hasBoxes = script.pages.some(([, kind]) => kind === BOXES);
+  // A section can be left out if it has a name, and isn't marked as one that has to be there.
+  for (const [name, , marks, start] of script.sections) follows(start!, hasBoxes && !(marks! & 16) && script.text(name!) ? ASKED : ALWAYS);
+  // The third is for when it failed, the fourth for when somebody stopped it, and the last for when Windows couldn't be started again.
+  for (const [i, start] of script.times.entries()) follows(start, [2, 3, 9].includes(i) ? NEVER : ALWAYS);
+  for (const [, kind, ...starts] of script.pages) for (const start of starts) {
+    // On a page, what can be jumped over after a look at a box depends on that, such as whether to start the app now.
+    for (let [step, over, isAsked] = [start, 0, false]; isIn(step); step++) {
+      script.spend(1);
+      const [time, next] = [isAsked && step < over && kind !== INSTALLS ? ASKED : ALWAYS, script.after(step)];
+      times[step] = Math.max(times[step]!, time);
+      isAsked ||= script.asks(step);
+      over = Math.max(over, ...next);
+      follows(script.called(step), time);
+      // It's over at an end that nothing leads past.
+      if (!next.length && step >= over) break;
+    }
+  }
+  // Nothing gets into a section but by its first step.
+  for (const [, , , start, count] of script.sections) for (let step = Math.max(0, start!); step < Math.min(script.count, start! + count!); step++) { script.spend(1); times[step] ||= NEVER; }
+  return times;
+}
+
 /** Goes through all steps in order. Which of them are really taken only shows when an installer runs. */
 export function follow(bytes: Uint8Array): Course {
   const script = new Script(bytes);
+  const times = timesOf(script);
   const [puts, programs, acts]: [Put[], Course['programs'], InstallerAct[]] = [[], [[], [], []], []];
   const jumps: { step: number; to: number }[] = [];
   /** Folders to go back to. */
@@ -142,8 +218,9 @@ export function follow(bytes: Uint8Array): Course {
     const number = (n: number) => script.number(step, n);
     const text = (n: number) => script.text(number(n));
     const start = (command: string, how: 0 | 1 | 2) => { const program = programOf(command); if (program) programs[how].push(program); };
+    const does = (act: InstallerAct) => { if (times[step] !== NEVER) acts.push(times[step] === ASKED ? { ...act, isChoice: true } : act); };
     // A command that has only a variable for its program doesn't tell anybody anything.
-    const run = (command: string) => { if (!/^"?\$(?:R?\d|_\d+_)(?:["\s]|$)/u.test(command)) acts.push({ act: 'runs', command, when: 'installing' }); };
+    const run = (command: string) => { if (!/^"?\$(?:R?\d|_\d+_)(?:["\s]|$)/u.test(command)) does({ act: 'runs', command, when: 'installing' }); };
     const folder = script.variables.get(FOLDER) ?? '$OUTDIR';
     switch (script.kind(step)) {
       case GO_TO:
@@ -174,6 +251,7 @@ export function follow(bytes: Uint8Array): Course {
         while (jumps.length && jumps.at(-1)!.to <= step) jumps.pop();
         const name = text(2);
         const isWhole = /^(?:\$[^\\/]+[\\/]|[a-z]:|\\\\)/iu.test(name);
+        script.spend(folder.length);
         puts.push({ step, path: slashed(isWhole ? name : `${folder}\\${name}`), at: number(3) >>> 0, changed: timeOf(number(4), number(5)), jump: jumps.at(-1)?.step ?? -1, isSpare: (number(1) & 7) === 1 });
         if (puts.length > MOST.files) throw damaged();
         break;
@@ -187,7 +265,7 @@ export function follow(bytes: Uint8Array): Course {
         break;
       }
       case ADD_SHORTCUT:
-        acts.push({ act: 'shortcut', at: text(1), to: text(2) });
+        does({ act: 'shortcut', at: text(1), to: text(2) });
         start(text(2), 0);
         break;
       case RUN:
@@ -205,7 +283,7 @@ export function follow(bytes: Uint8Array): Course {
         break;
       case REGISTER:
         // There can be bytes instead of a text.
-        acts.push({ act: 'registry', key: `${number(1) < 0 ? REGISTRY[number(1) & 15] ?? 'HK' : 'SHCTX'}\\${text(2)}`, name: text(3), value: number(5) === 3 ? '' : text(4) });
+        does({ act: 'registry', key: `${number(1) < 0 ? REGISTRY[number(1) & 15] ?? 'HK' : 'SHCTX'}\\${text(2)}`, name: text(3), value: number(5) === 3 ? '' : text(4) });
         break;
     }
   }

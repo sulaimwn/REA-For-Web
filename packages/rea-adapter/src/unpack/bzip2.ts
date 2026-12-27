@@ -5,6 +5,19 @@ import { damaged, MOST, Unreadable } from './archive.js';
 /** The most that one block holds. */
 const BLOCK = 900_000;
 
+// For the checksum of a block. It's the one of ZIP files with the highest bit first, and also done four bytes at a time.
+const SUMS = new Int32Array(1024);
+for (let i = 0; i < 1024; i++) { let c = i < 256 ? i << 24 : SUMS[i - 256]!; for (let k = 0; k < 8; k++) c = c < 0 ? (c << 1) ^ 0x04c11db7 : c << 1; SUMS[i] = c; }
+function sumOf(bytes: Uint8Array): number {
+  let [sum, at] = [-1, 0];
+  for (const end = bytes.length - 3; at < end; at += 4) {
+    sum ^= (bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!;
+    sum = SUMS[768 + (sum >>> 24)]! ^ SUMS[512 + ((sum >>> 16) & 255)]! ^ SUMS[256 + ((sum >>> 8) & 255)]! ^ SUMS[sum & 255]!;
+  }
+  for (; at < bytes.length; at++) sum = (sum << 8) ^ SUMS[(sum >>> 24) ^ bytes[at]!]!;
+  return ~sum;
+}
+
 /** Reads bits, the highest first. */
 class Bits {
   private held = 0;
@@ -76,20 +89,24 @@ function sorted(bits: Bits, into: Uint32Array): number {
   }
 }
 
-/** `bare`: the shorter kind. `size`: how much comes out, where that's known; no more than that is unpacked. */
-export function unpackBzip2(input: Uint8Array, size: number | null = null, bare = false): Uint8Array {
+/** `bare`: the shorter kind, which has no checksums either. `size`: how much comes out, where that's known; no more than that is unpacked. `most`: how much may come out otherwise. */
+export function unpackBzip2(input: Uint8Array, size: number | null = null, bare = false, most: number = MOST.unpacked): Uint8Array {
   let bits = new Bits(input);
-  let out = new Uint8Array(size ?? Math.max(BLOCK, input.length * 4));
+  let out = new Uint8Array(size ?? Math.min(most, Math.max(BLOCK, input.length * 4)));
   const links = new Uint32Array(BLOCK);
-  let at = 0;
-  const room = (n: number) => { if (at + n <= out.length) return; if (size !== null) throw damaged(); if (at + n > MOST.unpacked) throw new Unreadable('too-big'); const more = new Uint8Array(Math.max(out.length * 2, at + n)); more.set(out.subarray(0, at)); out = more; };
+  let [at, sums] = [0, 0];
+  const room = (n: number) => { if (at + n <= out.length) return; if (size !== null) throw damaged(); if (at + n > most) throw new Unreadable('too-big'); const more = new Uint8Array(Math.min(most, Math.max(out.length * 2, at + n))); more.set(out.subarray(0, at)); out = more; };
   const mark = () => { if (bits.get(24) !== 0x425a68 || bits.get(8) - 0x31 > 8) throw damaged(); };
   if (!bare) mark();
   while (size === null || at < size) {
+    let sum = 0;
     if (bare) { const b = bits.get(8); if (b === 0x17) break; if (b !== 0x31) throw damaged(); } else {
       const [high, low] = [bits.get(24), bits.get(24)];
-      bits.get(16); bits.get(16); // a checksum of the block, or of everything
+      sum = (bits.get(16) << 16) | bits.get(16);
       if (high === 0x177245 && low === 0x385090) {
+        // This one is made of those of all blocks.
+        if (sum !== sums) throw damaged();
+        sums = 0;
         // Several can follow each other, as when many threads packed one file.
         const next = bits.rest();
         if (next + 14 > input.length || input[next] !== 0x42 || input[next + 1] !== 0x5a) break;
@@ -112,6 +129,7 @@ export function unpackBzip2(input: Uint8Array, size: number | null = null, bare 
     let place = links[first]! >>> 8;
     // Four of the same are followed by how many more there are.
     let [same, last] = [0, -1];
+    const start = at;
     for (let i = 0; i < n; i++) {
       const b = links[place]! & 0xff;
       place = links[place]! >>> 8;
@@ -120,6 +138,8 @@ export function unpackBzip2(input: Uint8Array, size: number | null = null, bare 
       if (at >= out.length) { if (size !== null) return out; room(1); }
       out[at++] = b;
     }
+    if (!bare && sumOf(out.subarray(start, at)) !== sum) throw damaged();
+    sums = ((sums << 1) | (sums >>> 31)) ^ sum;
   }
   if (size !== null && at !== size) throw damaged();
   return at === out.length ? out : out.subarray(0, at);

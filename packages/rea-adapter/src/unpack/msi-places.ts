@@ -1,6 +1,6 @@
 // Where the things of a Windows Installer package go. In its tables everything has a key, and texts name folders, files and
 // other texts by theirs: "[INSTALLDIR]", "[#notes.exe]", "[ProductName]".
-import { safePath } from './archive.js';
+import { damaged, safePath } from './archive.js';
 import type { Rows } from './msi-tables.js';
 
 /** Folders that every Windows has. Where they are, only the computer knows that it's installed on. */
@@ -34,6 +34,8 @@ export class Places {
     // The one that all others are in is wherever somebody wants to have it.
     const outer = parent && parent !== key && deep < 60 ? this.folder(parent, deep + 1) : null;
     const place = outer === null ? '' : name === '.' ? outer : `${outer}/${name}`;
+    // Windows has no paths that are nearly as long.
+    if (place.length > LONGEST) throw damaged();
     this.known.set(key, place);
     return place;
   }
@@ -50,7 +52,7 @@ export class Places {
 
   /** A text with everything in it that it only names, and with paths the way that Windows writes them. */
   written(text: string): string {
-    return this.filledIn(text).replace(/\[([#!$]?)([^[\]]+)\]/gu, (all, mark: string, key: string) => {
+    return replaced(this.filledIn(text), /\[([#!$]?)([^[\]]+)\]/gu, (all, mark, key) => {
       const path = mark === '$' ? `${this.folderOf(key)}/` : mark ? this.files.get(key) : this.isFolder(key) ? `${this.folder(key)}/` : undefined;
       // WiX has more names for folders. Which one is meant depends on the computer.
       return path !== undefined ? windowsPath(path) : /Folder$/u.test(key) ? `${all}\\` : all;
@@ -59,10 +61,16 @@ export class Places {
   /** Only with the other texts that it names. */
   private filledIn(text: string): string {
     text = text.slice(0, LONGEST);
-    for (let i = 0; i < 3 && text.includes('[') && text.split('[').length <= MOST_NAMES; i++) text = text.replace(/\[(\w[^[\]]*)\]/gu, (all, name: string) => (this.isFolder(name) ? all : this.texts.get(name)?.slice(0, LONGEST) ?? all)).slice(0, LONGEST);
+    for (let i = 0; i < 3 && text.includes('[') && text.split('[').length <= MOST_NAMES; i++) text = replaced(text, /\[()(\w[^[\]]*)\]/gu, (all, _, name) => (this.isFolder(name) ? all : this.texts.get(name) ?? all));
     return text;
   }
   private isFolder(key: string): boolean { return this.folders.has(key) || WINDOWS.test(key); }
+}
+
+/** Puts something in the place of each name in a text, as far as that doesn't make the text too long. */
+function replaced(text: string, names: RegExp, by: (all: string, mark: string, name: string) => string): string {
+  let left = LONGEST - text.length;
+  return text.replace(names, (all: string, mark: string, name: string) => { if (left < 0) return all; const now = by(all, mark, name); left -= now.length - all.length; return left < 0 ? all : now; });
 }
 
 /** "ProgramFiles64Folder/Tiny Notes/notes.exe" is "[ProgramFiles64Folder]\Tiny Notes\notes.exe" there. */

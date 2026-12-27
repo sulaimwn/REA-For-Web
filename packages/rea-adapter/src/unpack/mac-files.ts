@@ -67,6 +67,8 @@ export async function eachNode(top: number, read: (place: number) => Promise<Dat
       bytes += node.byteLength;
       if (bytes > MOST_OF_TREE) throw new Unreadable('too-big');
       for (const n of visit(node, place)) below.push(n);
+      // Each of them is a node too, and a small one can name thousands.
+      if (below.length * node.byteLength > MOST_OF_TREE) throw new Unreadable('too-big');
     }
     level = below;
   }
@@ -83,7 +85,11 @@ export interface Body extends Omit<Kept, 'path'> {
 /** The folders of a disk by their number. What's in one has a name, and is a file or the number of another folder. */
 export class Folders {
   private readonly all = new Map<number, [name: string, what: Body | number][]>();
+  private letters = 0;
   put(folder: number, name: string, what: Body | number): void {
+    // On the disk, many records can be the same one. Here, each has a name of its own. Not even files with long names have 80 letters on average.
+    this.letters += name.length;
+    if (this.letters > 80 * MOST.files) throw new Unreadable('too-big');
     const inside = this.all.get(folder);
     if (inside) inside.push([name, what]); else this.all.set(folder, [[name, what]]);
   }
@@ -97,6 +103,9 @@ const NOT_THE_APP = /^(?:\0|\.(?:background|fseventsd$|Trash|VolumeIcon\.icns$|S
 /** Longer than any path that a Mac opens. */
 const LONGEST_PATH = 4_096;
 
+/** On these disks a letter and its marks can be apart. Putting them together takes long when there are hundreds of marks, which only made up names have. */
+const together = (name: string): string => (name.length > 64 && /(?:^|\P{M})\p{M}{31}/u.test(name) ? name : name.normalize('NFC'));
+
 /** A disk by the name of its volume, with all files but those that are only there for the Mac itself. */
 export function archiveOf(name: string, folders: Folders): Archive {
   const files = new Map<string, Kept & Body>();
@@ -107,7 +116,7 @@ export function archiveOf(name: string, folders: Folders): Archive {
     seen.add(folder);
     for (const [title, what] of folders.in(folder)) {
       if (title === '.DS_Store' || title === 'Icon\r' || (folder === ROOT && NOT_THE_APP.test(title))) continue;
-      const path = before + title.normalize('NFC');
+      const path = before + together(title);
       letters += path.length;
       if (path.length > LONGEST_PATH || letters > MOST.list) throw damaged();
       if (typeof what === 'number') { walk(what, `${path}/`); continue; }

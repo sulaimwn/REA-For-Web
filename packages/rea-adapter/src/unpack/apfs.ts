@@ -15,6 +15,7 @@ function numberAt(v: DataView, at: number): number { const n = longAt(v, at); if
 const LETTERS = new TextDecoder();
 /** A text that ends with a zero, or after `most` bytes. */
 function textAt(v: DataView, at: number, most: number): string {
+  if (most > 1023) throw damaged(); // No name is longer.
   const bytes = new Uint8Array(v.buffer, v.byteOffset + at, most);
   const end = bytes.indexOf(0);
   return LETTERS.decode(end < 0 ? bytes : bytes.subarray(0, end));
@@ -46,6 +47,7 @@ export const openApfs = (source: Source): Promise<Archive | null> => careful(asy
   if (size < 4096 || size > 65_536 || (size & (size - 1)) !== 0) throw damaged();
   const blockAt = async (n: number): Promise<DataView> => { const v = viewOf(await exactly(source, n * size, size)); if (!isWhole(v)) throw damaged(); return v; };
 
+  let entries = 0;
   /** Goes through all entries of a tree. `placeOf` says which block a node is in: most go by a number. */
   const eachEntry = (top: number, placeOf: (id: number) => number, visit: Visit): Promise<void> => eachNode(placeOf(top), blockAt, (v, block) => {
     const flags = v.getUint16(32, true);
@@ -55,6 +57,9 @@ export const openApfs = (source: Source): Promise<Archive | null> => careful(asy
     // Values count from the end. In the first node, that's where it says something about the tree.
     const end = size - (flags & 1 ? 40 : 0);
     const below: number[] = [];
+    entries += v.getUint32(36, true);
+    // A file has about ten. In a tree that somebody made up, all of them can be the same few bytes.
+    if (entries > 25 * MOST.files) throw new Unreadable('too-big');
     for (let i = 0; i < v.getUint32(36, true); i++) {
       // Where all have the same length, it isn't said for each.
       const at = table + i * (isEven ? 4 : 8);
@@ -110,6 +115,7 @@ export const openApfs = (source: Source): Promise<Archive | null> => careful(asy
       // In front of the name is its length and, on most disks, a number to find it by.
       const name = features & 9 ? textAt(v, key + 12, v.getUint32(key + 8, true) & 1023) : textAt(v, key + 10, v.getUint16(key + 8, true));
       if (what === 4 || what === 8) names.push([id, name, numberAt(v, value), what === 4]);
+      kept += name.length / 64; // A long one takes more room.
     } else if (kind === INODE) {
       const inode: Inode = { stream: { id: numberAt(v, value + 8), size: 0 }, changed: Math.round(longAt(v, value + 24) / 1e6), isAlias: false, isPacked: (v.getUint32(value + 68, true) & 0x20) !== 0 };
       // At the end is what not every file has: first the kind and the length of each, and then all of them.
@@ -126,13 +132,14 @@ export const openApfs = (source: Source): Promise<Archive | null> => careful(asy
       const before = extents.get(id);
       if (before) before.push(piece); else extents.set(id, [piece]);
     } else if (kind === ATTRIBUTE) {
-      const title = textAt(v, key + 10, v.getUint16(key + 8, true));
+      const length = v.getUint16(key + 8, true);
+      const title = length < 32 ? textAt(v, key + 10, length) : ''; // Those that matter here are short.
       const here = within(source, block * size + value + 4, v.getUint16(value + 2, true));
       if (title === 'com.apple.decmpfs') notes.set(id, [numberAt(v, value + 12), here]);
       else if (title === 'com.apple.ResourceFork') forks.set(id, v.getUint16(value, true) & 1 ? { id: numberAt(v, value + 4), size: numberAt(v, value + 12) } : here);
       else return;
     } else return;
-    if (++kept > 5 * MOST.files) throw new Unreadable('too-big');
+    if (++kept > 6 * MOST.files) throw new Unreadable('too-big');
   });
 
   const bytesOf = ({ id, size }: Stream): Source => inPieces(source, extents.get(id) ?? [], size);

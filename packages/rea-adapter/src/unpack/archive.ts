@@ -48,6 +48,10 @@ export const damaged = (): Unreadable => new Unreadable('damaged');
 
 /** The most of anything that an archive may have. What says it has more is made up, or nothing a browser could hold. */
 export const MOST = { files: 200_000, list: 64 * 1024 * 1024, unpacked: 1_900_000_000 } as const;
+/** The most that may come out of so many packed bytes: a hundred times as much, and 1 GB in any case. No app gets that small by packing. What does was made to fill up somebody's memory. */
+export const mostIn = (packed: number): number => Math.min(MOST.unpacked, Math.max(1_000_000_000, packed * 100));
+/** So many zeros, if there's room for them. */
+export function blank(size: number): Uint8Array<ArrayBuffer> { try { return new Uint8Array(size); } catch { throw new Unreadable('too-big'); } }
 
 /** A path the way it's kept here: with slashes, without anything that can't be seen, and never leading out of the archive. Null for one that's nothing but that. */
 export function safePath(path: string): string | null {
@@ -82,15 +86,16 @@ export const viewOf = (bytes: Uint8Array): DataView => new DataView(bytes.buffer
 /** Unpacks what the web itself can: 'deflate-raw', 'deflate' and 'gzip'. Up to `size` bytes, or as much as there is. */
 export async function inflated(packed: Uint8Array, size: number | null, kind: 'deflate-raw' | 'deflate' | 'gzip' = 'deflate-raw', onShare?: (share: number) => void): Promise<Uint8Array> {
   const reader = new Blob([packed as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream(kind)).getReader();
-  let out = new Uint8Array(size ?? Math.max(65_536, packed.length * 4));
+  const most = mostIn(packed.length);
+  let out = blank(size ?? Math.min(most, Math.max(65_536, packed.length * 4)));
   let [at, told] = [0, 0];
   for (;;) {
     // What follows the packed data is reported as an error, after all of it came.
     const { done, value } = await reader.read().catch(() => ({ done: true as const, value: undefined }));
     if (done) break;
     if (at + value.length > out.length) {
-      if (size !== null || at + value.length > MOST.unpacked) { void reader.cancel().catch(() => {}); if (size !== null) { out.set(value.subarray(0, out.length - at), at); at = out.length; break; } throw new Unreadable('too-big'); }
-      const more = new Uint8Array(Math.max(out.length * 2, at + value.length));
+      if (size !== null || at + value.length > most) { void reader.cancel().catch(() => {}); if (size !== null) { out.set(value.subarray(0, out.length - at), at); at = out.length; break; } throw new Unreadable('too-big'); }
+      const more = blank(Math.min(most, Math.max(out.length * 2, at + value.length)));
       more.set(out.subarray(0, at));
       out = more;
     }

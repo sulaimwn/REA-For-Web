@@ -2,7 +2,7 @@
 // that the app. Which kind of file it is, its bytes say: people rename things.
 import type { Installer, InstallerAct } from '@rea-studio/schema';
 import { isHelper } from '../app-finder.js';
-import { damaged, inMemory, safePath, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
+import { damaged, inMemory, MOST, mostIn, safePath, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
 import { openAdvanced } from './advanced.js';
 import { openBurn } from './burn.js';
 import { openCab } from './cab.js';
@@ -37,9 +37,22 @@ type Layer = Pick<Unpacked, 'kind' | 'archive'> & { root?: string };
 
 const isAt = (bytes: Uint8Array, mark: string | readonly number[], at = 0): boolean => (typeof mark === 'string' ? Array.from(mark, (c) => c.charCodeAt(0)) : mark).every((b, i) => bytes[at + i] === b);
 
+/** How many folders there are, to put all of these where they belong. */
+function foldersFor(files: readonly Kept[]): number {
+  let [count, last] = [0, ''];
+  for (const path of files.map((f) => f.path).sort()) {
+    let same = 0;
+    while (same < last.length && path[same] === last[same]) same++;
+    for (let at = path.indexOf('/', same); at >= 0; at = path.indexOf('/', at + 1)) count++;
+    last = path;
+  }
+  return count;
+}
 /** One layer of what an app is wrapped in. Null when it's none that's known. */
 async function openLayer(source: Source, name: string, onShare?: OnShare): Promise<Layer | null> {
   const layer = await layerIn(source, name, onShare);
+  // Somebody can write folders in folders in folders into a small file, until there's no room for all of them. Only long paths can have that many.
+  if (layer && layer.archive.files.reduce((n, f) => n + f.path.length, 0) > MOST.files * 2 && foldersFor(layer.archive.files) > MOST.files) throw new Unreadable('too-big');
   const { place } = layer?.archive ?? {};
   if (!layer || !place) return layer;
   // Whoever takes a file from where it lies gets what's there, and doesn't notice when that's less than it should be.
@@ -60,7 +73,7 @@ async function layerIn(source: Source, name: string, onShare?: OnShare): Promise
   if (isAt(head, '\x7fELF')) return as('package', await openAppImage(source));
   if (isAt(head, 'hsqs')) return as('package', await openSquashfs(source));
   // A disk image says what it is at its very end.
-  if (isAt(await source.read(source.size - 512, 4), 'koly') || isAt(head, 'encrcdsa') || isAt(head, 'cdsaencr')) return as('image', await openDmg(source));
+  if ((source.size >= 512 && isAt(await source.read(source.size - 512, 4), 'koly')) || isAt(head, 'encrcdsa') || isAt(head, 'cdsaencr')) return as('image', await openDmg(source));
   return as('archive', await openTar(source, name, onShare));
 }
 
@@ -83,7 +96,8 @@ async function installerIn(source: Source, onShare?: OnShare): Promise<Layer | n
     const head = await inner.read(0, 8);
     if (!isAt(head, 'PK') && !isAt(head, SEVEN_ZIP) && !isAt(head, 'MSCF') && !isAt(head, [0xd0, 0xcf, 0x11, 0xe0])) continue;
     const layer = await openLayer(inner, '', onShare);
-    if (layer) return as(layer.archive, layer.root);
+    // With nothing to start in there, it's what the program works with, such as the pictures of a game. Then that's the app.
+    if (layer && (layer.kind !== 'archive' || layer.archive.files.some((f) => isAppCode(f.path) || WRAPPED.test(f.path)))) return as(layer.archive, layer.root);
   }
   return null;
 }
@@ -163,9 +177,12 @@ const processor = (path: string): number => (/arm64|aarch64/iu.test(path) ? 1 : 
 function wrappedIn({ files }: Archive): Kept | null {
   if (files.some((f) => isAppCode(f.path))) return null;
   const nameOf = (f: Kept) => f.path.split('/').at(-1)!;
-  const inner = files.filter((f) => WRAPPED.test(f.path) && !/-delta\.nupkg$/iu.test(f.path) && !/^(?:vc_?redist|vcruntime|dotnet|windowsdesktop|webview2|microsoftedge|directx|dxwebsetup|oalinst|physx)/iu.test(nameOf(f)));
+  const inner = files.filter((f) => WRAPPED.test(f.path) && !/-delta\.nupkg$/iu.test(f.path) && !/^(?:update\.exe$|vc_?redist|vcruntime|dotnet|windowsdesktop|webview2|microsoftedge|directx|dxwebsetup|oalinst|physx)/iu.test(nameOf(f)));
   const all = files.reduce((n, f) => n + roomOf(f), 0);
-  const most = inner.filter((f) => !/\.(?:exe|msi)$/iu.test(f.path) || /setup|install/iu.test(nameOf(f)) || files.filter((x) => /\.(?:exe|msi)$/iu.test(x.path)).length === 1);
+  // A program can be the app itself, unless it's the only one or calls itself a setup. A package for Windows Installer can't, but it can be for something that the app needs.
+  const isOnly = files.filter((f) => /\.(?:exe|msi)$/iu.test(f.path)).length === 1;
+  const hasProgram = files.some((f) => isExe(f.path) && !isHelper(nameOf(f)));
+  const most = inner.filter((f) => isOnly || !(isExe(f.path) || (hasProgram && /\.msi$/iu.test(f.path))) || /setup|install/iu.test(nameOf(f)));
   if (most.reduce((n, f) => n + roomOf(f), 0) * 2 < all) return null;
   return most.sort((a, b) => (roomOf(a) * 4 < roomOf(b) ? 1 : roomOf(b) * 4 < roomOf(a) ? -1 : processor(a.path) - processor(b.path) || roomOf(b) - roomOf(a)))[0] ?? null;
 }
@@ -178,15 +195,21 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
   const first = await openLayer(source, name, onShare);
   if (!first) return null;
   let found: Unpacked = { kind: first.kind, archive: first.archive, root: first.root ?? '', starts: first.archive.starts ?? [], about: first.archive.about ?? {}, installing: null };
-  const layers = [first.archive];
+  const [layers, passed]: [Archive[], Unpacked[]] = [[first.archive], []];
+  // What's unpacked on the way in stays in memory. So all of it together has to fit where one file would.
+  let left = mostIn(source.size);
   for (let deep = 0; deep < 5; deep++) {
     const inner = wrappedIn(found.archive);
     if (!inner) break;
     try {
       const place = await found.archive.place?.(inner);
-      const layer = await openLayer(place ? within(place.source, place.at, place.bytes) : inMemory(await found.archive.read(inner, onShare)), inner.path.split('/').at(-1)!, onShare);
+      if (!place && roomOf(inner) > left) throw new Unreadable('too-big');
+      const from = place ? within(place.source, place.at, place.bytes) : inMemory(await found.archive.read(inner, onShare));
+      if (!place) left -= from.size;
+      const layer = await openLayer(from, inner.path.split('/').at(-1)!, onShare);
       if (!layer) break;
       layers.push(layer.archive);
+      passed.push(found);
       found = { ...found, archive: layer.archive, root: layer.root ?? '', starts: layer.archive.starts?.length ? layer.archive.starts : found.starts, about: together(found.about, layer.archive.about) };
     } catch (e) {
       // What's around it is still something to look at, unless this is all there is.
@@ -194,29 +217,39 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
       break;
     }
   }
+  // An app can have its pictures or its data in an archive that's bigger than all the rest. Then it isn't in there, but beside it.
+  if (passed.length && !await holdsApp(found, name)) for (const [i, around] of [...passed.entries()].reverse()) if (await holdsApp(around, name)) { found = around; layers.length = i + 1; break; }
   return { ...found, installing: installingOf(layers) };
 }
+/** Whether there's an app in it: Electron's code, a project that somebody packed, or a program. */
+const holdsApp = async (found: Unpacked, name: string): Promise<boolean> => found.archive.files.some((f) => isAppCode(f.path) || /^(?:[^/]+\/)?package\.json$/u.test(f.path)) || await mainProgram(found, name) !== null;
 
 const isExe = (path: string): boolean => /\.exe$/iu.test(path);
+/** What an installer only has for as long as it runs. */
+const isPassing = (path: string): boolean => /^(?:\$TEMP|\{tmp\})\//iu.test(path);
 const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 /** The program that's the app, in a package without Electron in it: the one that its shortcuts start, or that has its name, or the biggest. `name`: what the package's file is called. */
 export async function mainProgram({ archive, root, starts, about }: Pick<Unpacked, 'archive' | 'root' | 'starts' | 'about'>, name = ''): Promise<Kept | null> {
   const by = new Map(archive.files.map((f) => [f.path, f]));
   // The shortcut knows best, also when the app is an uninstaller by trade.
-  const named = starts.map((path) => by.get(path)).find((f) => f && !/^unins/iu.test(f.path.split('/').at(-1)!));
+  const named = starts.map((path) => by.get(path)).find((f) => f?.path.startsWith(root) && !/^unins/iu.test(f.path.split('/').at(-1)!));
   if (named) return named;
   const files = archive.files.filter((f) => f.path.startsWith(root) && !f.path.startsWith('$PLUGINSDIR/') && roomOf(f) > 0).sort((a, b) => roomOf(b) - roomOf(a));
   const nameOf = (f: Kept) => f.path.split('/').at(-1)!;
   // On a Mac the program goes by the name of the app, and has a folder for itself.
   const mac = files.filter((f) => /\.app\/Contents\/MacOS\/[^/]+$/u.test(f.path) && f.path.split('.app/').length === 2);
   if (mac.length) return mac.find((f) => f.path.split('/').at(-4) === `${nameOf(f)}.app`) ?? mac[0]!;
-  const programs = files.filter((f) => isExe(f.path) && !isHelper(nameOf(f)));
+  const programs = files.filter((f) => isExe(f.path) && !isHelper(nameOf(f))).sort((a, b) => Number(isPassing(a.path)) - Number(isPassing(b.path)));
   const called = [about.name ?? '', name].map(plain);
   const own = programs.map((f) => ({ f, stem: plain(nameOf(f).slice(0, -4)) })).filter(({ stem }) => stem.length > 2 && called.some((c) => c.startsWith(stem))).sort((a, b) => b.stem.length - a.stem.length)[0];
   if (own ?? programs[0]) return own?.f ?? programs[0]!;
-  // Nothing in the name of a Linux program says that it's one.
+  // Nothing in the name of a Linux program says that it's one. To find out, no more than 1 GB is unpacked.
+  let left = 1_000_000_000;
   for (const f of files.filter((x) => /^[^.]+$|\.(?:bin|x86_64|elf)$/iu.test(nameOf(x))).slice(0, 8)) {
-    const head = await archive.read(f).catch(() => null);
+    if (roomOf(f) > left) continue;
+    const place = await archive.place?.(f).catch(() => null);
+    const head = await (place ? place.source.read(place.at, Math.min(place.bytes, 64)) : archive.read(f)).catch(() => null);
+    if (!place) left -= head?.length ?? roomOf(f);
     if (head && head.length > 20 && isAt(head, '\x7fELF') && [2, 3].includes(viewOf(head).getUint16(16, head[5] === 1))) return f;
   }
   return null;

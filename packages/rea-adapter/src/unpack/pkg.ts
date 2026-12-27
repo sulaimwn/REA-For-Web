@@ -1,7 +1,7 @@
 // Mac installer packages: a xar archive, whose table of contents is packed XML. It has one component or several. Each says
 // where on the Mac its files go, and has them in a packed cpio archive. Its scripts are in another one.
-import type { InstallerAct } from '@rea-studio/schema';
-import { damaged, exactly, inflated, MOST, safePath, Unreadable, viewOf, type Archive, type Source } from './archive.js';
+import type { Installer, InstallerAct } from '@rea-studio/schema';
+import { damaged, exactly, inflated, MOST, mostIn, safePath, Unreadable, viewOf, type Archive, type Source } from './archive.js';
 import { openCpio } from './cpio.js';
 import { unpackStream } from './stream.js';
 import { archiveOf, textIn, whole, type Linked, type Placed } from './tar.js';
@@ -9,10 +9,12 @@ import { plain, tagsIn } from './xml.js';
 import { unpackXz } from './xz.js';
 
 type OnShare = (share: number) => void;
-/** Something in the xar: where it is, how many bytes it takes there, and how many once it's unpacked. */
-interface Part { path: string; at: number; packed: number; size: number; packing: string }
+/** Something in the xar: where it is, how many bytes it takes there, and how many once it's unpacked. `sum`: the checksum of what's there. */
+interface Part { path: string; at: number; packed: number; size: number; packing: string; sum: readonly [way: string, value: string] }
 /** The most that a script or a file with settings may have. */
 const MOST_TEXT = 500_000;
+/** When scripts are run, and what they're called unless the package says otherwise. */
+const TIMES = ['preinstall', 'postinstall', 'preupgrade', 'postupgrade', 'preflight', 'postflight'];
 
 /** Null when it isn't one. */
 export async function openPkg(source: Source, onShare?: OnShare): Promise<Archive | null> {
@@ -30,30 +32,48 @@ export async function openPkg(source: Source, onShare?: OnShare): Promise<Archiv
     const bytes = await unpackPayload(await takeOut(source, part), (share) => onShare?.((done + share * part.packed) / all));
     done += part.packed;
     unpacked += bytes.length;
-    if (unpacked > MOST.unpacked) throw new Unreadable('too-big');
+    if (unpacked > mostIn(source.size)) throw new Unreadable('too-big');
     const archive = openCpio(bytes);
     if (!archive) throw new Unreadable('unknown');
     return archive;
   };
 
+  let letters = 0;
+  /** Packed, the same text a thousand times takes next to nothing. Here, all of it is there, and settings take a while to go through. */
+  const count = (more: number): void => { letters += more; if (letters > MOST.list) throw new Unreadable('too-big'); };
+  const xmlIn = async (part: Part | undefined): Promise<string> => { if (!part || Math.max(part.size, part.packed) > MOST_TEXT) return ''; count(part.size * 8); return textIn(await takeOut(source, part)); };
+  // Into their own folder people install things themselves, whatever the components ask for.
+  const [domains] = tagsIn(await xmlIn(parts.get('Distribution')), 'domains');
+  const isForOne = domains?.['enable_currentUserHome'] === 'true' && domains['enable_localSystem'] === 'false' && domains['enable_anywhere'] === 'false';
+
   const files = new Map<string, Placed>();
   const acts: InstallerAct[] = [];
   let about: NonNullable<Archive['about']> = {};
-  let rights: 'administrator' | null = null;
+  let rights: Installer['rights'] = isForOne ? 'user' : null;
+  let most = -1;
   for (const { info, payload, scripts } of components) {
-    const xml = Math.max(info.size, info.packed) <= MOST_TEXT ? textIn(await takeOut(source, info)) : '';
+    const xml = await xmlIn(info);
     const settings = tagsIn(xml, 'pkg-info')[0] ?? {};
-    if (/^root$/iu.test(settings['auth'] ?? '')) rights = 'administrator';
-    // Of the apps in there, one that isn't inside of another one.
+    if (!isForOne && /^root$/iu.test(settings['auth'] ?? '')) rights = 'administrator';
+    // Of the apps in there, one that isn't inside of another one. Next to the app itself there can be one that only keeps it up to date.
     const [app] = tagsIn(xml, 'bundle').filter((b) => b['path']?.endsWith('.app')).sort((a, b) => a['path']!.length - b['path']!.length);
-    if (app && !about.name) about = { name: app['path']!.split('/').at(-1)!.slice(0, -'.app'.length), version: app['CFBundleShortVersionString'] ?? settings['version'] };
+    if (app && (payload?.packed ?? 0) > most) { most = payload?.packed ?? 0; about = { name: app['path']!.split('/').at(-1)!.slice(0, -'.app'.length), version: app['CFBundleShortVersionString'] ?? settings['version'] }; }
     for (const file of payload ? (await cpioIn(payload)).files : []) {
-      const path = safePath(`${settings['install-location'] ?? ''}/${file.path}`)!;
+      const path = safePath(`${settings['install-location'] ?? ''}/${file.path}`);
+      if (path === null) continue;
+      count(path.length);
       files.set(path, { ...file, path });
     }
     if (files.size > MOST.files) throw new Unreadable('too-big');
     const inside = scripts && await cpioIn(scripts);
-    for (const file of inside?.files ?? []) if (/^(?:pre|post)(?:install|upgrade|flight)$/u.test(file.path) && file.size <= MOST_TEXT) acts.push({ act: 'script', name: file.path, text: textIn(await inside!.read(file)), when: 'installing' });
+    const named = TIMES.flatMap((time) => tagsIn(xml, time)).map((tag) => safePath(tag['file'] ?? ''));
+    for (const file of inside?.files ?? []) {
+      if (!(named.length ? named : TIMES).includes(file.path)) continue;
+      // Of a very long one it's only the beginning. Some aren't scripts at all, but programs.
+      const front = (await inside!.read(file)).subarray(0, MOST_TEXT);
+      count(front.length);
+      acts.push(front.includes(0) ? { act: 'runs', command: file.path, when: 'installing' } : { act: 'script', name: file.path, text: textIn(front), when: 'installing' });
+    }
   }
   return { ...archiveOf([...files.values()]), about, installing: { rights, acts } };
 }
@@ -69,6 +89,7 @@ async function partsOf(source: Source): Promise<Map<string, Part> | null> {
   const parts = new Map<string, Part>();
   // The elements around, and those of them that are files or folders. Folders have what's in them inside of them.
   const [around, open]: [string[], Part[]] = [[], []];
+  let letters = 0;
   for (let at = xml.indexOf('<'), next = 0; at >= 0; at = next) {
     next = xml.indexOf('<', at + 1);
     const end = xml.indexOf('>', at);
@@ -81,14 +102,19 @@ async function partsOf(source: Source): Promise<Map<string, Part> | null> {
       if (name === '/file' && open.pop()!.at > 0) parts.set(file!.path, file!);
       continue;
     }
-    if (name === 'file') open.push({ path: '', at: 0, packed: 0, size: 0, packing: '' });
-    else if (parent === 'file' && name === 'name') file!.path = safePath(`./${open.at(-2)?.path ?? ''}/${/base64/u.test(tag) ? fromBase64(text) : plain(text)}`) ?? '';
-    else if (parent === 'data' && file) {
+    if (name === 'file') open.push({ path: '', at: 0, packed: 0, size: 0, packing: '', sum: ['', ''] });
+    else if (parent === 'file' && name === 'name') {
+      // No system has longer ones, in whatever letters.
+      if (text.length < 20_000) file!.path = safePath(`./${open.at(-2)?.path ?? ''}/${/base64/u.test(tag) ? fromBase64(text) : plain(text)}`) ?? '';
+      letters += file!.path.length;
+      if (letters > MOST.list) throw new Unreadable('too-big');
+    } else if (parent === 'data' && file) {
       // Places count from the end of this table.
       if (name === 'offset') file.at = from + packed + whole(Number(text));
       else if (name === 'length') file.packed = whole(Number(text));
       else if (name === 'size') file.size = whole(Number(text));
       else if (name === 'encoding') file.packing = /style="([^"]*)"/u.exec(tag)?.[1] ?? '';
+      else if (name === 'archived-checksum') file.sum = [/style="([^"]*)"/u.exec(tag)?.[1] ?? '', text.trim()];
     }
     if (!/^[!?]|\/$/u.test(tag)) around.push(name);
     if (parts.size > MOST.files) throw new Unreadable('too-big');
@@ -97,11 +123,23 @@ async function partsOf(source: Source): Promise<Map<string, Part> | null> {
 }
 const fromBase64 = (text: string): string => { try { return textIn(Uint8Array.from(atob(text), (c) => c.charCodeAt(0))); } catch { throw damaged(); } };
 
+/** The ways to make a checksum that the web has as well. */
+const WAYS = new Map([['sha1', 'SHA-1'], ['sha256', 'SHA-256'], ['sha512', 'SHA-512']]);
+async function isWhole(bytes: Uint8Array, [way, value]: Part['sum']): Promise<boolean> {
+  const known = WAYS.get(way.toLowerCase());
+  // A page that didn't come over a safe connection has none of them.
+  if (!known || !globalThis.crypto?.subtle) return true;
+  const sum = new Uint8Array(await crypto.subtle.digest(known, bytes as Uint8Array<ArrayBuffer>));
+  return Array.from(sum, (b) => b.toString(16).padStart(2, '0')).join('') === value.toLowerCase();
+}
+
 /** A part the way it was before it went into the xar. */
-async function takeOut(source: Source, { at, packed, size, packing }: Part): Promise<Uint8Array> {
+async function takeOut(source: Source, { at, packed, size, packing, sum }: Part): Promise<Uint8Array> {
   const bytes = await exactly(source, at, packed);
+  // What gzip packed has a checksum of its own, and that's looked at anyway.
+  if (!(bytes[0] === 0x1f && bytes[1] === 0x8b) && !await isWhole(bytes, sum)) throw damaged();
   if (packing === 'application/octet-stream') return bytes;
-  if (size > MOST.unpacked) throw new Unreadable('too-big');
+  if (size > mostIn(packed)) throw new Unreadable('too-big');
   if (size > packed * 1_032) throw damaged();
   // That's zlib's, whatever it says.
   if (packing === 'application/x-gzip') return inflated(bytes, size, 'deflate');
@@ -124,7 +162,7 @@ async function unpackPayload(bytes: Uint8Array, onShare?: OnShare): Promise<Uint
     if (piece.size > 0) pieces.push(piece);
     size += piece.size;
   }
-  if (size > MOST.unpacked) throw new Unreadable('too-big');
+  if (size > mostIn(bytes.length)) throw new Unreadable('too-big');
   const out = new Uint8Array(size);
   let to = 0;
   for (const piece of pieces) {

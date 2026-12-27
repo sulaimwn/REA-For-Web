@@ -6,9 +6,9 @@ import { menuIn, withoutAddress, type LinuxPackage } from './deb.js';
 import { unpackStream } from './stream.js';
 import { textIn } from './tar.js';
 
-const NAME = 1000, VERSION = 1001, SUMMARY = 1004, VENDOR = 1011, PACKAGER = 1015, SIZES = 1028, MODES = 1030, TIMES = 1034, DEVICES = 1095, NODES = 1096, FOLDER_OF = 1116, NAMES = 1117, FOLDERS = 1118, FORMAT = 1124, LONG_SIZES = 5008;
-/** The scripts of a package by what they're called where it's described, and when each one runs. */
-const SCRIPTS: readonly [number, string, 'installing' | 'removing'][] = [[1151, '%pretrans', 'installing'], [1023, '%pre', 'installing'], [1024, '%post', 'installing'], [1152, '%posttrans', 'installing'], [1025, '%preun', 'removing'], [1026, '%postun', 'removing']];
+const NAME = 1000, VERSION = 1001, SUMMARY = 1004, VENDOR = 1011, PACKAGER = 1015, SIZES = 1028, MODES = 1030, TIMES = 1034, DEVICES = 1095, NODES = 1096, FOLDER_OF = 1116, NAMES = 1117, FOLDERS = 1118, FORMAT = 1124, LONG_SIZES = 5008, SUMS = [5092, 5097], SUM_KIND = 5093;
+/** The scripts of a package and the programs that run them, what they're called where it's described, and when each one runs. */
+const SCRIPTS: readonly [number, number, string, 'installing' | 'removing'][] = [[1151, 1153, '%pretrans', 'installing'], [1023, 1085, '%pre', 'installing'], [1024, 1086, '%post', 'installing'], [1152, 1154, '%posttrans', 'installing'], [1025, 1087, '%preun', 'removing'], [1026, 1088, '%postun', 'removing']];
 
 interface Field { kind: number; at: number; count: number }
 /** Its fields have numbers for names, and each can have many values. */
@@ -58,12 +58,22 @@ export async function openRpm(source: Source, onShare?: (share: number) => void)
   if ((header.text(FORMAT) ?? 'cpio') !== 'cpio') throw new Unreadable('unknown');
   if (source.size - from > MOST.unpacked) throw new Unreadable('too-big');
   const packed = await exactly(source, from, source.size - from);
+  if (!await isWhole(header, packed)) throw damaged();
   const archive = openCpio(await unpackStream(packed, onShare) ?? packed, entriesOf(header));
   if (!archive) throw new Unreadable('unknown');
   const about = { name: header.text(NAME), version: header.text(VERSION), maker: header.text(VENDOR) ?? withoutAddress(header.text(PACKAGER)), summary: header.text(SUMMARY) };
-  const scripts = SCRIPTS.flatMap(([tag, name, when]): InstallerAct[] => { const text = header.text(tag); return text ? [{ act: 'script', name, text, when }] : []; });
+  // Without a script, the program is all that runs. For most libraries that's ldconfig.
+  const scripts = SCRIPTS.flatMap(([tag, program, name, when]): InstallerAct[] => { const [text, command] = [header.text(tag), header.text(program)]; return text ? [{ act: 'script', name, text, when }] : command ? [{ act: 'runs', command, when }] : []; });
   const { starts, acts, title } = await menuIn(archive, about.name);
   return { ...archive, about: { ...about, name: title ?? about.name }, starts, installing: { rights: 'administrator', acts: [...scripts, ...acts] } };
+}
+
+/** Whether the packed files have the checksum that the header says. There's a second one for when somebody unpacked them, and none in old packages. The web only does it for pages that come by https. */
+async function isWhole(header: Header, packed: Uint8Array): Promise<boolean> {
+  const said = SUMS.flatMap((tag) => header.text(tag) ?? []);
+  if (!said.length || header.numbers(SUM_KIND)[0] !== 8 || !globalThis.crypto?.subtle) return true;
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', packed as Uint8Array<ArrayBuffer>));
+  return said.includes(Array.from(sum, (b) => b.toString(16).padStart(2, '0')).join(''));
 }
 
 /** What the header says of each file. Nearly all packages say it again right before the file, and then nobody asks for it here. */

@@ -29,13 +29,13 @@ interface Put { to: string; text: string; check?: string; below?: number; /** No
 /** A call to a place 16 bytes on. It's packed as one to the 21st byte of the file. */
 const CALL = 'è\x10\0\0\0';
 const NOTES: Put[] = [{ to: '{app}\\Notes.exe', text: `${CALL} is a program` }, { to: '{app}\\lib\\Grüße.txt', text: 'x' }, { to: '{tmp}\\setup.dll', text: 'helps' }];
-interface How { files?: Put[]; icons?: string[]; runs?: [place: string, waits: number, marks: number][]; isPacked?: boolean; isLocked?: boolean; isListLocked?: boolean; isElsewhere?: boolean; /** Changes the list before it gets its checksums. */ change?: (list: Buffer) => Buffer }
+interface How { files?: Put[]; icons?: string[]; runs?: [place: string, waits: number, marks: number][]; isPacked?: boolean; isLocked?: boolean; isListLocked?: boolean; isElsewhere?: boolean; values?: { name: string; type?: number; part?: string; below?: number }[]; /** Changes the list before it gets its checksums. */ change?: (list: Buffer) => Buffer }
 
 const number = (n: number, bytes = 4): Buffer => { const b = Buffer.alloc(8); b.writeBigInt64LE(BigInt(n)); return b.subarray(0, bytes); };
 const withSum = (bytes: Buffer): Buffer => Buffer.concat([number(crc32(bytes)), bytes]);
 
 /** An installer that has nothing in it but what a reader needs. */
-function madeUp(id: string, { files = NOTES, icons = ['{uninstallexe}', '{app}\\notes.EXE'], runs = [['{app}\\Notes.exe', 0, 4]], isPacked = true, isLocked = false, isListLocked = false, isElsewhere = false, change = (list) => list }: How = {}): Uint8Array {
+function madeUp(id: string, { files = NOTES, icons = ['{uninstallexe}', '{app}\\notes.EXE'], runs = [['{app}\\Notes.exe', 0, 4]], isPacked = true, isLocked = false, isListLocked = false, isElsewhere = false, values = [], change = (list) => list }: How = {}): Uint8Array {
   const [isWide, last, [version, u]] = [id !== OLD, CHANGES.findIndex(([other]) => other.startsWith(id)), id.split(' ')];
   const s = Object.assign({}, ...CHANGES.slice(0, last + 1).map(([, change]) => change)) as Sizes;
   const since = (id: string) => last >= CHANGES.findIndex(([other]) => other === id);
@@ -64,9 +64,9 @@ function madeUp(id: string, { files = NOTES, icons = ['{uninstallexe}', '{app}\\
   const [texts, before, after] = s.header;
   const at = s.file[2];
   const kinds: Buffer[][] = [
-    [entry(isWide ? s.language : [s.language[0], s.language[1] + 4], { 0: 'english' })], [entry([2, 4])], [entry([1, 0])], [entry([4, 30])], [entry([5, s.component])], [entry([6, s.task])], [entry([7, 27])], ...(s.key ? [[entry([3, 0])]] : []),
+    [entry(isWide ? s.language : [s.language[0], s.language[1] + 4], { 0: 'english' })], [entry([2, 4])], [entry([1, 0])], [entry([4, 30])], [entry([5, s.component], { 0: 'Main' }, [[since('6.7.0') ? 30 : 33, number(1, 1)]])], [entry([6, s.task])], [entry([7, 27])], ...(s.key ? [[entry([3, 0])]] : []),
     [entry(s.file, {}, [[at, number(-1)]]), ...files.map(({ to, check = '', below = 0, isLoose = false }, i) => entry(s.file, { 1: to, 7: check }, [[at - 6, number(below)], [at, number(i)], ...(isLoose ? [[at + (since('7.0.0.3') ? 21 : 20), number(0x80, 1)] as [number, Buffer]] : [])]))], files.map(() => Buffer.alloc(0)),
-    icons.map((to) => entry([13, s.icon], { 1: to })), [entry([10, 21])], [entry([9, s.registry])], [entry([7, 21])], [entry([7, 21])],
+    icons.map((to) => entry([13, s.icon], { 1: to })), [entry([10, 21])], [entry([9, s.registry]), ...values.map(({ name, type = 1, part = '', below = 0 }) => entry([9, s.registry], { 0: 'Software\\Notes', 1: name, 3: part }, [[14, number(below)], [20, number(0x80000001)], [26, number(type, 1)]]))], [entry([7, 21])], [entry([7, 21])],
     runs.map(([to, waits, marks]) => entry(s.run, { 0: to }, [[24, number(waits, 1)], [s.run[1] - 2, number(marks, 2)]])), [entry(s.run)],
   ];
   const list = Buffer.concat([entry([texts, 0], { 0: 'Notes', 4: 'Nobody', 9: '1.0' }), Buffer.alloc(isWide ? 16 : 48), ...kinds.map((all) => number(all.length)), Buffer.alloc(before, 0x7f), number(isPacked ? 4 : 0, 1), Buffer.alloc(after, 0x7f), ...kinds.flat()]);
@@ -130,6 +130,15 @@ describe('Inno Setup installers', () => {
     const files = ['Notes.exe', 'Settings.exe', 'service.exe', 'Welcome.exe'].map((name) => ({ to: `{app}\\${name}`, text: name }));
     const [icons, runs]: [string[], How['runs']] = [['{app}\\Settings.exe', '{app}\\notes.exe', '{app}\\Notes.exe', '{app}\\readme.txt', '{sys}\\cmd.exe'], [['{app}\\service.exe', 0, 0], ['{app}\\service.exe', 0, 0], ['{app}\\service.exe', 0, 0], ['{app}\\Welcome.exe', 1, 0], ['{app}\\Notes.exe', 0, 4]]];
     for (const id of ['5.5.7 (u)', '7.1.1']) assert.deepEqual((await open(madeUp(id, { files, icons, runs }))).starts, ['Notes.exe', 'Settings.exe', 'Welcome.exe', 'service.exe']);
+  });
+
+  it('only claim what they do: not what they delete, or what’s for an older Windows, and with a word on what can be left out', async () => {
+    const values = [{ name: 'always', part: 'main other' }, { name: 'part', part: 'other' }, { name: 'gone', type: 0 }, { name: 'old', below: 0x06020000 }];
+    for (const id of ['5.5.7 (u)', '6.6.1', '6.7.0', '7.1.1']) {
+      const { acts } = (await open(madeUp(id, { values, icons: [], runs: [['{app}\\Notes.exe', 0, 4], ['{app}\\silent.exe', 0, 0x20], ['{app}\\now.exe', 0, 0]] }))).installing!;
+      assert.deepEqual(acts.flatMap((a) => (a.act === 'registry' && a.name ? [`${a.name}${a.isChoice ? '?' : ''}`] : [])), ['always', 'part?'], id);
+      assert.deepEqual(acts.flatMap((a) => (a.act === 'runs' && a.when === 'installing' ? [`${a.command}${a.isChoice ? '?' : ''}`] : [])), ['"{app}\\Notes.exe"?', '"{app}\\now.exe"'], id);
+    }
   });
 
   it('say where a file lies that isn’t packed', async () => {

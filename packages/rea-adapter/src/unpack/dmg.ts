@@ -2,7 +2,7 @@
 // they are. The disk is read as if it was there, and only the chunks that this takes are unpacked. Apple doesn't describe
 // the format. What's known of it comes from people who looked at many such files.
 import { openApfs } from './apfs.js';
-import { damaged, exactly, MOST, Unreadable, viewOf, within, type Archive, type Source } from './archive.js';
+import { damaged, exactly, MOST, mostIn, Unreadable, viewOf, within, type Archive, type Source } from './archive.js';
 import { unpackBzip2 } from './bzip2.js';
 import { openHfs } from './hfs.js';
 import { inflateSync } from './inflate.js';
@@ -62,33 +62,47 @@ function chunksIn(list: string, base: number): Chunk[] {
   return chunks.sort((a, b) => a.from - b.from).filter(({ from, size }) => { if (from < end) return false; end = from + size; return true; });
 }
 
-/** How much an xz stream says it holds, in the list at its end. `unpackXz` makes room for all of that before it looks further. */
-function sizeOfXz(input: Uint8Array): number {
-  let at = input.length - 11 - (viewOf(input).getUint32(input.length - 8, true) + 1) * 4;
-  const next = (): number => { let n = 0; for (let i = 0; i < 9; i++) { const b = input[at++] ?? 0; n += (b & 127) * 2 ** (7 * i); if (b < 128) break; } return n; };
-  let size = 0;
-  for (let blocks = next(); blocks > 0 && at < input.length; blocks--) { next(); size += next(); }
-  return size;
-}
-
+/** What's in a chunk, which has to be exactly as much as it says. One that's damaged can go on for longer, and its checksum only comes after that. */
 async function unpackChunk(source: Source, { kind, size, at, packed }: Chunk): Promise<Uint8Array> {
   const input = await exactly(source, at, packed);
-  switch (kind) {
-    case ZLIB: return inflateSync(input, size, true);
-    case BZIP2: return unpackBzip2(input, size);
-    case LZFSE: return unpackLzfse(input, size);
-    case LZMA: if (sizeOfXz(input) !== size) throw damaged(); return unpackXz(input);
-    default: throw new Unreadable('unknown');
-  }
+  const unpack = (): Uint8Array => {
+    switch (kind) {
+      case ZLIB: return inflateSync(input, size, true);
+      case BZIP2: return unpackBzip2(input, null, false, size);
+      case LZFSE: return unpackLzfse(input, size);
+      case LZMA: return unpackXz(input, undefined, size);
+      default: throw new Unreadable('unknown');
+    }
+  };
+  try {
+    const bytes = unpack();
+    if (bytes.length === size) return bytes;
+  } catch (e) { if (!(e instanceof Unreadable) || e.why !== 'too-big') throw e; }
+  throw damaged();
 }
 
+/** How much work it is to unpack a chunk, in bytes. One that goes in takes much longer than one that comes out. */
+const workFor = ({ kind, size, packed }: Chunk): number => (kind === PLAIN ? 0 : size + 32 * packed);
+interface Disk extends Source {
+  /** Does something that reads the disk, to get so many bytes from it. What takes too much work for that was made to take forever. */
+  fairly<T>(bytes: number, task: () => Promise<T>): Promise<T>;
+}
 /** The disk that the chunks make up. Between them, it's empty. */
-function diskOf(source: Source, chunks: readonly Chunk[], size: number): Source {
+function diskOf(source: Source, chunks: readonly Chunk[], size: number): Disk {
   const kept = new Map<Chunk, Promise<Uint8Array>>();
   let room = MOST_KEPT;
+  // The same few bytes can be in there for thousands of chunks.
+  if (chunks.reduce((n, chunk) => n + workFor(chunk), 0) > 2 ** 30 + 128 * source.size) throw new Unreadable('too-big');
+  let [left, tasks] = [0, 0];
   const unpacked = (chunk: Chunk): Promise<Uint8Array> => {
     let bytes = kept.get(chunk);
-    if (bytes) kept.delete(chunk); else { bytes = unpackChunk(source, chunk); room -= chunk.size; }
+    if (bytes) kept.delete(chunk); else {
+      // Even one with next to nothing in it takes a while.
+      left -= workFor(chunk) + 2 ** 20;
+      if (left < 0) throw new Unreadable('too-big');
+      bytes = unpackChunk(source, chunk);
+      room -= chunk.size;
+    }
     // Those that nobody asked for in a while come first, and go first.
     kept.set(chunk, bytes);
     for (const old of kept.keys()) { if (room >= 0 || old === chunk) break; kept.delete(old); room += old.size; }
@@ -109,6 +123,11 @@ function diskOf(source: Source, chunks: readonly Chunk[], size: number): Source 
       }
       return out;
     }),
+    async fairly(bytes, task) {
+      // Even where files and trees lie all over a disk, this is enough to unpack each of its chunks a few times. Tasks at the same time share it.
+      left = (tasks++ ? left : 0) + 2 ** 28 + 128 * source.size + 2 * bytes;
+      try { return await task(); } finally { tasks--; }
+    },
   };
 }
 
@@ -133,8 +152,18 @@ async function partsOf(disk: Source): Promise<Source[]> {
       count = entry.getUint32(4);
       parts.push(within(disk, entry.getUint32(8) * block, entry.getUint32(12) * block));
     }
+  } else if (head.getUint16(510) === 0x55aa) {
+    // The way of PCs: up to four of them, at the end of the first sector.
+    for (let p = 446; p < 510; p += 16) { const [first, count] = [head.getUint32(p + 8, true), head.getUint32(p + 12, true)]; if (first > 0 && count > 0) parts.push(within(disk, first * SECTOR, count * SECTOR)); }
   }
   return parts;
+}
+async function volumeOn(disk: Source): Promise<Archive | null> {
+  for (const part of await partsOf(disk)) {
+    const volume = await openHfs(part) ?? await openApfs(part);
+    if (volume) return volume;
+  }
+  return null;
 }
 
 /** Null for anything but a disk image, or a disk with one of a Mac's own file systems. */
@@ -142,24 +171,34 @@ export const openDmg = (source: Source): Promise<Archive | null> => careful(asyn
   const [head, tail] = [await source.read(0, 8), await source.read(Math.max(0, source.size - SECTOR), SECTOR)];
   if (LETTERS.decode(head) === 'encrcdsa' || LETTERS.decode(tail.subarray(-8)) === 'cdsaencr') throw new Unreadable('locked');
   const isImage = tail.length === SECTOR && LETTERS.decode(tail.subarray(0, 4)) === 'koly';
-  let disk = source;
-  if (isImage) {
+  let volume: Archive | null = null;
+  if (!isImage) volume = await volumeOn(source); else {
     const v = viewOf(tail);
     const [base, size, list, bytes] = [longAt(v, 24), longAt(v, 32), longAt(v, 216), longAt(v, 224)];
     if (v.getUint32(60) > 1) throw new Unreadable('unknown'); // The rest is in other files.
     if (bytes > MOST.list) throw new Unreadable('too-big');
     // An image that's made to be written to has no list, and the disk is in it as it is.
-    if (bytes === 0) disk = within(source, base, size);
+    if (bytes === 0) volume = await volumeOn(within(source, base, size));
     else {
       const chunks = chunksIn(LETTERS.decode(await exactly(source, list, bytes)), base);
       const last = chunks.at(-1);
-      disk = diskOf(source, chunks, Math.max(longAt(v, 492) * SECTOR, last ? last.from + last.size : 0));
+      const disk = diskOf(source, chunks, Math.max(longAt(v, 492) * SECTOR, last ? last.from + last.size : 0));
+      volume = await disk.fairly(0, () => volumeOn(disk));
+      volume &&= inTurns(volume, disk, mostIn(source.size));
     }
+    if (!volume) throw new Unreadable('unknown');
   }
-  for (const part of await partsOf(disk)) {
-    const volume = await openHfs(part) ?? await openApfs(part);
-    if (volume) return volume;
-  }
-  if (isImage) throw new Unreadable('unknown');
-  return null;
+  return volume;
+});
+/** The same volume, where each question is a task of its own. No file is bigger than `most`. */
+const inTurns = (volume: Archive, disk: Disk, most: number): Archive => ({
+  ...volume,
+  async read(file, onShare) {
+    if (file.size! > most) throw new Unreadable('too-big');
+    return disk.fairly(file.size!, () => volume.read(file, onShare));
+  },
+  async place(file) {
+    const at = await volume.place!(file);
+    return at && { ...at, source: { size: at.source.size, read: (from, bytes) => disk.fairly(bytes, () => at.source.read(from, bytes)) } };
+  },
 });

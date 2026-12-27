@@ -39,7 +39,10 @@ export function openCpio(bytes: Uint8Array, numbered?: (index: number) => Entry 
   const files = new Map<string, Placed>();
   const links = new Map<string, string>();
   const shared: [Placed, string][] = [];
+  let [count, letters] = [0, 0];
   for (let at = 0;;) {
+    // Each takes its time, also when all of them are about the same file.
+    if (++count > MOST.files * 5 || letters > MOST.list) throw new Unreadable('too-big');
     const mark = textAt(bytes, at, 6);
     const isOld = mark === '070707';
     let entry: Entry | undefined;
@@ -66,7 +69,8 @@ export function openCpio(bytes: Uint8Array, numbered?: (index: number) => Entry 
     // What comes later takes the place of what was there before.
     files.delete(path);
     links.delete(path);
-    if (kind === 0xa000) links.set(path, textAt(bytes, from, entry.size));
+    letters += path.length;
+    if (kind === 0xa000) { links.set(path, textAt(bytes, from, entry.size)); letters += entry.size; }
     else if (kind === 0x8000) {
       const file = { path, size: entry.size, changed: timeOf(entry.changed), source, at: from };
       files.set(path, file);

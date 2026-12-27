@@ -8,6 +8,7 @@ import { inMemory, Unreadable, within, type Archive, type Source } from '../src/
 import { openDmg } from '../src/unpack/dmg.js';
 import { openHfs } from '../src/unpack/hfs.js';
 import { unpackLzfse, unpackLzvn } from '../src/unpack/lzfse.js';
+import { archiveOf, eachNode, Folders } from '../src/unpack/mac-files.js';
 import { bytesOf, hasApp, made, MAC_APP } from './helpers/archives.js';
 
 const says = (why: Unreadable['why']) => (e: unknown) => e instanceof Unreadable && e.why === why;
@@ -280,6 +281,53 @@ describe('a disk image', () => {
     // Apple's own map of partitions: first the map itself, then the volume.
     const mapOf = (start: number, count: number) => joined(letters('PM'), none(2), high(4, 2), high(4, start), high(4, count));
     await opens(new Disk(48 << 20).write(0, joined(letters('ER'), high(2, 512))).write(512, mapOf(1, 63)).write(1024, mapOf(64, bytes.length / 512)).write(64 * 512, bytes));
+    // The way of PCs, which `hdiutil create -layout MBRSPUD` takes.
+    await opens(new Disk(48 << 20).write(0, room(512, { [446 + 16]: joined(none(4), low(4, 0xaf), low(4, 63), low(4, bytes.length / 512)), 510: high(2, 0x55aa) })).write(63 * 512, bytes));
+  });
+
+  it('says so when one bit is wrong in what’s packed with a checksum', async () => {
+    for (const name of ['hfs-zlib.dmg', 'hfs-bzip2.dmg']) for (let i = 0; i < 20; i++) {
+      const bytes = bytesOf(name).slice();
+      bytes[10_000 + i * 3_000]! ^= 1 << i % 8;
+      const archive = await openDmg(inMemory(bytes));
+      await assert.rejects(hasApp(archive!, '', MAC_APP), says('damaged'), `${name}, ${i}`);
+    }
+  });
+
+  /** An image with these chunks: how each is packed, where it is on the disk, how much of that it is, where it is in the file, and how much of that it takes. */
+  const imageOf = (packed: Uint8Array, chunks: [kind: number, from: number, size: number, at: number, bytes: number][]): Source => {
+    const table = joined(letters('mish'), none(196), high(4, chunks.length), ...chunks.map(([kind, from, size, at, bytes]) => joined(high(4, kind), none(4), high(8, from / 512), high(8, size / 512), high(8, at), high(8, bytes))));
+    const list = letters(`<key>blkx</key><array><dict><key>Data</key><data>${Buffer.from(table).toString('base64')}</data></dict></array>`);
+    return inMemory(joined(packed, list, room(512, { 0: letters('koly'), 216: joined(high(8, packed.length), high(8, list.length)) })));
+  };
+  const ZLIB = 0x80000005, MB = 1 << 20;
+  it('has chunks that hold what they say, no more and no less', async () => {
+    const disk = await hfsDisk([{ id: 20, in: 2, name: 'hello', size: 5, at: [[6000, 1]] }], { size: 32 * MB }).write(6000 * BLOCK, letters('world')).read(0, 32 * MB);
+    const packed = deflateSync(disk);
+    assert.equal(await textIn(await openDmg(imageOf(packed, [[ZLIB, 0, 32 * MB, 0, packed.length]])), 'hello'), 'world');
+    for (const size of [31 * MB, 33 * MB]) await assert.rejects(openDmg(imageOf(packed, [[ZLIB, 0, size, 0, packed.length]])), says('damaged'));
+  });
+  it('isn’t unpacked over and over, whoever made it up', async () => {
+    const start = performance.now();
+    // The same 16 KB for 3 GB.
+    const zeros = deflateSync(none(16 * MB));
+    await assert.rejects(openDmg(imageOf(zeros, Array.from({ length: 200 }, (_, i) => [ZLIB, i * 16 * MB, 16 * MB, 0, zeros.length]))), says('too-big'));
+    // A tree with 300 levels, each with a single node, that goes back and forth between two chunks. Its first node is the head of the disk as well.
+    const [size, half] = [BLOCK, 24 * MB];
+    const disk = none(2 * half);
+    const fork = joined(high(8, disk.length), none(4), high(4, disk.length / BLOCK), high(4, 0), high(4, disk.length / BLOCK), none(56));
+    disk.set(room(1536, { 8: high(1, 1), 14: joined(high(2, 300), high(4, 16)), 32: high(2, size), 1024: letters('H+\0\x04'), 1064: high(4, BLOCK), 1296: fork }));
+    const placeOf = (level: number) => 16 + level + (level % 2) * (half / size);
+    for (let level = 0; level < 300; level++) disk.set(room(size, { 10: high(2, level < 299 ? 1 : 0), 14: joined(high(2, 0), high(4, placeOf(level + 1))), [size - 2]: high(2, 14) }), placeOf(level) * size);
+    const [first, second] = [deflateSync(disk.subarray(0, half)), deflateSync(disk.subarray(half))];
+    await assert.rejects(openDmg(imageOf(joined(first, second), [[ZLIB, 0, half, 0, first.length], [ZLIB, half, half, first.length, second.length]])), says('too-big'));
+    const took = performance.now() - start;
+    assert.ok(took < 5_000, `it took ${Math.round(took)} ms`);
+  });
+  it('gives all its files at once to whoever wants them', async () => {
+    const archive = (await openDmg(made('hfs-zlib.dmg')))!;
+    const all = await Promise.all([...archive.files, ...archive.files, ...archive.files].map((f) => archive.read(f)));
+    assert.deepEqual(all.map((b) => b.length), [...archive.files, ...archive.files, ...archive.files].map((f) => f.size));
   });
 
   it('isn’t taken for one when it’s something else', async () => {
@@ -396,6 +444,24 @@ for (const [kind, disk, open] of KINDS) describe(`a disk with ${kind}`, () => {
       bad.blocks.set(n, kind === 'APFS' ? signed(block) : block);
       await survives(() => open(bad));
     }
+  });
+});
+
+describe('what both have in common', () => {
+  it('ends when there’s more of it than a disk could have', async () => {
+    // Every node names thousands of others, and a few names are there for hundreds of thousands of files.
+    const node = new DataView(new ArrayBuffer(32_768));
+    await assert.rejects(eachNode(1, async () => node, (_, place) => Array.from({ length: 16_000 }, (_, i) => place * 16_000 + i)), says('too-big'));
+    const [folders, name] = [new Folders(), 'x'.repeat(255)];
+    assert.throws(() => { for (let i = 0; i < 300_000; i++) folders.put(2, name, i); }, says('too-big'));
+    // Letters with a hundred marks each take long to put together, and nobody writes any.
+    const [marked, body, start] = [new Folders(), { size: 0, changed: 0, data: inMemory(none(0)), note: null }, performance.now()];
+    for (let i = 0; i < 60_000; i++) marked.put(2, `a${'\u0301\u0316'.repeat(120)}`, body);
+    marked.put(2, 'Gro\u0308\u00dfe', body);
+    assert.equal(archiveOf('', marked).files.at(-1)!.path, 'Gr\u00f6\u00dfe');
+    assert.ok(performance.now() - start < 2_000);
+    await assert.rejects(openHfs(hfsDisk([{ id: 20, in: 2, name: 'x'.repeat(256), size: 5, at: [[6000, 1]] }])), says('damaged'));
+    assert.equal((await openHfs(hfsDisk([{ id: 20, in: 2, name, size: 5, at: [[6000, 1]] }])))!.files[0]!.path, name);
   });
 });
 
