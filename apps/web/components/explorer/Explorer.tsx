@@ -31,7 +31,7 @@ import { GroupDetails, PartDetails } from './PartDetails';
 import { RefContext, type Refs } from './RefLink';
 
 export const APP_KIND: Record<AppKind, string> = {
-  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app', extension: 'Browser extension', 'editor-extension': 'VS Code extension',
+  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app', extension: 'Browser extension', 'editor-extension': 'VS Code extension', 'npm-package': 'npm package',
 };
 
 interface HeadProps {
@@ -77,6 +77,9 @@ const [ChangesView, EverythingView, FilesView, LimitsView, Notebook] = [lazy(LAT
 function NotThere() { return <p className="notice" role="alert">{notHere('shows this')}</p>; }
 /** An example with messages to follow, for apps that have none. */
 const WITH_PATHS = { title: 'Tiny Notes for Electron', href: '/explore/tiny-electron' };
+
+/** What the yellow lines stand for, in the kinds of maps that have them. */
+const YELLOW: Partial<Record<StudioProject['target']['appKind'], string>> = { electron: 'a message between page and app', extension: 'a message from one part to another', 'editor-extension': 'what runs when you pick or do that', 'npm-package': 'what runs then' };
 
 export interface ExplorerProps {
   project: StudioProject;
@@ -538,7 +541,7 @@ export function Legend({ kind }: { kind: AppKind }) {
       <li className="legend__line"><span className="sample" /> Seen in the code</li>
       <li className="legend__line"><span className="sample sample--inferred" /> Worked out from the code</li>
       <li className="legend__line"><span className="sample sample--heuristic" /> This site’s own guess</li>
-      {(kind === 'electron' || kind === 'extension' || kind === 'editor-extension') && <li className="legend__line"><span className="sample legend__message" /> Yellow: {kind === 'electron' ? 'a message between page and app' : kind === 'extension' ? 'a message from one part to another' : 'what runs when you pick or do that'}</li>}
+      {YELLOW[kind] && <li className="legend__line"><span className="sample legend__message" /> Yellow: {YELLOW[kind]}</li>}
       <li><span className="shape shape--gap" /> Hatched: couldn’t be read</li>
     </ul>
   );

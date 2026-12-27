@@ -1,5 +1,5 @@
 // Small, real-shaped files for the upload tests: archives and programs, made here byte by byte.
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, gzipSync } from 'node:zlib';
 
 export const u32 = (n: number, little = true): Buffer => { const b = Buffer.alloc(4); if (little) b.writeUInt32LE(n); else b.writeUInt32BE(n); return b; };
 export const file = (bytes: Buffer, name: string): File => new File([new Uint8Array(bytes)], name);
@@ -44,6 +44,18 @@ export async function readAsar(blob: Blob): Promise<Record<string, string | null
 }
 
 /** `[[name, bytes, deflate?], …]` → a ZIP file. */
+/** The archive that npm sends around: tar, with gzip around it. */
+export function tgz(files: [name: string, data: Buffer][]): Buffer {
+  const blocks = files.flatMap(([name, data]) => {
+    const head = Buffer.alloc(512);
+    const say = (text: string, at: number) => { head.write(text, at, 'latin1'); };
+    say(name, 0); say('0000644\0', 100); say('0000000\0', 108); say('0000000\0', 116); say(`${data.length.toString(8).padStart(11, '0')}\0`, 124); say('00000000000\0', 136); say('        ', 148); say('0', 156); say('ustar\u000000', 257);
+    say(`${head.reduce((n, b) => n + b, 0).toString(8).padStart(6, '0')}\0 `, 148);
+    return [head, data, Buffer.alloc((512 - (data.length % 512)) % 512)];
+  });
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+}
+
 export function zip(files: [name: string, data: Buffer, deflate?: boolean][]): Buffer {
   const parts: Buffer[] = [];
   const directory: Buffer[] = [];

@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, stat
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { zip } from '../tests/apps';
+import { tgz, zip } from '../tests/apps';
 import { appFile, button, details, fits, noErrors, onMap, ready } from './site';
 
 const TINY = '../../fixtures/sample-apps/tiny-extension';
@@ -147,6 +147,51 @@ test('the folder where an editor keeps them shows all of them by when they run',
     await button(page, 'Night colors').click();
     await ready(page);
     await expect(details(page).getByText('It has no code to run. It brings one color theme (Night).')).toBeVisible();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const PACKAGE = '../../fixtures/sample-apps/tiny-package';
+test('a package for npm opens from npm’s own archive, and says what installing it does', async ({ page }) => {
+  const clean = noErrors(page);
+  await page.goto('/upload');
+  await appFile(page).setInputFiles({ name: 'tiny-notes-1.0.0.tgz', mimeType: '', buffer: tgz(inFolder(PACKAGE).map((p) => [`package/${p}`, readFileSync(join(PACKAGE, p))])) });
+  await ready(page);
+  await expect(page.getByRole('heading', { level: 1, name: '@rea-for-web/tiny-notes' })).toBeVisible();
+  await expect(page.getByText('1.0.0, npm package')).toBeVisible();
+  const about = details(page);
+  await expect(about.getByRole('heading', { name: 'It runs a script when it’s installed' })).toBeVisible();
+  await button(about, 'Installing it').click();
+  await expect(about.getByText('download() makes a web request to downloads.example.net/tiny-notes/helper-…, and also starts git and writes a file')).toBeVisible();
+  await expect(about.getByText('"postinstall": "npm run setup"')).toBeVisible();
+  await onMap(page, 'share()').click();
+  await expect(about.getByText('Code that loads the package can call this.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Ask' }).click();
+  await button(page, 'What happens when I install it?').click();
+  await expect(page.getByText('This was read from its code, and nothing was run.')).toBeVisible();
+  clean();
+});
+
+test('a project’s packages stand side by side, those that run something when they’re installed first', async ({ page }) => {
+  const root = mkdtempSync(join(tmpdir(), 'rea-packages-'));
+  try {
+    const kept = join(root, 'node_modules');
+    cpSync(PACKAGE, join(kept, '@rea-for-web', 'tiny-notes'), { recursive: true });
+    const add = (name: string, code: string) => { mkdirSync(join(kept, name), { recursive: true }); writeFileSync(join(kept, name, 'package.json'), JSON.stringify({ name, version: '2.0.0', main: 'main.js' })); writeFileSync(join(kept, name, 'main.js'), code); };
+    add('calm', 'exports.a = 1;');
+    add('quiet', 'exports.a = 2;');
+    add('runner', "require('child_process').exec('make x');");
+    await page.goto('/upload');
+    await page.locator('input[webkitdirectory]').setInputFiles(kept);
+    const about = (name: string) => page.getByRole('listitem').filter({ has: button(page, name) });
+    for (const name of ['4 packages are in node_modules', 'One runs something when it’s installed', 'Three run only when something uses them']) await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(about('@rea-for-web/tiny-notes')).toContainText('When it’s installed it runs node scripts/setup.js, and that makes a web request to downloads.example.net/tiny-notes/helper-…, starts git and writes a file.');
+    await expect(about('runner')).toContainText('Can start other programs (make).');
+    await expect(page.getByText('Nothing stands out in the other 2.')).toBeVisible();
+    await expect(button(page, 'calm')).toHaveCount(0);
+    await button(page, 'Show all').click();
+    await button(page, 'calm').click();
+    await ready(page);
+    await expect(details(page).getByText('It has npm run nothing itself when it’s installed.')).toBeVisible();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

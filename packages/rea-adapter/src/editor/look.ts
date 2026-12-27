@@ -6,7 +6,7 @@ import type { ListedFiles } from '../excerpts.js';
 import { firstLook } from '../first-look.js';
 import { resolveIn, type Reading } from '../js/app.js';
 import { Doing } from '../js/doing.js';
-import type { Finder, Range } from '../js/finder.js';
+import { keepIf, type Finder, type Range } from '../js/finder.js';
 import { FIRST_LOOK } from '../reader.js';
 import { keptCommands } from './kept.js';
 import { loadedFrom, type Loaded } from './loaded.js';
@@ -40,7 +40,7 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
   const project = await firstLook(files, app, {
     ...how, tells: TELLS,
     onFound: (finder) => {
-      loaded = entry === null ? { files: new Set(), named: [] } : loadedFrom(entry, scripts, finder);
+      loaded = entry === null ? { files: new Set(), named: [] } : loadedFrom([entry], scripts, finder);
       if (loaded) keepOnly(finder, loaded.files);
       uses = new Uses(finder).run();
       finder.events.push(...uses.listens.map(({ event, at, code }) => ({ name: event, at, handler: code })));
@@ -50,7 +50,7 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
       if (starts?.t === 'function') finder.events.push({ name: 'activate', at: { file: starts.file.path, start: starts.file.place(starts.node.start), end: starts.file.place(starts.node.start) }, handler: { node: starts.node, file: starts.file } });
       // Nothing has to be guessed for a command that's handed over with its function. `() => command.execute()` says nothing, though.
       const doing = new Doing(finder.values);
-      const known = new Set(finder.found.flatMap((f) => (f.sink.what === 'message' && f.sink.operation === 'handle' && f.handler && (f.handler.node.end - f.handler.node.start > 200 || doing.of(f.handler, new Set()).length) ? [f.text] : [])));
+      const known = new Set(finder.found.flatMap((f) => (f.sink.what === 'message' && f.sink.operation === 'handle' && f.handler && (f.handler.node.end - f.handler.node.start > 200 || doing.of(f.handler, new Map()).length) ? [f.text] : [])));
       const kept = keptCommands(finder.files, finder.values, new Set(manifest.commands.map((c) => c.id).filter((id) => !known.has(id))));
       finder.found.push(...kept.map(({ name, at, code }) => ({ sink: { what: 'message' as const, side: 'main' as const, operation: 'handle' as const, by: 'commands.registerCommand' }, text: name, at, helper: null, bridge: null, member: null, handler: code, isKept: true as const })));
     },
@@ -62,8 +62,8 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
 /** Without what was found in scripts that nothing loads. */
 function keepOnly(finder: Finder, files: ReadonlySet<string>): void {
   const lists: { at: Range }[][] = [finder.found, finder.unnamed, finder.used, finder.loads, finder.named, finder.windows, finder.pages, finder.bridges, finder.bridgeCalls];
-  for (const list of lists) list.splice(0, list.length, ...list.filter((x) => files.has(x.at.file)));
-  finder.files.splice(0, finder.files.length, ...finder.files.filter((f) => files.has(f.path)));
+  for (const list of lists) keepIf(list, (x) => files.has(x.at.file));
+  keepIf(finder.files, (f) => files.has(f.path));
 }
 
 function withEditor(project: StudioProject, m: EditorManifest, uses: Uses | null, entry: string | null, loaded: Loaded | null): StudioProject {

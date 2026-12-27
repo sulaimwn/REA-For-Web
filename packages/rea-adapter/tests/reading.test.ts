@@ -86,11 +86,11 @@ describe('reading an app’s code', () => {
     assert.equal(packed['main.js']!.split('\n')[save.at.start.line - 1]!.slice(save.at.start.column, save.at.end.column), 'answer(Names.Save, save)');
     assert.equal(save.helper?.name, 'answer');
     assert.equal(save.handler?.node['id'].name, 'save');
-    assert.deepEqual(new Doing(f.values).of(save.handler!, new Set()).map((d) => [d.module, d.member, d.via.map((v) => v.name)]), [
+    assert.deepEqual(new Doing(f.values).of(save.handler!, new Map()).map((d) => [d.module, d.member, d.via.map((v) => v.name)]), [
       ['fs/promises', 'writeFile', ['keep']], ['electron', 'BrowserWindow.getAllWindows', ['tellAll']],
     ]);
     const trash = one('files:remove', 'main');
-    assert.deepEqual(new Doing(f.values).of(trash.handler!, new Set()).map((d) => d.member), ['shell.trashItem']);
+    assert.deepEqual(new Doing(f.values).of(trash.handler!, new Map()).map((d) => d.member), ['shell.trashItem']);
     // The page names it, so the call is the page's.
     assert.deepEqual([one('app:version', 'renderer').at.file, one('app:version', 'renderer').bridge], ['page.js', 'window.api.invoke']);
   });
@@ -129,7 +129,7 @@ describe('ways of writing that real apps use', () => {
       const { ipcMain, Menu, shell, clipboard } = require('electron'); const fs = require('fs');
       const tools = { copy(text) { clipboard.writeText(text); } };
       ipcMain.on('menu', () => { Menu.buildFromTemplate([{ label: 'Help', click: () => shell.openExternal('https://example.com') }]); fs.readFile('a', (error, text) => tools.copy(text)); });` });
-    assert.deepEqual(new Doing(f.values).of(f.found.find((m) => m.text === 'menu')!.handler!, new Set()).map((d) => d.member), ['Menu.buildFromTemplate', 'readFile', 'clipboard.writeText']);
+    assert.deepEqual(new Doing(f.values).of(f.found.find((m) => m.text === 'menu')!.handler!, new Map()).map((d) => d.member), ['Menu.buildFromTemplate', 'readFile', 'clipboard.writeText']);
   });
 
   it('knows whose `this` it is', async () => {

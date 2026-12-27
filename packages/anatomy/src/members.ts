@@ -23,7 +23,7 @@ const ROWS: Row[] = [
   [/^(?:https?|http2)$/u, /^(?:request|get|connect)/u, 'makes a web request', 1],
   [/^(?:https?|http2|net|tls)$/u, /^create(?:Secure)?Server/u, 'accepts connections', 1],
   [/^(?:net|tls)$/u, /^(?:connect|createConnection|Socket)/u, 'opens a network connection', 1],
-  [/^web$/u, /./u, 'makes a web request', 1],
+  [/^web$/u, /^(?:WebSocket|EventSource)/u, 'keeps a connection to a server', 1], [/^web$/u, /./u, 'makes a web request', 1],
   [/^dgram$/u, /./u, 'sends or receives network messages', 1],
   [/^dns$/u, /./u, 'looks up an internet address', 3],
   [/^crypto$/u, /^(?:create)?hash/iu, 'makes a fingerprint of some data', 5],

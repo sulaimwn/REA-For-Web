@@ -11,6 +11,8 @@ export interface TakenOut {
   isProgram: boolean;
   about: Unpacked['about'];
   installing: Unpacked['installing'];
+  /** It's the archive that npm sends around for a package. */
+  isPublished?: true;
 }
 
 /** Big enough to have a whole browser in it. Which one that is, its own text says. */
@@ -54,6 +56,8 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
       await out.utimes(mtime, f.changed ? new Date(f.changed) : mtime);
     } finally { await out.close(); }
   }
+  // npm puts everything into a folder of this name.
+  const isPublished = root === '' && files.some((f) => f.path === 'package/package.json');
   if (main) return { path: join(into, ...onDisk(main.path.slice(root.length)).split('/')), isProgram: true, about, installing };
-  return { path: into, isProgram: false, about, installing };
+  return { path: isPublished ? join(into, 'package') : into, isProgram: false, about, installing, ...(isPublished ? { isPublished: true as const } : {}) };
 }

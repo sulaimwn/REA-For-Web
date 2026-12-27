@@ -9,7 +9,7 @@ import { asarFiles, firstLook } from '../src/first-look.js';
 import { lookAtApp } from '../src/look/index.js';
 import { READER } from '../src/reader.js';
 
-const WHEN_SET = { version: '5', facts: '184983f874ebb7ff' };
+const WHEN_SET = { version: '6', facts: '184983f874ebb7ff' };
 
 const APPS = ['tiny-electron.asar', 'tiny-dotnet/TinyNotes.exe', 'tiny-native/tiny-notes.exe', 'tiny-linux/tiny-notes', 'tiny-android/tiny-notes.apk', 'field-notes/field-notes.aab'];
 async function read(path: string): Promise<StudioProject> {

@@ -6,13 +6,13 @@
 // call that gives them one, through as many of them as there are. Saved settings and web addresses go the same way.
 import { children, isFunction, type Binding, type Js, type JsFile, type Scope } from './scope.js';
 import { givenTo } from './doing.js';
-import { messageCall, sinkKey, sinkOf, type Runs, type Sink } from './sinks.js';
+import { bare, called, messageCall, sinkKey, sinkOf, type Runs, type Sink } from './sinks.js';
 import { returned, Values, type Modules, type Value } from './values.js';
 
 export interface Point { line: number; column: number }
 export interface Range { file: string; start: Point; end: Point }
 /** A function of the app's, somewhere in its code. `also`: what a function that made it was given, which is what runs in the end: `debounce(() => { … })`. */
-export interface Code { node: Js; file: JsFile; also?: Code[] }
+export interface Code { node: Js; file: JsFile; also?: Code[]; /** For a whole file: other code asks for it, and it isn't started by itself. */ isAsked?: true }
 
 /** One message, setting or address named somewhere in the code. */
 export interface Found {
@@ -146,7 +146,7 @@ export class Finder {
     for (const file of this.files) for (const c of file.calls) this.through(c, file, null);
     for (const [key, starter] of this.starters) { const h = this.helpers.get(key); if (!h || h.names === 0 || h.unnamed > 0) this.unnamed.push(starter); }
     // `https://api.example.com/…`, once every call that finishes it is known, says nothing more.
-    this.found.splice(0, this.found.length, ...this.found.filter((f) => { const h = this.unfinished.has(f) ? this.helpers.get(placeKey(f.at)) : undefined; return !h || h.names === 0 || h.unnamed > 0; }));
+    keepIf(this.found, (f) => { const h = this.unfinished.has(f) ? this.helpers.get(placeKey(f.at)) : undefined; return !h || h.names === 0 || h.unnamed > 0; });
     return this;
   }
 
@@ -186,20 +186,21 @@ export class Finder {
     return null;
   }
   /** A text made from a parameter: the parameter alone, or with fixed text around it. */
-  private textFrom(e: Js | undefined, scope: Scope, file: JsFile): Given | null {
-    if (!e) return null;
+  private textFrom(e: Js | undefined, scope: Scope, file: JsFile, depth = 0): Given | null {
+    // Nobody puts a name together from more pieces than that.
+    if (!e || depth > 60) return null;
     const alone = this.paramOf(e, scope);
     if (alone) return { ...alone, before: '', after: '' };
     if (e.type === 'ConditionalExpression') {
-      const [one, other] = [this.textFrom(e['consequent'], scope, file), this.textFrom(e['alternate'], scope, file)];
+      const [one, other] = [this.textFrom(e['consequent'], scope, file, depth + 1), this.textFrom(e['alternate'], scope, file, depth + 1)];
       return one && other && one.of === other.of && one.index === other.index ? (one.before.length + one.after.length > other.before.length + other.after.length ? one : other) : null;
     }
     // `send(withPrefix(name))`, where that function only puts something around it.
     const made = e.type === 'CallExpression' ? this.values.of(e['callee'], scope, file) : null;
     const text = made?.t === 'function' ? returned(made.node) : null;
     if (made?.t === 'function' && text) {
-      const inside = this.textFrom(text, made.file.inside.get(made.node)!, made.file);
-      const outer = inside?.of === made.node && !inside.path.length ? this.textFrom(e['arguments'][inside.index], scope, file) : null;
+      const inside = this.textFrom(text, made.file.inside.get(made.node)!, made.file, depth + 1);
+      const outer = inside?.of === made.node && !inside.path.length ? this.textFrom(e['arguments'][inside.index], scope, file, depth + 1) : null;
       return outer && { ...outer, before: inside!.before + outer.before, after: outer.after + inside!.after };
     }
     let given: Given | null = null;
@@ -210,7 +211,7 @@ export class Finder {
         if (given) given.after += fixed; else before += fixed;
         continue;
       }
-      const inner: Given | null = given ? null : this.textFrom(p as Js, scope, file);
+      const inner: Given | null = given ? null : this.textFrom(p as Js, scope, file, depth + 1);
       if (!inner) return null;
       given = { ...inner, before: before + inner.before };
     }
@@ -300,6 +301,8 @@ export class Finder {
     if (sink.by === 'terminal.sendText') { const enter = args[1] ? this.values.of(args[1], scope, file) : null; return enter?.t === 'flag' && !enter.on ? null : { sink, args }; }
     // With a list next to it, it's the program alone and no command line.
     if (sink.by === 'ShellExecution' && args[1]?.type === 'ArrayExpression') return { sink: { ...sink, by: 'ProcessExecution' }, args };
+    // With a shell around it, it's a whole command line.
+    if (!/\bexec(?:Sync)?$/u.test(sink.by) && args.some((a) => { const shell = a?.type === 'ObjectExpression' ? this.values.member(this.values.of(a, scope, file), 'shell') : null; return shell?.t === 'text' || (shell?.t === 'flag' && shell.on); })) return { sink: { ...sink, by: `${sink.by} in a shell` }, args };
     if (sink.by !== 'window.createTerminal') return { sink, args };
     const own = args[0]?.type === 'ObjectExpression' ? (args[0]['properties'] as Js[]).find((p) => p.type === 'Property' && (p['key'].name ?? p['key'].value) === 'shellPath')?.['value'] as Js | undefined : args[1];
     return own ? { sink, args: [own] } : null;
@@ -531,29 +534,34 @@ export class Finder {
   }
 }
 
+/** Leaves only these in a list, however long it is. Handing a hundred thousand things to one call is more than JavaScript allows. */
+export function keepIf<T>(list: T[], is: (x: T) => boolean): void { let n = 0; for (const x of list) if (is(x)) list[n++] = x; list.length = n; }
 const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
 /** What shells do by themselves, without starting anything. */
-const BUILT_IN = /^(?:alias|break|case|cd|chcp|cls|command|compgen|continue|copy|del|dir|done|echo|esac|exit|export|false|fi|for|function|help|in|md|move|n|pause|popd|printf|pushd|rd|ren|return|set|source|start|test|title|true|type|unset|y)$|^[A-Z][A-Za-z]+-[A-Z]\w+$/iu;
+const BUILT_IN = /^(?:alias|break|case|cd|chcp|cls|command|compgen|continue|copy|del|dir|done|echo|esac|exit|export|false|fi|for|function|help|in|md|move|n|pause|popd|printf|pushd|rd|ren|return|set|source|start|test|title|true|type|unset|y)$/iu;
+/** PowerShell's own: `Get-Command`. Programs with a name in two parts are written small: `docker-compose`. */
+const CMDLET = /^[A-Z][A-Za-z]+-[A-Z]\w+$/u;
 /** Words in front of a command that only say how, where or whether it runs. */
 const BEFORE = /^(?:sudo|env|exec|call|then|do|else|elif|if|while|until|not|!|&|\{|\(+)$/iu;
+/** Where what a command prints goes: `2>&1`, `&> log.txt`. The `&` in there parts no commands. */
+const ELSEWHERE = /\d*[<>]&\s*[\d-]*|&>{1,2}/gu;
 /** The words of a command line, and what stands between two commands. What's between quotes belongs to the word it's in. */
 const WORDS = /(?:[^\s"'|;&]|"(?:[^"\\]|\\.)*"|'[^']*')+|&&|\|\|?|[;&\n]/gu;
 /** The programs by name: `git` of `git -C … status`, `where` of `C:\\Windows\\System32\\where.exe`. `…` stands for what's only known while it runs. `by`: the function that's given the text. */
 export function programsIn(text: string, by: string): string[] {
   // Only a shell takes a whole line with several commands. The others are given a program, whose path may have blanks in it.
-  const isLine = /\bexec(?:Sync|aCommand)?$|\bcommand(?:Sync)?$|\bsendText$|\bShellExecution$/u.test(by);
+  const isLine = /\bexec(?:Sync|aCommand)?$| in a shell$|\bcommand(?:Sync)?$|\bsendText$|\bShellExecution$/u.test(by);
   const commands: string[][] = [[]];
-  if (!isLine) commands[0]!.push(text.trim()); else for (const [word] of text.slice(0, 2_000).matchAll(WORDS)) if (/^(?:&&?|\|\|?|;|\n)$/u.test(word)) commands.push([]); else commands.at(-1)!.push(word.replace(/["']/gu, ''));
+  if (!isLine) commands[0]!.push(text.trim()); else for (const [word] of text.slice(0, 2_000).replace(ELSEWHERE, ' ').matchAll(WORDS)) if (/^(?:&&?|\|\|?|;|\n)$/u.test(word)) commands.push([]); else commands.at(-1)!.push(word.replace(/["']/gu, ''));
   return commands.flatMap((words) => {
     // What stands behind `sudo` is what's started.
     const name = words.find((w) => !BEFORE.test(w) && !/^[\w.]+=/u.test(w))?.split(/[\\/]/u).at(-1)?.replace(/\.(?:exe|cmd|bat|com)$/iu, '') ?? '';
-    return /^[\w][\w.+-]{0,60}$/u.test(name) && !(isLine && BUILT_IN.test(name)) ? [name] : [];
+    return /^(?!\d+$)\w[\w.+-]{0,60}$/u.test(name) && !(isLine && (BUILT_IN.test(name) || CMDLET.test(name))) ? [name] : [];
   });
 }
 /** What a sink is given comes down to: its text, or the programs in it. */
 const namesIn = (sink: Sink, text: string): string[] => (sink.what === 'program' ? [...new Set(programsIn(text, sink.by))] : [text]);
 const textOf = (v: Value | null): string | null => (v?.t === 'text' ? v.text : null);
-const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 const sameLoop = (a: Binding, b: Binding): boolean => a.kind === b.kind && (a.kind === 'loop' ? a.init === b.init : a.of === b.of && a.index === b.index);
 
 /** What a text is put together from: `app-${name}`, `'app-' + name`, `'app-'.concat(name)`. */
@@ -561,16 +569,6 @@ function piecesOf(e: Js): (Js | string)[] {
   if (e.type === 'TemplateLiteral') return (e['quasis'] as Js[]).flatMap((q, i): (Js | string)[] => [q['value'].cooked as string, ...(e['expressions'][i] ? [e['expressions'][i] as Js] : [])]);
   if (e.type === 'BinaryExpression' && e['operator'] === '+') return [e['left'], e['right']];
   return e.type === 'CallExpression' && e['callee'].type === 'MemberExpression' && !e['callee'].computed && e['callee'].property.name === 'concat' ? [e['callee'].object, ...e['arguments']] : [];
-}
-
-/** A call without the detours: `send.call(this, name)` and `send.apply(this, args)` are `send(name)` and `send(...args)`. */
-function called(c: Js): { callee: Js; args: Js[] } {
-  const callee = bare(c['callee']);
-  const args: Js[] = c['arguments'];
-  if (callee.type !== 'MemberExpression' || callee['computed'] || !args.length) return { callee, args };
-  if (callee['property'].name === 'call') return { callee: bare(callee['object']), args: args.slice(1) };
-  if (callee['property'].name !== 'apply' || args.length !== 2) return { callee, args };
-  return { callee: bare(callee['object']), args: args[1]!.type === 'ArrayExpression' ? args[1]!['elements'] : [{ type: 'SpreadElement', argument: args[1], start: args[1]!.start, end: args[1]!.end } as unknown as Js] };
 }
 
 /** The function runs its inner one itself: `(() => { … })()`. */

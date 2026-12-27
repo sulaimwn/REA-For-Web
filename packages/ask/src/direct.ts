@@ -193,6 +193,17 @@ function installing(app: AppIndex): string | null {
   return `Besides copying its files:\n\n${deeds.map((d) => `- **${d.title}.** ${words(plainText(d.text))}`).join('\n')}${after}`;
 }
 
+/** What npm runs when a package is installed, and what that code does: the check of the map, and each step with its place. */
+function npmInstalling(app: AppIndex): string | null {
+  const { ix, anatomy } = app;
+  if (!ix.project.npm) return null;
+  const check = anatomy.checks.find((c) => c.id === 'installs');
+  const { needs, optional } = ix.project.npm;
+  if (!check) return `Nothing of its own. Its package.json has no script for npm to run then, and nothing to compile. Its code runs only once something uses it.${needs.length + optional.length ? ' The packages that come with it may have something run. The map of a whole `node_modules` folder shows which.' : ''}`;
+  const steps = anatomy.paths.filter((p) => p.id.startsWith('installing:')).flatMap((p) => p.steps).map((s, i) => `${i + 1}. ${written(s.text)}${s.where ? ` (${words(s.where)})` : ''}`);
+  return `${written(check.text)}\n\n${steps.join('\n')}\n\nThis was read from its code, and nothing was run. ${fromCode(app)}${partly(app)}`;
+}
+
 const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** `path`: the answer retells this path, so the map can follow it. */
@@ -208,7 +219,7 @@ export function directAnswer(app: AppIndex, question: string): DirectAnswer | nu
   const about = everydayQuestion(app, q);
   if (!about) return null;
   if (about.about === 'phone') return phone(app, about.features);
-  const plain = { trackers, permissions, servers, stores: stored, installing, websites, rights: websites }[about.about](app);
+  const plain = { trackers, permissions, servers, stores: stored, installing, 'npm-installing': npmInstalling, websites, rights: websites }[about.about](app);
   return plain === null ? null : { answer: plain };
 }
 
@@ -223,6 +234,7 @@ function fromTheMap(app: AppIndex, q: string): string | null {
   if (same(q, 'Which servers does it mention, and from which code?')) return servers(app);
   if (same(q, 'What does it store, and which code writes it?')) return stored(app);
   if (same(q, 'What does installing it do to the computer?')) return installing(app);
+  if (same(q, 'What happens when I install it?')) return npmInstalling(app);
   if (same(q, 'How are its windows set up?')) return windows(app);
   if (same(q, 'What does it do with files and the network?')) return reaching(app, ['files', 'network']);
   if (same(q, 'Which of its methods touch files or the network?')) return reaching(app, ['files', 'network']);

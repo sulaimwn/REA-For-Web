@@ -2,6 +2,7 @@
 // Files are pointed to and not read, apart from the few that say what's what. Nothing is sent.
 import { appsIn, isHelper, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
 import { readEditorManifest, type EditorManifest } from '@rea-studio/rea-adapter/editor';
+import { installedManifest, type NpmManifest } from '@rea-studio/rea-adapter/npm';
 import { readManifest, type Manifest } from '@rea-studio/rea-adapter/extension';
 import type { CameIn } from '@rea-studio/rea-adapter/installer';
 import { bodyOf, openFile, type Body } from './folder-entry.ts';
@@ -31,6 +32,10 @@ export interface Found {
   around?: Surroundings;
   /** It's an extension of a browser or an editor. That can be nothing but a few colors, or a link to a website, and still ask for a lot. */
   isExtension?: true;
+  /** It's a package for npm, and was where only those are. */
+  isPackage?: true;
+  /** The name that npm put that under. */
+  installedAs?: string;
   /** The release before this one, when both lay in the folder. */
   older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
@@ -49,11 +54,11 @@ export interface Surroundings {
   take: (path: string) => Promise<File | null>;
 }
 /** `isPacked`: the folder is an archive, and its files aren't on the disk. `unpack`: what a file holds that is an archive itself. */
-type Search = How & { isPacked?: boolean; unpack?: (file: File) => Promise<Pick<Package, 'folder' | 'rest'> | null> };
-/** `manifest`: what an extension of a browser or an editor says of itself, before its code is read. */
-export interface Choice { label: string; take: () => Promise<Found>; manifest?: Manifest | EditorManifest }
+type Search = How & { isPacked?: boolean; /** It's what npm sends around for a package. */ isPublished?: boolean; unpack?: (file: File) => Promise<Pick<Package, 'folder' | 'rest'> | null> };
+/** `manifest`: what an extension of a browser or an editor, or a package for npm, says of itself, before its code is read. */
+export interface Choice { label: string; take: () => Promise<Found>; manifest?: Manifest | EditorManifest | NpmManifest }
 /** Several apps are in the folder, and only the visitor knows which one is meant. */
-export interface Several { of: 'android' | 'desktop' | 'extension'; apps: Choice[] }
+export interface Several { of: 'android' | 'desktop' | 'extension' | 'package'; apps: Choice[] }
 
 /** A file out of the archive that an Electron app's code is in. Null when it's not there, or kept outside. */
 async function asarFileAt(archive: File, path: string): Promise<File | null> {
@@ -161,11 +166,46 @@ async function editorExtensionsIn(root: FileSystemDirectoryEntry, how: Search): 
   }
   const all = [...by.values()].map((v) => v.sort((a, b) => (b.m.version ?? '').localeCompare(a.m.version ?? '', 'en', { numeric: true }))).sort((a, b) => a[0]!.m.name.localeCompare(b[0]!.m.name));
   const take = async ([newest, before]: (typeof all)[number]): Promise<Found> => ({
-    ...await packFolder(newest!.dir, `${newest!.m.name}.asar`, how, true),
+    ...await packFolder(newest!.dir, `${newest!.m.name}.asar`, how, 'extension'),
     ...(before && before.m.version !== newest!.m.version ? { older: { version: before.m.version ?? '', take: () => take([before]) } } : {}),
   });
   return all.length < 2 ? all[0] ? take(all[0]) : null : { of: 'extension', apps: all.map((v) => ({ label: `${v[0]!.m.name} ${v[0]!.m.version ?? ''}`.trim(), take: () => take(v), manifest: v[0]!.m })) };
 }
+/**
+ * All the packages of a project, by the folders that npm put them in. What one says of itself doesn't matter for that: any of
+ * them can claim another one's name. npm puts some into the folder of another one, those of one owner into a folder with
+ * that name, and pnpm all of them into one of its own.
+ */
+async function packagesIn(root: FileSystemDirectoryEntry, how: Search): Promise<Found | Several | null> {
+  const folders = async (dir: FileSystemEntry) => (await listFolder(dir).catch(() => [])).filter((e) => e.isDirectory) as FileSystemDirectoryEntry[];
+  type Dir = { dir: FileSystemDirectoryEntry; name: string };
+  const found: (Dir & { m: NpmManifest })[] = [];
+  /** `only`: in one of pnpm's folders there's one package, next to links to those that it needs. */
+  const waiting: { folder: FileSystemDirectoryEntry; only?: string }[] = [{ folder: root }];
+  const isPnpms = (await folders(root)).some((e) => e.name === '.pnpm');
+  for (const { folder, only } of waiting) {
+    const dirs = (await Promise.all((await folders(folder)).map(async (e): Promise<Dir[]> => {
+      if (e.name === '.pnpm') { for (const kept of await folders(e)) { const name = /^(@[^+]+\+)?[^@]+/u.exec(kept.name)?.[0].replace('+', '/'); for (const x of await folders(kept)) if (x.name === 'node_modules' && name) waiting.push({ folder: x, only: name }); } return []; }
+      return e.name.startsWith('.') ? [] : e.name.startsWith('@') ? (await folders(e)).map((dir) => ({ dir, name: `${e.name}/${dir.name}` })) : [{ dir: e, name: e.name }];
+    }))).flat().filter(({ name }) => (only === undefined ? !(isPnpms && folder === root) : name === only));
+    for (let i = 0; i < dirs.length && found.length < MOST_PACKAGES; i += 24) {
+      how.signal?.throwIfAborted();
+      for (const { dir, name, m, inner } of await Promise.all(dirs.slice(i, i + 24).map(async ({ dir, name }) => {
+        const inside = await listFolder(dir).catch(() => []);
+        const written = inside.some((e) => e.isFile && e.name === 'package.json') ? await textIn(dir)('package.json') : null;
+        return { dir, name, m: written === null ? null : installedManifest(written, new Set(inside.map((e) => e.name)), name), inner: inside.find((e) => e.isDirectory && e.name === 'node_modules') };
+      }))) {
+        if (m) found.push({ dir, name, m });
+        if (inner) waiting.push({ folder: inner as FileSystemDirectoryEntry });
+      }
+      how.onSeen?.(found.length);
+    }
+  }
+  const all = found.sort((a, b) => a.name.localeCompare(b.name));
+  const take = async ({ dir, name }: (typeof all)[number]): Promise<Found> => ({ ...await packFolder(dir, `${dir.name}.asar`, how, 'installed'), installedAs: name });
+  return all.length < 2 ? all[0] ? take(all[0]) : null : { of: 'package', apps: all.map((one) => ({ label: `${one.name} ${one.m.version}`.trim(), take: () => take(one), manifest: one.m })) };
+}
+const MOST_PACKAGES = 20_000;
 /** Browsers keep each extension in a folder with 32 letters for a name, and each version of it in one inside. */
 const IN_A_BROWSER = /^[a-p]{32}$/u;
 /** The extensions in a folder of a browser's: all of them, or one with its versions. */
@@ -178,7 +218,7 @@ async function extensionsIn(root: FileSystemDirectoryEntry, how: Search): Promis
     return versions.sort((a, b) => b.dir.name.localeCompare(a.dir.name, 'en', { numeric: true }));
   }))).filter((v) => v.length);
   const take = async ([newest, before]: (typeof found)[number]): Promise<Found> => ({
-    ...await packFolder(newest!.dir, `${newest!.name}.asar`, how, true),
+    ...await packFolder(newest!.dir, `${newest!.name}.asar`, how, 'extension'),
     ...(before && before.version !== newest!.version ? { older: { version: before.version, take: () => take([before]) } } : {}),
   });
   if (found.length < 2) return found[0] ? take(found[0]) : null;
@@ -195,7 +235,7 @@ async function packedExtensionsIn(files: readonly FileSystemEntry[], how: Search
       const m = root && (await extensionIn(root, await listFolder(root)) ?? await editorExtensionIn(root));
       inside?.rest();
       const name = m?.name ?? stem(e.name);
-      return m ? [{ label: `${name} ${m.version ?? ''}`.trim(), take: () => packFolder(root!, `${name}.asar`, how, true), manifest: /\.xpi$/iu.test(e.name) ? { ...m, isForFirefox: true } as Manifest : m }] : [];
+      return m ? [{ label: `${name} ${m.version ?? ''}`.trim(), take: () => packFolder(root!, `${name}.asar`, how, 'extension'), manifest: /\.xpi$/iu.test(e.name) ? { ...m, isForFirefox: true } as Manifest : m }] : [];
     }))).flat());
   }
   return found.length > 1 ? { of: 'extension', apps: found.sort((a, b) => a.label.localeCompare(b.label)) } : found[0]?.take() ?? null;
@@ -209,7 +249,7 @@ async function insideVsix(root: FileSystemDirectoryEntry, top: readonly FileSyst
 
 /**
  * For a dropped folder (a macOS .app is a folder too): the file worth reading, or null.
- * 0. An extension of a browser or a code editor, or the folder where one of those keeps them.
+ * 0. An extension of a browser or a code editor, or the folder where one of those keeps them, or all the packages of a project.
  * 1. An app that ships as a plain folder, when that's the one that was dropped, packed into an .asar.
  * 2. Android apps, such as in Downloads. Several are named, to pick one of.
  * 3. app.asar or resources/app, a few levels down. Of several releases side by side, the one that says it's the newest,
@@ -220,12 +260,13 @@ async function insideVsix(root: FileSystemDirectoryEntry, top: readonly FileSyst
 export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: Search = {}): Promise<Found | Several | null> {
   const top = await listFolder(root).catch(() => { throw new Error(`Your browser couldn’t look into ${root.name}. If you dropped it, try the button that picks a folder instead.`); });
   const extension = await extensionIn(root, top);
-  if (extension) return packFolder(root, `${extension.name ?? root.name}.asar`, how, true);
+  if (extension) return packFolder(root, `${extension.name ?? root.name}.asar`, how, 'extension');
+  if (root.name === 'node_modules') { const packages = await packagesIn(root, how); if (packages) return packages; }
   if (IN_A_BROWSER.test(root.name) || top.some((e) => e.isDirectory && IN_A_BROWSER.test(e.name))) { const found = await extensionsIn(root, how); if (found) return found; }
   const inside = await insideVsix(root, top);
   const forEditor = await editorExtensionIn(inside);
-  if (forEditor) return packFolder(inside, `${forEditor.name}.asar`, how, true);
-  if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how);
+  if (forEditor) return packFolder(inside, `${forEditor.name}.asar`, how, 'extension');
+  if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how, how.isPublished ? 'package' : undefined);
   // `.vscode` has a folder for them. That one has a list, or names that say what they are.
   const theirs = top.find((e) => e.isDirectory && e.name === 'extensions') as FileSystemDirectoryEntry | undefined;
   const kept = theirs && /^\.[\w-]+$/u.test(root.name) ? theirs : top.some((e) => (e.isFile && e.name === 'extensions.json') || (e.isDirectory && IN_AN_EDITOR.test(e.name))) || /^extensions$/iu.test(root.name) ? root : null;
@@ -256,8 +297,8 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: S
 const entryAt = (root: FileSystemDirectoryEntry, path: string, isFolder: boolean) => new Promise<FileSystemEntry>((ok, no) => { if (!path) ok(root); else if (isFolder) root.getDirectory(path, {}, ok, no); else root.getFile(path, {}, ok, no); });
 
 /** The same for what an installer or an archive holds. All of that is the app's, and it's known which program it's for. */
-export async function findInPackage({ folder, main }: Pick<Package, 'folder' | 'main'>, given: How = {}): Promise<Found | Several | null> {
-  const how: Search = { ...given, isPacked: true };
+export async function findInPackage({ folder, main, isPublished }: Pick<Package, 'folder' | 'main' | 'isPublished'>, given: How = {}): Promise<Found | Several | null> {
+  const how: Search = { ...given, isPacked: true, ...(isPublished ? { isPublished } : {}) };
   if (main === null) {
     // Many have everything in one folder, and some that in another one. A Mac app is a folder too, and stays whole.
     let root = folder;
@@ -395,9 +436,11 @@ const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?acc
  * Packs an app folder into the .asar format the analyzer reads. File contents are referenced, not read.
  * Only what the analyzer can use goes in; the rest is named, so a visitor sees what leaves their computer.
  * Sorted by name, so the same folder always gives the same bytes and can reuse an earlier result.
- * `isExtension`: everything in it went to everybody who installed it, so none of its code is private.
+ * `of`: an extension or a package. Everything in those went to everybody who installed it, so none of its code is private.
+ * In an `installed` package's folder there can be others that npm put there, and those have maps of their own.
  */
-export async function packFolder(root: FileSystemDirectoryEntry, name: string, { signal, onSeen }: How = {}, isExtension = false): Promise<Found> {
+export async function packFolder(root: FileSystemDirectoryEntry, name: string, { signal, onSeen }: How = {}, of?: 'extension' | 'package' | 'installed'): Promise<Found> {
+  const isExtension = of !== undefined;
   const packed: Packed = { sent: [], kept: [] };
   const unread: string[] = [];
   /** Those that stay, for the list of what was shipped. */
@@ -406,10 +449,15 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
   const top = await listFolder(root);
   const manifest = top.find((e) => e.isFile && e.name === 'package.json');
   let tools: string[] = [];
+  /** Commands are often scripts without an ending, and Node.js runs a file for an install script whatever it ends in. */
+  const commands = new Set<string>();
   try {
-    const { devDependencies, dependencies } = JSON.parse(await (await openFile(manifest!)).text()) as Record<string, object | undefined>;
+    const { devDependencies, dependencies, bin, scripts } = JSON.parse(await (await openFile(manifest!)).text()) as Record<string, object | undefined>;
+    for (const line of Object.values(scripts ?? {})) if (typeof line === 'string') for (const [word] of line.slice(0, 20_000).matchAll(/[^\s"'`();|&=,]{1,200}/gu)) if (/[\w-]/u.test(word)) commands.add(word.replaceAll('\\', '/').replace(/^\.\//u, ''));
+    for (const path of typeof bin === 'string' ? [bin as string] : Object.values(bin ?? {})) if (typeof path === 'string' && !/\.[^/]+$/u.test(path)) commands.add(path.replace(/^\.\//u, ''));
     tools = Object.keys(devDependencies ?? {}).filter((d) => !Object.hasOwn(dependencies ?? {}, d)).map((d) => `node_modules/${d}`);
   } catch { /* no list of tools to leave out */ }
+  if (of === 'installed') tools = ['node_modules'];
 
   // First what's in all of its folders, many at a time: a project has thousands of them.
   type Folder = { entries: FileSystemEntry[]; inside: Map<string, Folder> };
@@ -434,6 +482,8 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
   }
   // Then the files that go in, in their order.
   const wanted: { path: string; entry: FileSystemEntry; put: (file: File) => void }[] = [];
+  /** In what npm sends around there's nothing private, and small files without an ending can be scripts. A binding.gyp has commands in it. */
+  const isPackages = (entry: FileSystemEntry) => (of === 'package' || of === 'installed') && /^(?!\.)[^.]*$|\.gypi?$/u.test(entry.name);
   const sort = (folder: Folder, path: string): Record<string, AsarEntry> => {
     const files: Record<string, AsarEntry> = {};
     for (const entry of folder.entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
@@ -443,7 +493,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
         if (!inner) { packed.kept.push(`${at}/`); continue; }
         const inside = sort(inner, `${at}/`);
         if (Object.keys(inside).length) files[entry.name] = { files: inside };
-      } else if (isExtension ? !(READ.test(entry.name) || READ_OF_AN_EXTENSION.test(at)) || entry.name.startsWith('.') : !READ.test(entry.name) || PRIVATE.test(entry.name)) {
+      } else if (isExtension ? !(READ.test(entry.name) || READ_OF_AN_EXTENSION.test(at) || commands.has(at) || isPackages(entry)) || entry.name.startsWith('.') : !(READ.test(entry.name) || commands.has(at)) || PRIVATE.test(entry.name)) {
         packed.kept.push(at);
         if (isPrivateName(entry.name) && !isProgram(entry.name)) hushed++; else others.set(at, entry);
       } else {
@@ -477,7 +527,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
       return sizes;
     },
   };
-  return { file: asarFile(without(tree), contents, name, latest(contents)), missing: [], ...(unread.length ? { unread } : {}), packed, beside, ...(isExtension ? { isExtension } : {}) };
+  return { file: asarFile(without(tree), contents, name, latest(contents)), missing: [], ...(unread.length ? { unread } : {}), packed, beside, ...(isExtension ? { isExtension } : {}), ...(of === 'package' || of === 'installed' ? { isPackage: true as const } : {}) };
 }
 /** Files that couldn't be opened have no size, and can't be in the archive. */
 function without(tree: AsarEntry): AsarEntry {

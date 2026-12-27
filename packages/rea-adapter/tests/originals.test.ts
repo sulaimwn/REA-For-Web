@@ -103,7 +103,7 @@ describe('where packed code was written', () => {
     const save = found!.found.find((f) => f.text === 'note:save' && f.at.file === 'main.js')!;
     assert.equal(save.helper!.name!.length, 1);
     assert.equal((await originals.names([save.at])).get(save.at), 'answer');
-    const does = new Doing(found!.values).of(save.handler!, new Set());
+    const does = new Doing(found!.values).of(save.handler!, new Map());
     const calls = does.flatMap((d) => d.via.map((v) => v.calledAt));
     assert.deepEqual([...(await originals.names(calls)).values()], ['keep', 'tellAll']);
   });

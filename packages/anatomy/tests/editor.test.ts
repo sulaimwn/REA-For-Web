@@ -33,9 +33,9 @@ describe('an extension of a code editor', () => {
     assert.deepEqual(checks, ['It can start other programs', 'What you do in the editor can make it contact a server', 'It sees what you type in files', 'It can sign in with your GitHub account']);
     assert.deepEqual(paths, [
       'Clean up: Somebody picks Clean up > clean.js has the code for that > That code starts rm, and also opens a terminal',
+      'Show the history of this note: Somebody picks Show the history of this note > extension.js has the code for that > run() starts git, and also asks you to pick something',
       'Add a note: Somebody picks Add a note > extension.js has the code for that > add() writes files, and also asks you for some text',
       'Share this note: Somebody picks Share this note > extension.js has the code for that > share() signs in with your GitHub account, and also makes a web request to notes.example.net/api/notes, puts something in the clipboard and looks at the file you’re in',
-      'Show the history of this note: Somebody picks Show the history of this note > extension.js has the code for that > run() starts git, and also asks you to pick something',
       'When you save a file: The editor tells extension.js when you save a file > share() signs in with your GitHub account, and also makes a web request to notes.example.net/api/notes, puts something in the clipboard and looks at the file you’re in',
     ]);
   });

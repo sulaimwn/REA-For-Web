@@ -13,7 +13,7 @@ import { SITE_JSON_LD } from '../lib/site';
 // Nothing here depends on the visitor. A build that would make it depend on one should fail.
 export const dynamic = 'error';
 
-const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website', extension: 'browser extension', 'editor-extension': 'VS Code extension' };
+const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website', extension: 'browser extension', 'editor-extension': 'VS Code extension', 'npm-package': 'npm package' };
 
 export default function HomePage() {
   const demos = loadDemos();
@@ -45,24 +45,24 @@ export default function HomePage() {
           <ul className="examples">
             {known.map((d, i) => <Example key={d.slug} demo={d} wide={i < 2} />)}
           </ul>
-          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app seven times over, for{' '}
+          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app eight times over, for{' '}
             {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
         </section>
 
         <section className="band" id="installers">
           <h2>Look before you install</h2>
-          <p className="band__lead">Hand it a setup program, a package for Linux or a Mac, or an extension of your browser or of VS Code. You’ll read in plain words what it does besides what it’s there for, next to the lines that say so.</p>
+          <p className="band__lead">Hand it a setup program, a package for Linux, a Mac or npm, or an extension of your browser or of VS Code. You’ll read in plain words what it does besides what it’s there for, next to the lines that say so.</p>
           <table className="deeds">
-            <caption className="muted small">From three little samples that we wrote ourselves.</caption>
-            {([['An installer', installing.installer], ['A browser extension', installing.extension], ['An extension of VS Code', installing.editor]] as const).map(([of, deeds]) => (
+            <caption className="muted small">From four little samples that we wrote ourselves.</caption>
+            {([['An installer', installing.installer], ['A browser extension', installing.extension], ['An extension of VS Code', installing.editor], ['A package for npm', installing.npm]] as const).map(([of, deeds]) => (
               <tbody key={of}>
                 <tr><th scope="rowgroup" colSpan={2}>{of}</th></tr>
                 {deeds.map((d) => <tr key={d.id}><td><strong>{d.title}</strong><span>{d.text}</span></td><td><code>{d.line}</code></td></tr>)}
               </tbody>
             ))}
           </table>
-          <div className="row"><a className="btn" href="/upload">Look into one of yours</a> <a href="/upload#find-extension">See what all of your browser’s extensions can do</a> <a href="/upload#find-editor">Or those of VS Code</a></div>
+          <div className="row"><a className="btn" href="/upload">Look into one of yours</a> <a href="/upload#find-extension">See what all of your browser’s extensions can do</a> <a href="/upload#find-editor">Or those of VS Code</a> <a href="/upload#find-npm">Or the packages of a project</a></div>
         </section>
 
         <section className="band" id="updates">
@@ -123,6 +123,11 @@ export default function HomePage() {
                 <th scope="row">VS Code</th>
                 <td>An extension’s <span className="code">.vsix</span>, for Cursor and others like it, too</td>
                 <td>The folder <span className="code">.vscode/extensions</span> in your home folder, with all of them.</td>
+              </tr>
+              <tr>
+                <th scope="row">npm</th>
+                <td>A package’s <span className="code">.tgz</span>, which <span className="code">npm pack</span> gets you</td>
+                <td>Your project’s <span className="code">node_modules</span>. You’ll see which packages want to run something when they’re installed, and what that does.</td>
               </tr>
             </tbody>
           </table>

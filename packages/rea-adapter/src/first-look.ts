@@ -19,7 +19,7 @@ export { asarFiles, type ListedFiles } from './excerpts.js';
 const MOST = { files: 4_000, pages: 100, packages: 2_000, sources: 6_000, page: 2_000_000, packageJson: 1_000_000, maps: 120_000_000 };
 
 const inPackage = (path: string) => /(?:^|\/)node_modules\//u.test(path);
-const kindOf = (path: string): FileNode['fileKind'] => (/(?:^|\/)package\.json$/iu.test(path) ? 'package-json' : /\.[cm]?js$/iu.test(path) ? 'javascript' : /\.html?$/iu.test(path) ? 'html' : /\.json$/iu.test(path) ? 'json' : 'other');
+const kindByName = (path: string): FileNode['fileKind'] => (/(?:^|\/)package\.json$/iu.test(path) ? 'package-json' : /\.[cm]?js$/iu.test(path) ? 'javascript' : /\.html?$/iu.test(path) ? 'html' : /\.json$/iu.test(path) ? 'json' : 'other');
 const origin = (basis: string): Origin => ({ source: 'studio-heuristic', heuristic: FIRST_LOOK, basis });
 const seenIn = (file: string): Evidence => ({ state: 'observed', confidence: 'exact', authority: 'artifact-bytes', extractor: FIRST_LOOK, location: { kind: 'artifact-path', file }, limitations: [] });
 const parse = (text: string | null): Record<string, unknown> => { try { const v: unknown = JSON.parse(text ?? ''); return v !== null && typeof v === 'object' ? (v as Record<string, unknown>) : {}; } catch { return {}; } };
@@ -36,6 +36,7 @@ export const addonIn = (f: { path: string; bytes: number }): StudioNode => ({ id
 export interface Special extends Reading { adds?: (project: StudioProject) => StudioProject }
 /** Null when there's no code of the app's own in it. */
 export async function firstLook(given: ListedFiles, app: { name: string; sha256: string; format: 'asar' | 'directory' | 'vsix'; /** Files of the app that can't be read here, only listed. */ beside?: readonly { path: string; bytes: number }[] | undefined }, how: Special = {}): Promise<StudioProject | null> {
+  const kindOf = (path: string): FileNode['fileKind'] => (how.scripts?.has(path) ? 'javascript' : kindByName(path));
   // Whatever is read of the app's own scripts and pages leaves a mark, so that two versions can be told apart file by file.
   const prints = new Map<string, string>();
   const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && !prints.has(path) && /^(?:javascript|html)$/u.test(kindOf(path)) && !inPackage(path)) prints.set(path, printOf(text).print); return text; } };
@@ -101,7 +102,10 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
   const originals = new Originals(bare, files);
   // Trouble with one script may not cost the rest: without what the code says, the files, packages and pages are still a map.
   const about = await withAbout(bare, files);
-  const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about, analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
+  const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about,
+    // Nobody may take what isn't on the map for something that isn't in the code.
+    nodes: about.nodes.map((n) => (n.kind === 'file' && n.fileKind === 'javascript' ? { ...n, analysisIssue: { code: 'unread', category: 'resource_constraint', message: 'This site could not read this file.', retryable: false } } : n)),
+    analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
   const { cut, ...more } = await sources(originals, maps);
   const shortened = [...read.analysis.shortened ?? [], ...(shipped.length > MOST.packages ? ['packages' as const] : []), ...(shown.length > listed.length ? ['files' as const] : []), ...(cut ? ['sources' as const] : [])];
   const made = { ...read, analysis: { ...read.analysis, ...(shortened.length ? { shortened } : {}) }, nodes: [...read.nodes.map((n) => { const print = n.kind === 'file' ? prints.get(n.path) : undefined; return print === undefined ? n : { ...n, print }; }), ...more.nodes], edges: [...read.edges, ...more.edges] };

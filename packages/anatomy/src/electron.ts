@@ -8,6 +8,7 @@ import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { MapBuilder } from './map.js';
 import { drawMessages, direction, messagesOf, themesOf, type Message } from './messages.js';
 import { memberDoing } from './members.js';
+import { computerDoes, computerWords, UNNAMED } from './names/computer.js';
 import type { Built } from './built.js';
 import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
 import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
@@ -270,8 +271,7 @@ function writtenServers(ix: ProjectIndex, ours: (n: StudioNode) => boolean): [se
 }
 
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
-/** Stands for the programs whose names only running the code would tell. */
-export const UNNAMED = 'program:?';
+export { UNNAMED };
 /** The programs that its code starts, by name. */
 export const programsOf = (ix: ProjectIndex): NodeOf<'external-module'>[] => nodesOf(ix, 'external-module').filter((m) => m.specifier.startsWith('program:') && m.specifier !== UNNAMED).sort((x, y) => (ix.incoming.get(y.id)?.length ?? 0) - (ix.incoming.get(x.id)?.length ?? 0) || x.label.localeCompare(y.label));
 export function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
@@ -404,6 +404,7 @@ export const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode)
 export function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string, main: Part | null): string | null {
   if (to.kind === 'ipc-channel' || (to.kind === 'external-module' && to.specifier.startsWith('program:'))) return b.at(to.id);
   if (to.kind === 'external-module' && to.specifier === 'vscode') { const f = table('editor').featureOf(member); return f && b.has(`editor:${f.id}`); }
+  if (to.kind === 'external-module' && to.specifier === 'computer') return b.has(`computer:${computerWords(member)}`);
   if (to.kind === 'module') return b.has(`package:${parts.partOf.get(to.id)!.owner}`);
   if (to.kind !== 'external-module') return b.at(to.id);
   const key = importKey(to.specifier);
@@ -438,9 +439,10 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
     case 'worker': return same(say`starts ${ref('a background worker', [to.id], false)}`, 3);
     case 'native-addon': return { short: say`runs compiled code in ${ref(basename(to.path), [to.id])}`, full: say`${member ? say`calls ${ref(`${member}()`, [to.id])}, compiled code in ` : 'runs compiled code in '}${ref(basename(to.path), [to.id])}`, rank: 3 };
     case 'module': case 'external-module': {
-      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 1);
-      if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 1);
+      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 0.95);
+      if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 0.9);
       if (to.kind === 'external-module' && to.specifier === 'vscode') { const d = table('editor').doingOf(member); return d && same([d.does], d.rank); }
+      if (to.kind === 'external-module' && to.specifier === 'computer') return member ? same([computerDoes(member)], 0.8) : null;
       const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);
       if (name === null) return null;
       const module = name.replace(/^node:/u, '');
@@ -473,8 +475,8 @@ export function reachesOf(ix: ProjectIndex, parts: PartIndex, handler: StudioNod
  * The last step of a path: the most telling thing the code behind a handler does. What else it does is said along with
  * it, because the analysis knows that but not in which order, and a step of its own would claim one.
  */
-export function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null): PathStep[] {
-  const [r, ...more] = reachesOf(ix, parts, handler);
+export function reachSteps(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, handler: StudioNode, main: Part | null, /** Puts what matters most for this kind of path first. */ rank: (r: Reach) => number = (r) => r.rank): PathStep[] {
+  const [r, ...more] = reachesOf(ix, parts, handler).sort((x, y) => rank(x) - rank(y));
   if (!r) return [];
   const by = r.e.details.via?.at(-1)?.name;
   return [{

@@ -44,7 +44,7 @@ const WHAT_CHANGED = [
 /** Whether it's about what an update changed, which one map alone can't say. */
 export const asksWhatChanged = (question: string): boolean => { const q = question.trim(); return q.length < 160 && WHAT_CHANGED.some((p) => p.test(q)); };
 
-export type Everyday = { about: 'phone'; features: { id: string; what: string; use: PhoneUse | null }[] } | { about: 'trackers' | 'permissions' | 'servers' | 'stores' | 'installing' | 'websites' | 'rights' };
+export type Everyday = { about: 'phone'; features: { id: string; what: string; use: PhoneUse | null }[] } | { about: 'trackers' | 'permissions' | 'servers' | 'stores' | 'installing' | 'npm-installing' | 'websites' | 'rights' };
 
 export function everydayQuestion(app: AppIndex, question: string): Everyday | null {
   const q = question.trim();
@@ -59,6 +59,7 @@ export function everydayQuestion(app: AppIndex, question: string): Everyday | nu
   if (ix.project.target.appKind === 'extension') { if (PERMISSIONS.test(q)) return { about: 'permissions' }; if (WEBSITES.test(q)) return { about: 'websites' }; }
   if (ix.project.target.appKind === 'editor-extension' && (PERMISSIONS.test(q) || TRACKERS.test(q) || RIGHTS.test(q))) return { about: 'rights' };
   if (INSTALLS.test(q) && ix.project.installer) return { about: 'installing' };
+  if (ix.project.target.appKind === 'npm-package') { if (INSTALLS.test(q)) return { about: 'npm-installing' }; if (PERMISSIONS.test(q) || TRACKERS.test(q) || RIGHTS.test(q)) return { about: 'rights' }; }
   if (PERMISSIONS.test(q) && nodesOf(ix, 'android-permission').length) return { about: 'permissions' };
   if (SERVERS.test(q) && !STORES.test(q)) return { about: 'servers' };
   if (STORES.test(q) && !SERVERS.test(q)) return { about: 'stores' };

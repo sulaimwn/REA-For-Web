@@ -17,6 +17,9 @@ npm run analyze -w rea-studio -- path/to/Setup.exe    # an installer or a packag
 npm run analyze -w rea-studio -- path/to/MyApp        # the folder an Electron app is installed in, or its unpacked code
 npm run analyze -w rea-studio -- path/to/notes.crx    # a browser extension: .crx, .xpi, or its folder
 npm run analyze -w rea-studio -- path/to/Extensions   # all of a browser's: which websites each can read, and what else it can do
+npm run analyze -w rea-studio -- path/to/notes.vsix   # an extension of VS Code or an editor like it. All of them: ~/.vscode/extensions
+npm run analyze -w rea-studio -- esbuild-0.28.2.tgz   # a package for npm: what npm runs when it's installed, and what that does
+npm run analyze -w rea-studio -- path/to/node_modules # all of a project's packages, those that run something first
 npm run analyze -w rea-studio -- path/to/app.asar     # or only its code, an .asar archive
 npm run analyze -w rea-studio -- path/to/Program.exe  # or a .NET program (.exe or .dll)
 npm run analyze -w rea-studio -- path/to/app.apk      # Android, with JADX configured
@@ -62,6 +65,17 @@ Installers are only unpacked, into a temporary folder that's gone afterwards. No
 ```sh
 npm run compare -w rea-studio -- MyApp-Setup-1.2.0.exe MyApp-Setup-1.3.0.exe --fail-on servers,libraries
 ```
+
+Before you take a new version of a package from npm: `npm pack` gets both without installing or running anything. An
+update that goes bad has npm run something else, or brings along a package that wasn't there before:
+
+```sh
+npm pack esbuild@0.28.1 esbuild@0.28.2
+npm run compare -w rea-studio -- esbuild-0.28.1.tgz esbuild-0.28.2.tgz --fail-on installs,install-files,needs,elsewhere
+```
+
+`install-files` is any change in a file that npm runs then. `install-deeds` in its place only stops for something that code does now and
+didn't before, as far as that could be read.
 
 Give it an installer or the whole folder that an Electron app is installed in, if you can. Then the comparison covers its native
 modules, the other programs in there and the Electron release too. Of several releases side by side, as Discord and

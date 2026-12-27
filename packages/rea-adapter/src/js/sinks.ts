@@ -1,6 +1,7 @@
 // The calls that lead out of an app's own code and say something with the text they're given: the name of a message,
 // a key to keep something under, an address to ask.
 import type { IpcOperation, IpcSide, IpcVariant } from '@rea-studio/schema';
+import type { Js } from './scope.js';
 import type { Value } from './values.js';
 
 /** `by`: the function, where it isn't one of Electron's. */
@@ -51,6 +52,19 @@ const COMMANDS: Record<string, MessageCall> = {
 
 /** Functions of something that a call gave back, where what they do goes further than the call: `createTerminal().sendText`, `axios.create().post`. */
 export const tellsOnWhatWasMade = (module: string, path: readonly string[]): boolean => (module === 'vscode' ? /\.(?:sendText|update|edit|sendRequest)$/u.test(path.join('.')) : ASKING.has(module) && path.length === 2 && path[1] !== '' && VERBS.test(path[1]!));
+
+/** `a?.b()` is a call of `a.b` with something around it. */
+export const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
+
+/** A call without the detours: `send.call(this, name)` and `send.apply(this, args)` are `send(name)` and `send(...args)`. */
+export function called(c: Js): { callee: Js; args: Js[] } {
+  const callee = bare(c['callee']);
+  const args: Js[] = c['arguments'];
+  if (callee.type !== 'MemberExpression' || callee['computed'] || !args.length) return { callee, args };
+  if (callee['property'].name === 'call') return { callee: bare(callee['object']), args: args.slice(1) };
+  if (callee['property'].name !== 'apply' || args.length !== 2) return { callee, args };
+  return { callee: bare(callee['object']), args: args[1]!.type === 'ArrayExpression' ? args[1]!['elements'] : [{ type: 'SpreadElement', argument: args[1], start: args[1]!.start, end: args[1]!.end } as unknown as Js] };
+}
 
 /** What a call to this does. `isNew`: it's called with `new`. */
 export function sinkOf(callee: Value | null, isNew: boolean): Sink | null {

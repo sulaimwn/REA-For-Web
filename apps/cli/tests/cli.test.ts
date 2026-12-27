@@ -403,6 +403,27 @@ describe('rea-studio compare', () => {
     assert.match(all.stdout, /\nOne starts when it’s needed\n {2}Tiny Notes for VS Code 1\.1\.0 {2}\(rea-for-web\.tiny-notes-1\.1\.0\)\n {4}Can start other programs \(git, rm and powershell\), contact a server while you work, [^\n]*\n\nOne has no code that runs\n {2}Night colors 1\.0\.0 {2}\(me\.night-1\.0\.0\)\n {4}Brings one color theme\.\n/u);
   });
 
+  it('knows packages for npm, one by one and all of a project', () => {
+    const tinyPackage = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-package', import.meta.url));
+    const kept = join(work, 'project', 'node_modules');
+    const newer = join(kept, '@rea-for-web', 'tiny-notes');
+    cpSync(tinyPackage, newer, { recursive: true });
+    writeFileSync(join(newer, 'package.json'), readFileSync(join(newer, 'package.json'), 'utf8').replace('"1.0.0"', '"1.0.1"').replace('"picocolors": "^1.1.0"', '"picocolors": "^1.1.0", "plain-notes-js": "1.0.0"'));
+    writeFileSync(join(newer, 'scripts', 'setup.js'), `${readFileSync(join(newer, 'scripts', 'setup.js'), 'utf8')}\nexecFileSync('curl', ['x']);`);
+    const r = run('compare', tinyPackage, newer, '--fail-on', 'install-files,needs');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /^@rea-for-web\/tiny-notes 1\.0\.0 -> @rea-for-web\/tiny-notes 1\.0\.1\n\nWhen it’s installed it now also starts curl\.\nCode that runs when it’s installed was changed: scripts\/setup\.js\.\nOne more package is installed with it: plain-notes-js\.\n/u);
+    const out = join(work, 'package.studio.json');
+    const made = run('analyze', tinyPackage, '--out', out);
+    assert.equal(made.status, 0, made.stderr);
+    assert.equal((JSON.parse(readFileSync(out, 'utf8')) as StudioProject).target.appKind, 'npm-package');
+    // One that says nothing that's only for others is still a package, since npm put it there.
+    for (const name of ['calm', 'quiet']) { mkdirSync(join(kept, name)); writeFileSync(join(kept, name, 'package.json'), `{"name":"${name}","version":"2.0.0"}`); writeFileSync(join(kept, name, 'index.js'), 'exports.a = 1;'); }
+    const all = run('analyze', kept);
+    assert.equal(all.status, 0, all.stderr);
+    assert.match(all.stdout, /^3 packages in .*\n.*\n\nOne runs something when it’s installed\n {2}@rea-for-web\/tiny-notes 1\.0\.1\n {4}When it’s installed it runs node scripts\/setup\.js, and that makes a web request to downloads\.example\.net\/tiny-notes\/helper-…, starts git and curl and writes a file\. There’s more code in there that starts reg\. Whether that runs then isn’t known\. [^\n]*\n\nTwo run only when something uses them\n {2}Nothing stands out in any of them\.\n/u);
+  });
+
   it('says what’s wrong with what it was given', () => {
     const bad = (...args: string[]) => { const r = run('compare', ...args); assert.equal(r.status, 1); return r.stderr; };
     assert.match(bad(tiny), /^Usage: rea-studio compare/u);
@@ -410,7 +431,7 @@ describe('rea-studio compare', () => {
     const empty = join(work, 'empty');
     mkdirSync(empty);
     assert.match(bad(tiny, empty), /No app was found in /u);
-    assert.match(bad(tiny, updated, '--fail-on', 'colors'), /doesn’t know colors\. It knows permissions, /u);
+    assert.match(bad(tiny, updated, '--fail-on', 'colors'), /doesn’t know colors\. It knows installs, .*, permissions, /u);
     const text = join(work, 'notes.txt');
     writeFileSync(text, 'nothing to run');
     assert.match(bad(tiny, text), /couldn’t be read: it’s damaged, cut short, or no program/u);

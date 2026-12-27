@@ -41,6 +41,14 @@
       "types": "./dist/editor/index.d.ts",
       "import": "./dist/editor/index.js"
     },
+    "./installed": {
+      "types": "./dist/installed-look.d.ts",
+      "import": "./dist/installed-look.js"
+    },
+    "./npm": {
+      "types": "./dist/npm/index.d.ts",
+      "import": "./dist/npm/index.js"
+    },
     "./extension": {
       "types": "./dist/extension/index.d.ts",
       "import": "./dist/extension/index.js"

@@ -13,8 +13,7 @@ import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
 import { aroundApp, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
 import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
-import { editorLook } from '@rea-studio/rea-adapter/editor';
-import { extensionLook } from '@rea-studio/rea-adapter/extension';
+import { installedLook } from '@rea-studio/rea-adapter/installed';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
 import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
@@ -58,7 +57,7 @@ async function appIn(given: string, scratch: Scratch): Promise<FoundApp & { take
     process.stderr.write(`Took the app out of ${given}\n`);
     path = taken.path;
   }
-  const found = await findAppIn(path).catch((e: unknown) => { throw e instanceof SeveralApps ? new CompareError(`${given}: ${e.message}`) : e; });
+  const found = await findAppIn(path, taken?.isPublished).catch((e: unknown) => { throw e instanceof SeveralApps ? new CompareError(`${given}: ${e.message}`) : e; });
   if (!found) throw new CompareError(`No app was found in ${given}. Give its installer, its app.asar, its program, or the folder with its package.json.`);
   return { ...found, ...(taken ? { taken } : {}) };
 }
@@ -89,7 +88,7 @@ async function readFrom(given: string, app: FoundApp): Promise<Version> {
     const all = createHash('sha256');
     for (const f of files.list()) { all.update(`${f.path}\0${f.bytes}\0`); for await (const part of createReadStream(join(path, f.path))) all.update(part as Buffer); }
     const about = { name, sha256: all.digest('hex'), format: 'directory' as const };
-    if (app.isExtension) { const project = await extensionLook(files, about) ?? await editorLook(files, about); if (project) return { project, files }; }
+    if (app.isExtension) { const project = await installedLook(files, { ...about, isSure: app.isSure, installedAs: app.installedAs }); if (project) return { project, files }; }
     return whole(await firstLook(files, about), files, given, app);
   }
   const handle = await open(path, 'r');

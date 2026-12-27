@@ -624,6 +624,29 @@ export interface EditorInfo {
   uninstall: string | null;
 }
 
+/** What a package for npm says of itself in its package.json, besides what's on the map. */
+export interface NpmInfo {
+  /**
+   * What npm runs when somebody installs it, if they let it, with other scripts of its package.json written out. `as`: what
+   * it says there, when that's something else: `npm run setup`. `files`: the scripts of its own in there. `isNpms`: npm does
+   * it by itself, because there's something to compile. `loads`: other scripts of its own that run then. `unread`: what's part
+   * of it and couldn't be read. `isCalm`: every bit of it was read, and nothing in there gets at anything outside.
+   */
+  installs: { when: 'preinstall' | 'install' | 'postinstall'; command: string; as?: string; files: string[]; loads?: string[]; unread?: string[]; isCalm?: true; isNpms?: true }[];
+  /** The commands it adds, with their files. */
+  commands: { name: string; file: string }[];
+  /** What other code gets when it asks for the package (`.`) or for a part of it (`./promises`). `others`: the same for browsers, or in another form. */
+  entries: { name: string; file: string; others?: string[] }[];
+  /** Other packages: installed together with it, nice to have, and expected from whoever uses it. */
+  needs: string[];
+  optional: string[];
+  peers: string[];
+  /** Those of them that npm gets from somewhere else than its own registry, with where that is. */
+  elsewhere?: { name: string; from: string }[];
+  /** The name that npm put it under, where that isn't its own. */
+  installedAs?: string;
+}
+
 /** Part of the artifact REA could not analyze (REA `unknown`). Shown so gaps are visible. */
 export interface AnalysisGapNode extends NodeBase<'analysis-gap'> {
   path: string;
@@ -811,9 +834,10 @@ export interface TargetInfo {
    * up a bridge, uses messages or has a preload script, or it's an .asar archive with a page or start file. Otherwise
    * `javascript`: a `main` in package.json or an HTML page is common to Node programs and websites too.
    * `dotnet` for managed PE/CLI programs; `native` for machine-code programs; `android` for an
-   * APK; `web` for a website (T021); `extension` for an extension of a browser, `editor-extension` for one of VS Code or an editor like it.
+   * APK; `web` for a website (T021); `extension` for an extension of a browser, `editor-extension` for one of VS Code or an editor like it,
+   * `npm-package` for one that npm installs.
    */
-  appKind: 'electron' | 'javascript' | 'dotnet' | 'web' | 'native' | 'android' | 'extension' | 'editor-extension';
+  appKind: 'electron' | 'javascript' | 'dotnet' | 'web' | 'native' | 'android' | 'extension' | 'editor-extension' | 'npm-package';
 }
 
 export interface AnalysisInfo {
@@ -935,6 +959,8 @@ export interface StudioProject {
   extension?: ExtensionInfo;
   /** Extensions of a code editor: what they say of themselves besides what's on the map. */
   editor?: EditorInfo;
+  /** Packages for npm: what they say of themselves besides what's on the map. */
+  npm?: NpmInfo;
   /** What those two lists leave out: how many files whose names sound like somebody's secrets, and whether there was more than a list holds. */
   unlisted?: { hushed?: number; isCut?: true };
 }
