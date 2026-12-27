@@ -32,8 +32,8 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
   const { archive, root, about, installing } = found;
   const files = archive.files.filter((f) => f.path.startsWith(root));
   const hasCode = files.some((f) => isAppCode(f.path));
-  // A project that somebody packed has its package.json at the top, or in the one folder at the top.
-  const isProject = !hasCode && files.some((f) => /^(?:[^/]+\/)?package\.json$/u.test(f.path.slice(root.length)));
+  // A project that somebody packed has its package.json at the top, or in the one folder at the top. So has a browser's extension its manifest.
+  const isProject = !hasCode && files.some((f) => /^(?:[^/]+\/)?(?:package|manifest)\.json$/u.test(f.path.slice(root.length)));
   const main = hasCode || isProject ? null : await mainProgram(found, name);
   if (!hasCode && !isProject && !main) return { path: into, isProgram: false, about, installing };
   for (const f of files) {

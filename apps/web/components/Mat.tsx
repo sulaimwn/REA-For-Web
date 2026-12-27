@@ -213,7 +213,7 @@ export function Mat({ name, lanes, wires, paths = [], picked = null, following =
                           <Shape family={card.family} />
                           <span id={title} className={card.code ? 'code' : undefined}>{card.code ? <Name>{card.title}</Name> : card.title}</span>
                         </span>
-                        {card.note && <span className="label__note">{card.note}</span>}
+                        {card.note && <span className="label__note">{/\w\.\w/u.test(card.note) ? <Name>{card.note}</Name> : card.note}</span>}
                         {card.gap && <span className="label__gap">{card.gap}</span>}
                         {said && <span className="leads"> {said}</span>}
                       </>

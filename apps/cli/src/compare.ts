@@ -13,6 +13,7 @@ import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
 import { aroundApp, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
 import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
+import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
 import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
@@ -24,7 +25,8 @@ export const COMPARE_USAGE = `Usage: rea-studio compare <older> <newer> [--lines
   <older> <newer>  Two versions of one app: installers (.exe, .msi, .dmg, .deb,
                    .rpm, .AppImage, .zip and more), app folders, .asar files,
                    programs (Windows, .NET, Linux, macOS), Android apps (.apk,
-                   .apks, .xapk, .aab), or maps saved earlier (.studio.json).
+                   .apks, .xapk, .aab), browser extensions (.crx, .xpi, or
+                   their folder), or maps saved earlier (.studio.json).
                    Nothing is installed or run: installers are only unpacked.
   --lines          Also print the lines that changed, for files with text.
   --json <file>    Write the whole comparison to a file.
@@ -85,7 +87,9 @@ async function readFrom(given: string, app: FoundApp): Promise<Version> {
     // A folder has no bytes of its own to tell it by: the files in it do.
     const all = createHash('sha256');
     for (const f of files.list()) { all.update(`${f.path}\0${f.bytes}\0`); for await (const part of createReadStream(join(path, f.path))) all.update(part as Buffer); }
-    return whole(await firstLook(files, { name, sha256: all.digest('hex'), format: 'directory' }), files, given, app);
+    const about = { name, sha256: all.digest('hex'), format: 'directory' as const };
+    if (app.isExtension) { const project = await extensionLook(files, about); if (project) return { project, files }; }
+    return whole(await firstLook(files, about), files, given, app);
   }
   const handle = await open(path, 'r');
   try {

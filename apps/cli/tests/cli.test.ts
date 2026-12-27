@@ -346,6 +346,24 @@ describe('rea-studio compare', () => {
     assert.match(locked.stderr, /locked-list\.7z: This archive is locked with a password\./u);
   });
 
+  it('knows browser extensions, and stops when an update lets one do more', () => {
+    const extension = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-extension', import.meta.url));
+    const newer = join(work, 'Extensions', 'a'.repeat(32), '1.1.0_0');
+    cpSync(extension, newer, { recursive: true });
+    const manifest = join(newer, 'manifest.json');
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"1.0.0"', '"1.1.0"').replace('"alarms"', '"alarms", "webRequest"').replace('"https://notes.example.net/*"],\n  "ext', '"<all_urls>"],\n  "ext'));
+    // The newer one is given the way a browser keeps it.
+    const r = run('compare', extension, join(work, 'Extensions'), '--fail-on', 'permissions,sites');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /^Tiny Notes for Browsers 1\.0\.0 -> Tiny Notes for Browsers 1\.1\.0\n\nIt asks the user for one more thing: webRequest\.\nIt may now also read and change every website\.\n/u);
+    assert.match(r.stderr, /New, and watched for \(sites\): every website\n/u);
+    const out = join(work, 'extension.studio.json');
+    const made = run('analyze', extension, '--out', out);
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(made.stdout, /^Tiny Notes for Browsers v1\.0\.0 \(extension\) · complete coverage/u);
+    assert.equal((JSON.parse(readFileSync(out, 'utf8')) as StudioProject).analysis.engine.package, 'rea-for-web');
+  });
+
   it('says what’s wrong with what it was given', () => {
     const bad = (...args: string[]) => { const r = run('compare', ...args); assert.equal(r.status, 1); return r.stderr; };
     assert.match(bad(tiny), /^Usage: rea-studio compare/u);

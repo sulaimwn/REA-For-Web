@@ -45,7 +45,7 @@ function whereOf(on: readonly string[]): Where {
   const sites = [...new Map(on.map(siteOf).filter((s) => !s.isFiles || on.length === 1).map((s) => [s.name, s])).values()];
   const isAll = sites.some((s) => s.isAll);
   const names = isAll ? ['every website'] : sites.map((s) => s.name).sort();
-  return { key: names.join(' '), isAll, sites: names, title: isAll ? 'Every website' : names.length > 3 ? count(names.length, 'website') : plainText(list(names, 3)) || 'Some websites' };
+  return { key: names.join(' '), isAll, sites: names, title: isAll ? 'Every website' : names.length > 3 ? capital(count(names.length, 'website')) : plainText(list(names, 3)) || 'Some websites' };
 }
 const WHEN = { start: 'before the page loads', end: null, idle: null, asked: 'when its code says so' } as const;
 
@@ -59,7 +59,7 @@ function websites(parts: PartIndex, b: MapBuilder, lane: Lane, s: Sides) {
   const sorted = [...groups.values()].sort((x, y) => Number(y.where.isAll) - Number(x.where.isAll) || Number(x.where.key === 'asked') - Number(y.where.key === 'asked') || y.found.length - x.found.length);
   for (const { where, found } of sorted) {
     const isAsked = where.key === 'asked';
-    const card = b.card(lane, { id: `sites:${where.key.slice(0, 200)}`, title: where.title, note: isAsked ? 'put there by its own code' : where.sites.length > 3 ? plainText(list(where.sites, 3)) : where.isAll ? 'that you open' : null, ids: found.map((p) => p.id), family: 'runtime', quiet: sorted.length > MANY });
+    const card = b.card(lane, { id: `sites:${where.key.slice(0, 200)}`, title: where.title, code: where.sites.length === 1 && !where.isAll && /^[\w.-]+$/u.test(where.title), note: isAsked ? 'put there by its own code' : where.sites.length > 3 ? plainText(list(where.sites, 3)) : where.isAll ? 'that you open' : null, ids: found.map((p) => p.id), family: 'runtime', quiet: sorted.length > MANY });
     const seen = new Set<Part>();
     for (const p of found) for (const part of s.scripts.get(p.id)!.first) {
       if (seen.has(part)) continue;

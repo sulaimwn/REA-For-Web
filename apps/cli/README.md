@@ -15,6 +15,7 @@ what it found, so the map can show them. It needs Node.js 24
 # from the repository root
 npm run analyze -w rea-studio -- path/to/Setup.exe    # an installer or a package: .exe, .msi, .dmg, .deb, .rpm, .AppImage, .zip…
 npm run analyze -w rea-studio -- path/to/MyApp        # the folder an Electron app is installed in, or its unpacked code
+npm run analyze -w rea-studio -- path/to/notes.crx    # a browser extension: .crx, .xpi, or its folder
 npm run analyze -w rea-studio -- path/to/app.asar     # or only its code, an .asar archive
 npm run analyze -w rea-studio -- path/to/Program.exe  # or a .NET program (.exe or .dll)
 npm run analyze -w rea-studio -- path/to/app.apk      # Android, with JADX configured

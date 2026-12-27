@@ -6,18 +6,20 @@
 // uploaded, and REA only reads the app's files; the app is never run.
 import { spawn } from 'node:child_process';
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
-import { withAppCode } from '@rea-studio/rea-adapter/app-files';
+import { openListed, withAppCode } from '@rea-studio/rea-adapter/app-files';
 import { findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
 import { plainText } from '@rea-studio/anatomy';
 import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
+import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
@@ -37,7 +39,9 @@ const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>
                    GHIDRA_INSTALL_DIR set), a Linux (ELF) or macOS
                    (Mach-O, single architecture) program (with
                    GHIDRA_INSTALL_DIR set, on a Linux or macOS machine),
-                   an Android app (.apk, with REA_JADX_MCP_JAR set), or a
+                   an Android app (.apk, with REA_JADX_MCP_JAR set), a
+                   browser extension (.crx, .xpi, or its folder: read by
+                   this tool alone, REA knows none), or a
                    website (https://…, opened in a headless Chrome with a
                    throwaway profile).
   --out <file>     Where to write the project (default: <app name>.studio.json).
@@ -50,7 +54,7 @@ Then open the file at /open on the REA for Web site. It stays on your machine.
 ${COMPARE_USAGE}`;
 
 /** What kind of REA analysis the input needs. */
-type TargetKind = 'javascript' | 'managed' | 'elf' | 'macho' | 'android' | 'web';
+type TargetKind = 'javascript' | 'managed' | 'elf' | 'macho' | 'android' | 'web' | 'extension';
 const MANAGED_EXTENSIONS = new Set(['.exe', '.dll']);
 
 /** Linux programs and shared libraries usually have no extension; recognize them by their header. */
@@ -294,7 +298,9 @@ async function main() {
     const taken = scratch ? await takeOut(given.target, scratch).catch((e: unknown) => { throw e instanceof Error && e.name === 'Unreadable' ? new CliError(`${given.target}: ${e.message}`) : e; }) : null;
     if (taken) process.stderr.write(`Took the app out of ${given.target}\n`);
     const target = taken?.path ?? given.target;
-    await analyze({ ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
+    // The folder of an extension, or one where a browser keeps them.
+    const extension = given.kind === null && statSync(target).isDirectory() ? await findAppIn(target).catch(() => null) : null;
+    await analyze(extension?.isExtension ? { ...given, target: extension.path, kind: 'extension' } : { ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
   } finally {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
@@ -384,6 +390,15 @@ async function analyze(opts: Options & { kind: TargetKind }, called: string, tak
         reaScript: rea.script, apk: opts.target, onProgress: (m) => process.stderr.write(`  ${m}\n`),
       })));
       ({ project } = await adaptReaFile(bundle, adapterOptions));
+    } else if (opts.kind === 'extension') {
+      const files = await openListed(opts.target);
+      try {
+        const all = createHash('sha256');
+        for (const f of files.list()) all.update(`${f.path}\0${f.bytes}\0`).update(await readFile(join(opts.target, f.path)));
+        const made = await extensionLook(files, { name: called, sha256: all.digest('hex'), format: 'directory' });
+        if (!made) throw new CliError(`${opts.target} has no manifest of a browser extension.`);
+        project = made;
+      } finally { await files.close(); }
     } else {
       // The folder that an app is installed in has its code further down, and more that belongs to it.
       let home: FoundApp['home'] = null;
