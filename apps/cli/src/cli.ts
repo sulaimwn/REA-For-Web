@@ -14,8 +14,11 @@ import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
 import { withAppCode } from '@rea-studio/rea-adapter/app-files';
 import { findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
-import { takeOut } from '@rea-studio/rea-adapter/app-installer';
+import { plainText } from '@rea-studio/anatomy';
+import { buildInstalling } from '@rea-studio/anatomy/installing';
+import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
+import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
@@ -277,6 +280,8 @@ function summarize(project: StudioProject, outFile: string, seconds: number, rec
   if (recovery) {
     lines.push('', `  Re-analyzed ${recovery.recovered} files on their own to recover relationships REA's whole-app budget dropped${recovery.failed > 0 ? ` (${recovery.failed} couldn't be)` : ''}.`);
   }
+  const deeds = project.installer ? buildInstalling(project.installer) : [];
+  if (deeds.length) lines.push('', '  Installing it (as its installer is written, nothing was run):', ...deeds.map((d) => `  ${d.isNotable ? '!' : ' '} ${d.title}. ${plainText(d.text)}`));
   if (a.filesWithAnalysisIssues > 0) lines.push('', `  ${a.filesWithAnalysisIssues} files lost relationship details to REA resource limits.`);
   lines.push('', `Wrote ${outFile}`, 'Open it at /open on the REA for Web site (or `npm run dev` → http://localhost:3000/open).');
   return lines.join('\n');
@@ -289,14 +294,14 @@ async function main() {
     const taken = scratch ? await takeOut(given.target, scratch).catch((e: unknown) => { throw e instanceof Error && e.name === 'Unreadable' ? new CliError(`${given.target}: ${e.message}`) : e; }) : null;
     if (taken) process.stderr.write(`Took the app out of ${given.target}\n`);
     const target = taken?.path ?? given.target;
-    await analyze({ ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target));
+    await analyze({ ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
   } finally {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
 }
 
-/** `called`: what it's named after where the app itself doesn't say. */
-async function analyze(opts: Options & { kind: TargetKind }, called: string) {
+/** `called`: what it's named after where the app itself doesn't say. `taken`: what the installer that it came in says. */
+async function analyze(opts: Options & { kind: TargetKind }, called: string, taken: TakenOut | null) {
   const rea = reaInstall();
   // Reserve the destination before analysis. Never truncate an existing file,
   // including when --out accidentally names the app being analyzed.
@@ -401,6 +406,7 @@ async function analyze(opts: Options & { kind: TargetKind }, called: string) {
       }
       project = await withAppCode(project, opts.target, {}, home);
     }
+    if (taken) project = withInstaller(project, { file: called, ...taken });
     await destination.writeFile(JSON.stringify(project));
     complete = true;
     process.stdout.write(`${summarize(project, opts.out, (Date.now() - started) / 1000, recovery)}\n`);

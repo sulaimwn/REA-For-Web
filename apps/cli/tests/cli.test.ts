@@ -20,6 +20,8 @@ after(() => rmSync(work, { recursive: true, force: true }));
 const runWith = (env: Record<string, string | undefined>, ...args: string[]) =>
   spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, INIT_CWD: work, ...env }, timeout: 300_000 });
 const run = (...args: string[]) => runWith({}, ...args);
+/** Archives and installers made with the usual tools. */
+const made = (name: string) => fileURLToPath(new URL(`../../../../fixtures/archives/${name}`, import.meta.url));
 const tinyApk = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-android/tiny-notes.apk', import.meta.url));
 /** Like run, without blocking this process (a test can serve HTTP meanwhile). */
 const runAsync = (...args: string[]) =>
@@ -49,6 +51,17 @@ describe('rea-studio analyze', () => {
     // The file is meant to be shared; it must not contain the analyzing machine's paths.
     assert.ok(!text.includes(tiny), 'no absolute input path');
     assert.ok(!text.includes(tiny.replaceAll('\\', '\\\\')), 'no escaped absolute input path');
+  });
+
+  it('takes an app out of its installer, and says what installing that does', () => {
+    const out = join(work, 'installed.studio.json');
+    const r = run('analyze', made('acts.nsis.exe'), '--out', out);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /^Took the app out of .*acts\.nsis\.exe\n/u);
+    assert.match(r.stdout, /\n {2}Installing it .*:\n(?: {2}.*\n)* {2}! It starts by itself\. Whenever somebody signs in, the system starts Tiny Notes\.exe\.\n/u);
+    const project = JSON.parse(readFileSync(out, 'utf8')) as StudioProject;
+    assert.equal(project.installer?.file, 'acts.nsis.exe');
+    assert.ok(project.installer.acts.length > 5);
   });
 
   it('defaults the output name to <app>.studio.json next to where npm was run', () => {
@@ -319,13 +332,12 @@ describe('rea-studio compare', () => {
   });
 
   it('takes the app out of installers and packages, and leaves nothing behind', () => {
-    const made = (name: string) => fileURLToPath(new URL(`../../../../fixtures/archives/${name}`, import.meta.url));
     const own = join(work, 'own-temp');
     mkdirSync(own);
     const r = runWith({ TEMP: own, TMP: own, TMPDIR: own }, 'compare', made('lzma-each.nsis.exe'), made('acts.nsis.exe'), '--fail-on', 'installing');
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stdout, /^Tiny Notes 1\.0\.0 -> Tiny Notes 1\.0\.0\n/u);
-    assert.match(r.stdout, /\nWhat installing it does\n(?:[+~-][^\n]*\n)*\+ It starts by itself\n/u);
+    assert.match(r.stdout, /\nWhat installing it does\n(?:[+~-][^\n]*\n)*\+ It starts by itself\. Whenever somebody signs in, the system starts Tiny Notes\.exe\.\n/u);
     assert.match(r.stderr, /New, and watched for \(installing\): /u);
     assert.deepEqual(readdirSync(own), []);
     for (const name of ['squirrel.exe', 'wix-mszip.msi', 'xz.deb', 'hfs-lzfse.dmg', 'gzip.AppImage', 'gnu.tar.gzip']) assert.match(run('compare', made(name), made('plain.zip')).stdout, /The app’s own code is the very same file|this is the very same file/u, name);
