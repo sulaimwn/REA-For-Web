@@ -237,6 +237,9 @@ const KINDS: readonly Kind[] = [
     for (const p of nodesOf(ix, 'process')) if (p.role === 'renderer' && own(p.path)) yield [plainFile(p.path), item(basename(p.path), [p.id], null, true)];
   }),
   kind('background', 'Background parts', 'background part', 'background parts', function* (ix) { for (const c of nodesOf(ix, 'android-component')) if (c.componentType !== 'activity') yield [c.className, wokenBy(c, item(displayName(c), [c.id], { service: 'service', receiver: 'receiver', provider: 'data provider' }[c.componentType], true))]; }),
+  kind('events', 'What it waits for', 'thing that it waits for', 'things that it waits for', function* (ix) {
+    if (ix.project.target.appKind === 'extension') for (const n of nodesOf(ix, 'external-member')) if (n.feature === 'events') { const words = table('extension').eventWords(n.name); yield [n.name, item(words ? capital(words) : n.name, [n.id], words ? n.name : null, words === null)]; }
+  }),
   kind('letters', 'Messages between its parts', 'message between its parts', 'messages between its parts', function* (ix) { if (ix.project.target.appKind === 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [steady(m.channel), item(m.channel, [m.id], null, true)]; }, hasRoomFor('messages')),
   kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { if (ix.project.target.appKind !== 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
   kind('bridges', 'What pages may call', 'function that pages may call', 'functions that pages may call', function* (ix) { for (const api of nodesOf(ix, 'bridge-api')) for (const f of bridgeFunctions(api)) yield [`${api.apiKey}.${f}`, item(`window.${api.apiKey ?? '?'}.${f}()`, [api.id], null, true)]; }),
@@ -578,7 +581,7 @@ export function newIn({ sections }: Comparison, id: string): string[] {
   return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
 }
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
-const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'in-sites', 'letters', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
 export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';

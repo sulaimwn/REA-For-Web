@@ -1,14 +1,14 @@
 // A map of a browser extension from its own files: where it runs, what it asks the browser for, which messages its parts
 // send each other, and what the code behind them does. REA doesn't read extensions, so all of it is this site's own
 // reading. Nothing is run.
-import { EXTENSION_FINDING_CATEGORIES, STUDIO_SCHEMA_VERSION, type EdgeDetails, type Evidence, type FileNode, type FindingCoverage, type IpcChannelNode, type IpcSide, type Origin, type ProcessNode, type StudioEdge, type StudioNode, type StudioProject } from '@rea-studio/schema';
+import { EXTENSION_FINDING_CATEGORIES, STUDIO_SCHEMA_VERSION, type EdgeDetails, type Evidence, type ExternalMemberNode, type FileNode, type FindingCoverage, type IpcChannelNode, type IpcSide, type Origin, type ProcessNode, type StudioEdge, type StudioNode, type StudioProject } from '@rea-studio/schema';
 import { contentsOf } from '../contents.js';
 import { withExcerpts, type ListedFiles } from '../excerpts.js';
 import { assessEndpoint } from '../heuristics.js';
 import { pathIn, readApp, resolveIn, type Reading } from '../js/app.js';
 import { Doing } from '../js/doing.js';
 import type { Found, Range } from '../js/finder.js';
-import type { Js } from '../js/scope.js';
+import type { Js, JsFile } from '../js/scope.js';
 import type { Asks as Address, Keeps } from '../js/sinks.js';
 import { printOf } from '../print.js';
 import { FIRST_LOOK, READER } from '../reader.js';
@@ -16,7 +16,7 @@ import { Letters, type Answered, type Sent } from './letters.js';
 import { readManifest, type Manifest, type PageRole } from './manifest.js';
 import { outsideOf, Uses } from './uses.js';
 
-const MOST = { files: 4_000, page: 2_000_000, messages: 4_000, settings: 400, addresses: 400, asks: 60, handlers: 1_500 };
+const MOST = { files: 4_000, page: 2_000_000, messages: 4_000, settings: 400, addresses: 400, asks: 60, handlers: 1_500, events: 400 };
 /** What makes a script worth reading: what it asks of the browser, and then of the page it's in. */
 const TELLS = [/\b(?:chrome|browser|messenger)\s*\??\.\s*[a-z]\w+|\bsendMessage\b|\bonMessage\b|webextension-polyfill/gu, /\b(?:fetch|XMLHttpRequest|WebSocket|localStorage|importScripts|addEventListener)\b|\bhttps?:\/\//u] as const;
 const SCRIPT = /<script\b[^>]{0,2000}?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"']+))/giu;
@@ -88,9 +88,11 @@ class Look {
     await this.brought(uses);
     this.imports(finder);
     this.asks(uses);
-    this.messages(letters, finder);
     this.settings(uses, finder.found);
     this.addresses(finder);
+    const doing = new Doing(finder.values, outsideOf(finder.values));
+    this.messages(letters, doing);
+    this.events(uses, doing);
 
     const lost = new Map<string, NonNullable<FileNode['analysisIssue']>>([...finder.skipped.map((p) => [p, { code: 'skipped', category: 'resource_constraint', message: 'This site had no room left to read this file.', retryable: false }] as const), ...finder.odd.map((p) => [p, { code: 'odd', category: 'syntax', message: 'This site couldn’t make sense of this file’s code.', retryable: false }] as const)]);
     const nodes = [...this.nodes.values()].map((n): StudioNode => { if (n.kind !== 'file') return n; const [issue, print] = [lost.get(n.path), this.prints.get(n.path)]; return { ...n, ...(issue ? { analysisIssue: issue } : {}), ...(print === undefined ? {} : { print }) }; });
@@ -209,7 +211,41 @@ class Look {
     return out;
   }
 
-  private messages(letters: Letters, finder: Awaited<ReturnType<typeof readApp>>): void {
+  /** Addresses by the place of the call that asks them. */
+  private readonly askedAt = new Map<string, string>();
+  /** What code leads to, outside of the extension's own. `source`: what the code belongs to. */
+  private leads(source: string, doing: Doing, code: readonly { node: Js; file: JsFile }[], start: string): void {
+    const seen = new Set<string>();
+    for (const c of code) for (const d of doing.of(c, new Set())) {
+      const address = this.askedAt.get(placeKey(d.at));
+      const what = address ?? `${d.module} ${d.member}`;
+      if (seen.has(what)) continue;
+      seen.add(what);
+      const via = d.via.map(({ calledAt: _, ...v }) => v);
+      const through = via.map((v) => v.name ?? 'an unnamed function').join(', then ');
+      this.link(source, 'calls', address ?? this.outside(d.module, d.at), seenAt(d.at, 'medium', 'The code can get here. Whether it does each time isn’t known, and calls that couldn’t be followed are missing.'), `${start}${through && ` through ${through}`} leads to ${d.module === 'browser' ? 'chrome.' : ''}${d.member}.`, { member: d.member, via }, d.member);
+    }
+  }
+
+  /** What it waits for, and what it does then. */
+  private events(uses: Uses, doing: Doing): void {
+    for (const l of uses.listens.slice(0, MOST.events)) {
+      if (!this.nodes.has(`file:${l.at.file}`)) continue;
+      const basis = `The code asks the browser to run a function on ${l.event}.`;
+      const id = `event:${l.event}`;
+      const node = this.add({ id, kind: 'external-member', label: l.event, name: l.event, declaringType: null, parameterTypes: [], returnType: null, feature: 'events', evidence: [], origin: origin(basis) } as ExternalMemberNode);
+      if (node.evidence.length < 6) node.evidence.push(seenAt(l.at));
+      this.link(`file:${l.at.file}`, 'references', id, seenAt(l.at), basis);
+      if (!l.code) continue;
+      this.leads(id, doing, [l.code], `Following the code that runs on ${l.event}`);
+      // Which page it is comes with most of these. Whether the code looks at that says what it's after.
+      const { node: fn, file } = l.code;
+      const look = /[\w$)\]]\??\.(?:url|pendingUrl)\b(?!\s*=[^=])/u.exec(file.code.slice(fn.start, fn.end));
+      if (look) { const from = fn.start + look.index; this.link(id, 'calls', this.outside('browser', l.at), seenAt({ file: file.path, start: file.place(from), end: file.place(from + look[0].length) }, 'medium'), `The code that runs on ${l.event} reads the address of a page.`, { member: 'tab.url', via: [] }, 'tab.url'); }
+    }
+  }
+
+  private messages(letters: Letters, doing: Doing): void {
     const places = this.placesOf();
     const sideOf = (file: string, answers: boolean): IpcSide => { const at = places.get(file); return at?.has('main') && (answers || at.size === 1) ? 'main' : 'renderer'; };
     const names = new Set<string>();
@@ -229,7 +265,6 @@ class Look {
       const variant = s.way === 'to-page' ? { variant: 'to-website' as const } : {};
       this.link(`file:${s.at.file}`, 'sends', channelFor(s.name, { side, operation: 'send', ...variant }, s.at, basis), seenAt(s.at), basis, { ...facts(s.name, side, 'send'), ...variant });
     }
-    const doing = new Doing(finder.values, outsideOf(finder.values));
     const done = new Map<string, Answered[]>();
     for (const a of letters.answered) { if (!names.has(a.name) || !this.nodes.has(`file:${a.at.file}`)) continue; const key = `${a.name} ${a.at.file}`; const all = done.get(key); if (all) all.push(a); else done.set(key, [a]); }
     for (const [key, all] of [...done].slice(0, MOST.handlers)) {
@@ -241,15 +276,7 @@ class Look {
       this.add({ id, kind: 'ipc-handler', label: a.name, side, operation: 'on', channel: a.name, channelExpression: null, handlerKind: 'inline-function', evidence: [evidence], origin: origin(basis) });
       this.link(`file:${a.at.file}`, 'contains', id, evidence, basis, { side, operation: 'on' });
       this.link(id, 'handles', channelFor(a.name, { side, operation: 'on' }, a.at, basis), evidence, basis, facts(a.name, side, 'on'));
-      const seen = new Set<string>();
-      for (const { code } of all) for (const node of code.nodes) for (const d of doing.of({ node, file: code.file }, new Set())) {
-        const what = `${d.module} ${d.member}`;
-        if (seen.has(what)) continue;
-        seen.add(what);
-        const via = d.via.map(({ calledAt: _, ...v }) => v);
-        const through = via.map((v) => v.name ?? 'an unnamed function').join(', then ');
-        this.link(id, 'calls', this.outside(d.module, d.at), seenAt(d.at, 'medium', 'The code can get here. Whether it does each time isn’t known, and calls that couldn’t be followed are missing.'), `Following the code that answers ${quoted(a.name)}${through && ` through ${through}`} leads to ${d.module === 'browser' ? 'chrome.' : ''}${d.member}.`, { member: d.member, via }, d.member);
-      }
+      this.leads(id, doing, all.flatMap(({ code }) => code.nodes.map((node) => ({ node, file: code.file }))), `Following the code that answers ${quoted(a.name)}`);
     }
   }
 
@@ -271,6 +298,7 @@ class Look {
       if (!this.nodes.has(id) && count++ >= MOST.addresses) return;
       this.add({ id, kind: 'endpoint', label: value, endpointKind: 'network', value, mechanism, assessment: { ...assessEndpoint({ value, mechanism }), basis }, evidence: [seenAt(at, 'high', limitation)], origin: origin(basis) });
       this.link(`file:${at.file}`, 'calls', id, seenAt(at), basis, { mechanism });
+      if (mechanism !== 'string-literal' && !this.askedAt.has(placeKey(at))) this.askedAt.set(placeKey(at), id);
     };
     const asked: string[] = [];
     for (const f of finder.found) if (f.sink.what === 'address') { const value = f.text.replace(/[?#].*$/su, ''); asked.push(value); add(value, `call:${(f.sink as Address).by}`, f.at, `The code calls ${(f.sink as Address).by} with ${quoted(value)}.`); }

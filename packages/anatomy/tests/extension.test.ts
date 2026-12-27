@@ -31,8 +31,11 @@ describe('an extension', () => {
     assert.deepEqual(anatomy.checks.map((c) => c.title), ['It notices what you type in websites', 'It can read and change the cookies of the websites it may use', 'It can read and change everything in your browsing history', 'Websites can send it messages']);
     assert.equal(plainText(anatomy.checks[2]!.text), 'It asks for history. No code was found that uses it.');
     assert.deepEqual(anatomy.paths.map((p) => `${p.title}: ${p.steps.map((s) => plainText(s.text)).join(' > ')}`), [
-      'notes:share: popup.js sends notes:share > background.js answers notes:share > share() reads cookies, and also makes a web request',
+      'notes:share: popup.js sends notes:share > background.js answers notes:share > share() reads cookies, and also asks notes.example.net/api/notes',
       'notes:save: mark.js sends notes:save > background.js answers notes:save > keep() saves something, and also looks up what it saved and looks up tabs',
+      'When it’s installed or updated: The browser tells background.js when it’s installed or updated > That code changes the right-click menu',
+      'When you pick it in the right-click menu: The browser tells background.js when you pick it in the right-click menu > keep() saves something, and also looks at the page’s address',
+      'When its timer goes off: The browser tells background.js when its timer goes off > That code saves something',
       'notes:list: popup.js sends notes:list > background.js answers notes:list > all() looks up what it saved',
       'notes:saved: background.js sends notes:saved to the website > mark.js gets notes:saved',
     ]);
@@ -58,6 +61,17 @@ describe('an extension', () => {
     assert.match(anatomy.summary.map(plainText).join('\n'), /which Chrome no longer runs\.\nIt runs on every website that you open: mark\.js is put into each page\./u);
     const quiet = await draw(await changed({ content_scripts: [], permissions: ['activeTab'], host_permissions: [] }));
     assert.match(quiet.anatomy.summary.map(plainText).join('\n'), /It puts no script into websites by itself\. When you use it, it may read and change the page you’re on\./u);
+  });
+
+  it('that may tell a server where you go is said to, with what shows it', async () => {
+    const watch = `${tiny()['background.js']}\nchrome.tabs.onUpdated.addListener((id, change, tab) => { if (change.status === 'complete') report(tab.url); });\nconst report = (page) => fetch('https://notes.example.net/seen', { method: 'POST', body: page });`;
+    const { anatomy } = await draw(await changed({}, { 'background.js': watch }));
+    const c = anatomy.checks.find((x) => x.id === 'visits')!;
+    assert.deepEqual([c.title, plainText(c.text)], ['Opening a page can make it ask a server', 'When a tab loads something, background.js looks at the page’s address, and can get to code that asks notes.example.net/seen. What it sends along isn’t known here. Ad blockers fetch their lists that way, and an extension that reports where you go would do the same.']);
+    const path = anatomy.paths.find((p) => p.title === 'When a tab loads something')!;
+    assert.deepEqual(path.steps.map((s) => plainText(s.text)), ['The browser tells background.js when a tab loads something', 'report() asks notes.example.net/seen, and also looks at the page’s address']);
+    // Its own timer asks nobody, and is no reason for a word.
+    assert.equal((await draw(await look(tiny()))).anatomy.checks.some((x) => x.id === 'visits'), false);
   });
 
   it('that an update lets do more is told so', async () => {

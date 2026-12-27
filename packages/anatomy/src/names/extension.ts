@@ -19,6 +19,7 @@ export const featureOf = (member: string): Feature | null => { const [name] = me
 
 /** What a single function does, to finish "That code …". A lower number says more about what a message is for. */
 const DOES: [RegExp, string, number][] = [
+  [/^tab\.url$/u, 'looks at the page’s address', 3],
   [/^cookies\.(?:get|getAll)$/u, 'reads cookies', 1], [/^cookies\.(?:set|remove)$/u, 'changes cookies', 1], [/^history\.(?:search|getVisits)$/u, 'reads the browsing history', 1], [/^history\.\w*(?:delete|add)\w*$/u, 'changes the browsing history', 1],
   [/^debugger\./u, 'takes over a tab, the way developer tools do', 1], [/^proxy\./u, 'changes which server the browser goes through', 1], [/^management\.(?:setEnabled|uninstall\w*)$/u, 'switches other extensions on or off', 1], [/^management\./u, 'looks up other extensions', 2],
   [/^browsingData\./u, 'deletes browsing data', 1], [/^privacy\./u, 'changes the browser’s privacy settings', 1], [/^contentSettings\./u, 'changes what websites may do', 1], [/^(?:scripting\.(?:executeScript|registerContentScripts)|tabs\.executeScript|userScripts\.\w+)$/u, 'puts code into a page', 1],

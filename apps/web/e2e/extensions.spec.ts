@@ -31,7 +31,7 @@ test('an extension’s package opens, says what it can see, and stays here', asy
   await expect(about.getByRole('heading', { name: 'It notices what you type in websites' })).toBeVisible();
   // A message is followed from the page that sends it to what the code behind it does.
   await button(about, 'notes:share').click();
-  await expect(about.getByText('share() reads cookies, and also makes a web request')).toBeVisible();
+  await expect(about.getByText('share() reads cookies, and also asks notes.example.net/api/notes')).toBeVisible();
   await onMap(page, 'mark.js').click();
   await expect(about.getByText('Script for websites')).toBeVisible();
   await expect(about.getByText('https://*.example.com/*, https://example.org/articles/*')).toBeVisible();

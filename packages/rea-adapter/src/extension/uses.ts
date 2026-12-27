@@ -9,6 +9,8 @@ import { browserCall } from './letters.js';
 /** `browser`: a function that only extensions have. `page`: one that every website has. `program` and `extension`: who it talks to on the computer, by name. */
 export interface Asks { of: 'browser' | 'page' | 'program' | 'extension'; member: string; at: Range }
 export interface Stored { name: string; area: string; at: Range }
+/** The browser is asked to run a function whenever something happens. */
+export interface Listens { event: string; at: Range; code: { node: Js; file: JsFile } | null }
 /** A file of its own that a script puts somewhere: into a website, or on the screen. */
 export interface Brought { path: string; as: 'website' | 'page'; by: string; at: Range }
 
@@ -25,6 +27,7 @@ export class Uses {
   readonly asks: Asks[] = [];
   readonly stored: Stored[] = [];
   readonly brought: Brought[] = [];
+  readonly listens: Listens[] = [];
   constructor(private readonly finder: Finder) {}
 
   private range(n: Js, file: JsFile): Range { return { file: file.path, start: file.place(n.start), end: file.place(n.end) }; }
@@ -78,6 +81,7 @@ export class Uses {
       return;
     }
     add('browser', member, c);
+    if (path.at(-1) === 'addListener' && !/^(?:runtime|extension)\.on(?:Message|Connect|Request|Suspend)/u.test(member)) { const code = given(0); this.listens.push({ event: member, at: this.range(c, file), code: code?.t === 'function' ? { node: code.node, file: code.file } : null }); }
     const [first] = this.texts(given(0));
     if (/^runtime\.(?:connectNative|sendNativeMessage)$/u.test(member)) add('program', first ?? 'a program', c);
     if (/^runtime\.(?:sendMessage|connect)$/u.test(member) && first && EXTENSION.test(first)) add('extension', first, c);

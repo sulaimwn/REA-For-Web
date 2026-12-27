@@ -115,13 +115,16 @@ function background(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lan
     const card = b.card(lane, { id: 'background-files', title: others.length === 1 ? 'Also uses' : capital(count(others.length, 'more file')), note: others.length === 1 ? null : 'used in the background', family: 'code', quiet: others.length > 12 });
     for (const p of others) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
   }
-  const events = new Map<string, StudioEdge[]>();
-  for (const p of reached) for (const e of asksOf(ix, p, 'browser')) if (table('extension').eventWords(e.details.member!) !== null) pushTo(events, e.details.member!, e);
-  if (events.size) {
-    const card = b.card(lane, { id: 'events', title: 'Waits for', note: 'and then does something by itself', family: 'boundary' });
-    for (const [name, es] of events) b.row(card, { id: `event:${name}`, label: capital(table('extension').eventWords(name)!), alone: name, detail: null, ids: [es[0]!.target], code: false });
+  const events = eventsOf(ix).filter((n) => listeners(ix, parts, n).some((p) => reached.has(p)));
+  if (events.length) {
+    const card = b.card(lane, { id: 'events', title: 'Waits for', note: 'and then does something by itself', family: 'boundary', quiet: events.length > 16 });
+    for (const n of events) { const words = table('extension').eventWords(n.name); b.row(card, { id: n.id, label: words ? capital(words) : n.name, detail: null, ids: [n.id], code: words === null }); }
   }
 }
+/** What the browser tells it about, and the scripts that asked for that. */
+const eventsOf = (ix: ProjectIndex) => nodesOf(ix, 'external-member').filter((n) => n.feature === 'events');
+const listeners = (ix: ProjectIndex, parts: PartIndex, n: StudioNode): Part[] => [...new Set((ix.incoming.get(n.id) ?? []).filter((e) => e.relation === 'references').map((e) => parts.partOf.get(e.source)!))];
+const whenOf = (name: string): string => table('extension').eventWords(name) ?? `${name} happens`;
 
 /** Whatever has no place on the map yet. */
 function leftOver(b: MapBuilder, lane: Lane, own: Part[]) {
@@ -213,7 +216,8 @@ interface Reach { e: StudioEdge; to: StudioNode; does: string; rank: number }
 function reachesOf(ix: ProjectIndex, h: StudioNode): Reach[] {
   const said = new Set<string>();
   return (ix.outgoing.get(h.id) ?? []).flatMap((e): Reach[] => {
-    const [to, doing] = [ix.byId.get(e.target), e.relation === 'calls' ? table('extension').doingOf(e.details.member ?? '') : null];
+    const to = e.relation === 'calls' ? ix.byId.get(e.target) : undefined;
+    const doing = to?.kind === 'endpoint' ? { does: `asks ${shownAddress(to.value)}`, rank: 1 } : table('extension').doingOf(e.details.member ?? '');
     return to && doing ? [{ e, to, ...doing }] : [];
   }).sort((x, y) => x.rank - y.rank).filter((r) => !said.has(r.does) && said.add(r.does));
 }
@@ -224,7 +228,7 @@ function wireMessages(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Me
     if (e.relation === 'handles' && from.kind === 'ipc-handler') b.wire(b.at(m.id), from.side === 'main' ? b.at(from.id) : b.has(holderOf(ix, parts, from)?.id ?? ''), 'message', certaintyOf(e));
     else if (e.relation === 'sends') b.wire(b.has(parts.partOf.get(e.source)!.id), b.at(m.id), 'message', certaintyOf(e));
   }
-  for (const h of nodesOf(ix, 'ipc-handler')) for (const e of ix.outgoing.get(h.id) ?? []) { const to = ix.byId.get(e.target); if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, to, e.details.member), 'use', certaintyOf(e)); }
+  for (const h of [...nodesOf(ix, 'ipc-handler'), ...eventsOf(ix)]) for (const e of ix.outgoing.get(h.id) ?? []) { const to = ix.byId.get(e.target); if (e.relation === 'calls' && to) b.wire(b.at(h.id), spotFor(b, to, e.details.member), 'use', certaintyOf(e)); }
 }
 
 /** From whoever sends a message to what the code that answers it does. */
@@ -253,7 +257,18 @@ function pathsOf(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, all: Message
     }
     paths.push({ id: m.id, title: m.short!, code: true, steps });
   }
-  const rank = new Map(paths.map((p) => [p, Math.min(9, ...p.steps.flatMap((x) => x.ids).map((id) => { const h = ix.byId.get(id); return h?.kind === 'ipc-handler' ? reachesOf(ix, h)[0]?.rank ?? 9 : 9; }))]));
+  // What it does by itself, without anybody sending anything.
+  for (const n of eventsOf(ix)) {
+    const [r, ...more] = reachesOf(ix, n).filter((x) => x.rank < 4);
+    const [file] = listeners(ix, parts, n);
+    if (!r || !file) continue;
+    const by = r.e.details.via?.at(-1)?.name;
+    paths.push({ id: n.id, title: `When ${whenOf(n.name)}`, code: false, steps: [
+      { from: null, at: b.has(n.id) ?? b.has(file.id), ids: [n.id, ...idsOf(file)], ...seenAt(n.evidence), certainty: 'inferred', text: say`The browser tells ${ref(file.name, idsOf(file))} when ${whenOf(n.name)}` },
+      { from: b.has(n.id) ?? b.has(file.id), at: spotFor(b, r.to, r.e.details.member), ids: [n.id, r.to.id], ...seenAt(r.e.evidence), certainty: certaintyOf(r.e), text: say`${by ? ref(`${by}()`, [n.id]) : 'That code'} ${r.does}${more.length ? `, and also ${plainText(list(more.slice(0, 3).map((x) => x.does), 3))}` : ''}` },
+    ] });
+  }
+  const rank = new Map(paths.map((p) => [p, Math.min(9, ...p.steps.flatMap((x) => x.ids).map((id) => { const h = ix.byId.get(id); return h?.kind === 'ipc-handler' || h?.kind === 'external-member' ? reachesOf(ix, h)[0]?.rank ?? 9 : 9; }))]));
   return paths.sort((x, y) => rank.get(x)! - rank.get(y)!);
 }
 
@@ -336,6 +351,20 @@ function checksOf(ix: ProjectIndex, parts: PartIndex, s: Sides): Check[] {
   const add = (id: string, title: string, found: ReturnType<typeof doing>, does: [one: string, many: string], why: string) => { if (found.length) out.push({ id, title, ids: found.map(({ part }) => part.id), text: say`${list(found.map(({ part }) => ref(part.name, idsOf(part))), 3)} ${found.length === 1 ? does[0] : does[1]}. ${why}` }); };
   add('keys', 'It notices what you type in websites', doing(/^on (?:key\w+|input|beforeinput)$/u), ['listens for keys or typed text in the pages it’s put into', 'listen for keys or typed text in the pages they’re put into'], 'Shortcuts need that, and so do tools that check spelling. A script that records what people type does the same.');
   add('passwords', 'It looks for password fields in websites', doing(/^password fields$/u), ['looks for fields that take a password', 'look for fields that take a password'], 'Password managers do that. So do libraries that only want to leave such fields alone.');
+  // What it tells others when somebody opens a page. What exactly goes along isn't read.
+  const asks = (id: string) => reachesOf(ix, ix.byId.get(id)!).find((r) => r.to.kind === 'endpoint' || r.does === 'makes a web request');
+  const told = eventsOf(ix).filter((n) => /^(?:tabs\.on(?:Updated|Activated|Created)|webNavigation\.on|webRequest\.on|history\.onVisited$)/u.test(n.name)).flatMap((n) => { const r = asks(n.id); return r ? [{ n, r }] : []; });
+  if (told.length) {
+    // One that looks at the address of the page says the most.
+    const looks = (x: (typeof told)[number]) => (ix.outgoing.get(x.n.id) ?? []).some((e) => e.details.member === 'tab.url');
+    const { n, r } = told.find(looks) ?? told[0]!;
+    const isLooking = looks({ n, r });
+    const files = listeners(ix, parts, n);
+    out.push({
+      id: 'visits', title: 'Opening a page can make it ask a server', ids: told.flatMap((x) => [x.n.id, x.r.to.id]),
+      text: say`When ${whenOf(n.name)}, ${list(files.map((x) => ref(x.name, idsOf(x))), 2)} ${isLooking ? `${files.length === 1 ? 'looks' : 'look'} at the page’s address, and ` : ''}can get to code that ${r.to.kind === 'endpoint' ? say`asks ${ref(shownAddress(r.to.value), [r.to.id])}` : r.does}. What it sends along isn’t known here. Ad blockers fetch their lists that way, and an extension that reports where you go would do the same.`,
+    });
+  }
   // What it asks for that goes further than most.
   for (const p of permissions.filter((x) => !x.isHost && !x.isOptional)) {
     const m = names.permissionMeaning(p.name);
@@ -383,7 +412,7 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, s: Sides, all: Message[],
   if (s.background) {
     const reached = [...s.scripts.get(s.background.id)!.all];
     const [first] = s.scripts.get(s.background.id)!.first;
-    const waits = [...new Set(reached.flatMap((p) => asksOf(ix, p, 'browser')).map((e) => names.eventWords(e.details.member!)).filter((x) => x !== null))].filter((x) => !/installed or updated|settings change/u.test(x));
+    const waits = [...new Set(eventsOf(ix).filter((n) => listeners(ix, parts, n).some((p) => reached.includes(p))).map((n) => names.eventWords(n.name)).filter((x) => x !== null))].filter((x) => !/installed or updated|settings change/u.test(x));
     out.push(say`${file(first ?? parts.partOf.get(s.background.id)!)} works in the background${waits.length ? `. It acts when ${plainText(list(waits, 4, 'or'))}` : ''}.`);
   }
   const named = all.filter((m) => m.name !== null);
