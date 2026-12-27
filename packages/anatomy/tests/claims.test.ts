@@ -145,7 +145,7 @@ describe('Electron apps', () => {
     assert.match(words(a), /^Its code names one web address: asked\.test\/api\. Two other servers are written somewhere in it: tiny\.test and links\.test\.$/mu, 'the app’s own first, and none that’s asked');
     assert.deepEqual([card(a, 'Web addresses'), card(a, 'Other servers')], [['asked.test/api'], ['tiny.test', 'links.test']]);
     assert.match(words(a), /two pages: ui\/index\.html and tray\/index\.html/u);
-    assert.match(words(await app('electron', [...main, ...written.slice(0, 3)])), /^Two servers are written somewhere in its code: tiny\.test and links\.test\. REA didn’t find where it asks them\.$/mu);
+    assert.match(words(await app('electron', [...main, ...written.slice(0, 3)])), /^Two servers are written somewhere in its code: tiny\.test and links\.test\. REA found no code that asks them\.$/mu);
   });
 
   it('doesn’t say it ran out of room on a file that isn’t JavaScript', async () => {

@@ -193,7 +193,7 @@ export function buildEditor(ix: ProjectIndex, parts: PartIndex): Built {
   filesByFolder(parts, b, files, own.filter((p) => p !== entry && (isUnread || loaded.has(p))));
   const idle = own.filter((p) => p !== entry && !isUnread && !loaded.has(p));
   if (idle.length) {
-    const card = b.card(files, { id: 'idle', title: capital(count(idle.length, entry ? 'other script' : 'script')), note: entry ? 'nothing that runs loads these' : 'the editor runs none of these', family: 'code', quiet: true });
+    const card = b.card(files, { id: 'idle', title: capital(count(idle.length, entry ? 'other script' : 'script')), note: entry ? `nothing that runs loads ${idle.length === 1 ? 'it' : 'these'}` : idle.length === 1 ? 'the editor doesn’t run it' : 'the editor runs none of these', family: 'code', quiet: true });
     for (const p of idle) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
   starts(ix, parts, b, start, entry);
@@ -282,6 +282,9 @@ function seesOf(ix: ProjectIndex, found: readonly Finding[]): Sentence[] {
   return out;
 }
 
+/** What types into terminals opens them, too, and what reads files looks for them. One is enough in a sentence. */
+const TELLS_MORE: Record<string, string> = { terminals: 'types', finds: 'files', settings: 'settings-change' };
+
 function summaryOf(ix: ProjectIndex, parts: PartIndex, all: ReturnType<typeof commandsOf>, entry: Part | undefined): Sentence[] {
   const { BRINGS, featureOf } = table('editor');
   const info = infoOf(ix);
@@ -300,10 +303,12 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, all: ReturnType<typeof co
     else out.push(known.length ? say`The editor runs ${file} when ${plainText(list(known.map((s) => s.words), 3, 'or'))}.` : say`It starts in ${file}.`);
     if (offered.length) out.push(say`It offers ${count(offered.length, 'command')}${offered.length > 3 ? ', such as' : ':'} ${list(offered.slice(0, 3).map((c) => ref(c.title, [c.id], false)), 3)}.`);
     if (brings.length) out.push(say`It also brings ${list(brings, 4)}.`);
-    const features = [...new Map(asksOf(ix, 'vscode').flatMap((e) => { const f = featureOf(e.details.member!); return f ? [[f.id, { f, e }] as const] : []; })).values()].filter(({ f }, _, all) => f.id !== 'terminals' || !all.some((x) => x.f.id === 'types')).sort((x, y) => x.f.rank - y.f.rank).slice(0, 5);
+    const features = [...new Map(asksOf(ix, 'vscode').flatMap((e) => { const f = featureOf(e.details.member!); return f ? [[f.id, { f, e }] as const] : []; })).values()].filter(({ f }, _, all) => !all.some((x) => x.f.id === TELLS_MORE[f.id])).sort((x, y) => x.f.rank - y.f.rank).slice(0, 5);
     if (features.length) out.push(say`In the editor its code can ${list(features.map(({ f, e }) => ref(f.does, [e.target], false)), 5)}.`);
     const programs = programsOf(ix);
-    if (programs.length) out.push(say`It starts ${programs.length === 1 ? 'another program' : 'other programs'} on the computer: ${list(programs.map((p) => ref(p.label, [p.id])), 4)}.`);
+    const others = ix.byId.has(UNNAMED);
+    if (programs.length) out.push(say`It starts ${programs.length === 1 && !others ? 'another program' : 'other programs'} on the computer: ${list(programs.map((p) => ref(p.label, [p.id])), 4)}${others ? ', and some that are named while it runs' : ''}.`);
+    else if (others) out.push(['It starts other programs on the computer, which are named while it runs.']);
     const packages = packageUses(ix, parts);
     packages.delete('vscode');
     if (packages.size) out.push(say`Its own code builds on ${count(packages.size, 'package')}: ${list([...packages].map(([name, use]) => ref(name, use.ids)), 3)}.`);

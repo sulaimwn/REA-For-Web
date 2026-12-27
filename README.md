@@ -37,9 +37,9 @@ Press **Ctrl K** (**⌘ K** on a Mac) to jump to any part by name. The address b
 
 ## Look at an example first
 
-[GitHub Desktop](https://reaforweb.com/explore/github-desktop), [VS Code](https://reaforweb.com/explore/vscode-core), [jq for Windows](https://reaforweb.com/explore/jq), [jq for macOS](https://reaforweb.com/explore/jq-macos), [Binary Eye](https://reaforweb.com/explore/binary-eye) for Android and [Caprine](https://reaforweb.com/explore/caprine). Some are cut down to their core, and say so.
+[GitHub Desktop](https://reaforweb.com/explore/github-desktop), [VS Code](https://reaforweb.com/explore/vscode-core), [jq for Windows](https://reaforweb.com/explore/jq), [jq for macOS](https://reaforweb.com/explore/jq-macos), [Binary Eye](https://reaforweb.com/explore/binary-eye) for Android and [Caprine](https://reaforweb.com/explore/caprine). Among extensions: [Dark Reader](https://reaforweb.com/explore/dark-reader) for browsers and [Live Server](https://reaforweb.com/explore/live-server) for VS Code. Some are cut down to their core, and say so.
 
-We also wrote the same small notes app six times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native), [Linux](https://reaforweb.com/explore/tiny-linux) and [browsers](https://reaforweb.com/explore/tiny-extension). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps), with a second, richer Android app to try.
+We also wrote the same small notes app seven times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native), [Linux](https://reaforweb.com/explore/tiny-linux), [browsers](https://reaforweb.com/explore/tiny-extension) and [VS Code](https://reaforweb.com/explore/tiny-editor-extension). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps), with a second, richer Android app to try.
 
 ## What it can read
 
@@ -170,6 +170,6 @@ Found something wrong or missing? [Open an issue](https://github.com/sulaimwn/RE
 
 [REA](https://github.com/morluto/rea) by morluto is the analyzer that this is built around. This is a separate project.
 
-The examples are made from [GitHub Desktop](https://github.com/desktop/desktop), [Code - OSS](https://github.com/microsoft/vscode), [Caprine](https://github.com/sindresorhus/caprine), [jq](https://github.com/jqlang/jq) and [Binary Eye](https://github.com/markusfisch/BinaryEye). Releases, sources and licenses are [listed here](fixtures/sample-apps/real-world.md). The site is set in Sofia Sans and Iosevka, both under the Open Font License.
+The examples are made from [GitHub Desktop](https://github.com/desktop/desktop), [Code - OSS](https://github.com/microsoft/vscode), [Caprine](https://github.com/sindresorhus/caprine), [jq](https://github.com/jqlang/jq), [Binary Eye](https://github.com/markusfisch/BinaryEye), [Dark Reader](https://github.com/darkreader/darkreader) and [Live Server](https://github.com/ritwickdey/vscode-live-server). Releases, sources and licenses are [listed here](fixtures/sample-apps/real-world.md). The site is set in Sofia Sans and Iosevka, both under the Open Font License.
 
 [MIT licensed](LICENSE). The analyzed apps and tools keep their own licenses.

@@ -150,6 +150,22 @@ test('the folder where an editor keeps them shows all of them by when they run',
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('well-known ones are among the examples, each with the license its code is under', async ({ page }) => {
+  const clean = noErrors(page);
+  await page.goto('/');
+  for (const [title, kind, owner] of [['Dark Reader', 'browser extension', 'Dark Reader Ltd.'], ['Live Server', 'VS Code extension', 'Ritwick Dey']] as const) {
+    await page.locator('#examples').getByRole('link', { name: new RegExp(`${title} ${kind}`, 'u') }).click();
+    await ready(page);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    const credits = page.locator('.credits');
+    await expect(credits).toContainText(`The code shown is ${title}’s own, © ${owner}, under the MIT license (the license).`);
+    const license = await page.request.get((await credits.getByRole('link', { name: 'the license' }).getAttribute('href'))!);
+    expect(await license.text()).toContain(owner);
+    await page.goBack();
+  }
+  clean();
+});
+
 test('the example fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/explore/tiny-extension');

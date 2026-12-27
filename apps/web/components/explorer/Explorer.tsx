@@ -87,6 +87,8 @@ export interface ExplorerProps {
   source?: string | null;
   /** What's different about this copy of the app, e.g. that a demo was trimmed. */
   note?: string | null;
+  /** The license that the code in it is under, for an example that somebody else wrote. */
+  license?: string | null;
   /** Extra controls for the top bar. */
   actions?: ReactNode;
   /** What else can be done with this app, right below its summary. */
@@ -126,7 +128,7 @@ export function Explorer(props: ExplorerProps) {
 const NOTHING_MARKED: Partial<View> = { path: null, cites: [] };
 const placesOf = (lanes: readonly Lane[]) => new Map<string, Row | Card>(lanes.flatMap((l) => l.cards.flatMap((c) => [[c.id, c] as const, ...c.rows.map((r) => [r.id, r] as const)])));
 
-function Exploring({ project, title, what = null, source = null, note = null, actions, more, address, hearsay = false, app = null, called = null, changed = null, other = null, beside = null, changes = null, within = null, onFile = null, onAnother = null, canPickFolders = false }: ExplorerProps) {
+function Exploring({ project, title, what = null, source = null, note = null, license = null, actions, more, address, hearsay = false, app = null, called = null, changed = null, other = null, beside = null, changes = null, within = null, onFile = null, onAnother = null, canPickFolders = false }: ExplorerProps) {
   const { ix, parts, anatomy, code } = tell(project);
   const { view, visit } = useView(ix, address, project);
   const { side } = view;
@@ -470,7 +472,7 @@ function Exploring({ project, title, what = null, source = null, note = null, ac
             </Suspense>
           </div>
           <p className="credits">
-            {note && <>{note}. </>}
+            {note && <>{note}{license && <> (<a href={license}>the license</a>)</>}. </>}
             {source && <>To check this map, <a href={source}>read the app’s source code</a>. </>}
             {hearsay ? <>The file says that {ix.reader === 'REA' ? <><a href={REA_REPO_URL}>REA</a>{version}</> : 'this site'} read the app. This page can’t check that: open the app itself to be sure. Drawn by <a href={REPO_URL}>REA for Web</a>.</>
               : ix.reader === 'REA' ? <>Read by <a href={REA_REPO_URL}>REA</a>{version}{alsoOurs && ' and by this site'}, {project.target.appKind === 'web' ? 'which opened the page once in Chrome and read its scripts' : 'without running the app'}. Drawn by <a href={REPO_URL}>REA for Web</a>.</>

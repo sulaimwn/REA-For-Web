@@ -449,7 +449,8 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
       if (doing) return { short: [doing.does], full: say`${doing.does} with ${ref(given ? `${member}()` : module === 'electron' || !member ? member || module : `${module}.${member}`, [to.id])}`, rank: doing.rank };
       // A package we know, used in a way we don't.
       const known = name === 'electron' || name.startsWith('node:') ? null : table('node').classifyModule(name);
-      return known ? { short: say`uses ${ref(name, [to.id])}`, full: say`uses ${ref(name, [to.id])}, which ${known.means.split(';')[0]!}`, rank: 4 } : null;
+      // One that serves pages or starts programs is most often what it's all for.
+      return known ? { short: say`uses ${ref(name, [to.id])}`, full: say`uses ${ref(name, [to.id])}, which ${known.means.split(';')[0]!}`, rank: known.purpose === 'network' || known.purpose === 'processes' ? 1.5 : 4 } : null;
     }
     default: return null;
   }
@@ -773,7 +774,7 @@ export function reachSentences(ix: ProjectIndex, parts: PartIndex): Sentence[] {
   const servers = writtenServers(ix, own);
   const names = (found: typeof servers) => list(found.map(([server, es]) => ref(server, es.map((e) => e.id))), 4);
   if (addresses.length) out.push(say`Its code names ${count(addresses.length, 'web address', 'web addresses')}: ${list(addresses.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.${servers.length ? say` ${servers.length === 1 ? 'Another server is' : `${capital(count(servers.length, 'other server'))} are`} written somewhere in it: ${names(servers)}.` : ''}`);
-  else if (servers.length) out.push(say`${servers.length === 1 ? 'One server is' : `${capital(count(servers.length, 'server'))} are`} written somewhere in its code: ${names(servers)}. ${capital(ix.reader)} didn’t find where it asks ${servers.length === 1 ? 'it' : 'them'}.`);
+  else if (servers.length) out.push(say`${servers.length === 1 ? 'One server is' : `${capital(count(servers.length, 'server'))} are`} written somewhere in its code: ${names(servers)}. ${capital(ix.reader)} found no code that asks ${servers.length === 1 ? 'it' : 'them'}.`);
   const stored = nodesOf(ix, 'storage').filter((x) => x.name !== null && !x.storageKind.startsWith('editor-') && own(x));
   const databases = stored.filter((x) => x.storageKind === 'sqlite');
   if (databases.length) out.push(say`It keeps data in ${databases.length === 1 ? 'the database' : 'the databases'} ${list(databases.map((x) => ref(x.name!, [x.id])), 3)}.`);

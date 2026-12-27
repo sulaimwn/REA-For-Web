@@ -96,6 +96,14 @@ describe('an extension of a code editor', () => {
     assert.match(p.lanes[0]!, /Waits for \[You save a file\]$/u);
   });
 
+  it('says first what a command is there for, and tells looking for files and saving them from reading and changing them', async () => {
+    const p = await one({ contributes: { commands: [{ command: 'a.go', title: 'Go live' }] } }, `const server = require('live-server');
+      vscode.commands.registerCommand('a.go', async () => { await vscode.workspace.saveAll(); await vscode.workspace.findFiles('*.html'); vscode.workspace.getConfiguration('a').update('b', 1); server.start({}); });`);
+    const { summary, paths } = await says(p);
+    assert.ok(summary.includes('In the editor its code can look for files in your folders, save the files you have open and change the editor’s settings.'), summary.join('\n'));
+    assert.deepEqual(paths, ['Go live: Somebody picks Go live > main.js has the code for that > That code uses live-server, which runs a web server, and also changes a setting, saves the files you have open and looks for files']);
+  });
+
   it('gives an answer whose lines each say what they’re about', async () => {
     const { anatomy } = await draw(await one({}, "vscode.authentication.getSession('github', []);"));
     assert.deepEqual(anatomy.sees.map(plainText).slice(1, 2), ['It can sign in with your GitHub account. main.js asks the editor to sign in with your GitHub account. The editor asks you before the first time.']);

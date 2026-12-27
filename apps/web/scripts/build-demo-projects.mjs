@@ -26,6 +26,7 @@ const UPDATE_ON_LANDING = { slug: 'github-desktop', kinds: ['libraries', 'server
  * In the order the site lists them: well-known apps first, then our own small ones with answer keys.
  * `app`: the app itself, where it's in this repository, so its map can show its code.
  * `what`: what the app is, for people who have never heard of it. `source`: its folder in this repository.
+ * `license`: the one its code is under, for a map that shows lines of code somebody else wrote. It goes wherever they go.
  */
 const OURS = 'A small notes app that we wrote ourselves, to check this site’s maps against.';
 const DEMOS = [
@@ -36,13 +37,26 @@ const DEMOS = [
     slug: 'github-desktop', title: 'GitHub Desktop', map: 'github-desktop-3.6.3.studio.json', changes: 'github-desktop-3.5.5-3.6.3',
     what: 'GitHub’s own app for Git, which keeps track of every change to a project’s files.',
     blurb: 'A Git client. Follow one of the 75 messages between its pages and its main process to the line of TypeScript that answers it, or see what the update from 3.5.5 changed.',
-    note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license',
+    note: 'The code shown is GitHub Desktop’s own, © GitHub, Inc., under the MIT license', license: 'github-desktop-3.6.3.LICENSE.txt',
   },
   {
     slug: 'vscode-core', title: 'VS Code', file: 'vscode-core-1.141.0.trimmed.rea-6.4.0.json',
     what: 'Microsoft’s code editor. This is the part of it that starts first.',
     blurb: 'The part of the editor that starts first, and the 17 named messages that run its built-in browser.',
     note: 'Core of the app only: its main process and three preload scripts',
+  },
+  // Both read by this site alone, on GitHub and from their authors' own releases: scripts/example-maps.mjs.
+  {
+    slug: 'dark-reader', title: 'Dark Reader', map: 'dark-reader-4.9.138.studio.json',
+    what: 'An extension for browsers that gives every website dark colors.',
+    blurb: 'It’s in every website you open. See what it does in there, which one address it asks, and the 34 messages between its parts.',
+    note: 'The code shown is Dark Reader’s own, © Dark Reader Ltd., under the MIT license', license: 'dark-reader-4.9.138.LICENSE.txt',
+  },
+  {
+    slug: 'live-server', title: 'Live Server', map: 'live-server-5.7.10.studio.json',
+    what: 'An extension for VS Code that shows the web page you’re working on, and loads it again whenever you save.',
+    blurb: 'Three commands and nine small files. Follow “Open with Live Server” to the code that answers it, and see what the packages are for.',
+    note: 'The code shown is Live Server’s own, © Ritwick Dey, under the MIT license', license: 'live-server-5.7.10.LICENSE.txt',
   },
   {
     slug: 'jq', title: 'jq for Windows', file: 'jq-1.8.2-windows.rea-6.4.0.json', targetName: 'jq.exe',
@@ -135,10 +149,12 @@ function previewLanes(lanes) {
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const index = [];
-for (const { slug, title, file, map, read, extension, what, source = null, blurb, note, targetName, app, changes } of DEMOS) {
+for (const { slug, title, file, map, read, extension, what, source = null, blurb, note, targetName, app, changes, license } of DEMOS) {
   const { raw, project: whole } = extension ? await readExtension(extension) : read ? await readHere(read) : map ? finished(map) : load(file, targetName ? { targetName } : {});
   const project = app ? await codeOf(whole, app) : whole;
   writeFileSync(new URL(`${slug}.json`, out), JSON.stringify(project));
+  if (map && !license) throw new Error(`${title} shows code without its license`);
+  if (license) copyFileSync(new URL(license, samples), new URL(`${slug}.license.txt`, out));
 
   const comparison = changes ? JSON.parse(readFileSync(new URL(`${changes}.changes.json`, samples), 'utf8')) : null;
   if (comparison && comparison.after.version !== project.target.version) throw new Error(`${changes} is about ${comparison.after.version}, and the map of ${title} about ${project.target.version}`);
@@ -168,7 +184,7 @@ for (const { slug, title, file, map, read, extension, what, source = null, blurb
 
   const trim = raw._fixture_trim?.graph;
   index.push({
-    slug, title, what, source, blurb, since: comparison?.before.version ?? null,
+    slug, title, what, source, license: license ? `/projects/${slug}.license.txt` : null, blurb, since: comparison?.before.version ?? null,
     name: project.target.name, version: project.target.version, appKind: project.target.appKind,
     nodes: project.nodes.length, edges: project.edges.length, coverage: project.analysis.coverage.status,
     sample: [note, trim && trim.nodes_kept < trim.nodes_original ? `This example keeps ${trim.nodes_kept.toLocaleString('en-US')} of the ${trim.nodes_original.toLocaleString('en-US')} items found` : null].filter(Boolean).join('. ') || null,

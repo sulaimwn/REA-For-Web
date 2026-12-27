@@ -83,7 +83,7 @@ export default function HomePage() {
                 const number = (sign === '-' ? update.hunk.before : update.hunk.after) + all.slice(0, i).filter((l) => l.sign !== (sign === '-' ? '+' : '-')).length;
                 return <span key={i} className={`source__line${sign === '+' ? ' is-new' : sign === '-' ? ' is-gone' : ''}`}><span className="source__number" aria-hidden="true">{number}</span><span className="edits__sign" aria-hidden="true">{sign === '-' ? '−' : sign}</span><Text>{text}{'\n'}</Text></span>;
               })}</code></pre>
-              <figcaption className="muted small"><span className="code">{update.file}</span>, read from the two installed apps. © GitHub, Inc., MIT license</figcaption>
+              <figcaption className="muted small"><span className="code">{update.file}</span>, read from the two installed apps. © GitHub, Inc., <a href={`/projects/${update.slug}.license.txt`}>MIT license</a></figcaption>
             </figure>
           </div>
         </section>

@@ -435,7 +435,7 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, s: Sides, all: Message[],
   if (features.length) out.push(say`Its code can ${list(features.map((f) => ref(f.does, [f.id], false)), 5)}.`);
   const { asked, written } = serversOf(ix);
   if (asked.length) out.push(say`It asks ${count(asked.length, 'web address', 'web addresses')}: ${list(asked.map((e) => ref(shownAddress(e.value), [e.id])), 3)}.${written.length ? ` ${capital(count(written.length, 'other server'))} ${written.length === 1 ? 'is' : 'are'} written somewhere in its code.` : ''}`);
-  else if (written.length) out.push(say`${capital(count(written.length, 'server'))} ${written.length === 1 ? 'is' : 'are'} written somewhere in its code: ${list(written.map(([server, es]) => ref(server, es.map((e) => e.id))), 4)}. This site didn’t find where it asks ${written.length === 1 ? 'it' : 'them'}.`);
+  else if (written.length) out.push(say`${capital(count(written.length, 'server'))} ${written.length === 1 ? 'is' : 'are'} written somewhere in its code: ${list(written.map(([server, es]) => ref(server, es.map((e) => e.id))), 4)}. This site found no code that asks ${written.length === 1 ? 'it' : 'them'}.`);
   const programs = nodesOf(ix, 'external-module').filter((m) => m.specifier.startsWith('program:'));
   if (programs.length) out.push(say`It exchanges messages with ${programs.length === 1 ? 'a program' : 'programs'} on the computer: ${list(programs.map((m) => ref(m.label, [m.id])), 3)}.`);
   return out;

@@ -8,8 +8,12 @@ const FEATURES: [member: RegExp, id: string, label: string, does: string][] = [
   [/\.sendText$/u, 'types', 'Typing into terminals', 'type into terminals'],
   [/^env\.clipboard\.readText/u, 'clipboard-read', 'What you’ve copied', 'read what you’ve copied'],
   [/^authentication\.getSession|^authentication\.getAccounts/u, 'accounts', 'Your accounts', 'sign in with your account'],
-  [/^workspace\.applyEdit|^workspace\.fs\.(?:write|delete|rename|copy|createDirectory)|^WorkspaceEdit\b|\.edit$|^workspace\.(?:save|saveAs|saveAll)\b/u, 'edits', 'Changes to files', 'change your files'],
-  [/^workspace\.fs\.|^workspace\.(?:openTextDocument|openNotebookDocument|findFiles|textDocuments|findTextInFiles)|^window\.(?:activeTextEditor|visibleTextEditors)\b/u, 'files', 'Your files', 'read your files'],
+  [/^workspace\.applyEdit|^workspace\.fs\.(?:write|delete|rename|copy|createDirectory)|^WorkspaceEdit\b|\.edit$/u, 'edits', 'Changes to files', 'change your files'],
+  [/^workspace\.fs\.(?!stat|readDirectory|isWritable)|^workspace\.(?:openTextDocument|openNotebookDocument|textDocuments|findTextInFiles)|^window\.(?:activeTextEditor|visibleTextEditors)\b/u, 'files', 'Your files', 'read your files'],
+  // Only their names, sizes and dates.
+  [/^workspace\.fs\.|^workspace\.findFiles/u, 'finds', 'Names of files', 'look for files in your folders'],
+  // Whatever you changed in them yourself.
+  [/^workspace\.(?:save|saveAs|saveAll)\b/u, 'saves', 'Saving', 'save the files you have open'],
   [/^workspace\.createFileSystemWatcher/u, 'watches', 'Changes on disk', 'notice when files change'],
   [/^(?:lm\.(?:selectChatModels|sendRequest|invokeTool|computeEmbeddings)|.*\.sendRequest$)/u, 'models', 'Language models', 'ask the editor’s language models'],
   [/^(?:chat\.|lm\.register)/u, 'chat', 'The chat', 'add to the editor’s chat'],
@@ -39,7 +43,7 @@ export const computerWords = (member: string): string => (member === 'eval' ? 'R
 const DOES: [RegExp, string, number][] = [
   [/\.sendText$/u, 'types into a terminal', 1], [/^window\.createTerminal/u, 'opens a terminal', 2], [/^env\.clipboard\.readText/u, 'reads what you’ve copied', 1], [/^env\.clipboard\.writeText/u, 'puts something in the clipboard', 2],
   [/^workspace\.fs\.delete/u, 'deletes files', 1], [/^workspace\.fs\.(?:writeFile|copy|rename)/u, 'writes files', 1], [/^workspace\.fs\.createDirectory/u, 'makes a folder', 3], [/^workspace\.applyEdit|\.edit$/u, 'changes your files', 1], [/^WorkspaceEdit\.\w/u, 'changes your files', 2],
-  [/^workspace\.fs\.readFile/u, 'reads files', 2], [/^workspace\.findFiles|^workspace\.fs\.readDirectory/u, 'looks for files', 3], [/^workspace\.open\w*Document/u, 'opens a file', 3], [/^window\.showTextDocument/u, 'shows a file', 3], [/^workspace\.fs\./u, 'looks at files', 4],
+  [/^workspace\.fs\.readFile/u, 'reads files', 2], [/^workspace\.findFiles|^workspace\.fs\.readDirectory/u, 'looks for files', 3], [/^workspace\.(?:save|saveAs|saveAll)\b/u, 'saves the files you have open', 3], [/^workspace\.open\w*Document/u, 'opens a file', 3], [/^window\.showTextDocument/u, 'shows a file', 3], [/^workspace\.fs\./u, 'looks at files', 4],
   [/^(?:lm\.|.*\.sendRequest$)/u, 'asks a language model', 1], [/^env\.openExternal/u, 'opens a web page in your browser', 2], [/^window\.create(?:WebviewPanel)/u, 'shows a page of its own', 2], [/^workspace\.getConfiguration\.update/u, 'changes a setting', 2],
   [/^tasks\.executeTask/u, 'starts a task', 1], [/^debug\.start/u, 'starts debugging', 1], [/^window\.showOpenDialog|^window\.showSaveDialog/u, 'asks you for a file', 2], [/^window\.showInputBox/u, 'asks you for some text', 3], [/^window\.(?:showQuickPick|createQuickPick)/u, 'asks you to pick something', 3],
   [/^window\.withProgress/u, 'shows how far it is', 5], [/^window\.show(?:Information|Warning|Error)Message/u, 'shows a message', 4], [/^extensions\.getExtension/u, 'works with another extension', 3], [/^languages\.createDiagnosticCollection/u, 'marks problems in your code', 3],
