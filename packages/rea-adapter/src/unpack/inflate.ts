@@ -102,9 +102,17 @@ function fill(table: Int32Array, lengths: Uint8Array, meanings: Int32Array): num
   return second - 1;
 }
 
+/** The tables still have the codes of a block that doesn't say any. */
+let areFixed = false;
 /** Fills both tables with the codes of a block. Gives the masks for their second look. */
 function codesIn(bits: Bits, isFixed: boolean): [number, number] {
-  if (isFixed) return [fill(letters, FIXED.subarray(0, 288), LETTERS), fill(distances, FIXED.subarray(288), DISTANCES)];
+  if (isFixed) {
+    // Such a block can be over after 10 bits, and filling the tables takes a hundred times as long as that.
+    if (!areFixed) { fill(letters, FIXED.subarray(0, 288), LETTERS); fill(distances, FIXED.subarray(288), DISTANCES); }
+    areFixed = true;
+    return [0, 0];
+  }
+  areFixed = false;
   const [first, second, some] = [bits.get(5) + 257, bits.get(5) + 1, bits.get(4) + 4];
   if (first > 286 || second > 30) throw damaged();
   lengths.fill(0);
@@ -189,7 +197,7 @@ function adler32(bytes: Uint8Array): number {
   return ((b << 16) | a) >>> 0;
 }
 
-/** The first `size` bytes of it, or all when it's over before. `zlib`: with two bytes in front, and a checksum behind that's looked at when all of it is wanted. */
+/** The first `size` bytes of it, or all when it's over before. `zlib`: with two bytes in front, and a checksum behind. Then all of it has to fit: what's damaged can go on and on, and nobody would notice. */
 export function inflateSync(input: Uint8Array, size: number, zlib = false): Uint8Array {
   if (zlib && (input.length < 2 || (input[0]! & 15) !== 8 || ((input[0]! << 8) | input[1]!) % 31 !== 0 || input[1]! & 32)) throw damaged();
   const bits = new Bits(input, zlib ? 2 : 0);
@@ -210,6 +218,6 @@ export function inflateSync(input: Uint8Array, size: number, zlib = false): Uint
   }
   const got = out.subarray(0, Math.min(at, size));
   bits.align();
-  if (zlib && at <= size && (bits.next + 4 > input.length || viewOf(input).getUint32(bits.next) !== adler32(got))) throw damaged();
+  if (zlib && (at > size || bits.next + 4 > input.length || viewOf(input).getUint32(bits.next) !== adler32(got))) throw damaged();
   return got;
 }

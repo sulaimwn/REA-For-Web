@@ -165,9 +165,60 @@ describe('Windows Installer packages', () => {
       Extension: [['Extension'], ['note']],
     }, { 'a.cab': cabWith('APP', 'one') }));
     assert.deepEqual(archive!.installing, { rights: null, acts: [
-      { act: 'runs', command: 'Setup /S', when: 'installing' }, { act: 'runs', command: '[SystemFolder]\\taskkill.exe /im a.exe', when: 'removing' }, { act: 'runs', command: '"[TARGETDIR]\\App\\a.exe" --check', when: 'installing' }, { act: 'runs', command: '"[TARGETDIR]\\App\\a.exe" /bye', when: 'removing' }, { act: 'script', name: 'script', text: 'MsgBox 1', when: 'installing' },
+      { act: 'runs', command: 'Setup /S', when: 'installing' }, { act: 'runs', command: '[SystemFolder]\\taskkill.exe /im a.exe', when: 'removing' }, { act: 'runs', command: '"[TARGETDIR]\\App\\a.exe" --check', when: 'installing' }, { act: 'runs', command: '"[TARGETDIR]\\App\\a.exe" /bye', when: 'removing' }, { act: 'script', name: 'script', text: 'MsgBox 1', when: 'installing', asUser: true },
       { act: 'registers', what: 'file-type', name: '.note' }, { act: 'registry', key: 'HKCU\\Software\\Notes', name: 'Count', value: '5' }, { act: 'registry', key: 'HKLM\\Software\\Classes\\CLSID\\{1}', name: '', value: '[TARGETDIR]\\App\\a.exe' },
     ] });
+  });
+
+  it('say when an action happens, as its condition has it', async () => {
+    // Windows Installer itself takes these the same way.
+    const [now, later, never] = ['installing', 'removing', undefined];
+    const times: [string, string | undefined][] = [
+      ['', now], ['1', now], ['0', never], ['NOT Installed', now], ['NOT INSTALLED', now], ['Installed', later], ['Installed AND NOT REMOVE', never], ['Installed AND REINSTALL', never], ['REINSTALL="ALL"', never], ['PATCH', never],
+      ['REMOVE', later], ['REMOVE~="all"', later], ['"ALL"=REMOVE', later], ['REMOVE><"AL"', later], ['NOT REMOVE', now], ['NOT (REMOVE="ALL")', now], ['REMOVE ~<> "ALL"', now], ['Installed=""', now], ['NOT (Installed OR REMOVE)', now], ['UPGRADINGPRODUCTCODE', later], ['REMOVE AND NOT UPGRADINGPRODUCTCODE', later],
+      ['0 AND (REMOVE OR NOT Installed)', never], ['NOT Installed OR 1 AND 0', now], ['Installed AND 0 OR REMOVE', later], ['1 XOR 1 OR 1', never], ['0 IMP 1 EQV 0', now], ['VersionNT>=603 AND NOT Installed', now], ['(VersionNT64 = 603) AND (REMOVE="ALL") AND (BUILD<>1)', later], ['REMOVE="ALL"AND 1AND 1', later],
+      ['$Main=3', now], ['$Main>2', now], ['$Main=2', later], ['&Main=2 AND !Main=3', later], ['(?Main = 3) AND ($Main = 2)', later], ['&Main=3 AND NOT !Main=3', now], ['NOT', now], [`${'('.repeat(5_000)}REMOVE`, now],
+    ];
+    const archive = await openMsi(msiOf({
+      ...inFolders([], 'APP'), Media: [MEDIA, [1, '#a.cab']], CustomAction: [['Action', 'Type#', 'Source', 'Target'], ...times.map((_, i) => [`a${i}`, 34, 'APP', `run ${i}`])],
+      InstallExecuteSequence: [['Action', 'Condition'], ...times.map(([condition], i) => [`a${i}`, condition])],
+    }, { 'a.cab': cabWith('APP', 'one') }));
+    const acts = new Map(archive!.installing!.acts.flatMap((a) => (a.act === 'runs' ? [[a.command, a.when]] : [])));
+    assert.deepEqual(times.map(([condition], i) => [condition.slice(0, 60), acts.get(`run ${i}`)]), times.map(([condition, when]) => [condition.slice(0, 60), when]));
+  });
+
+  it('say what somebody has to choose, and nothing of what’s never installed', async () => {
+    const parts = ['Always', 'Extra', 'Off', 'Inside', 'Both', 'Varied', 'Never', 'Ticked', 'Alone'];
+    const archive = await openMsi(msiOf({
+      ...inFolders([], 'APP'), Media: [MEDIA, [1, '#a.cab']], Property: [['Property', 'Value'], ['INSTALLLEVEL', '3']],
+      Component: [['Component', 'Directory_', 'KeyPath', 'Condition'], ['CAPP', 'APP', 'APP', ''], ...parts.map((p) => [p, 'APP', 'APP', { Never: 'Installed', Ticked: 'AUTOSTART=1 AND VersionNT' }[p] ?? ''])],
+      Feature: [['Feature', 'Feature_Parent', 'Level#'], ['Main', '', 1], ['More', 'Main', 4], ['Hidden', '', 0], ['Deep', 'Hidden', 1], ['Depends', '', 0]], Condition: [['Feature_', 'Level#', 'Condition'], ['Depends', 1, 'VersionNT64']],
+      FeatureComponents: [['Feature_', 'Component_'], ['Main', 'Always'], ['More', 'Extra'], ['Hidden', 'Off'], ['Deep', 'Inside'], ['More', 'Both'], ['Main', 'Both'], ['Depends', 'Varied'], ['Main', 'Never'], ['Main', 'Ticked']],
+      Control: [['Type', 'Property'], ['CheckBox', 'AUTOSTART'], ['CheckBox', 'OPEN'], ['PushButton', '']],
+      Registry: [['Root#', 'Key', 'Name', 'Value', 'Component_'], ...parts.map((p) => [1, 'Software\\Microsoft\\Windows\\CurrentVersion\\Run', p, 'a.exe', p])],
+      CustomAction: [['Action', 'Type#', 'Source', 'Target'], ['open', 34, 'APP', 'open'], ['check', 34, 'APP', 'check']], InstallExecuteSequence: [['Action', 'Condition'], ['open', 'NOT Installed AND OPEN'], ['check', 'NOT Installed AND NOT OPEN']],
+    }, { 'a.cab': cabWith('APP', 'one') }));
+    assert.deepEqual(archive!.installing!.acts.map((a) => [a.act === 'registry' ? a.name : a.act === 'runs' ? a.command : '', a.isChoice ?? false]), [['open', true], ['check', false], ['Always', false], ['Extra', true], ['Both', false], ['Varied', false], ['Ticked', true], ['Alone', false]]);
+  });
+
+  it('show scripts that only the package has, each once', async () => {
+    const archive = await openMsi(msiOf({
+      ...inFolders([], 'APP'), Media: [MEDIA, [1, '#a.cab']], InstallExecuteSequence: [['Action', 'Condition'], ['one', ''], ['two', 'NOT Installed'], ['bye', 'REMOVE'], ['none', '']],
+      CustomAction: [['Action', 'Type#', 'Source', 'Target'], ['one', 6, 'Tools', 'One'], ['two', 6 + 0xc00, 'Tools', 'Two'], ['bye', 5, 'Tools', 'Bye'], ['none', 6, 'Missing', 'x']],
+    }, { 'a.cab': cabWith('APP', 'one'), 'Binary.Tools': letters('Function One()') }));
+    // One of them is said to run with all rights, and the others run as whoever installs it.
+    const script = { act: 'script', name: 'Tools', text: 'Function One()' };
+    assert.deepEqual(archive!.installing!.acts, [{ ...script, when: 'installing', asUser: true }, { ...script, when: 'installing' }, { ...script, when: 'removing', asUser: true }]);
+  });
+
+  it('don’t fill the memory with texts that name others, or with folders in folders', async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => [1, `${'[P]'.repeat(18)}${'[APP]'.repeat(100)}${i}`, 'x', 'y']);
+    const tables = { ...inFolders([['APP', 'TARGETDIR', 'App']], 'APP'), Media: [MEDIA, [1, '#a.cab']], Property: [['Property', 'Value'], ['P', 'p'.repeat(1_500)]], Registry: [['Root#', 'Key', 'Name', 'Value'], ...rows] };
+    const { acts } = (await openMsi(msiOf(tables, { 'a.cab': cabWith('APP', 'one') })))!.installing!;
+    assert.equal(acts.length, 40);
+    assert.ok(acts.every((a) => a.act === 'registry' && a.key.length < 2_100));
+    const deep = Array.from({ length: 50 }, (_, i) => [`D${i}`, i ? `D${i - 1}` : 'TARGETDIR', 'n'.repeat(200)]);
+    await assert.rejects(openMsi(msiOf({ ...tables, Directory: [FOLDERS, ['TARGETDIR', '', 'SourceDir'], ['APP', 'TARGETDIR', 'App'], ...deep], Registry: [['Root#', 'Key', 'Name', 'Value'], [1, '[D49]', 'x', 'y']] }, { 'a.cab': cabWith('APP', 'one') })), is('damaged'));
   });
 
   it('put files where their folders say', async () => {

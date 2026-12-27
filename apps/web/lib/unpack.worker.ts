@@ -4,8 +4,8 @@ import type { Asked, Told } from './unpack';
 
 const tell = (told: Told) => { (globalThis as unknown as { postMessage(told: Told): void }).postMessage(told); };
 const words = (e: unknown): string => (e instanceof Unreadable ? e.message : e instanceof DOMException ? 'This file can’t be read any more. It may have been moved or changed since you picked it.' : 'Your browser couldn’t unpack this. Unpack it yourself, then drop the folder here.');
-/** Files whose size only unpacking tells are measured, up to this much. */
-const MEASURED = 150_000_000;
+/** Files whose size only unpacking tells are measured, up to this much, and until this much came out. A small file can hold far more than it seems to, and have it under thousands of names. */
+const MEASURED = { packed: 150_000_000, unpacked: 1_000_000_000 };
 
 let opened: { file: File; source: Source; found: Unpacked } | null = null;
 
@@ -17,7 +17,7 @@ async function open(file: File): Promise<void> {
   const { archive, kind, root, about, installing } = found;
   const unknown = archive.files.filter((f) => f.size === null);
   const sizes = new Map<unknown, number>();
-  if (unknown.reduce((n, f) => n + (f.packed ?? 0), 0) <= MEASURED) for (const f of unknown) sizes.set(f, (await archive.read(f)).length);
+  if (unknown.reduce((n, f) => n + (f.packed ?? 0), 0) <= MEASURED.packed) for (let i = 0, all = 0; i < unknown.length && all < MEASURED.unpacked; i++) { const { length } = await archive.read(unknown[i]!); sizes.set(unknown[i]!, length); all += length; }
   const main = archive.files.some((f) => isAppCode(f.path)) ? null : await mainProgram(found, file.name);
   tell({ listed: { kind, root, installing, about: { name: about.name, version: about.version }, isSolid: archive.isSolid, main: main?.path ?? null, files: archive.files.map((f) => [f.path, f.size ?? sizes.get(f) ?? f.packed ?? 0, f.changed]) } });
 }

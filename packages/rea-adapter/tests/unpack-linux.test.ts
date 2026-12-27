@@ -1,13 +1,17 @@
 // Tars and whatever they're packed with, and packages for Linux and the Mac, made by GNU tar, dpkg-deb, rpmbuild and pkgbuild.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
-import { constants, gzipSync, zstdCompressSync } from 'node:zlib';
+import { constants, deflateSync, gzipSync, zstdCompressSync } from 'node:zlib';
 import { inMemory, Unreadable, type Archive, type Source } from '../src/unpack/archive.js';
+import { unpackBzip2 } from '../src/unpack/bzip2.js';
+import { crc32 } from '../src/unpack/crc.js';
 import { openDeb } from '../src/unpack/deb.js';
 import { openPkg } from '../src/unpack/pkg.js';
 import { openRpm } from '../src/unpack/rpm.js';
 import { unpackStream } from '../src/unpack/stream.js';
 import { openTar } from '../src/unpack/tar.js';
+import { unpackXz } from '../src/unpack/xz.js';
 import { unpackZstd } from '../src/unpack/zstd.js';
 import { bytesOf, hasApp, MAC_APP, made } from './helpers/archives.js';
 
@@ -20,25 +24,27 @@ const ODD = {
   gnu: 'KLUv/WAAJ90IAHLLIhhwzQNEa8UGCMAHv3ne9ZSNIU07UMCQPynNo6POtIClX9X0y1VBAfs1N8fIU3+tu43n3b8cy9KmKpbe+mwtp1i68yalbOaXhttb++vmK90lUGe+kHxtBIgqd0LCJBR7lO69yPxCJF+JgS22+j3JHkoRVgqa10YMFbuDsZvhi84jdA02boZQNjMEqQEzoJG1AOEpSEkqjQGgjgQSiAzd9EC93SQoyGSA4noAphBg8gPPNP+8ZmxAqUz+B2h61nHwD4ga1BvkTavAqzjaLQwQctOW6jSApB42Lv8BCaJAqLImddl5Upe2CkxVARzQ8gMQ/wfEFF9ktc+GSU0bAAWrD5LtMuKJY6ilGDqgtdKhpuBULMmNWQA8lTM=',
   pax: 'KLUv/WAAJz0LAMKPLhxQbR1A/j+9+NjBh7+QABHZJm1SZjLjVUXVk5UM2xi/w0UUHzZJAt+TAAZfS5dzgZ+okYDRasr21duq29id1TOPcEi03XxtD37yIuPe2UbwJVR8pll0I4UP7cBpGM6hPjruERXCUEjMbfnGfxoYUIpTtsa9rTXgY1JTalvtpZroiTxKeYeDigI2jOK8o7jB4nGP1HojKXeb7fJaLKLqLfD4X1I1HfdESHpKppq+GDdzXt/UdG+agWVpAkCgYaFyEo3MFKaaMZDMyEggpW7zQh9jEijIVmAc5wE8QQDLDd51/1w7RlX2jgHIcT+bTOAf4KoNnqUsNAIFS2XkfgBODHsL27XfDiSeAACJUBVxNkfr2n8NXDOgSLqOqVZv7KLXppUOdA1oI8ZuRbLnmV7KasFUr/IBiBf0JzVziGqy3ZRzsBigkMBSQ2csmOkQG1vFikkGYMF5VIGeZg78IcsQa4DkKUAB',
 };
-/** A tar with these files. A text that starts with an arrow is a link. */
-function tarOf(files: Record<string, string>): Buffer {
-  return Buffer.concat([...Object.entries(files).flatMap(([path, text]) => {
-    const [head, body] = [Buffer.alloc(512), Buffer.from(text.startsWith('-> ') ? '' : text, 'latin1')];
+/** A tar with these files. A text that starts with an arrow is a link, and one with a double arrow is another name for a file. Something else says itself what kind it is. */
+function tarOf(files: Record<string, string> | [path: string, text: string, kind?: string][]): Buffer {
+  return Buffer.concat([...(Array.isArray(files) ? files : Object.entries(files)).flatMap(([path, text, kind = '0']) => {
+    const [head, body] = [Buffer.alloc(512), Buffer.from(/^[-=]> /u.test(text) ? '' : text, 'latin1')];
     head.write(path);
     head.write(body.length.toString(8).padStart(11, '0'), 124);
     head.write(' '.repeat(8), 148);
-    head.write(text.startsWith('-> ') ? `2${text.slice(3)}` : '0', 156);
+    head.write(/^[-=]> /u.test(text) ? `${text.startsWith('-') ? 2 : 1}${text.slice(3)}` : kind, 156);
     head.write(`${head.reduce((n, b) => n + b, 0).toString(8).padStart(6, '0')}\0`, 148);
     return [head, body, Buffer.alloc(-body.length & 511)];
   }), Buffer.alloc(1024)]);
 }
 /** A Debian package in which nothing is packed. */
-const debOf = (files: Record<string, string>): Buffer => Buffer.concat([Buffer.from('!<arch>\n'), ...Object.entries({ 'debian-binary': Buffer.from('2.0\n'), 'control.tar': tarOf({ './control': 'Package: notes\nDescription: Notes\n and more of them\n' }), 'data.tar': tarOf(files) }).flatMap(([name, part]) => [Buffer.from(`${name.padEnd(48)}${String(part.length).padEnd(10)}\`\n`), part])]);
-/** An RPM without the packing around its files. */
+const debOf = (files: Record<string, string>, scripts: Record<string, string> = {}): Buffer => Buffer.concat([Buffer.from('!<arch>\n'), ...Object.entries({ 'debian-binary': Buffer.from('2.0\n'), 'control.tar': tarOf({ './control': 'Package: notes\nDescription: Notes\n and more of them\n', ...scripts }), 'data.tar': tarOf(files) }).flatMap(([name, part]) => [Buffer.from(`${name.padEnd(48)}${String(part.length).padEnd(10)}\`\n`), part])]);
+/** Gives a field in the header of an RPM another number, so that nobody finds it. `kind`: 4 for a number, 6 for a text. */
+const without = (rpm: Uint8Array, tag: number, kind: 4 | 6): Buffer => { const now = Buffer.from(rpm); now.writeUInt32BE(9_999, now.indexOf(Buffer.from(Uint32Array.of(tag, kind).buffer).swap32())); return now; };
+/** An RPM without the packing around its files, and without the kind of checksum they have. */
 async function plainRpm(name: string): Promise<{ head: Buffer; files: Buffer }> {
   const bytes = Buffer.from(bytesOf(name));
   const at = bytes.indexOf(Buffer.from('fd377a585a', 'hex'));
-  return { head: bytes.subarray(0, at), files: Buffer.from((await unpackStream(bytes.subarray(at)))!) };
+  return { head: without(bytes.subarray(0, at), 5093, 4), files: Buffer.from((await unpackStream(bytes.subarray(at)))!) };
 }
 
 describe('tar archives', () => {
@@ -60,7 +66,25 @@ describe('tar archives', () => {
     assert.deepEqual([...archive.links], [['odd/deep/link.txt', '../notes.txt']]);
     assert.deepEqual([await textOf(archive, 'odd/notes.txt'), await textOf(archive, 'odd/same.txt')], ['Notes, tiny ones\n', 'Notes, tiny ones\n']);
     assert.equal(archive.files[2]!.changed, Date.UTC(2026, 0, 2, 3, 4, 5));
-    await assert.rejects(textOf(archive, 'odd/holes.bin'), fails('unknown'));
+    // Python's tarfile gets the same.
+    assert.equal(crc32(await archive.read(archive.files[1]!)), 1_546_951_392);
+    assert.equal(await archive.place!(archive.files[1]!), null);
+  });
+  it('keep a file that was packed twice, and links to links', async () => {
+    // `tar -cf notes.tar notes notes/a.txt` has a.txt twice, and the second time it's a link to itself.
+    const archive = (await openTar(inMemory(tarOf([['notes/a.txt', 'one'], ['notes/a.txt', '=> notes/a.txt'], ['link', '-> notes/a.txt'], ['same link', '=> link'], ['b.txt', '=> notes/a.txt'], ['c.txt', '=> b.txt']]))))!;
+    assert.deepEqual(await Promise.all(archive.files.map(async (f) => [f.path, await textOf(archive, f.path)])), [['notes/a.txt', 'one'], ['b.txt', 'one'], ['c.txt', 'one']]);
+    assert.deepEqual([...archive.links], [['link', 'notes/a.txt'], ['same link', 'notes/a.txt']]);
+  });
+  it('can have nothing in them', async () => assert.deepEqual((await openTar(inMemory(gzipSync(Buffer.alloc(10_240)))))!.files, []));
+  it('don’t fill the memory with names', async () => {
+    // One note says for all files where they lead, and that's 1 MB long.
+    const links = (count: number) => openTar(inMemory(tarOf([['note', `1000018 linkpath=${'a'.repeat(1_000_000)}\n`, 'g'], ...Array.from({ length: count }, (_, i): [string, string] => [`link ${i}`, '-> x'])])));
+    assert.equal((await links(60))!.links.size, 60);
+    await assert.rejects(links(80), fails('too-big'));
+    // And here nobody is told anything 2,200,000 times.
+    const lines: [string, string, string] = ['notes', '9 path=a\n'.repeat(110_000), 'x'];
+    await assert.rejects(openTar(inMemory(tarOf([...Array<typeof lines>(20).fill(lines), ['a', '']]))), fails('too-big'));
   });
   it('keep what a file was at last, and nothing that a Mac notes about it', async () => {
     const archive = (await openTar(inMemory(tarOf({ './notes.txt': 'old', './._notes.txt': 'Mac', 'notes.txt': 'new', '../../etc/passwd': 'out' }))))!;
@@ -92,8 +116,43 @@ describe('packed streams', () => {
       assert.ok(data.subarray(0, 1_000).equals(unpackZstd(packed, Math.min(1_000, data.length))), 'the first ones do as well');
       assert.throws(() => unpackZstd(packed, data.length + 1), fails('damaged'));
     }
-    // Its fourth byte names a dictionary.
+    // Its fifth byte says that there's a dictionary.
     assert.throws(() => unpackZstd(Uint8Array.of(0x28, 0xb5, 0x2f, 0xfd, 0x21, 9, 2, 17, 0, 0, 7, 8), null), fails('unknown'));
+  });
+});
+
+describe('packed streams that somebody made up or broke', () => {
+  let x = 20_261_227;
+  const random = (n: number) => { x = (x * 1_103_515_245 + 12_345) & 0x7fffffff; return (x >> 8) % n; };
+  for (const [name, open] of [['gnu.tar.gzip', openTar], ['gnu.tar.bzip2', openTar], ['blocks.tar.xz', openTar], ['long.tar.zst', openTar], ['zstd.deb', openDeb], ['zstdio.rpm', openRpm]] as const) it(`never give wrong bytes without a word: ${name}`, async () => {
+    const sums = async (bytes: Uint8Array) => { const archive = (await open(inMemory(bytes)))!; return JSON.stringify(await Promise.all(archive.files.map(async (f) => [f.path, crc32(await archive.read(f))]))); };
+    const bytes = bytesOf(name);
+    const right = await sums(bytes);
+    for (let i = 0; i < 25; i++) {
+      const [at, bit] = [random(bytes.length), 1 << random(8)];
+      bytes[at]! ^= bit;
+      try { assert.equal(await sums(bytes), right, `bit ${bit} of byte ${at}`); } catch (e) { if (!(e instanceof Unreadable)) throw e; }
+      bytes[at]! ^= bit;
+    }
+  });
+  it('take no more room than they’re worth', async () => {
+    // 10 MB of zeros, by Python.
+    const zeros = Buffer.from('QlpoOTFBWSZTWdOl3HwATJfAEMAAAAgACCAAMMwFKaaqRFGwFEUeLuSKcKEhp0u4+A==', 'base64');
+    assert.equal(unpackBzip2(zeros).length, 10_000_000);
+    assert.throws(() => unpackBzip2(zeros, null, false, 5_000_000), fails('too-big'));
+    assert.throws(() => unpackZstd(zstdCompressSync(Buffer.alloc(3_000_000)), null, undefined, 1_000_000), fails('too-big'));
+    assert.throws(() => unpackXz(bytesOf('blocks.tar.xz'), undefined, 100_000), fails('too-big'));
+    // An empty file, whose list now says that there's one block with 1.8 GB in it.
+    const start = Buffer.from('fd377a585a000001 6922de36 0200210116000000 742fe5a3 00000000'.replaceAll(' ', ''), 'hex');
+    const list = Buffer.from([0, 1, 17, ...[0, 1, 2, 3].map((i) => ((1_800_000_000 / 128 ** i) & 127) | 128), 6]);
+    await assert.rejects(unpackStream(Buffer.concat([start, list, Buffer.alloc(4), Buffer.alloc(4), Buffer.from('020000000001595a', 'hex')])), fails('damaged'));
+  });
+  it('take no time for thousands of empty ones', async () => {
+    const [none, start] = [Buffer.from('fd377a585a000001 6922de36 00000000 1cdf4421 9042990d 01000000 0001 595a'.replaceAll(' ', ''), 'hex'), performance.now()];
+    assert.equal(none.length, 32);
+    assert.equal((await unpackStream(Buffer.concat(Array<Buffer>(200_000).fill(none))))!.length, 0);
+    assert.equal((await unpackStream(Buffer.concat(Array<Buffer>(30_000).fill(gzipSync('')))))!.length, 0);
+    assert.ok(performance.now() - start < 3_000);
   });
 });
 
@@ -134,6 +193,13 @@ describe('packages for Linux', () => {
     assert.deepEqual(archive.starts, ['opt/Notes/notes-bin', 'opt/Notes/more notes', 'opt/Notes/handler']);
     assert.equal(archive.about.summary, 'Notes');
   });
+  it('open when their links go round in circles', async () => {
+    const start = performance.now();
+    // Each step in there leads to 40 more.
+    const archive = await openDeb(inMemory(debOf({ './usr/share/applications/a.desktop': '[Desktop Entry]\nExec=/opt/run\n', './opt/run': `#!/bin/sh\n${'x/l '.repeat(1_000)}`, './opt/x/l': `-> ${'l/'.repeat(40)}` })));
+    assert.deepEqual(archive!.starts, ['opt/run']);
+    assert.ok(performance.now() - start < 1_000);
+  });
   it('are no libraries for programmers, which are such archives too', async () => assert.equal(await openDeb(inMemory(Buffer.from(`!<arch>\n${'/'.padEnd(48)}${'0'.padEnd(10)}\`\n`))), null));
 });
 
@@ -142,6 +208,60 @@ describe('packages for the Mac', () => {
     const archive = (await openPkg(made(name)))!;
     assert.deepEqual(paths(await hasApp(archive, 'Applications/', MAC_APP)), ['Applications/Tiny Notes.app/Contents/Info.plist']);
     assert.deepEqual(archive.about, { name: 'Tiny Notes', version: '1.0.0' });
+  });
+
+  /** A cpio archive of the old kind, with its numbers in digits from 0 to 7. */
+  const cpioOf = (files: Record<string, string>): Buffer => Buffer.concat(Object.entries({ ...files, 'TRAILER!!!': '' }).map(([path, text]) => {
+    const digits = (n: number, length: number) => n.toString(8).padStart(length, '0');
+    return Buffer.from(`070707${digits(0, 12)}${digits(0o100755, 6)}${digits(0, 12)}${digits(1, 6)}${digits(0, 17)}${digits(Buffer.byteLength(path) + 1, 6)}${digits(Buffer.byteLength(text), 11)}${path}\0${text}`);
+  }));
+  /** A package with these parts, none of them packed. `change`: something that happened to it on its way here. */
+  const pkgOf = (parts: Record<string, string | Buffer>, change = (heap: Buffer) => heap): Source => {
+    const heap = Buffer.concat(Object.values(parts).map((part) => Buffer.from(part)));
+    let at = 0;
+    const list = Buffer.from(`<xar><toc>${Object.entries(parts).map(([path, part]) => {
+      const [bytes, steps] = [Buffer.from(part), path.split('/')];
+      const data = `<data><archived-checksum style="sha1">${createHash('sha1').update(bytes).digest('hex')}</archived-checksum><offset>${at}</offset><size>${bytes.length}</size><length>${bytes.length}</length><encoding style="application/octet-stream"/></data>`;
+      at += bytes.length;
+      return `${steps.map((step) => `<file><name>${step}</name>`).join('')}${data}${'</file>'.repeat(steps.length)}`;
+    }).join('')}</toc></xar>`);
+    const [head, packed] = [Buffer.from('xar!\0\x1c\0\x01'.padEnd(28, '\0'), 'latin1'), deflateSync(list)];
+    head.writeUInt32BE(packed.length, 12);
+    head.writeUInt32BE(list.length, 20);
+    return inMemory(Buffer.concat([head, packed, change(heap)]));
+  };
+  const info = (place: string, inside = '') => `<pkg-info version="1.5" install-location="${place}" auth="root">${inside}</pkg-info>`;
+
+  it('say what they do, by what the package says of itself', async () => {
+    const bundle = (path: string, version: string) => `<bundle path="./${path}" id="x" CFBundleShortVersionString="${version}"/>`;
+    const parts = {
+      Distribution: '<installer-gui-script><domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/></installer-gui-script>',
+      'updater.pkg/PackageInfo': info('/', bundle('Library/Updater.app', '9.0')), 'updater.pkg/Payload': cpioOf({ './Library/Updater.app/Contents/MacOS/Updater': 'small' }),
+      'app.pkg/PackageInfo': info('/Applications', `${bundle('Tiny.app', '2.0')}<scripts><postinstall file="./set-up"/></scripts>`), 'app.pkg/Payload': cpioOf({ './Tiny.app/Contents/MacOS/Tiny': 'the app itself'.repeat(9) }),
+      'app.pkg/Scripts': cpioOf({ './set-up': 'echo set up', './postinstall': 'echo never run' }),
+    };
+    const archive = (await openPkg(pkgOf(parts)))!;
+    assert.deepEqual(paths(archive.files), ['Applications/Tiny.app/Contents/MacOS/Tiny', 'Library/Updater.app/Contents/MacOS/Updater']);
+    // Not what keeps the app up to date, though that comes first.
+    assert.deepEqual(archive.about, { name: 'Tiny', version: '2.0' });
+    assert.deepEqual(archive.installing!.acts, [{ act: 'script', name: 'set-up', text: 'echo set up', when: 'installing' }]);
+    const scripts = cpioOf({ './preinstall': `#!/bin/sh\n${'# more\n'.repeat(80_000)}`, './postinstall': '\u00cf\0\0\x01 a program' });
+    assert.deepEqual((await openPkg(pkgOf({ PackageInfo: info('/'), Scripts: scripts })))!.installing!.acts.map((a) => (a.act === 'script' ? [a.name, a.text.length] : a)), [['preinstall', 500_000], { act: 'runs', command: 'postinstall', when: 'installing' }]);
+    // One that only installs into somebody's own folder does so with their rights.
+    assert.equal(archive.installing!.rights, 'user');
+    assert.equal((await openPkg(pkgOf({ ...parts, Distribution: parts.Distribution.replaceAll('false', 'true') })))!.installing!.rights, 'administrator');
+  });
+  it('say so when they’re not what they were', async () => {
+    const parts = { PackageInfo: info('/'), Payload: cpioOf({ './notes.txt': 'notes' }) };
+    assert.equal(await textOf((await openPkg(pkgOf(parts)))!, 'notes.txt'), 'notes');
+    await assert.rejects(openPkg(pkgOf(parts, (heap) => { heap[heap.indexOf('notes', heap.indexOf('.txt'))]! ^= 1; return heap; })), fails('damaged'));
+  });
+  it('can’t fill up the memory with places that are longer than any path', async () => {
+    const deep = await openPkg(pkgOf({ PackageInfo: info(`/${'x'.repeat(4_090)}`), Payload: cpioOf({ './a': 'short enough', './far too long': '' }) }));
+    assert.deepEqual(deep!.files.map((f) => f.path.length), [4_092]);
+    const many = cpioOf(Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`./${i}`, ''])));
+    await assert.rejects(openPkg(pkgOf({ PackageInfo: info(`/${'x'.repeat(4_000)}`), Payload: many })), fails('too-big'));
+    await assert.rejects(openPkg(pkgOf(Object.fromEntries([[`${'x'.repeat(4_000)}/PackageInfo`, info('/')], ...Array.from({ length: 1_000 }, (_, i) => [`${'x'.repeat(4_000)}/${'y/'.repeat(20)}${i}`, ''])]))), fails('too-big'));
   });
 });
 
@@ -154,6 +274,12 @@ describe('packages with scripts', () => {
     const archive = await openPkg(made('acts.pkg'));
     assert.deepEqual(scripts(archive), ['installing: postinstall, exit 0', 'installing: preinstall, exit 0']);
     assert.ok(!paths(archive!.files).some((path) => path.endsWith('install')), 'and they’re no files of the app');
+  });
+  it('say so however long these are, and also when it’s only a program', async () => {
+    const [act] = (await openDeb(inMemory(debOf({ './a.txt': '' }, { './postinst': `#!/bin/sh\n${'# more\n'.repeat(40_000)}` }))))!.installing!.acts;
+    assert.ok(act?.act === 'script' && act.name === 'postinst' && act.text.length === 200_000);
+    // Without its script, %post is what would have run that.
+    assert.deepEqual((await openRpm(inMemory(without(bytesOf('acts.rpm'), 1024, 6))))!.installing!.acts[0], { act: 'runs', command: '/bin/sh', when: 'installing' });
   });
 });
 

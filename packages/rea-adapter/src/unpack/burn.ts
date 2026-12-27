@@ -6,6 +6,9 @@ import { nothingYet, openCab } from './cab.js';
 import { programIn } from './program.js';
 import { tagsIn } from './xml.js';
 
+/** The most that the list of packages may take. One for thousands of them has 5 MB. */
+const MOST_LIST = 16 * 1024 * 1024;
+
 /** `file`: the same one in its cabinet. */
 interface Payload extends Kept { readonly cab: Archive; readonly file: Kept }
 
@@ -26,7 +29,7 @@ export async function openBurn(source: Source): Promise<Archive | null> {
 
   const front = await cabAt(0);
   const list = front.files.find((f) => f.path === '0');
-  if (!list || list.size! > MOST.list) throw damaged();
+  if (!list || list.size! > MOST_LIST) throw damaged();
   const xml = new TextDecoder().decode(await front.read(list));
   const cabs = new Map<string, { cab: Archive; files: Map<string, Kept> }>();
   let listed = 0;

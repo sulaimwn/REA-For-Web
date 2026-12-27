@@ -4,7 +4,11 @@ import { archiveOf, careful, eachNode, Folders, inPieces, ROOT, type Piece } fro
 
 const LETTERS = new TextDecoder('utf-16be');
 /** A name, with its length in front of it. The slash and the colon have changed places on these disks. */
-const nameAt = (v: DataView, at: number): string => LETTERS.decode(new Uint8Array(v.buffer, v.byteOffset + at + 2, v.getUint16(at) * 2)).replaceAll('/', ':');
+function nameAt(v: DataView, at: number): string {
+  const length = v.getUint16(at);
+  if (length > 255) throw damaged(); // There are no longer ones.
+  return LETTERS.decode(new Uint8Array(v.buffer, v.byteOffset + at + 2, length * 2)).replaceAll('/', ':');
+}
 /** From seconds since 1904 to milliseconds since 1970. */
 const timeOf = (seconds: number): number => Math.max(0, (seconds - 2_082_844_800) * 1_000);
 

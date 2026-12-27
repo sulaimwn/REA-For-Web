@@ -35,12 +35,17 @@ function imageOf(files: Record<string, string>): Buffer {
     return inode(1, 0o755, number(0, 4), number(2, 4), number(sizeOf(names) - at + 3, 2), number(at, 2), number(1, 4));
   };
   const [, root] = folder('');
-  const table = (parts: Buffer[]) => Buffer.concat([number(sizeOf(parts) + 0x8000, 2), ...parts]);
-  const [first, second, users] = [table(inodes), table(names), table([number(0, 4)])];
-  const start = 96 + sizeOf(data);
+  return imageWith(Buffer.concat(data), piece(...inodes), piece(...names), root, count);
+}
+/** Bytes of a table, not packed. */
+const piece = (...parts: Buffer[]): Buffer => { const all = Buffer.concat(parts); return Buffer.concat([number(all.length + 0x8000, 2), all]); };
+/** An image with these tables. */
+function imageWith(data: Buffer, first: Buffer, second: Buffer, root: number, count: number): Buffer {
+  const users = piece(number(0, 4));
+  const start = 96 + data.length;
   const list = start + first.length + second.length + users.length;
   return Buffer.concat([Buffer.from('hsqs'), number(count, 4), number(0, 4), number(131_072, 4), number(0, 4), number(1, 2), number(17, 2), number(0x21b, 2), number(1, 2), number(4, 2), number(0, 2), number(root, 8),
-    number(list + 8, 8), number(list, 8), number(-1, 8), number(start, 8), number(start + first.length, 8), number(-1, 8), number(-1, 8), ...data, first, second, users, number(list - users.length, 8)]);
+    number(list + 8, 8), number(list, 8), number(-1, 8), number(start, 8), number(start + first.length, 8), number(-1, 8), number(-1, 8), data, first, second, users, number(list - users.length, 8)]);
 }
 /** The same behind a program that does nothing. */
 const appImageOf = (files: Record<string, string>): Buffer => { const program = Buffer.alloc(64); program.write(`${ELF}\x02\x01\x01\0AI\x02`, 'latin1'); program[32] = 64; return Buffer.concat([program, imageOf(files)]); };
@@ -128,6 +133,15 @@ describe('Snaps', () => {
     assert.deepEqual(commands.starts, ['bin/helper', 'usr/share/tiny/tiny']);
     assert.equal(commands.about!.name, 'tiny');
   });
+  it('are called what they are, and not what one of their parts is', async () => {
+    const entry = (name: string, app: string) => `[Desktop Entry]\nName=${name}\nExec=${app} %U\n`;
+    const files = { 'meta/snap.yaml': 'name: office\nversion: 7\napps:\n\n  # Each of them\n  base:\n    command: bin/base\n  office:\n    command: bin/office\n', 'bin/base': ELF, 'bin/office': ELF, 'meta/gui/base.desktop': entry('Office Base', 'office.base') };
+    const office = await opened(openSquashfs, imageOf({ ...files, 'meta/gui/start-center.desktop': entry('Office', 'office') }));
+    assert.deepEqual([office.about!.name, office.starts], ['Office', ['bin/office', 'bin/base']]);
+    const parts = { ...files, 'meta/gui/calc.desktop': entry('Office Calc', 'office.calc') };
+    assert.equal((await opened(openSquashfs, imageOf(parts))).about!.name, 'office');
+    assert.equal((await opened(openSquashfs, imageOf({ ...parts, 'meta/snap.yaml': `title: The Office\n${files['meta/snap.yaml']}` }))).about!.name, 'The Office');
+  });
 });
 
 describe('Deflate, without the browser’s help', () => {
@@ -137,7 +151,9 @@ describe('Deflate, without the browser’s help', () => {
       const [bare, zlib] = [deflateRawSync(text, { level, strategy }), deflateSync(text, { level, strategy })];
       assert.deepEqual(Buffer.from(inflateSync(bare, text.length)), text);
       assert.deepEqual(Buffer.from(inflateSync(zlib, text.length + 100, true)), text);
-      assert.deepEqual(Buffer.from(inflateSync(zlib, text.length >> 1, true)), text.subarray(0, text.length >> 1));
+      assert.deepEqual(Buffer.from(inflateSync(bare, text.length >> 1)), text.subarray(0, text.length >> 1));
+      // With a checksum it's all or nothing. What's damaged can give more than there was, and looks fine up to there.
+      if (text.length) assert.throws(() => inflateSync(zlib, text.length - 1, true), fails('damaged'));
       assert.throws(() => inflateSync(bare.subarray(0, bare.length - 2), text.length), fails('damaged'));
       zlib[zlib.length - 1]! ^= 1;
       assert.throws(() => inflateSync(zlib, text.length, true), fails('damaged'));
@@ -146,6 +162,23 @@ describe('Deflate, without the browser’s help', () => {
 });
 
 describe('Images that somebody made up', () => {
+  it('don’t keep anybody waiting, whatever is in their scripts, settings and lists', async () => {
+    const start = performance.now();
+    // A word that could lead anywhere, apps that are further in than any screen is wide, and many entries for many apps.
+    await opened(openAppImage, appImageOf({ AppRun: `#!/bin/sh\n${'$'.repeat(130_000)}\n` }));
+    assert.equal((await opened(openSquashfs, imageOf({ 'meta/snap.yaml': `name: x\napps:\n${' '.repeat(130_000)}x:\n` }))).files.length, 1);
+    const entries = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`meta/gui/${i}.desktop`, `[Desktop Entry]\nExec=${'b '.repeat(490)}\n`]));
+    await opened(openSquashfs, imageOf({ 'meta/snap.yaml': `name: x\napps:\n${' a:\n  command: x\n'.repeat(7_000)}`, ...entries }));
+    // Lists that lie in each other: every second byte starts one of 4,000 bytes, and each name leads to another one of them.
+    const lists = Buffer.alloc(6_000, Buffer.from([0xa0, 0x8f]));
+    const names = piece(...Array.from({ length: 300 }, (_, i) => Buffer.concat([number(0, 4), number(i * 2, 4), number(1, 4), number(0, 4), number(2, 2), number(2, 2), Buffer.from(String(i).padStart(3, '0'))])));
+    const folder = piece(Buffer.concat([number(1, 2), number(0o755, 2), number(0, 8), number(0, 4), number(0, 4), number(2, 4), number(names.length + 1, 2), number(0, 2), number(1, 4)]));
+    await assert.rejects(openSquashfs(inMemory(imageWith(Buffer.alloc(0), Buffer.concat([lists, folder]), names, lists.length * 0x10000, 1))), fails('damaged'));
+    // Deflate has blocks of 10 bits with nothing in them. Four of them are five bytes.
+    assert.throws(() => inflateSync(Buffer.alloc(500_000, Buffer.from([0x02, 0x08, 0x20, 0x80, 0x00])), 100), fails('damaged'));
+    const took = performance.now() - start;
+    assert.ok(took < 2_500, `all of that took ${Math.round(took)} ms`);
+  });
   it('open, or say that they’re damaged, and nothing else happens', async () => {
     let seed = 1;
     const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };

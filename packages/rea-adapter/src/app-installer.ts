@@ -3,7 +3,7 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileSource } from './app-files.js';
-import { isAppCode, mainProgram, openPackage, outermost, type Kept, type Unpacked } from './unpack/index.js';
+import { isAppCode, mainProgram, openPackage, outermost, Unreadable, type Kept, type Unpacked } from './unpack/index.js';
 
 export interface TakenOut {
   /** Where the app's folder is, or its program when it's one without Electron. */
@@ -14,7 +14,7 @@ export interface TakenOut {
 }
 
 /** Big enough to have a whole browser in it. Which one that is, its own text says. */
-const isEngine = ({ path, size }: Kept): boolean => (size ?? 0) > 40_000_000 && (/^[^/]*$|\.exe$/iu.test(path) || /(?:^|\/)([^/]+)\.framework\/(?:Versions\/[^/]+\/)?\1$/u.test(path));
+const isEngine = ({ path, size }: Kept): boolean => (size ?? 0) > 40_000_000 && (/^[^/]*$|(?:^|\/)[^/.]+$|\.exe$/iu.test(path) || /(?:^|\/)([^/]+)\.framework\/(?:Versions\/[^/]+\/)?\1$/u.test(path));
 /** What's read of an app: its code, its native modules, and what says who it is. */
 const isRead = (f: Kept): boolean => /\.(?:asar|node)$|(?:^|\/)(?:package\.json|Info\.plist)$|\.asar\.unpacked\/|(?:^|\/)resources\/app\//iu.test(f.path) || isEngine(f);
 
@@ -36,18 +36,22 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
   const isProject = !hasCode && files.some((f) => /^(?:[^/]+\/)?package\.json$/u.test(f.path.slice(root.length)));
   const main = hasCode || isProject ? null : await mainProgram(found, name);
   if (!hasCode && !isProject && !main) return { path: into, isProgram: false, about, installing };
+  // A small file can hold far more than there's room for on a disk, all of it under thousands of names.
+  let left = Math.max(1_000_000_000, size * 100);
   for (const f of files) {
     const at = join(into, ...onDisk(f.path.slice(root.length)).split('/'));
-    await mkdir(dirname(at), { recursive: true });
-    // Of two names that this system takes for one, the first stays.
-    const out = await open(at, 'wx').catch(() => null);
+    // Of two names that this system takes for one, the first stays. The same goes for one that's too long, or below a file.
+    const out = await mkdir(dirname(at), { recursive: true }).then(() => open(at, 'wx')).catch(() => null);
     if (!out) continue;
     try {
       if (f === main || isProject || (hasCode && isRead(f))) {
         const place = await archive.place?.(f);
         const from = place ? outermost(place.source, place.at) : null;
-        await out.writeFile(from && place ? await from.source.read(from.at, place.bytes) : await archive.read(f));
-      } else if (f.size) await out.truncate(f.size); // The rest is only listed: a name and how big it is will do.
+        if ((left -= place?.bytes ?? f.size ?? 0) < 0) throw new Unreadable('too-big');
+        const bytes = from && place ? await from.source.read(from.at, place.bytes) : await archive.read(f);
+        if (!place && f.size === null) left -= bytes.length;
+        await out.writeFile(bytes);
+      } else if (f.size) await out.truncate(f.size).catch(() => { /* No disk has room for what it says. */ }); // The rest is only listed: a name and how big it is will do.
       await out.utimes(mtime, f.changed ? new Date(f.changed) : mtime);
     } finally { await out.close(); }
   }

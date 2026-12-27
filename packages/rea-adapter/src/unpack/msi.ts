@@ -1,13 +1,15 @@
 // Windows Installer packages (.msi). Tables say which files there are, where they go, what starts them, and what else happens.
 // The files themselves are in cabinets, and mostly these are in the package as well.
 import { damaged, exactly, MOST, safePath, Unreadable, type Archive, type Kept, type Source } from './archive.js';
-import { nothingYet, openCab } from './cab.js';
+import { nameOf, nothingYet, openCab } from './cab.js';
 import { actsIn } from './msi-acts.js';
 import { longName, Places } from './msi-places.js';
 import { openTables } from './msi-tables.js';
 
 /** A package with more of these is made up. */
 const MOST_CABINETS = 1_000, MOST_SHORTCUTS = 1_000;
+/** The most of a script that's looked at. */
+const MOST_TEXT = 200_000;
 
 /** `inner`: the same file in its cabinet. Null when that isn't there. */
 interface MsiFile extends Kept { readonly inner: { cab: Pick<Archive, 'read' | 'isSolid'>; file: Kept } | null }
@@ -53,9 +55,10 @@ export async function openMsi(source: Source, beside: (name: string) => Source |
   if (files.size > 0 && ![...files.values()].some((f) => f.inner)) throw new Unreadable('unknown');
   // One without files can be there just to start another setup program, which it keeps among the data for its own use.
   if (files.size === 0) for (const [type, name] of await rows('CustomAction', 'Type', 'Source')) {
-    const data = (Number(type) & 63) === 2 ? streams.get(`Binary.${name}`)?.() : undefined;
     const path = safePath(/\.exe$/iu.test(name!) ? name! : `${name}.exe`);
-    if (data && path) files.set(path, { path, size: data.size, changed: 0, inner: { cab: { isSolid: false, read: () => exactly(data, 0, data.size) }, file: { path, size: data.size, changed: 0 } } });
+    if ((Number(type) & 63) !== 2 || !path || files.has(path)) continue;
+    const data = streams.get(`Binary.${name}`)?.();
+    if (data) files.set(path, { path, size: data.size, changed: 0, inner: { cab: { isSolid: false, read: () => exactly(data, 0, data.size) }, file: { path, size: data.size, changed: 0 } } });
   }
 
   const said = new Map((await rows('Property', 'Property', 'Value')).map(([name, value]) => [name!, value!]));
@@ -67,9 +70,10 @@ export async function openMsi(source: Source, beside: (name: string) => Source |
   const starts = shortcuts.filter(({ path }) => /\.exe$/iu.test(path)).sort((a, b) => distance(a) - distance(b)).map(({ path }) => path);
   // For everybody who uses the computer, which only the administrator may do.
   const isForAll = said.get('ALLUSERS') === '1';
+  const scriptIn = async (name: string): Promise<string> => { const data = streams.get(`Binary.${name}`)?.(); return data ? nameOf(await data.read(0, MOST_TEXT)) : ''; };
   return {
     files: [...files.values()], isSolid: [...files.values()].some((f) => f.inner?.cab.isSolid), starts: [...new Set(starts)], about,
-    installing: { rights: isForAll ? 'administrator' : null, acts: await actsIn(rows, places, isForAll) },
+    installing: { rights: isForAll ? 'administrator' : null, acts: await actsIn(rows, places, isForAll, scriptIn) },
     async read(file, onShare) {
       const { inner } = file as MsiFile;
       if (!inner) throw new Unreadable('unknown');

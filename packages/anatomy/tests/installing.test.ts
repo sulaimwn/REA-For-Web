@@ -26,7 +26,7 @@ describe('what installing an app does', () => {
 
   it('tells what it does from what it asks about', () => {
     const start = value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', 'Notes.exe');
-    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if the box for that is ticked while installing.']);
+    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if that’s chosen while installing.']);
     assert.deepEqual(says([{ ...start, isChoice: true }, { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync.exe.']);
   });
 
@@ -54,6 +54,17 @@ describe('what installing an app does', () => {
     ]);
     assert.deepEqual(deeds[0]!.lines, ['systemctl enable notes-sync.service']);
     assert.match(deeds[3]!.lines[0]!, /^# postinst\n#!\/bin\/bash/u);
+  });
+
+  it('tells a driver that it installs from one that only lies there', () => {
+    const lies: InstallerAct = { act: 'file', path: 'drivers/notes.sys' };
+    assert.deepEqual(says([lies]), ['It brings a driver along. notes.sys. Once a driver is installed, it runs inside of the system itself, with more rights than any program.']);
+    assert.deepEqual(says([lies, runs('pnputil.exe /add-driver "$INSTDIR\\drivers\\notes.inf" /install')]), ['It installs a driver. notes.inf. A driver runs inside of the system itself, with more rights than any program.']);
+  });
+
+  it('tells whose rights a script has', () => {
+    const script = (asUser: boolean): InstallerAct => ({ act: 'script', name: 'SetUp', text: 'x = 1', when: 'installing', ...(asUser ? { asUser } : {}) });
+    assert.deepEqual([says([script(false)]), says([script(true)])], [['It runs a script with all rights. The system runs SetUp as the administrator, as part of installing the package.'], ['It runs a script. SetUp, with the rights of whoever installs it.']]);
   });
 
   it('finds all that a script does, and only that', () => {

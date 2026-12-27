@@ -18,6 +18,9 @@ const MARK = [0xef, 0xbe, 0xad, 0xde, ...new TextEncoder().encode('NullsoftInst'
 /** The highest bit of a length says that what follows is packed. */
 const PACKED = 2 ** 31;
 
+/** An installer up to this size is read as a whole to check it. In bigger ones the app is mostly in an archive that has checksums of its own. */
+const CHECKED = 100_000_000;
+
 /** Where those are: behind the program, at a multiple of 512 bytes. In a few there's a little of something else in between. */
 async function headIn(source: Source): Promise<number | null> {
   const program = await programIn(source);
@@ -35,17 +38,18 @@ async function partsOf(source: Source, from: number, onShare?: OnShare): Promise
   const hasSum = (flags & 4) === 0;
   const end = from + all - (hasSum ? 4 : 0);
   if (size > MOST.list || from + all > source.size) throw damaged();
+  /** The checksum is of all that comes before it, but for the first 512 bytes. Those change when somebody signs it. */
+  const isRight = async (sum: number) => sum === viewOf(await exactly(source, end, 4)).getUint32(0, true);
   if (!isLzma(head, HEAD) && (length === size || (length >= PACKED && length - PACKED < size))) {
     const packed = await exactly(source, from + HEAD + 4, length % PACKED);
     const script = length < PACKED ? packed : unpackNsis(packed);
-    if (script.length !== size) throw damaged();
+    if (script.length !== size || (hasSum && end <= CHECKED && !await isRight(crc32(await exactly(source, 512, end - 512))))) throw damaged();
     const at = from + HEAD + 4 + packed.length;
     return { script, data: within(source, at, end - at), isSolid: false };
   }
   if (all > MOST.unpacked) throw new Unreadable('too-big');
   const packed = await exactly(source, from + HEAD, end - from - HEAD);
-  // The checksum is of all that comes before it, but for the first 512 bytes. Those change when somebody signs it.
-  if (hasSum && crc32(packed, crc32(await exactly(source, 512, from + HEAD - 512))) !== viewOf(await exactly(source, end, 4)).getUint32(0, true)) throw damaged();
+  if (hasSum && !await isRight(crc32(packed, crc32(await exactly(source, 512, from + HEAD - 512))))) throw damaged();
   const unpacked = unpackNsis(packed, onShare);
   if (unpacked.length < 4 + size) throw damaged();
   return { script: unpacked.subarray(4, 4 + size), data: inMemory(unpacked.subarray(4 + size)), isSolid: true };
@@ -114,7 +118,7 @@ async function open(source: Source, from: number, onShare?: OnShare): Promise<Ar
     for (const program of some) {
       const { place, isApps } = placeOf(program);
       const path = place && (files.get(place.toLowerCase())?.path ?? (isApps ? place : null));
-      if (path && !/unins[^/]*$/iu.test(path)) times.set(path, (times.get(path) ?? 0) + 1);
+      if (path && !/unins/iu.test(path.slice(path.lastIndexOf('/') + 1))) times.set(path, (times.get(path) ?? 0) + 1);
     }
     const all = [...times.keys()].sort((a, b) => times.get(b)! - times.get(a)!);
     const here = all.filter((path) => files.has(path.toLowerCase()));

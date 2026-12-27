@@ -1,6 +1,6 @@
 // What NSIS packs, in any of its three ways. Nothing says how much comes out, so there's more room made on the way. The
 // web's own DecompressionStream can't be used for its deflate, since old versions of NSIS have a kind of their own.
-import { damaged, MOST, Unreadable } from './archive.js';
+import { damaged, mostIn, Unreadable } from './archive.js';
 import { unpackBzip2 } from './bzip2.js';
 import { unmixX86 } from './filters.js';
 import { Lzma } from './lzma.js';
@@ -18,7 +18,7 @@ export function unpackNsis(input: Uint8Array, onShare?: OnShare): Uint8Array {
     if (isLzma(input)) return unpackLzma(input, onShare);
     // Some builds of NSIS say in front of it whether the calls in programs were rewritten first.
     if (input[0]! <= 1 && isLzma(input, 1)) { const out = unpackLzma(input.subarray(1), onShare); return input[0] ? unmixX86(out) : out; }
-    if (input[0] === 0x31) return unpackBzip2(input, null, true);
+    if (input[0] === 0x31) return unpackBzip2(input, null, true, mostIn(input.length));
     return unpackDeflate(input, onShare);
   } catch (e) {
     // There isn't as much memory as it would take.
@@ -28,10 +28,10 @@ export function unpackNsis(input: Uint8Array, onShare?: OnShare): Uint8Array {
 
 /** How much room to make when it's all used up: by how much came out of what's read so far. */
 function roomFor(at: number, read: number, all: number): number {
-  if (at >= MOST.unpacked) throw new Unreadable('too-big');
-  return Math.min(MOST.unpacked, Math.ceil(Math.max(at * 1.5, (at / read) * all * 1.1)) + 65_536);
+  if (at >= mostIn(all)) throw new Unreadable('too-big');
+  return Math.min(mostIn(all), Math.ceil(Math.max(at * 1.5, (at / read) * all * 1.1)) + 65_536);
 }
-const roomAtFirst = (packed: number): number => Math.min(MOST.unpacked, packed + 65_536);
+const roomAtFirst = (packed: number): number => Math.min(mostIn(packed), packed + 65_536);
 
 function unpackLzma(input: Uint8Array, onShare?: OnShare): Uint8Array {
   const to = new Lzma(new Uint8Array(roomAtFirst(input.length)));

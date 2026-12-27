@@ -177,6 +177,59 @@ function decodeTwo(input: Uint8Array, view: DataView, first: number, second: num
   decode(view, baseB, leftB, apart + at, stop, shift);
 }
 
+// A frame can have a checksum behind it: the lower half of an XXH64, which is made for numbers of 64 bits. Here each has an
+// upper and a lower half.
+type Long = readonly [number, number];
+const [A, B, C, D, E]: [Long, Long, Long, Long, Long] = [[0x9e3779b1, 0x85ebca87], [0xc2b2ae3d, 0x27d4eb4f], [0x165667b1, 0x9e3779f9], [0x85ebca77, 0xc2b2ae63], [0x27d4eb2f, 0x165667c5]];
+const plus = ([a, b]: Long, [c, d]: Long): Long => { const low = (b >>> 0) + (d >>> 0); return [(a + c + (low > 0xffffffff ? 1 : 0)) | 0, low | 0]; };
+const mixed = ([a, b]: Long, [c, d]: Long): Long => [a ^ c, b ^ d];
+const turned = ([a, b]: Long, n: number): Long => [(a << n) | (b >>> (32 - n)), (b << n) | (a >>> (32 - n))];
+/** Only 32 bits of a product come out right, so the lower halves go in as quarters. */
+const product = ([a, b]: Long, [c, d]: Long): Long => {
+  const first = Math.imul(b & 0xffff, d & 0xffff), second = (Math.imul(b >>> 16, d & 0xffff) + (first >>> 16)) | 0, third = (Math.imul(b & 0xffff, d >>> 16) + (second & 0xffff)) | 0;
+  return [(Math.imul(b >>> 16, d >>> 16) + (second >>> 16) + (third >>> 16) + Math.imul(a, d) + Math.imul(b, c)) | 0, (third << 16) | (first & 0xffff)];
+};
+const stirred = (x: Long): Long => product(turned(product(x, B), 31), A);
+/** Goes over every fourth number of eight bytes. It's what `plus`, `product` and `turned` do, all in one place: that's how it's fast. */
+function lane(view: DataView, at: number, end: number, [h, l]: Long): Long {
+  const [bh, bl, ah, al] = [B[0] | 0, B[1] | 0, A[0] | 0, A[1] | 0];
+  const b0 = bl & 0xffff, b1 = bl >>> 16, a0 = al & 0xffff, a1 = al >>> 16;
+  for (; at < end; at += 32) {
+    const low = view.getInt32(at, true), high = view.getInt32(at + 4, true);
+    let x = low & 0xffff, y = low >>> 16;
+    let first = Math.imul(x, b0), second = (Math.imul(y, b0) + (first >>> 16)) | 0, third = (Math.imul(x, b1) + (second & 0xffff)) | 0;
+    const more = (third << 16) | (first & 0xffff);
+    h = (h + Math.imul(y, b1) + (second >>> 16) + (third >>> 16) + Math.imul(high, bl) + Math.imul(low, bh)) | 0;
+    l = (l + more) | 0;
+    if ((l >>> 0) < (more >>> 0)) h = (h + 1) | 0;
+    const th = (h << 31) | (l >>> 1), tl = (l << 31) | (h >>> 1);
+    x = tl & 0xffff; y = tl >>> 16;
+    first = Math.imul(x, a0); second = (Math.imul(y, a0) + (first >>> 16)) | 0; third = (Math.imul(x, a1) + (second & 0xffff)) | 0;
+    l = (third << 16) | (first & 0xffff);
+    h = (Math.imul(y, a1) + (second >>> 16) + (third >>> 16) + Math.imul(th, al) + Math.imul(tl, ah)) | 0;
+  }
+  return [h, l];
+}
+function sumOf(bytes: Uint8Array): number {
+  const view = viewOf(bytes);
+  let at = bytes.length - (bytes.length % 32);
+  let sum: Long = E;
+  if (at > 0) {
+    let lanes: Long[] = [plus(A, B), B, [0, 0], [~A[0], -A[1]]];
+    // In pieces that stay close to the processor, since each of the four goes over all of it.
+    for (let from = 0; from < at; from += 65_536) lanes = lanes.map((so, i) => lane(view, from + i * 8, Math.min(at, from + 65_536), so));
+    sum = [1, 7, 12, 18].map((n, i) => turned(lanes[i]!, n)).reduce(plus);
+    for (const one of lanes) sum = plus(product(mixed(sum, stirred(one)), A), D);
+  }
+  sum = plus(sum, [0, bytes.length]);
+  for (; at + 8 <= bytes.length; at += 8) sum = plus(product(turned(mixed(sum, stirred([view.getInt32(at + 4, true), view.getInt32(at, true)])), 27), A), D);
+  if (at + 4 <= bytes.length) { sum = plus(product(turned(mixed(sum, product([0, view.getInt32(at, true)], A)), 23), B), C); at += 4; }
+  for (; at < bytes.length; at++) sum = product(turned(mixed(sum, product([0, bytes[at]!], E)), 11), A);
+  sum = product(mixed(sum, [0, sum[0] >>> 1]), B);
+  sum = product(mixed(sum, [sum[0] >>> 29, (sum[1] >>> 29) | (sum[0] << 3)]), C);
+  return (sum[0] ^ sum[1]) >>> 0;
+}
+
 /** Puts one frame after the other together, block by block. */
 class Unpacker {
   /** How much there is so far, and where the frame began: nothing from before that is used in it. */
@@ -330,7 +383,7 @@ class Unpacker {
 }
 
 /** `size`: how much comes out, where it says so. `most`: how much can. */
-interface Frame { firstBlock: number; size: number | null; most: number }
+interface Frame { firstBlock: number; size: number | null; most: number; hasSum: boolean }
 /** What kind of block there is, how many bytes it has, and whether it's the last one. */
 const blockAt = (input: Uint8Array, at: number): [number, number, boolean] => [bitsAfter(input, at, 1, 2), bitsAfter(input, at, 3, 21), (input[at]! & 1) !== 0];
 /** Goes over all frames without unpacking them. */
@@ -362,47 +415,49 @@ function framesIn(input: Uint8Array): Frame[] {
       most += kind === 2 ? BLOCK : bytes;
       at += 3 + (kind === 1 ? 1 : bytes);
     }
-    if (flags & 4) at += 4; // a checksum
+    const hasSum = (flags & 4) !== 0;
+    if (hasSum) at += 4;
     if (at > input.length || (size !== null && size > most)) throw damaged();
-    frames.push({ firstBlock, size, most: size ?? most });
+    frames.push({ firstBlock, size, most: size ?? most, hasSum });
   }
   return frames;
 }
 
-function roomFor(bytes: number): Uint8Array {
-  if (bytes <= MOST.unpacked) try { return new Uint8Array(bytes + SPARE); } catch { /* there isn't as much memory */ }
+function roomFor(bytes: number, limit: number): Uint8Array {
+  if (bytes <= limit) try { return new Uint8Array(bytes + SPARE); } catch { /* there isn't as much memory */ }
   throw new Unreadable('too-big');
 }
 
-/** Unpacks all frames in a row. `size`: how much comes out, where that's known; no more than that is unpacked. */
-export function unpackZstd(input: Uint8Array, size: number | null, onShare?: (share: number) => void): Uint8Array {
+/** Unpacks all frames in a row. `size`: how much comes out, where that's known; no more than that is unpacked. `limit`: how much may come out otherwise. */
+export function unpackZstd(input: Uint8Array, size: number | null, onShare?: (share: number) => void, limit: number = MOST.unpacked): Uint8Array {
   const frames = framesIn(input);
   const most = frames.reduce((n, f) => n + f.most, 0);
   if (size !== null && size > most) throw damaged();
   const wanted = size ?? Infinity;
   // Less may come out than could, so there's only room for that much once it's needed.
-  const all = new Unpacker(input, roomFor(Math.min(most, size === null ? Math.max(input.length * 8, PIECE) : size + BLOCK)));
+  const all = new Unpacker(input, roomFor(Math.min(most, size === null ? Math.min(limit, Math.max(input.length * 8, PIECE)) : size + BLOCK), limit));
   let told = 0;
   for (const frame of frames) {
     all.begin();
     const start = all.to;
-    let isLast = false;
-    for (let at = frame.firstBlock; !isLast && all.to < wanted;) {
+    let [at, isLast] = [frame.firstBlock, false];
+    while (!isLast && all.to < wanted) {
       let [kind, bytes] = [0, 0];
       [kind, bytes, isLast] = blockAt(input, at);
       at += 3;
-      const limit = Math.min(most, all.to + (kind === 2 ? BLOCK : bytes));
-      if (limit > all.out.length - SPARE) { const more = roomFor(Math.max(limit, Math.min(most, MOST.unpacked, all.out.length * 2))); more.set(all.out.subarray(0, all.to)); all.out = more; }
-      if (kind === 2) all.block(at, at + bytes, limit); else {
+      const end = Math.min(most, all.to + (kind === 2 ? BLOCK : bytes));
+      if (end > all.out.length - SPARE) { const more = roomFor(Math.max(end, Math.min(most, limit, all.out.length * 2)), limit); more.set(all.out.subarray(0, all.to)); all.out = more; }
+      if (kind === 2) all.block(at, at + bytes, end); else {
         // Bytes as they are, or one that's repeated.
-        if (all.to + bytes > limit) throw damaged();
-        if (kind === 0) all.out.set(input.subarray(at, at + bytes), all.to); else all.out.fill(input[at]!, all.to, limit);
-        all.to = limit;
+        if (all.to + bytes > end) throw damaged();
+        if (kind === 0) all.out.set(input.subarray(at, at + bytes), all.to); else all.out.fill(input[at]!, all.to, end);
+        all.to = end;
       }
       at += kind === 1 ? 1 : bytes;
       if (all.to - told >= PIECE) { told = all.to; onShare?.(at / input.length); }
     }
     if (isLast && frame.size !== null && all.to - start !== frame.size) throw damaged();
+    if (isLast && frame.hasSum && sumOf(all.out.subarray(start, all.to)) !== viewOf(input).getUint32(at, true)) throw damaged();
   }
   if (size !== null && all.to < size) throw damaged();
   return all.out.subarray(0, size ?? all.to);

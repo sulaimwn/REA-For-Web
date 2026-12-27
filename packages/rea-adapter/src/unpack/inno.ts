@@ -1,7 +1,7 @@
 // Installers made with Inno Setup. Behind its own code, such a program has the files, packed in chunks, and a list of all
 // that it installs. The list changed with almost every version. Written after its definition in Inno Setup's public source.
 import type { Installer, InstallerAct } from '@rea-studio/schema';
-import { damaged, exactly, inflated, MOST, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
+import { blank, damaged, exactly, inflated, MOST, mostIn, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
 import { unpackBzip2 } from './bzip2.js';
 import { crc32 } from './crc.js';
 import { Lzma } from './lzma.js';
@@ -145,7 +145,7 @@ class Reader {
   }
 }
 
-interface Entries { header: string[]; rights: Installer['rights']; /** How chunks are packed, unless they aren't. */ way: number; places: number; files: Entry[]; icons: Entry[]; values: Entry[]; runs: Entry[]; laterRuns: Entry[] }
+interface Entries { header: string[]; rights: Installer['rights']; /** How chunks are packed, unless they aren't. */ way: number; places: number; files: Entry[]; icons: Entry[]; values: Entry[]; runs: Entry[]; laterRuns: Entry[]; /** The parts of the app that nobody can leave out, in small letters. */ fixed: Set<string> }
 function entriesIn(list: Reader, version: Version): Entries {
   const [texts, before, after] = HEADERS[version.id]!;
   const { texts: header } = list.entry(texts, 0);
@@ -160,12 +160,14 @@ function entriesIn(list: Reader, version: Version): Entries {
   list.take(after);
   // Some installers were made with a changed Inno Setup that has one byte more here, and says it's 5.5.0 as well. The name of a language has to follow.
   if (version.id === '5.5.0' && !list.isAtWord()) list.take(1);
-  const found: Entries = { header, rights: asked === 2 ? 'administrator' : asked === 3 ? 'user' : null, way, places: counts.get('place')!, files: [], icons: [], values: [], runs: [], laterRuns: [] };
-  const wanted: Record<string, Entry[]> = { file: found.files, icon: found.icons, registry: found.values, run: found.runs, 'later run': found.laterRuns };
+  const found: Entries = { header, rights: asked === 2 ? 'administrator' : asked === 3 ? 'user' : null, way, places: counts.get('place')!, files: [], icons: [], values: [], runs: [], laterRuns: [], fixed: new Set() };
+  const parts: Entry[] = [];
+  const wanted: Record<string, Entry[]> = { component: parts, file: found.files, icon: found.icons, registry: found.values, run: found.runs, 'later run': found.laterRuns };
   for (const [kind, [texts, bytes]] of shapes) {
     const into = wanted[kind];
     for (let n = counts.get(kind)!; n > 0; n--) if (into) into.push(list.entry(texts, bytes)); else list.skip(texts, bytes);
   }
+  for (const { texts, rest } of parts) if (rest.getUint8(version.since('6.7.0') ? 30 : 33) & 1) found.fixed.add(texts[0]!.toLowerCase());
   return found;
 }
 
@@ -196,9 +198,11 @@ function placesIn(list: Reader, { places, way }: Entries, start: number, { since
 /** From the app's folder on, or below the name that Inno Setup has for another one, as in "{tmp}/setup.dll". A brace that's just a brace is written twice. */
 const pathOf = (place: string): string | null => safePath(place.replace(/^\{app\}/u, '').replaceAll('{{', '{'));
 
-/** How well a file fits most computers of today, from 0 to 5, by the conditions it's installed under. Of several for one place, each is for another processor or an older Windows. `below`: the version it's too old for, such as 0x06010000 for Windows 7. */
+/** Whether something is only for a Windows that's older than 10. `below`: the version it's too old for, such as 0x06010000 for Windows 7. */
+const isPast = (below: number): boolean => below > 0 && below <= 0x0a000000;
+/** How well a file fits most computers of today, from 0 to 5, by the conditions it's installed under. Of several for one place, each is for another processor or an older Windows. */
 function fitOf(conditions: string, below: number): number {
-  if (below > 0 && below <= 0x0a000000) return 0;
+  if (isPast(below)) return 0;
   const words = conditions.toLowerCase().match(/(?:\bnot\s+)?\w+/gu) ?? [];
   const has = (pattern: RegExp) => words.some((word) => pattern.test(word));
   if (has(/^(?!not\s).*arm64/u)) return 2;
@@ -246,16 +250,20 @@ function startsIn({ icons, runs }: Entries, files: ReadonlyMap<string, InnoFile>
 }
 
 const ROOTS: Readonly<Record<number, string>> = { 0x80000000: 'HKCR', 0x80000001: 'HKCU', 0x80000002: 'HKLM', 0x80000003: 'HKU', 0x80000005: 'HKCC' };
-/** What it does besides copying files. Constants such as {app} stay as they are, and "{{" is a brace. */
-function actsIn({ icons, values, runs, laterRuns }: Entries): InstallerAct[] {
+/** What it does besides copying files, on a Windows of today. Constants such as {app} stay as they are, and "{{" is a brace. */
+function actsIn({ icons, values, runs, laterRuns, fixed }: Entries): InstallerAct[] {
   const plain = (text: string) => text.replaceAll('{{', '{');
-  // One of the texts names the boxes that have to be ticked for it.
-  const choice = (boxes: string | undefined) => (boxes ? { isChoice: true as const } : {});
-  const run = ({ texts, rest }: Entry, when: 'installing' | 'removing'): InstallerAct => ({ act: 'runs', command: `"${plain(texts[0]!)}" ${plain(texts[1]!)}`.trim(), when, ...choice(texts[8] || ((rest.getUint8(rest.byteLength - 2) & 4) !== 0 ? 'offered at the end' : '')) });
+  // Two of the texts name the parts of the app that it belongs to, and the boxes that have to be ticked for it.
+  const choice = (parts = '', boxes = '') => (boxes || (parts && !parts.toLowerCase().split(/[\s(),]+/u).some((part) => fixed.has(part))) ? { isChoice: true as const } : {});
+  const isNow = ({ rest }: Entry, at = 14) => !isPast(rest.getUint32(at, true));
+  const marksOf = ({ rest }: Entry) => rest.getUint8(rest.byteLength - 2);
+  const run = (r: Entry, when: 'installing' | 'removing'): InstallerAct => ({ act: 'runs', command: `"${plain(r.texts[0]!)}" ${plain(r.texts[1]!)}`.trim(), when, ...choice(r.texts[7], r.texts[8] || ((marksOf(r) & 4) !== 0 ? 'offered at the end' : '')) });
   return [
-    ...values.map(({ texts: [key = '', name = '', value = '', , boxes], rest }): InstallerAct => ({ act: 'registry', key: `${ROOTS[rest.getUint32(20, true)] ?? 'HKA'}\\${plain(key)}`, name: plain(name), value: plain(value), ...choice(boxes) })),
-    ...runs.map((r) => run(r, 'installing')), ...laterRuns.map((r) => run(r, 'removing')),
-    ...icons.map(({ texts }): InstallerAct => ({ act: 'shortcut', at: plain(texts[0]!), to: plain(texts[1]!), ...choice(texts[7]) })),
+    // One without a type isn't written. It's there to be deleted, now or together with the app.
+    ...values.filter((v) => isNow(v) && v.rest.getUint8(26) !== 0).map(({ texts: [key = '', name = '', value = '', parts, boxes], rest }): InstallerAct => ({ act: 'registry', key: `${ROOTS[rest.getUint32(20, true)] ?? 'HKA'}\\${plain(key)}`, name: plain(name), value: plain(value), ...choice(parts, boxes) })),
+    // Some are only for when it installs without a window, such as an update.
+    ...runs.filter((r) => isNow(r) && (marksOf(r) & 0x20) === 0).map((r) => run(r, 'installing')), ...laterRuns.filter((r) => isNow(r)).map((r) => run(r, 'removing')),
+    ...icons.filter((i) => isNow(i, i.rest.byteLength - 18)).map(({ texts }): InstallerAct => ({ act: 'shortcut', at: plain(texts[0]!), to: plain(texts[1]!), ...choice(texts[6], texts[7]) })),
   ];
 }
 
@@ -321,13 +329,12 @@ async function openChunk(source: Source, { at, packed, way, size }: Chunk, onSha
   if (size > packed * tightest) throw damaged();
   const all = await exactly(source, at - 4, 4 + packed);
   if (viewOf(all).getUint32(0, true) !== MARK) throw damaged();
-  const [input, room] = [all.subarray(4), Math.min(size, MOST.unpacked)];
+  const [input, room] = [all.subarray(4), Math.min(size, mostIn(packed))];
   if (way === ZLIB || way === BZIP2) {
     const out = way === ZLIB ? await inflated(input, room, 'deflate', onShare) : unpackBzip2(input, room);
     return () => out;
   }
-  let to: Lzma;
-  try { to = new Lzma(new Uint8Array(room)); } catch { throw new Unreadable('too-big'); }
+  const to = new Lzma(blank(room));
   if (way === LZMA) { to.setUp(input[0] ?? 255); to.begin(input, 5); }
   let next = 1;
   return (end, onShare) => {
@@ -359,7 +366,7 @@ async function open(source: Source): Promise<Archive | null> {
   const bytesOf = async ({ chunk, from, size }: InnoFile, onShare?: OnShare): Promise<Uint8Array> => {
     if (size === 0) return new Uint8Array(0);
     const isPlain = chunk.way === PLAIN;
-    if (size + (isPlain ? 0 : from) > MOST.unpacked) throw new Unreadable('too-big');
+    if (isPlain ? size > MOST.unpacked : from + size > mostIn(chunk.packed)) throw new Unreadable('too-big');
     if (isPlain) return exactly(source, chunk.at + from, size);
     if (last?.chunk !== chunk) { last = null; last = { chunk, unpack: await openChunk(source, chunk, onShare) }; }
     const { unpack } = last;

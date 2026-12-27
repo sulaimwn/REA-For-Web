@@ -48,7 +48,12 @@ const any = (...all: Kind['sees'][]): Kind['sees'] => (a) => { for (const sees o
 const KINDS: Kind[] = [
   {
     id: 'driver', title: 'It installs a driver', isNotable: true, text: (n) => say`${some(n)}. A driver runs inside of the system itself, with more rights than any program.`,
-    sees: any(file(/([^/]+\.(?:sys|kext))(?:\/|$)/iu), command(/pnputil(?:\.exe)?"?\s.*?\b([^\s"\\/]{1,100}\.inf)|\b(?:modprobe|dkms install)\s+(\S+)|kextload\s+(\S+)/iu, (m) => (m[1] ?? m[2] ?? m[3])!)),
+    sees: any(command(/pnputil(?:\.exe)?"?\s.*?\b([^\s"\\/]{1,100}\.inf)|\b(?:modprobe|dkms install)\s+(\S+)|kextload\s+(\S+)/iu, (m) => (m[1] ?? m[2] ?? m[3])!)),
+  },
+  {
+    // Whether it's installed as well isn't said anywhere. The program may do that later.
+    id: 'driver-file', title: 'It brings a driver along', isNotable: true, text: (n) => say`${some(n)}. Once a driver is installed, it runs inside of the system itself, with more rights than any program.`,
+    sees: file(/([^/]+\.(?:sys|kext))(?:\/|$)/iu),
   },
   {
     id: 'certificate', title: 'It adds a certificate that the computer then trusts', isNotable: true, text: () => ['Whoever has the key to such a certificate can vouch for programs or websites on this computer.'],
@@ -97,7 +102,11 @@ const KINDS: Kind[] = [
   },
   {
     id: 'script', title: 'It runs a script with all rights', isNotable: true, text: (n) => say`The system runs ${some(n)} as the administrator, as part of installing the package.`,
-    sees: (a) => (a.act === 'script' && a.when === 'installing' ? a.name : null),
+    sees: (a) => (a.act === 'script' && a.when === 'installing' && !a.asUser ? a.name : null),
+  },
+  {
+    id: 'own-script', title: 'It runs a script', text: (n) => say`${some(n)}, with the rights of whoever installs it.`,
+    sees: (a) => (a.act === 'script' && a.when === 'installing' && a.asUser ? a.name : null),
   },
   {
     id: 'links', title: 'Links can open it', text: (n) => say`Those that start with ${some(n.map((x) => `${x}://`))}.`,
@@ -153,13 +162,14 @@ export function buildInstalling({ rights, acts }: Installer): Deed[] {
       const parts = linesOf(a.text).slice(0, LINES - lines);
       lines += parts.length;
       for (const kind of KINDS) {
-        if (kind.id === 'script') { if (a.when === 'installing') put(kind, a.name, `# ${a.name}\n${a.text}`); } else for (const text of parts) { const name = kind.sees({ ...a, text }); if (name !== null) put(kind, name, text); }
+        if (kind.id === 'script' || kind.id === 'own-script') { if (kind.sees(a) !== null) put(kind, a.name, `# ${a.name}\n${a.text}`); } else for (const text of parts) { const name = kind.sees({ ...a, text }); if (name !== null) put(kind, name, text); }
       }
       continue;
     }
     for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) { put(kind, name, lineOf(a), a.isChoice); break; } }
   }
-  const deeds = KINDS.flatMap((kind) => { const f = found.get(kind); return f ? [{ id: kind.id, title: kind.title, text: [...kind.text([...f.names]), ...(f.isChoice ? [' Only if the box for that is ticked while installing.'] : [])], lines: [...f.lines], isNotable: kind.isNotable === true }] : []; });
+  const isInstalled = [...found.keys()].some((kind) => kind.id === 'driver');
+  const deeds = KINDS.filter((kind) => kind.id !== 'driver-file' || !isInstalled).flatMap((kind) => { const f = found.get(kind); return f ? [{ id: kind.id, title: kind.title, text: [...kind.text([...f.names]), ...(f.isChoice ? [' Only if that’s chosen while installing.'] : [])], lines: [...f.lines], isNotable: kind.isNotable === true }] : []; });
   if (rights === 'administrator') deeds.push({ id: 'rights', title: 'It asks for the administrator’s rights', text: ['It installs the app for everybody who uses the computer, or in a place that only the administrator may change.'], lines: [], isNotable: false });
   return deeds;
 }

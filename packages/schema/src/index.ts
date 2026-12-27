@@ -822,7 +822,7 @@ export type InstallerAct = {
   /** A program or a command that it starts. */
   | { act: 'runs'; command: string; when: 'installing' | 'removing' }
   /** A script that the system's own tool runs, with all rights: `postinst` of a Debian package. */
-  | { act: 'script'; name: string; text: string; when: 'installing' | 'removing' }
+  | { act: 'script'; name: string; text: string; when: 'installing' | 'removing'; /** It runs with the rights of whoever installs it. Others run as the administrator. */ asUser?: true }
   /** A program that the system keeps running. `isAutomatic`: the system starts it by itself. */
   | { act: 'service'; name: string; command: string; isAutomatic: boolean }
   /** A shortcut or a menu entry. */

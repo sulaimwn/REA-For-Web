@@ -1,8 +1,7 @@
 // Squashfs images. An AppImage for Linux is one behind a small program, and a snap is nothing but one. What lists the files
 // is all at the end, and files are packed in blocks, so any of them comes out without a look at the others. Written after
 // the format's public description.
-import { damaged, exactly, MOST, safePath, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
-import { crc32 } from './crc.js';
+import { damaged, exactly, MOST, mostIn, safePath, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
 import { inflateSync } from './inflate.js';
 import { unpackLz4, unpackLzo } from './lz.js';
 import { unpackLzma } from './lzma.js';
@@ -28,10 +27,7 @@ function fromXz(packed: Uint8Array, most: number): Uint8Array {
   const numbers: [number, number, number] = [0, 0, 0];
   for (let i = 0, unit = 1, at = list + 1; i < 3 && at < end; at++) { numbers[i]! += (packed[at]! & 127) * unit; unit *= 128; if (packed[at]! < 128) { i++; unit = 1; } }
   if (numbers[0] !== 1 || numbers[2] > most) throw damaged();
-  const out = unpackXz(packed);
-  // The checksum of the block is right before the list.
-  if (packed[7] === 1 && crc32(out) !== v.getUint32(list - 4, true)) throw damaged();
-  return out;
+  return unpackXz(packed);
 }
 /** How much there is only shows when it's unpacked. It tells how far it is every 8 MB, and that's more than any block has. */
 const fromZstd: Unpack = (packed) => unpackZstd(packed, null, () => { throw damaged(); });
@@ -47,6 +43,8 @@ const PIECE = 8192;
 /** All that's at the end of an image: tables, cut into pieces that are packed one by one. */
 class Tables {
   private readonly pieces = new Map<number, Piece>();
+  /** How many of the bytes were in a piece so far. */
+  private used = 0;
   constructor(readonly packed: Uint8Array, private readonly unpack: Unpack) {}
 
   /** The piece that starts there. */
@@ -57,7 +55,9 @@ class Tables {
     if (this.pieces.size * PIECE > MOST.list) throw new Unreadable('too-big');
     const size = this.packed[at]! | (this.packed[at + 1]! << 8);
     const next = at + 2 + (size & 0x7fff);
-    if (next > this.packed.length) throw damaged();
+    this.used += next - at;
+    // They lie one after the other. If they lay in each other, a small image could have thousands that take long to unpack.
+    if (next > this.packed.length || this.used > this.packed.length) throw damaged();
     const inside = this.packed.subarray(at + 2, next);
     // What's unpacked is copied, since it can be a small part of a lot of room.
     const bytes = size & 0x8000 ? inside : this.unpack(inside, PIECE).slice();
@@ -209,7 +209,8 @@ class Blocks {
   constructor(private readonly source: Source, private readonly tables: Tables, private readonly layout: Layout) {}
 
   async read(f: Inside, onShare?: (share: number) => void): Promise<Uint8Array> {
-    if (f.size > MOST.unpacked) throw new Unreadable('too-big');
+    // A block with nothing but zeros takes no room, so there's no end to how big a file can say it is.
+    if (f.size > mostIn(this.source.size)) throw new Unreadable('too-big');
     const { block } = this.layout;
     const sizes = this.sizesOf(f);
     if (f.at + allBytesIn(sizes) > this.source.size) throw damaged();
@@ -242,6 +243,7 @@ class Blocks {
 
   /** Where it lies, if nothing of it is packed and all of it is together. */
   place(f: Inside): { source: Source; at: number; bytes: number } | null {
+    if (f.size > this.source.size) return null;
     const sizes = this.sizesOf(f);
     let [at, isPlain] = [f.at, sizes.every((size) => size & PLAIN) && allBytesIn(sizes) === f.size];
     if (f.tail) {
@@ -315,6 +317,12 @@ export async function openSquashfs(source: Source): Promise<Archive | null> {
 const said = (text: string, name: string): string | undefined => new RegExp(`^${name}[ \\t]*[=:][ \\t]*(.{1,1000})`, 'mu').exec(text)?.[1]?.trim().replace(/^(["'])([^"']*)\1$/u, '$2') || undefined;
 /** The words of a command, the way a shell takes it apart: what's in quotes stays together. */
 const wordsIn = (command: string): string[] => (command.match(/(?:"[^"\n]*"|'[^'\n]*'|\$\([^()\n]*\)|[^\s"'=;|&()<>])+/gu) ?? []).map((word) => word.replace(/["']/gu, ''));
+/** The rest of a place whose first step only shows when it's run, such as `$APPDIR/…`, `$(dirname "$0")/…` or `./…`. */
+function restOf(word: string): string | undefined {
+  const at = word.indexOf('/');
+  const first = word.slice(0, Math.max(0, at));
+  return (first === '.' || /[$)]/u.test(first)) && word.slice(at + 1) || undefined;
+}
 
 /** One of the things that can be started in a snap. `name`: how it's called from outside. */
 interface App { name: string; command: string; /** It runs in the background. */ isService: boolean }
@@ -322,7 +330,7 @@ interface App { name: string; command: string; /** It runs in the background. */
 function appsIn(yaml: string): App[] {
   const snap = said(yaml, 'name');
   const list = /^apps:[ \t]*\n((?:(?:[ \t].*)?\n)*)/mu.exec(`${yaml}\n`)?.[1] ?? '';
-  const indent = /^[ \t]*/u.exec(list)![0];
+  const indent = /^([ \t]{1,99})[^\s#]/mu.exec(list)?.[1] ?? '';
   return list.split(new RegExp(`^${indent}(?=\\S)`, 'mu')).flatMap((lines) => {
     const name = /^[\w.+-]+/u.exec(lines)?.[0];
     const own = lines.replace(/^[ \t]+/gmu, '');
@@ -336,7 +344,7 @@ async function startedBy(command: string, contents: Contents, textOf: (file: Ins
   const filesIn = (words: string[], folders: string[]): Inside[] => words.flatMap((word) => folders.flatMap((folder) => contents.find(`${folder}/${word}`) ?? []));
   const words = wordsIn(command);
   const option = words.findIndex((word) => /^[-%]/u.test(word));
-  const named = filesIn((option < 0 ? words : words.slice(0, option)).map((word) => word.replace(/^[^/]*\$[^/]*\//u, '')), ['', 'bin', 'usr/bin']);
+  const named = filesIn((option < 0 ? words : words.slice(0, option)).map((word) => restOf(word) ?? word), ['', 'bin', 'usr/bin']);
   // Of several, it's the last one. Those before that only get things ready.
   let program = named.filter((f) => f.isProgram).at(-1) ?? named[0];
   const scripts = new Set<Inside>();
@@ -346,7 +354,7 @@ async function startedBy(command: string, contents: Contents, textOf: (file: Ins
     scripts.add(program);
     // It starts another one, which it finds by `$APPDIR/…` or `$SNAP/…`, or from where it lies itself.
     const folder = folderOf(program.path);
-    const inner = wordsIn(text).flatMap((word) => /^(?:[^/]*[$)][^/]*|\.)\/(.+)$/u.exec(word)?.[1] ?? []);
+    const inner = wordsIn(text).flatMap((word) => restOf(word) ?? []);
     const next = filesIn(inner, ['', folder, `${folder}/..`]).filter((f) => f.isProgram && !scripts.has(f)).at(-1);
     if (!next) break;
     program = next;
@@ -365,8 +373,9 @@ async function saidIn(contents: Contents, read: Archive['read']): Promise<Pick<A
 
   const [snap, apps] = [said(yaml, 'name'), appsIn(yaml)];
   const commandsOf = (isIt: (app: App) => boolean): string[] => apps.filter(isIt).map((app) => app.command);
-  // In the menu entry of a snap, the command is one of its apps.
-  const inMenu = menu.flatMap((text) => said(text, 'Exec') ?? []).map((exec) => commandsOf(({ name }) => wordsIn(exec).some((word) => word.split('/').at(-1) === name))[0] ?? exec);
+  /** In the menu entry of a snap, the command is one of its apps. */
+  const appIn = (text: string): App | undefined => { const names = new Set(wordsIn(said(text, 'Exec') ?? '').map((word) => word.split('/').at(-1))); return apps.find(({ name }) => names.has(name)); };
+  const inMenu = menu.flatMap((text) => appIn(text)?.command ?? said(text, 'Exec') ?? []);
   const own = commandsOf((app) => app.name === snap && !app.isService);
   // What's in menus, and the snap's own app before that. If it leads to nothing, any other command does, and in the end what every AppImage starts with.
   const inOrder = [[...own, ...inMenu], commandsOf((app) => !app.isService), commandsOf(() => true), ['AppRun']];
@@ -376,10 +385,12 @@ async function saidIn(contents: Contents, read: Archive['read']): Promise<Pick<A
     if (starts.size) break;
   }
   const [first = ''] = menu;
+  // A snap can have an entry for each of its parts. The one for its own app is about all of it.
+  const main = snap === undefined || menu.length === 1 ? first : menu.find((text) => appIn(text)?.name === snap) ?? '';
   return {
     // A script that starts nothing in here may only wake up one of the others.
     starts: [...starts].sort(([, a], [, b]) => Number(a) - Number(b)).map(([path]) => path),
-    about: { name: said(first, 'Name') ?? said(yaml, 'title') ?? snap, version: said(yaml, 'version') ?? said(first, 'X-AppImage-Version') },
+    about: { name: said(main, 'Name') ?? said(yaml, 'title') ?? snap, version: said(yaml, 'version') ?? said(first, 'X-AppImage-Version') },
   };
 }
 

@@ -1,6 +1,6 @@
 // Debian packages: an `ar` archive with two tars in it. One says what the package is, the other has its files.
 import type { InstallerAct } from '@rea-studio/schema';
-import { damaged, Unreadable, viewOf, within, type Archive, type Source } from './archive.js';
+import { damaged, exactly, Unreadable, viewOf, within, type Archive, type Source } from './archive.js';
 import { openTar, textIn, type Linked, type Links, type Placed } from './tar.js';
 
 type OnShare = (share: number) => void;
@@ -65,15 +65,22 @@ export async function menuIn(archive: Linked, name = ''): Promise<{ starts: stri
   return { starts: [...new Set(starts.map((s) => s.path))], acts, title: starts[0]?.title };
 }
 
+/** The most of a script or of settings that's looked at. */
+const MOST_TEXT = 200_000;
+/** How many steps of paths are followed for one package. */
+const MOST_STEPS = 100_000;
+
 /** The files of a package by their place, also where links lead there. */
 class Files {
   private readonly by: ReadonlyMap<string, Placed>;
   private readonly links: Links;
-  constructor(private readonly archive: Linked) { this.by = new Map(archive.files.map((f) => [f.path, f])); this.links = archive.links; }
+  private steps = 0;
+  constructor(archive: Linked) { this.by = new Map(archive.files.map((f) => [f.path, f])); this.links = archive.links; }
 
-  /** Empty for one that isn't there, or that's too big to be a script or settings. */
-  async text(path: string): Promise<string> { const file = this.by.get(path); return file && file.size < 200_000 ? textIn(await this.archive.read(file)) : ''; }
-  private async isProgram(path: string): Promise<boolean> { const file = this.by.get(path)!; return file.size > 4 && viewOf(await this.archive.read(file)).getUint32(0) === 0x7f454c46; }
+  /** Empty for one that isn't there. Of a very long one it's only the beginning. */
+  async text(path: string): Promise<string> { return textIn(await this.front(path, MOST_TEXT)); }
+  private async isProgram(path: string): Promise<boolean> { const front = await this.front(path, 4); return front.length === 4 && viewOf(front).getUint32(0) === 0x7f454c46; }
+  private async front(path: string, bytes: number): Promise<Uint8Array> { const { source, at = null, size = 0 } = this.by.get(path) ?? {}; return source && at !== null ? exactly(source, at, Math.min(size, bytes)) : new Uint8Array(0); }
 
   /** The program that a command starts. */
   async startedBy(command: string): Promise<string | null> {
@@ -93,11 +100,12 @@ class Files {
   private places(words: readonly string[], folders: readonly string[]): string[] {
     return words.flatMap((word) => (word.startsWith('/') ? [''] : folders).map((folder) => this.follow(folder + word)).find((path) => path !== null && this.by.has(path)) ?? []);
   }
-  /** Where a path leads once every link in it is followed. Null when that goes round in circles. */
+  /** Where a path leads once every link in it is followed. Null when that goes round in circles, and when too much was followed already. */
   private follow(path: string): string | null {
     const [left, done]: [string[], string[]] = [path.split('/'), []];
     for (let steps = 0; left.length; steps++) {
-      if (steps > 200) return null;
+      // Each step takes one of them away, so with that many it won't come to an end.
+      if (steps + left.length > 200 || ++this.steps > MOST_STEPS) return null;
       const step = left.shift()!;
       if (step === '' || step === '.') continue;
       if (step === '..') { done.pop(); continue; }
