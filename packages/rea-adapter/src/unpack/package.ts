@@ -59,7 +59,9 @@ async function installerIn(source: Source, onShare?: OnShare): Promise<Layer | n
   const program = await programIn(source);
   if (!program) return null;
   const known = (program.after && await openNsis(source, onShare)) ?? (program.sections.some((s) => s.name === '.wixburn') ? await openBurn(source) : null) ?? await openInno(source, onShare);
-  if (known) return { kind: 'installer', archive: known };
+  /** Its manifest says whose rights it needs, where its script doesn't. */
+  const as = async (archive: Archive, root = ''): Promise<Layer> => ({ kind: 'installer', root, archive: { ...archive, installing: { acts: archive.installing?.acts ?? [], rights: archive.installing?.rights ?? await program.rights() } } });
+  if (known) return as(known);
   // Others have an archive behind them or among their resources, such as those of Discord, GitHub Desktop and Docker. A small
   // one in a big program is something that the program uses itself.
   const parts = [...(program.after ? [await pastSettings(source, program.after)] : []), ...await program.carried()].filter((p) => p.bytes * 2 > source.size);
@@ -68,7 +70,7 @@ async function installerIn(source: Source, onShare?: OnShare): Promise<Layer | n
     const head = await inner.read(0, 8);
     if (!isAt(head, 'PK') && !isAt(head, SEVEN_ZIP) && !isAt(head, 'MSCF') && !isAt(head, [0xd0, 0xcf, 0x11, 0xe0])) continue;
     const layer = await openLayer(inner, '', onShare);
-    if (layer) return { ...layer, kind: 'installer' };
+    if (layer) return as(layer.archive, layer.root);
   }
   return null;
 }
@@ -180,18 +182,22 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
 }
 
 const isExe = (path: string): boolean => /\.exe$/iu.test(path);
-/** The program that's the app, in a package without Electron in it: the one that its shortcuts start, or the biggest. */
-export async function mainProgram({ archive, root, starts }: Pick<Unpacked, 'archive' | 'root' | 'starts'>): Promise<Kept | null> {
+const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** The program that's the app, in a package without Electron in it: the one that its shortcuts start, or that has its name, or the biggest. `name`: what the package's file is called. */
+export async function mainProgram({ archive, root, starts, about }: Pick<Unpacked, 'archive' | 'root' | 'starts' | 'about'>, name = ''): Promise<Kept | null> {
   const by = new Map(archive.files.map((f) => [f.path, f]));
-  const named = starts.map((path) => by.get(path)).find((f) => f && !isHelper(f.path.split('/').at(-1)!));
+  // The shortcut knows best, also when the app is an uninstaller by trade.
+  const named = starts.map((path) => by.get(path)).find((f) => f && !/^unins/iu.test(f.path.split('/').at(-1)!));
   if (named) return named;
   const files = archive.files.filter((f) => f.path.startsWith(root) && !f.path.startsWith('$PLUGINSDIR/') && roomOf(f) > 0).sort((a, b) => roomOf(b) - roomOf(a));
   const nameOf = (f: Kept) => f.path.split('/').at(-1)!;
   // On a Mac the program goes by the name of the app, and has a folder for itself.
   const mac = files.filter((f) => /\.app\/Contents\/MacOS\/[^/]+$/u.test(f.path) && f.path.split('.app/').length === 2);
   if (mac.length) return mac.find((f) => f.path.split('/').at(-4) === `${nameOf(f)}.app`) ?? mac[0]!;
-  const exe = files.find((f) => isExe(f.path) && !isHelper(nameOf(f)));
-  if (exe) return exe;
+  const programs = files.filter((f) => isExe(f.path) && !isHelper(nameOf(f)));
+  const called = [about.name ?? '', name].map(plain);
+  const own = programs.map((f) => ({ f, stem: plain(nameOf(f).slice(0, -4)) })).filter(({ stem }) => stem.length > 2 && called.some((c) => c.startsWith(stem))).sort((a, b) => b.stem.length - a.stem.length)[0];
+  if (own ?? programs[0]) return own?.f ?? programs[0]!;
   // Nothing in the name of a Linux program says that it's one.
   for (const f of files.filter((x) => /^[^.]+$|\.(?:bin|x86_64|elf)$/iu.test(nameOf(x))).slice(0, 8)) {
     const head = await archive.read(f).catch(() => null);

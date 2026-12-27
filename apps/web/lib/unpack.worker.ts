@@ -18,7 +18,7 @@ async function open(file: File): Promise<void> {
   const unknown = archive.files.filter((f) => f.size === null);
   const sizes = new Map<unknown, number>();
   if (unknown.reduce((n, f) => n + (f.packed ?? 0), 0) <= MEASURED) for (const f of unknown) sizes.set(f, (await archive.read(f)).length);
-  const main = archive.files.some((f) => isAppCode(f.path)) ? null : await mainProgram(found);
+  const main = archive.files.some((f) => isAppCode(f.path)) ? null : await mainProgram(found, file.name);
   tell({ listed: { kind, root, installing, about: { name: about.name, version: about.version }, isSolid: archive.isSolid, main: main?.path ?? null, files: archive.files.map((f) => [f.path, f.size ?? sizes.get(f) ?? f.packed ?? 0, f.changed]) } });
 }
 

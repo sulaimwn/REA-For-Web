@@ -25,3 +25,4 @@ format fails here.
 | `*.squashfs`, `*.AppImage` | `mksquashfs`. The program in front of the AppImage is a stand-in of 1 KB |
 | `*.tar.*`, `*.7z`, `*.zip` | GNU tar, 7-Zip, Info-ZIP, `ditto.zip` by a Mac, `powershell.zip` by PowerShell |
 | `locked*` | the same with a password, which is `secret` |
+| `acts*` | a smaller copy of the app, in installers that do more than copy files: they start with the system, add a service, a kind of link, a rule for the firewall, a place for updates, and run scripts. For what the map says about installing an app |

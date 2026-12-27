@@ -78,7 +78,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
     const abort = new AbortController();
     busy.current = abort;
     const isMine = () => busy.current === abort;
-    const name = 'again' in given ? given.again.name : nameOf(given);
+    const name = 'again' in given ? given.again.called : nameOf(given);
     const how = { signal: abort.signal, onShare: (share: number) => { if (isMine()) setReading({ name, share }); }, onSeen: (seen: number) => { if (isMine()) setLooking({ name, seen }); }, onUnpack: (unpacked: number) => { if (isMine()) setLooking({ name, seen: 0, unpacked }); } };
     let what: Picked | null = null;
     setProblem(null);
@@ -92,7 +92,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
           what = 'again' in given ? given.again : await look(given, how);
           if (!isMine()) return;
           if (!isPlain(what) && !('again' in given)) { setPicked(what); return; }
-          setReading({ name, share: null });
+          setReading({ name: what.called, share: null });
           made = await mapOf(what, how);
         }
         await part(explorer);

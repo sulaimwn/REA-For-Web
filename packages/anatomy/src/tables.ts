@@ -15,11 +15,13 @@ interface Tables {
   androidEvents: typeof import('./names/android-events.js');
   go: typeof import('./names/go.js');
   windows: typeof import('./names/windows-files.js');
+  installing: typeof import('./installing.js');
 }
 const LOAD: { [K in keyof Tables]: () => Promise<Tables[K]> } = {
   native: () => import('./names/native.js'), dotnet: () => import('./names/dotnet.js'), node: () => import('./names/node.js'), android: () => import('./names/android.js'),
   androidParts: () => import('./names/android-parts.js'), androidEvents: () => import('./names/android-events.js'),
   go: () => import('./names/go.js'), windows: () => import('./names/windows-files.js'),
+  installing: () => import('./installing.js'),
 };
 const NEEDS: Record<AppKind, readonly (keyof Tables)[]> = {
   electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet', 'windows'], native: ['native', 'go', 'windows'], android: ['android', 'androidParts', 'androidEvents'],
@@ -39,10 +41,13 @@ export async function prepareAnatomy(kind: AppKind): Promise<void> {
   await Promise.all([...NEEDS[kind].map(load), (async () => { drawn[kind] ??= await DRAW[kind](); })()]);
 }
 
-/** The same for one app. Machine code in another kind of app takes the names that programs borrow. */
-export async function prepareFor({ target, nodes }: Pick<StudioProject, 'target' | 'nodes'>): Promise<void> {
-  await Promise.all([prepareAnatomy(target.appKind), ...(nodes.some((n) => 'borrows' in n) ? [load('native')] : [])]);
+/** The same for one app. Machine code in another kind of app takes the names that programs borrow, and an app out of an installer the words for what that does. */
+export async function prepareFor({ target, nodes, installer }: Pick<StudioProject, 'target' | 'nodes' | 'installer'>): Promise<void> {
+  await Promise.all([prepareAnatomy(target.appKind), ...(nodes.some((n) => 'borrows' in n) ? [load('native')] : []), ...(installer ? [load('installing')] : [])]);
 }
+
+/** The words for what an installer does, ahead of the first one. */
+export const prepareInstalling = (): Promise<void> => load('installing');
 
 export function drawingOf(kind: AppKind): Draw {
   const draw = drawn[kind];

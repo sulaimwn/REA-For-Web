@@ -30,6 +30,8 @@ export interface Found {
   older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
   prepared?: boolean;
+  /** The installer or archive that it was taken out of, and what that says of the app and does with a computer. */
+  from?: Pick<Package, 'about' | 'installing'> & { name: string };
 }
 export interface Packed { sent: string[]; kept: string[] }
 /** Files in a folder, by their place in it. They're only listed once somebody wants to know. */

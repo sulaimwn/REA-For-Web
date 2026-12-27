@@ -15,6 +15,12 @@ describe('what an installer does', () => {
     assert.deepEqual(acts, [{ act: 'registers', what: 'link', name: 'tinynotes' }, { act: 'registers', what: 'file-type', name: '.tiny' }, { act: 'registers', what: 'start-up', name: 'TinyNotes' }]);
   });
 
+  it('says whose rights it asks for', async () => {
+    assert.equal((await actsOf('acts.nsis.exe')).rights, 'administrator');
+    assert.equal((await actsOf('lzma-each.nsis.exe')).rights, 'user');
+    assert.deepEqual(await actsOf('squirrel.exe'), { rights: null, acts: [] });
+  });
+
   it('is nothing for what isn’t installed', async () => {
     for (const name of ['plain.zip', 'solid-bcj2.7z']) assert.equal((await openPackage(made(name), name))!.installing, null, name);
   });

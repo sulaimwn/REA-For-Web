@@ -5,7 +5,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { appFile, button, noErrors, ready } from './site';
 
 const made = (name: string) => ({ name, mimeType: '', buffer: readFileSync(`../../fixtures/archives/${name}`) });
-const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+/** It's called what its installer calls it, where that has a name for it. */
+const itsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: /^(?:Tiny Notes(?: 1\.0\.0)?|tiny-electron)$/ });
 /** Everything a page sends, rather than asks for. */
 const sent = (page: Page) => { const all: string[] = []; page.on('request', (r) => { if (r.method() !== 'GET') all.push(`${r.method()} ${r.url()}`); }); return all; };
 
@@ -20,7 +21,7 @@ for (const [file, what] of APPS) test(`the app is taken out of ${what}`, async (
   await page.goto('/upload');
   await appFile(page).setInputFiles(made(file));
   await ready(page);
-  await expect(heading(page, 'tiny-electron')).toBeVisible();
+  await expect(itsHeading(page)).toBeVisible();
   await expect(page.getByText(`Your browser took the app out of ${file} and read it, without uploading it`, { exact: false })).toBeVisible();
   // What came with it is on the map's list of files, by its place next to the app's own code.
   await page.getByRole('tab', { name: 'Files' }).click();
@@ -33,7 +34,7 @@ test('a program without Electron is found by the shortcut that its installer mak
   await page.goto('/upload');
   await appFile(page).setInputFiles(made('lzma-each.nsis.exe'));
   await ready(page);
-  await expect(heading(page, 'tiny-electron')).toBeVisible();
+  await expect(itsHeading(page)).toBeVisible();
 });
 
 test('two installers at once are two versions of an app', async ({ page }) => {
@@ -41,7 +42,7 @@ test('two installers at once are two versions of an app', async ({ page }) => {
   await appFile(page).setInputFiles([made('squirrel.exe'), { ...made('zlib-each.nsis.exe'), name: 'other.exe' }]);
   // Both hold the very same app, so there's one map.
   await ready(page);
-  await expect(heading(page, 'tiny-electron')).toBeVisible();
+  await expect(itsHeading(page)).toBeVisible();
 });
 
 test('one that’s locked or has no app says so, and what helps', async ({ page }) => {

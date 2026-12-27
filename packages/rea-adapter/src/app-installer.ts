@@ -26,14 +26,15 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
   const handle = await open(file, 'r');
   const { size, mtime } = await handle.stat().finally(() => handle.close());
   const source = fileSource(file, size);
-  const found = await openPackage(source, file.split(/[\\/]/u).at(-1)!);
+  const name = file.split(/[\\/]/u).at(-1)!;
+  const found = await openPackage(source, name);
   if (!found) return null;
   const { archive, root, about, installing } = found;
   const files = archive.files.filter((f) => f.path.startsWith(root));
   const hasCode = files.some((f) => isAppCode(f.path));
   // A project that somebody packed has its package.json at the top, or in the one folder at the top.
   const isProject = !hasCode && files.some((f) => /^(?:[^/]+\/)?package\.json$/u.test(f.path.slice(root.length)));
-  const main = hasCode || isProject ? null : await mainProgram(found);
+  const main = hasCode || isProject ? null : await mainProgram(found, name);
   if (!hasCode && !isProject && !main) return { path: into, isProgram: false, about, installing };
   for (const f of files) {
     const at = join(into, ...onDisk(f.path.slice(root.length)).split('/'));

@@ -1,9 +1,9 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
-import { prepareAnatomy, prepareFor, titleOf } from '@rea-studio/anatomy';
+import { prepareAnatomy, prepareFor, prepareInstalling, titleOf } from '@rea-studio/anatomy';
 import { compareVersions } from '@rea-studio/anatomy/compare';
 import type { Installer, StudioProject } from '@rea-studio/schema';
 import { enginesIn } from '@rea-studio/rea-adapter/app-finder';
-import { fileInside, findInDroppedFolder, findInPackage, partsTogether, type Found, type Surroundings } from './app-in-folder';
+import { fileInside, findInDroppedFolder, findInPackage, partsTogether, type Found, type Several, type Surroundings } from './app-in-folder';
 import { nameOf, type InHand } from './dropped';
 import type { Body } from './folder-entry';
 import { identifyUpload, isReadableHere, openUp, type Identified } from './identify-upload';
@@ -45,8 +45,6 @@ export interface Picked {
   /** What it's called on the visitor's disk: the file that's read, and what was picked, which can be a folder with it, or an installer. */
   name: string;
   called: string;
-  /** The installer or archive that it was taken out of, and what that says of it. */
-  from?: { name: string; version: string | null; installing: Package['installing'] };
   changed: number;
   what: Identified;
   deeper: boolean;
@@ -80,11 +78,11 @@ export async function openMap({ folder, files, found }: InHand, how: How): Promi
 }
 
 /** What may have an app in it, by what it looks like from the outside. Any program for Windows can be an installer. */
-const MAY_HOLD = /^(?:installer|installer-name|windows-program|updater|dotnet|zip|msix|archive|deb|rpm|snap|pkg|msi|dmg|appimage|unknown)$/u;
+const MAY_HOLD = /^(?:installer|installer-name|windows-program|updater|dotnet|zip|zip-damaged|msix|archive|deb|rpm|snap|pkg|msi|dmg|appimage|unknown)$/u;
 const KINDS: Record<Package['kind'], string> = { installer: 'installer', package: 'package', archive: 'archive', image: 'disk image' };
 
 /** An app out of the installer or archive that it came in. `why`: there's none, or none that can be got at. Null when the file is something else. */
-async function unwrap(file: File, { signal, onSeen, onUnpack }: Pick<How, 'signal' | 'onSeen' | 'onUnpack'>): Promise<{ inside: NonNullable<Awaited<ReturnType<typeof findInPackage>>>; version: string | null; installing: Package['installing'] } | { why: Identified } | null> {
+async function unwrap(file: File, { signal, onSeen, onUnpack }: Pick<How, 'signal' | 'onSeen' | 'onUnpack'>): Promise<{ inside: Found | Several } | { why: Identified } | null> {
   const seen = await identifyUpload(file, { maxBytes: Infinity });
   if (!MAY_HOLD.test(seen.id)) return null;
   const stop = (title: string, message: string): { why: Identified } => ({ why: { verdict: 'stop', id: 'no-app', title, message, ...(seen.help ? { help: seen.help } : {}) } });
@@ -96,7 +94,10 @@ async function unwrap(file: File, { signal, onSeen, onUnpack }: Pick<How, 'signa
   // A program that isn't there to install anything has a map of its own.
   if (!what) return null;
   const inside = await findInPackage(what, { signal, onSeen });
-  if (inside) return { inside, version: what.about.version ?? null, installing: what.installing };
+  const from = { name: file.name, about: what.about, installing: what.installing };
+  if (inside) return { inside: 'apps' in inside ? { ...inside, apps: inside.apps.map(({ label, take }) => ({ label, take: async () => ({ ...await take(), from }) })) } : { ...inside, from } };
+  // Some programs keep an archive with their pictures or their pages behind them. They're the app themselves.
+  if (/^(?:windows-program|dotnet|updater)$/u.test(seen.id)) return null;
   return what.kind === 'installer' ? stop('There’s no app in this installer', 'It probably fetches the app from the internet while it installs it. Install it, then drop the folder that the app ends up in.') : stop(`There’s no app in this ${KINDS[what.kind]}`, 'Drop an app’s installer here, or the folder it’s installed in, or its own file.');
 }
 
@@ -122,7 +123,7 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   // Programs for Linux and the Mac have no ending. The server wants one, and people don't.
   const isRenamed = file.name.startsWith(`${first.file.name}.`);
   const name = isRenamed ? first.file.name : file.name;
-  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name, called: inside ? outside : name, changed: first.file.lastModified, what, deeper, ...(wrapped ? { from: { name: outside, version: wrapped.version, installing: wrapped.installing } } : {}) };
+  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name, called: first.from?.name ?? folder?.name ?? name, changed: first.file.lastModified, what, deeper };
 }
 
 /** What the reader looks at in the folder an app is installed in: native add-ons, and the programs that may hold Electron. In any other folder nothing says whose those are. */
@@ -134,14 +135,20 @@ async function surroundings({ rest, isInstalled }: Surroundings): Promise<Around
   return { list: [...files].map(([path, body]) => ({ path, bytes: body.size })), hushed, isCut, addons, engines, info: info ?? null };
 }
 
+/** What the app doesn't say of itself, such as the name that people know it by, its installer may. */
+function withInstaller(made: StudioProject, { name, about, installing }: NonNullable<Found['from']>): StudioProject {
+  const { target } = made;
+  const installer: Installer | null = installing && { file: name, ...installing };
+  return { ...made, target: { ...target, version: target.version ?? about.version ?? null, ...(about.name && !target.about?.productName ? { about: { ...target.about, productName: about.name } } : {}) }, ...(installer ? { installer } : {}) };
+}
+
 /** Its map, made here. */
-export async function mapOf({ app, name, called, changed, from }: Picked, how: How): Promise<Opened> {
+export async function mapOf({ app, name, called, changed }: Picked, how: How): Promise<Opened> {
   const around = app.around ? surroundings(app.around) : null;
   const beside = await app.beside?.list();
   const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, how);
-  // Where the app doesn't say which version it is, its installer may.
-  const installer: Installer | null = from?.installing ? { file: from.name, ...from.installing } : null;
-  const project: StudioProject = { ...made, target: { ...made.target, version: made.target.version ?? from?.version ?? null }, ...(installer ? { installer } : {}) };
+  const { from } = app;
+  const project = from ? withInstaller(made, from) : made;
   await prepareFor(project);
   const [lost, unread] = [app.missing.length, app.unread?.length ?? 0];
   const notes = [lost ? `It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : '', unread ? `${unread === 1 ? 'One file or folder in it' : `${unread.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so ${unread === 1 ? 'that one is' : 'those are'} missing here` : ''];
@@ -204,7 +211,7 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */
 export async function getReady(): Promise<void> {
-  await Promise.all([warmUp(), warmUpUnpacking(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
+  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
 }
 
 export { nameOf };

@@ -1,6 +1,6 @@
 // The apps the tests ask about, converted from the committed REA fixtures.
 import { readFileSync } from 'node:fs';
-import { prepareAnatomy } from '@rea-studio/anatomy';
+import { prepareFor } from '@rea-studio/anatomy';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import type { StudioProject } from '@rea-studio/schema';
 import { indexApp, type AppIndex } from '../src/tools.js';
@@ -12,7 +12,7 @@ export function project(file: string): StudioProject {
 }
 export async function app(from: string | StudioProject, title?: string): Promise<AppIndex> {
   const made = typeof from === 'string' ? project(from) : from;
-  await prepareAnatomy(made.target.appKind);
+  await prepareFor(made);
   return indexApp(made, title);
 }
 /** The id of the part with this name and type. */

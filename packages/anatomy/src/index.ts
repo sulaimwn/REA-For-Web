@@ -1,18 +1,17 @@
 // @rea-studio/anatomy: retells a StudioProject the way a person would explain the app. See types.ts.
 import type { StudioProject } from '@rea-studio/schema';
 import { buildChecks } from './checks.js';
-import { buildInstalling } from './installing.js';
 import { knownPurpose } from './known.js';
 import { buildParts, type PartIndex } from './parts.js';
 import { displayName, indexProject, isUnlikelyEndpoint, nodesOf, type ProjectIndex } from './project.js';
-import { drawingOf } from './tables.js';
+import { drawingOf, tableIf } from './tables.js';
 import type { Anatomy } from './types.js';
 
 export * from './types.js';
 export * from './project.js';
 export { buildParts, partRank, type PartIndex } from './parts.js';
 export { buildAround, type Around } from './around.js';
-export { buildInstalling, type Deed } from './installing.js';
+export type { Deed } from './installing.js';
 export { topicsOf, type Topic } from './topics.js';
 export { codeIn, codeText, type CodeLine, type FindCode, type Snippet, type SourceRange } from './code.js';
 export { capital, count, isNodeBuiltin, list, plainText, ref, relationWords, say, TYPE_MEANING, typeName, wordFor } from './words.js';
@@ -20,12 +19,12 @@ export { permissionMeaning, upTo } from './android-words.js';
 export { knownPurpose } from './known.js';
 export { ownerWords, purposeOf } from './plain.js';
 export { PURPOSES, type Purpose } from './purposes.js';
-export { prepareAnatomy, prepareFor } from './tables.js';
+export { prepareAnatomy, prepareFor, prepareInstalling } from './tables.js';
 export { readableName, visible } from './text.js';
 export { importPurposes, memberPurpose, type MemberPurpose, type NamePurpose } from './purposes.js';
 
 /**
- * Builds the anatomy. Await `prepareAnatomy(appKind)` once before. Pass indexes you already have to avoid building
+ * Builds the anatomy. Await `prepareFor(project)` before. Pass indexes you already have to avoid building
  * them twice.
  */
 export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexProject(project), parts: PartIndex = buildParts(ix)): Anatomy {
@@ -43,7 +42,7 @@ export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexPro
   }
   return {
     appKind: project.target.appKind, lanes: b.lanes, wires: b.wires(), paths, summary, checks: buildChecks(ix, parts), questions: questionsFor(ix, parts, paths), places: b.places, borrowing, phone,
-    installing: project.installer ? buildInstalling(project.installer) : [],
+    installing: (project.installer && tableIf('installing')?.buildInstalling(project.installer)) ?? [],
   };
 }
 

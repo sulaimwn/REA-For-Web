@@ -74,7 +74,8 @@ async function read(given: string, scratch: Scratch): Promise<Version> {
   const { project, files } = await readFrom(given, app);
   if (!app.taken) return { project, files };
   const { about, installing } = app.taken;
-  return { project: { ...project, target: { ...project.target, version: project.target.version ?? about.version ?? null }, ...(installing ? { installer: { file: basename(given), ...installing } } : {}) }, files };
+  const { target } = project;
+  return { project: { ...project, target: { ...target, version: target.version ?? about.version ?? null, ...(about.name && !target.about?.productName ? { about: { ...target.about, productName: about.name } } : {}) }, ...(installing ? { installer: { file: basename(given), ...installing } } : {}) }, files };
 }
 
 async function readFrom(given: string, app: FoundApp): Promise<Version> {
