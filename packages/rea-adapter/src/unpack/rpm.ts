@@ -62,8 +62,8 @@ export async function openRpm(source: Source, onShare?: (share: number) => void)
   if (!archive) throw new Unreadable('unknown');
   const about = { name: header.text(NAME), version: header.text(VERSION), maker: header.text(VENDOR) ?? withoutAddress(header.text(PACKAGER)), summary: header.text(SUMMARY) };
   const scripts = SCRIPTS.flatMap(([tag, name, when]): InstallerAct[] => { const text = header.text(tag); return text ? [{ act: 'script', name, text, when }] : []; });
-  const { starts, acts } = await menuIn(archive, about.name);
-  return { ...archive, about, starts, installing: { rights: 'administrator', acts: [...scripts, ...acts] } };
+  const { starts, acts, title } = await menuIn(archive, about.name);
+  return { ...archive, about: { ...about, name: title ?? about.name }, starts, installing: { rights: 'administrator', acts: [...scripts, ...acts] } };
 }
 
 /** What the header says of each file. Nearly all packages say it again right before the file, and then nobody asks for it here. */

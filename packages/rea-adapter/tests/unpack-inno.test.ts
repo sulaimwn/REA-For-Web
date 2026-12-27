@@ -7,13 +7,7 @@ import { crc32 } from '../src/unpack/crc.js';
 import { openInno } from '../src/unpack/inno.js';
 import { bytesOf, hasApp, made } from './helpers/archives.js';
 
-/** A real one. Only what a reader looks at was kept of it, and the rest is zeros. */
-function real(name: string): Uint8Array {
-  const { size, parts } = JSON.parse(words(bytesOf(`inno-${name}.sparse.json`))) as { size: number; parts: { at: number; base64: string }[] };
-  const bytes = new Uint8Array(size);
-  for (const { at, base64 } of parts) bytes.set(Buffer.from(base64, 'base64'), at);
-  return bytes;
-}
+const real = (name: string): Uint8Array => bytesOf(`inno-${name}.sparse.json`);
 const words = (bytes: Uint8Array): string => Buffer.from(bytes).toString('latin1');
 const open = async (bytes: Uint8Array): Promise<Archive> => { const archive = await openInno(inMemory(bytes)); assert.ok(archive); return archive; };
 

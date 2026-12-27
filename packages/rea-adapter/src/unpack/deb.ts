@@ -1,7 +1,6 @@
 // Debian packages: an `ar` archive with two tars in it. One says what the package is, the other has its files.
 import type { InstallerAct } from '@rea-studio/schema';
 import { damaged, Unreadable, viewOf, within, type Archive, type Source } from './archive.js';
-import { desktopActs } from './package.js';
 import { openTar, textIn, type Linked, type Links, type Placed } from './tar.js';
 
 type OnShare = (share: number) => void;
@@ -43,24 +42,27 @@ export async function openDeb(source: Source, onShare?: OnShare): Promise<LinuxP
   for (const [name, when] of Object.entries(SCRIPTS)) { const text = await control.text(name); if (text) acts.push({ act: 'script', name, text, when }); }
   const archive = await part('data.tar', onShare);
   const menu = await menuIn(archive, about.name);
-  return { ...archive, about, starts: menu.starts, installing: { rights: 'administrator', acts: [...acts, ...menu.acts] } };
+  return { ...archive, about: { ...about, name: menu.title ?? about.name }, starts: menu.starts, installing: { rights: 'administrator', acts: [...acts, ...menu.acts] } };
 }
 
 /** `Nobody <nobody@example.com>` is Nobody. */
 export const withoutAddress = (maker: string | undefined): string | undefined => maker?.split('<')[0]!.trim() || undefined;
 
-/** What a package puts into the menu: the programs that this starts, its own first, and what it registers them for. `name`: the package's own. */
-export async function menuIn(archive: Linked, name = ''): Promise<{ starts: string[]; acts: InstallerAct[] }> {
+/** What a menu entry of a Linux app registers it for. */
+const desktopActs = (text: string): InstallerAct[] => (/^MimeType=(.*)$/mu.exec(text)?.[1] ?? '').split(';').flatMap((type): InstallerAct[] => { const scheme = /^x-scheme-handler\/([\w.+-]+)$/u.exec(type.trim())?.[1]; return scheme ? [{ act: 'registers', what: 'link', name: scheme }] : []; });
+/** What a package puts into the menu: the programs that this starts, its own first, what it registers them for, and what the first is called there. `name`: the package's own. */
+export async function menuIn(archive: Linked, name = ''): Promise<{ starts: string[]; acts: InstallerAct[]; title: string | undefined }> {
   const files = new Files(archive);
-  const [starts, acts]: [{ path: string; rank: number }[], InstallerAct[]] = [[], []];
+  const [starts, acts]: [{ path: string; rank: number; title: string | undefined }[], InstallerAct[]] = [[], []];
   for (const { path } of archive.files.filter((f) => /^usr\/(?:local\/)?share\/applications\/.+\.desktop$/u.test(f.path)).slice(0, 50)) {
     // The first part is about the app. Those after it are about single things that it can do.
     const text = (await files.text(path)).split(/^\[(?!Desktop Entry\])/mu)[0]!;
     acts.push(...desktopActs(text));
     const program = await files.startedBy(/^Exec\s*=(.+)$/mu.exec(text)?.[1] ?? '');
-    if (program) starts.push({ path: program, rank: /^(?:NoDisplay|Hidden)\s*=\s*true/mu.test(text) ? 2 : path.endsWith(`/${name}.desktop`) ? 0 : 1 });
+    if (program) starts.push({ path: program, rank: /^(?:NoDisplay|Hidden)\s*=\s*true/mu.test(text) ? 2 : path.endsWith(`/${name}.desktop`) ? 0 : 1, title: /^Name\s*=(.+)$/mu.exec(text)?.[1]?.trim() });
   }
-  return { starts: [...new Set(starts.sort((a, b) => a.rank - b.rank).map((s) => s.path))], acts };
+  starts.sort((a, b) => a.rank - b.rank);
+  return { starts: [...new Set(starts.map((s) => s.path))], acts, title: starts[0]?.title };
 }
 
 /** The files of a package by their place, also where links lead there. */

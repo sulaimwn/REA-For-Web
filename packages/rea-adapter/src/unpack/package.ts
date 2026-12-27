@@ -59,10 +59,13 @@ async function openLayer(source: Source, name: string, onShare?: OnShare): Promi
 async function installerIn(source: Source, onShare?: OnShare): Promise<Layer | null> {
   const program = await programIn(source);
   if (!program) return null;
-  const known = (program.after && await openNsis(source, onShare)) ?? (program.sections.some((s) => s.name === '.wixburn') ? await openBurn(source) : null) ?? await openInno(source, onShare) ?? await openAdvanced(source);
-  /** Its manifest says whose rights it needs, where its script doesn't. */
+  // These say themselves whose rights they need. Their own program starts with anybody's, and asks later.
+  const known = (program.sections.some((s) => s.name === '.wixburn') ? await openBurn(source) : null) ?? await openInno(source, onShare) ?? await openAdvanced(source);
+  if (known) return { kind: 'installer', archive: { ...known, installing: known.installing ?? { rights: null, acts: [] } } };
+  /** Its manifest says whose rights it needs. */
   const as = async (archive: Archive, root = ''): Promise<Layer> => ({ kind: 'installer', root, archive: { ...archive, installing: { acts: archive.installing?.acts ?? [], rights: archive.installing?.rights ?? await program.rights() } } });
-  if (known) return as(known);
+  const nsis = program.after && await openNsis(source, onShare);
+  if (nsis) return as(nsis);
   // Others have an archive behind them or among their resources, such as those of Discord, GitHub Desktop and Docker. A small
   // one in a big program is something that the program uses itself.
   const parts = [...(program.after ? [await pastSettings(source, program.after)] : []), ...await program.carried()].filter((p) => p.bytes * 2 > source.size);
@@ -104,8 +107,6 @@ function installingOf(layers: readonly Archive[]): Unpacked['installing'] {
   const kept = acts.slice(0, MOST_ACTS).map((a) => (a.act === 'script' && a.text.length > 20_000 ? { ...a, text: `${a.text.slice(0, 20_000)}\n…` } : a));
   return { rights: known.map((a) => a.installing!.rights).find((r) => r !== null) ?? null, acts: kept, ...(acts.length > kept.length ? { more: acts.length - kept.length } : {}) };
 }
-/** What a menu entry of a Linux app registers it for. */
-export const desktopActs = (text: string): InstallerAct[] => (/^MimeType=(.*)$/mu.exec(text)?.[1] ?? '').split(';').flatMap((type): InstallerAct[] => { const scheme = /^x-scheme-handler\/([\w.+-]+)$/u.exec(type.trim())?.[1]; return scheme ? [{ act: 'registers', what: 'link', name: scheme }] : []; });
 
 const decoded = (path: string): string => { try { return decodeURIComponent(path); } catch { return path; } };
 

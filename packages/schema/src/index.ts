@@ -813,7 +813,10 @@ export interface CodeExcerpt {
  * Something an installer does besides putting the app's files in their place, as its own script, tables or settings have it.
  * Variables stand for folders the way the installer writes them, such as `$INSTDIR` or `{app}`.
  */
-export type InstallerAct =
+export type InstallerAct = {
+  /** Whoever installs it is asked first, by a box to tick. */
+  isChoice?: true;
+} & (
   /** A value it writes into the Windows registry. `name` is empty for the value of the key itself. */
   | { act: 'registry'; key: string; name: string; value: string }
   /** A program or a command that it starts. */
@@ -829,7 +832,8 @@ export type InstallerAct =
   /** A file outside the app's own folder, where it means something to the system. */
   | { act: 'file'; path: string }
   /** Something it registers the app for, in words of the package's own list: a kind of link, a file type, starting with the system. */
-  | { act: 'registers'; what: 'link' | 'file-type' | 'start-up'; name: string };
+  | { act: 'registers'; what: 'link' | 'file-type' | 'start-up'; name: string }
+);
 
 /** What the app came in, when that was an installer or a package. */
 export interface Installer {

@@ -1,5 +1,6 @@
 // Installers made with Inno Setup. Behind its own code, such a program has the files, packed in chunks, and a list of all
 // that it installs. The list changed with almost every version. Written after its definition in Inno Setup's public source.
+import type { Installer, InstallerAct } from '@rea-studio/schema';
 import { damaged, exactly, inflated, MOST, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
 import { unpackBzip2 } from './bzip2.js';
 import { crc32 } from './crc.js';
@@ -144,7 +145,7 @@ class Reader {
   }
 }
 
-interface Entries { header: string[]; /** How chunks are packed, unless they aren't. */ way: number; places: number; files: Entry[]; icons: Entry[]; runs: Entry[] }
+interface Entries { header: string[]; rights: Installer['rights']; /** How chunks are packed, unless they aren't. */ way: number; places: number; files: Entry[]; icons: Entry[]; values: Entry[]; runs: Entry[]; laterRuns: Entry[] }
 function entriesIn(list: Reader, version: Version): Entries {
   const [texts, before, after] = HEADERS[version.id]!;
   const { texts: header } = list.entry(texts, 0);
@@ -153,13 +154,14 @@ function entriesIn(list: Reader, version: Version): Entries {
   const shapes = Object.entries(shapesOf(version));
   const counts = new Map(shapes.map(([kind]) => [kind, list.number()]));
   if ([...counts.values()].reduce((a, b) => a + b) > MOST.files) throw damaged();
-  list.take(before);
+  // Right before how things are packed: what it asks for, whether that can be changed, and two on languages.
+  const asked = list.take(before).at(version.since('6.0.0') ? -4 : -3);
   const way = list.take(1)[0]!;
   list.take(after);
   // Some installers were made with a changed Inno Setup that has one byte more here, and says it's 5.5.0 as well. The name of a language has to follow.
   if (version.id === '5.5.0' && !list.isAtWord()) list.take(1);
-  const found: Entries = { header, way, places: counts.get('place')!, files: [], icons: [], runs: [] };
-  const wanted: Record<string, Entry[]> = { file: found.files, icon: found.icons, run: found.runs };
+  const found: Entries = { header, rights: asked === 2 ? 'administrator' : asked === 3 ? 'user' : null, way, places: counts.get('place')!, files: [], icons: [], values: [], runs: [], laterRuns: [] };
+  const wanted: Record<string, Entry[]> = { file: found.files, icon: found.icons, registry: found.values, run: found.runs, 'later run': found.laterRuns };
   for (const [kind, [texts, bytes]] of shapes) {
     const into = wanted[kind];
     for (let n = counts.get(kind)!; n > 0; n--) if (into) into.push(list.entry(texts, bytes)); else list.skip(texts, bytes);
@@ -241,6 +243,20 @@ function startsIn({ icons, runs }: Entries, files: ReadonlyMap<string, InnoFile>
   // What's offered at the end, or started and left alone, is the app too. What the installer waits for only sets something up.
   for (const { texts, rest } of runs) add(texts[0]!, rest.getUint8(24) === 1 || (rest.getUint8(rest.byteLength - 2) & 4) !== 0);
   return [...starts].sort((a, b) => b[1] - a[1]).map(([path]) => path);
+}
+
+const ROOTS: Readonly<Record<number, string>> = { 0x80000000: 'HKCR', 0x80000001: 'HKCU', 0x80000002: 'HKLM', 0x80000003: 'HKU', 0x80000005: 'HKCC' };
+/** What it does besides copying files. Constants such as {app} stay as they are, and "{{" is a brace. */
+function actsIn({ icons, values, runs, laterRuns }: Entries): InstallerAct[] {
+  const plain = (text: string) => text.replaceAll('{{', '{');
+  // One of the texts names the boxes that have to be ticked for it.
+  const choice = (boxes: string | undefined) => (boxes ? { isChoice: true as const } : {});
+  const run = ({ texts, rest }: Entry, when: 'installing' | 'removing'): InstallerAct => ({ act: 'runs', command: `"${plain(texts[0]!)}" ${plain(texts[1]!)}`.trim(), when, ...choice(texts[8] || ((rest.getUint8(rest.byteLength - 2) & 4) !== 0 ? 'offered at the end' : '')) });
+  return [
+    ...values.map(({ texts: [key = '', name = '', value = '', , boxes], rest }): InstallerAct => ({ act: 'registry', key: `${ROOTS[rest.getUint32(20, true)] ?? 'HKA'}\\${plain(key)}`, name: plain(name), value: plain(value), ...choice(boxes) })),
+    ...runs.map((r) => run(r, 'installing')), ...laterRuns.map((r) => run(r, 'removing')),
+    ...icons.map(({ texts }): InstallerAct => ({ act: 'shortcut', at: plain(texts[0]!), to: plain(texts[1]!), ...choice(texts[7]) })),
+  ];
 }
 
 function listIn(first: Block, second: Block, version: Version, chunks: number): { entries: Entries; files: Map<string, InnoFile> } {
@@ -363,7 +379,7 @@ async function open(source: Source): Promise<Archive | null> {
   const said = (text = '') => (text && !text.includes('{') ? text : undefined);
   const [name, title = '', , , maker, , , , , number] = entries.header;
   return {
-    files: [...files.values()], isSolid: [...files.values()].some(({ chunk }) => chunk.files > 1), starts: startsIn(entries, files),
+    files: [...files.values()], isSolid: [...files.values()].some(({ chunk }) => chunk.files > 1), starts: startsIn(entries, files), installing: { rights: entries.rights, acts: actsIn(entries) },
     about: { name: said(name), version: said(number) ?? /\d+(?:\.\w+)+/u.exec(title.slice(0, 200))?.[0], maker: said(maker) },
     read: (file, onShare) => orDamaged(read(file as InnoFile, onShare)),
     async place(file) { const { chunk, from, size, isMixed } = file as InnoFile; return chunk.way !== PLAIN || chunk.isLocked || isMixed ? null : { source, at: chunk.at + from, bytes: size }; },

@@ -6,7 +6,14 @@ import { inMemory, type Archive, type Kept, type Source } from '../../src/unpack
 import { crc32 } from '../../src/unpack/crc.js';
 
 const folder = new URL('../../../../../fixtures/archives/', import.meta.url);
-export const bytesOf = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(name, folder)));
+/** Of some only what a reader looks at was kept. The rest is zeros. */
+function whole(name: string): Uint8Array {
+  const { size, parts } = JSON.parse(readFileSync(new URL(name, folder), 'utf8')) as { size: number; parts: { at: number; base64: string }[] };
+  const bytes = new Uint8Array(size);
+  for (const { at, base64 } of parts) bytes.set(Buffer.from(base64, 'base64'), at);
+  return bytes;
+}
+export const bytesOf = (name: string): Uint8Array => (name.endsWith('.sparse.json') ? whole(name) : new Uint8Array(readFileSync(new URL(name, folder))));
 export const made = (name: string): Source => inMemory(bytesOf(name));
 
 /** Its files by their place, with their size and checksum. */

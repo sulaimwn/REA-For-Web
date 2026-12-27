@@ -22,6 +22,12 @@ describe('what installing an app does', () => {
     assert.deepEqual(says([{ act: 'file', path: 'Library/LaunchDaemons/com.example.notes.plist' }, { act: 'file', path: 'etc/cron.daily/notes' }]).map((s) => s.split('.')[0]), ['It keeps running in the background', 'It sets up a task that runs again and again']);
   });
 
+  it('tells what it does from what it asks about', () => {
+    const start = value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', 'Notes.exe');
+    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if you leave that ticked while installing.']);
+    assert.deepEqual(says([{ ...start, isChoice: true }, { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync.exe.']);
+  });
+
   it('looks through commands that only pass others on, and past those that change nothing', () => {
     assert.deepEqual(says([
       runs('"$SYSDIR\\cmd.exe" /C tasklist /FI "IMAGENAME eq Notes.exe" | find "Notes.exe"'), runs('"certutil" -store root d69b56'), runs('powershell.exe -C "if (Get-Command x) { exit 0 } else { exit 1 }"'), runs('"explorer" /select,"$EXEDIR\\inst_cat.cmd"'),

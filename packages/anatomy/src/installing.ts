@@ -137,15 +137,15 @@ const lineOf = (a: InstallerAct): string => {
 
 /** Nothing for an installer that only copies files, makes shortcuts and puts itself on the list of installed apps. */
 export function buildInstalling({ rights, acts }: Installer): Deed[] {
-  const found = new Map<Kind, { names: Set<string>; lines: Set<string> }>();
-  const put = (kind: Kind, name: string, line: string) => { const known = found.get(kind); if (known) { known.names.add(name); known.lines.add(line); } else found.set(kind, { names: new Set([name]), lines: new Set([line]) }); };
+  const found = new Map<Kind, { names: Set<string>; lines: Set<string>; /** Nothing of it happens unasked. */ isChoice: boolean }>();
+  const put = (kind: Kind, name: string, line: string, isChoice = false) => { const known = found.get(kind); if (known) { known.names.add(name); known.lines.add(line); known.isChoice &&= isChoice; } else found.set(kind, { names: new Set([name]), lines: new Set([line]), isChoice }); };
   for (const a of acts) {
     if (a.act === 'runs' && ONLY_LOOKS.test(a.command)) continue;
     // One script can do several of these things, and each is worth its own word.
     if (a.act === 'script') { for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) put(kind, name, kind.id === 'script' ? `# ${a.name}\n${a.text}` : a.text.split('\n').filter((l) => kind.sees({ ...a, text: l }) !== null).map((l) => l.trim()).join('\n') || a.name); } continue; }
-    for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) { put(kind, name, lineOf(a)); break; } }
+    for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) { put(kind, name, lineOf(a), a.isChoice); break; } }
   }
-  const deeds = KINDS.flatMap((kind) => { const f = found.get(kind); return f ? [{ id: kind.id, title: kind.title, text: kind.text([...f.names]), lines: [...f.lines], isNotable: kind.isNotable === true }] : []; });
+  const deeds = KINDS.flatMap((kind) => { const f = found.get(kind); return f ? [{ id: kind.id, title: kind.title, text: [...kind.text([...f.names]), ...(f.isChoice ? [' Only if you leave that ticked while installing.'] : [])], lines: [...f.lines], isNotable: kind.isNotable === true }] : []; });
   if (rights === 'administrator') deeds.push({ id: 'rights', title: 'It asks for the administrator’s rights', text: ['It installs the app for everybody who uses the computer, or in a place that only the administrator may change.'], lines: [], isNotable: false });
   return deeds;
 }
