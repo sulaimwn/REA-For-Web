@@ -61,7 +61,8 @@ test('a wrong file is caught here, before it costs an upload', async ({ page }) 
   const calls = await server(page);
   await page.goto('/upload');
   await pick(page, { name: 'setup.msi', mimeType: '', buffer: Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(600)]) });
-  await expect(page.getByRole('heading', { name: /installer/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'This can’t be unpacked here' })).toBeVisible();
+  await expect(page.getByText('This archive is damaged or cut short. Download or copy it again.')).toBeVisible();
   await expect(button(page, 'Upload and map it')).toHaveCount(0);
   await button(page, 'Show me where to find it').click();
   await expect(page.locator('details[open] summary').first()).toBeFocused();

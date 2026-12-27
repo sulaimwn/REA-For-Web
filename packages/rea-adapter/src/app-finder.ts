@@ -23,6 +23,8 @@ export interface AppHere<E> {
   /** An archive, or a folder with a package.json. */
   code: E;
   isArchive: boolean;
+  /** The code is in another archive next to app.asar, which only starts it. */
+  isStarted?: true;
   /** Where the code lies. */
   dir: E;
   /** Null when it lies somewhere by itself, such as among downloads. Then nothing around it is known to be its own. */
@@ -38,11 +40,16 @@ const OWN_CODE = /(?:^|\/)resources\/app(?:-(?:x64|arm64))?(?:\.asar(?:\.unpacke
 const CODE_HERE = /^app(?:-(?:x64|arm64))?(?:\.asar(?:\.unpacked)?)?$/iu;
 /** Names that a map somebody passes on had better not hold: keys, passwords and settings that may have them. */
 export const isPrivateName = (name: string): boolean => /^\.|secret|credential|passw(?:or)?d|passphrase|(?:^|[^a-z])pwd(?:[^a-z]|$)|token(?!i[sz])|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:env|pem|key|p12|pfx|jks|keystore|kdbx|ppk|tfstate(?:\.backup)?)$/iu.test(name);
+/** Programs that come with another one: they install, update or remove it, or report when it falls over. */
+export const isHelper = (name: string): boolean => /^(?:unins.*|\w*uninstall\w*|setup\w*|install\w*|update\w*|\w*updater|\w*crash\w*|\w*helper|squirrel|elevate|createdump|7z\w*|vc_?redist.*|dxsetup)\.exe$/iu.test(name);
 const isProgramName = (name: string): boolean => /\.(?:node|exe|dll|dylib|so(?:\.[\d.]+)?)$/iu.test(name);
 /** Big enough to have a whole browser in it. */
 const isBig = (f: Opened): boolean => f.size > 40_000_000;
 /** On Windows it ends in .exe, and elsewhere in nothing. */
 const mayStart = (name: string): boolean => /\.exe$/iu.test(name) || !name.includes('.');
+
+/** An app.asar up to this size may only start what's in a much bigger archive. */
+const STARTER = 2_000_000;
 
 const newestFirst = (a: Entry, b: Entry) => b.name.localeCompare(a.name, 'en', { numeric: true });
 const numbers = (text: string): number[] => /\d+(?:\.\d+)*/u.exec(text)?.[0].split('.').map(Number) ?? [];
@@ -83,10 +90,10 @@ export async function appsIn<E extends Entry, F extends Opened>(disk: Disk<E, F>
     for (const [i, { dir, path, up }] of level.entries()) {
       const entries = [...inside[i]!].sort(newestFirst);
       const file = (name: RegExp) => entries.find((e) => e.isFile && name.test(e.name));
-      const add = async (code: E, isArchive: boolean, manifest: string, changed: number) => {
+      const add = async (code: E, isArchive: boolean, manifest: string, changed: number, isStarted = false) => {
         const said = saidIn(manifest);
         // Many keep every release in a folder that's named after it.
-        apps.push({ ...said, version: numbers(said.version).length ? said.version : /\d+(?:\.\d+)+(?!.*\d\.\d)/u.exec(path)?.[0] ?? '', changed, code, isArchive, dir, home: await homeOf(disk, list, dir, up) });
+        apps.push({ ...said, version: numbers(said.version).length ? said.version : /\d+(?:\.\d+)+(?!.*\d\.\d)/u.exec(path)?.[0] ?? '', changed, code, isArchive, ...(isStarted ? { isStarted: true as const } : {}), dir, home: await homeOf(disk, list, dir, up) });
       };
       const archive = file(/^app\.asar$/iu);
       if (archive) {
@@ -95,7 +102,10 @@ export async function appsIn<E extends Entry, F extends Opened>(disk: Disk<E, F>
         // Universal Mac apps: a tiny app.asar that only picks app-x64.asar or app-arm64.asar.
         const split = opened.size < 64 * 1024 ? file(/^app-(?:x64|arm64)\.asar$/iu) : undefined;
         const [code, body] = split ? [split, await disk.open(split).catch(() => null)] : [archive, opened];
-        if (body) await add(code, true, await disk.manifest(body).catch(() => ''), body.lastModified);
+        if (!body) continue;
+        const manifest = await disk.manifest(body).catch(() => '');
+        const started = split || opened.size > STARTER ? null : await startedBy(disk, entries, opened.size);
+        await add(started ?? code, true, manifest, body.lastModified, started !== null);
         continue;
       }
       const folder = /^resources$/iu.test(dir.name) ? entries.find((e) => e.isDirectory && /^app$/iu.test(e.name)) : undefined;
@@ -111,6 +121,13 @@ export async function appsIn<E extends Entry, F extends Opened>(disk: Disk<E, F>
     level = next;
   }
   return [];
+}
+
+/** The archive with the app itself, for an app.asar that's only there to start and update it. Obsidian's is like that. */
+async function startedBy<E extends Entry, F extends Opened>(disk: Disk<E, F>, entries: readonly E[], size: number): Promise<E | null> {
+  const others = await Promise.all(entries.filter((e) => e.isFile && /^(?!app\b|default_app\b).*\.asar$/iu.test(e.name)).slice(0, 4).map(async (entry) => ({ entry, body: await disk.open(entry).catch(() => null) })));
+  const biggest = others.flatMap(({ entry, body }) => (body && body.size > size * 4 && body.size > 500_000 ? [{ entry, body }] : [])).sort((a, b) => b.body.size - a.body.size)[0];
+  return biggest && saidIn(await disk.manifest(biggest.body).catch(() => '')).name ? biggest.entry : null;
 }
 
 /** Every app by its name, with its releases together, the newest first. */

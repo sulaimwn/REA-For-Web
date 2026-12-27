@@ -85,6 +85,15 @@ describe('the app in a folder', () => {
     assert.deepEqual((await aroundApp((await findAppIn(root))!))!.list.map((f) => f.path).sort(), ['icudtl.dat', 'modules/voice/voice.node'], 'and that isn’t among the rest of the folder');
   });
 
+  it('is in the archive next to app.asar when that only starts it, under the starter’s name', async () => {
+    const big = (name: string, version: string) => app(name, version, { 'app.js': 'x'.repeat(600_000) });
+    const root = folder({ 'Notes.exe': 'MZ', 'icudtl.dat': 'x', 'resources/app.asar': app('notes', '1.2.0'), 'resources/notes.asar': big('notes-dev', '1.2.0') });
+    assert.deepEqual(await found(root), ['resources/notes.asar', '']);
+    assert.deepEqual((await aroundApp((await findAppIn(root))!))!.list.map((f) => f.path).sort(), ['Notes.exe', 'icudtl.dat']);
+    // One without a package.json is some data of the app's, and one that isn't much bigger is another part of it.
+    assert.deepEqual(await found(folder({ 'resources/app.asar': app('a', '1.0.0'), 'resources/pages.asar': asar({ 'all.js': 'x'.repeat(600_000) }), 'resources/more.asar': app('more', '1.0.0') })), ['resources/app.asar', null]);
+  });
+
   it('reads the files that lie next to an archive as part of it', async () => {
     const root = folder({ 'app.asar': asar({ 'package.json': '{"name":"a"}' }, { 'lib/deep.js': 'let deep;', 'gone.js': 'x' }), 'app.asar.unpacked/lib/deep.js': 'let deep;' });
     const files = await openListed(join(root, 'app.asar'));

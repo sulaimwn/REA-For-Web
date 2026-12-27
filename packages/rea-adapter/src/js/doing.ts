@@ -22,7 +22,8 @@ const MAX_FOUND = 40;
 export class Doing {
   /** Calls by where they start, to find the ones inside a function quickly. */
   private readonly starts = new Map<JsFile, number[]>();
-  constructor(private readonly values: Values) {}
+  /** `more`: tells what else counts as outside, by what's called. */
+  constructor(private readonly values: Values, private readonly more: (callee: Js, scope: Scope, file: JsFile) => Pick<Outside, 'module' | 'member'> | null = () => null) {}
 
   private *callsIn(fn: Js, file: JsFile): Generator<{ node: Js; scope: Scope }> {
     let starts = this.starts.get(file);
@@ -34,7 +35,7 @@ export class Doing {
   }
   /** `{ label: 'Help', click: () => shell.openExternal(url) }` opens nothing yet. A callback that's handed over by itself may run any moment. */
   private isLater(scope: Scope, fn: Js, file: JsFile): boolean {
-    for (let s: Scope | null = scope; s && s.fn !== fn; s = s.parent) if (s.fn && file.methods.get(s.fn)?.of === 'object') return true;
+    for (let s: Scope | null = scope; s?.fn && s.fn !== fn && s.fn.start >= fn.start && s.fn.end <= fn.end; s = s.parent) if (file.methods.get(s.fn)?.of === 'object') return true;
     return false;
   }
 
@@ -51,10 +52,10 @@ export class Doing {
           if (others.some((o) => c.start >= o.start && c.end <= o.end)) continue;
           const callee: Js = c['callee'].type === 'ChainExpression' ? c['callee'].expression : c['callee'];
           const target = this.values.of(callee, scope, file);
-          if (target?.t === 'outside' && !target.made) {
-            const member = target.path.join('.');
-            const key = `${target.module} ${member}`;
-            if (!found.has(key)) found.set(key, { module: target.module, member, via, at: { file: file.path, start: file.place(c.start), end: file.place(c.end) } });
+          const out = target?.t === 'outside' && !target.made ? { module: target.module, member: target.path.join('.') } : this.more(callee, scope, file);
+          if (out) {
+            const key = `${out.module} ${out.member}`;
+            if (!found.has(key)) found.set(key, { ...out, via, at: { file: file.path, start: file.place(c.start), end: file.place(c.end) } });
             if (found.size >= MAX_FOUND) return [...found.values()];
           } else if ((target?.t === 'function' || target?.t === 'class') && !seen.has(target.node) && seen.size < MAX_FUNCTIONS && depth < MAX_LEVELS) {
             seen.add(target.node);

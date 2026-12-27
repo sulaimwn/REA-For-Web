@@ -53,6 +53,7 @@ export function nodeName(n: StudioNode): string {
     case 'android-component':
       return `${n.componentType} ${n.className}`;
     case 'android-permission':
+    case 'browser-permission':
       return n.name;
   }
 }

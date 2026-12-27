@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,8 @@ after(() => rmSync(work, { recursive: true, force: true }));
 const runWith = (env: Record<string, string | undefined>, ...args: string[]) =>
   spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, INIT_CWD: work, ...env }, timeout: 300_000 });
 const run = (...args: string[]) => runWith({}, ...args);
+/** Archives and installers made with the usual tools. */
+const made = (name: string) => fileURLToPath(new URL(`../../../../fixtures/archives/${name}`, import.meta.url));
 const tinyApk = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-android/tiny-notes.apk', import.meta.url));
 /** Like run, without blocking this process (a test can serve HTTP meanwhile). */
 const runAsync = (...args: string[]) =>
@@ -51,6 +53,17 @@ describe('rea-studio analyze', () => {
     assert.ok(!text.includes(tiny.replaceAll('\\', '\\\\')), 'no escaped absolute input path');
   });
 
+  it('takes an app out of its installer, and says what installing that does', () => {
+    const out = join(work, 'installed.studio.json');
+    const r = run('analyze', made('acts.nsis.exe'), '--out', out);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /^Took the app out of .*acts\.nsis\.exe\n/u);
+    assert.match(r.stdout, /\n {2}Installing it .*:\n(?: {2}.*\n)* {2}! It starts by itself\. Whenever somebody signs in, the system starts Tiny Notes\.exe\.\n/u);
+    const project = JSON.parse(readFileSync(out, 'utf8')) as StudioProject;
+    assert.equal(project.installer?.file, 'acts.nsis.exe');
+    assert.ok(project.installer.acts.length > 5);
+  });
+
   it('defaults the output name to <app>.studio.json next to where npm was run', () => {
     const r = run('analyze', tiny);
     assert.equal(r.status, 0, r.stderr);
@@ -66,7 +79,7 @@ describe('rea-studio analyze', () => {
     writeFileSync(notAsar, 'x');
     const wrong = run('analyze', notAsar);
     assert.equal(wrong.status, 1);
-    assert.match(wrong.stderr, /a directory, an \.asar file, an \.exe\/\.dll program, a Linux \(ELF\) or macOS \(Mach-O\) program or an \.apk/);
+    assert.match(wrong.stderr, /an installer or a package with one in it, a directory, an \.asar file, an \.exe\/\.dll program, a Linux \(ELF\) or macOS \(Mach-O\) program or an \.apk/);
   });
 
   it('recognizes a Linux program by its ELF header, and explains where it can be analyzed (T028)', () => {
@@ -92,7 +105,7 @@ describe('rea-studio analyze', () => {
     // A Java class file shares 0xCAFEBABE; its version field (major 52) keeps it out of the Mach-O path.
     const javaClass = join(work, 'Notes.class');
     writeFileSync(javaClass, Buffer.concat([Buffer.from('cafebabe00000034', 'hex'), Buffer.alloc(56)]));
-    assert.match(run('analyze', javaClass).stderr, /The app must be a directory/);
+    assert.match(run('analyze', javaClass).stderr, /The app must be an installer/);
   });
 
   it('analyzes the tiny .NET sample (T021)', () => {
@@ -316,6 +329,39 @@ describe('rea-studio compare', () => {
     const program = join(samples, 'tiny-dotnet/TinyNotes.exe');
     assert.match(run('compare', program, program).stdout, /this is the very same file/u);
     assert.match(run('compare', tinyApk, join(samples, 'field-notes/field-notes.apk')).stdout, /These look like two different apps/u);
+  });
+
+  it('takes the app out of installers and packages, and leaves nothing behind', () => {
+    const own = join(work, 'own-temp');
+    mkdirSync(own);
+    const r = runWith({ TEMP: own, TMP: own, TMPDIR: own }, 'compare', made('lzma-each.nsis.exe'), made('acts.nsis.exe'), '--fail-on', 'installing');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /^Tiny Notes 1\.0\.0 -> Tiny Notes 1\.0\.0\n/u);
+    assert.match(r.stdout, /\nWhat installing it does\n(?:[+~-][^\n]*\n)*\+ It starts by itself\. Whenever somebody signs in, the system starts Tiny Notes\.exe\.\n/u);
+    assert.match(r.stderr, /New, and watched for \(installing\): /u);
+    assert.deepEqual(readdirSync(own), []);
+    for (const name of ['squirrel.exe', 'wix-mszip.msi', 'xz.deb', 'hfs-lzfse.dmg', 'gzip.AppImage', 'gnu.tar.gzip']) assert.match(run('compare', made(name), made('plain.zip')).stdout, /The app’s own code is the very same file|this is the very same file/u, name);
+    const locked = run('compare', made('locked-list.7z'), tiny);
+    assert.equal(locked.status, 1);
+    assert.match(locked.stderr, /locked-list\.7z: This archive is locked with a password\./u);
+  });
+
+  it('knows browser extensions, and stops when an update lets one do more', () => {
+    const extension = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-extension', import.meta.url));
+    const newer = join(work, 'Extensions', 'a'.repeat(32), '1.1.0_0');
+    cpSync(extension, newer, { recursive: true });
+    const manifest = join(newer, 'manifest.json');
+    writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"1.0.0"', '"1.1.0"').replace('"alarms"', '"alarms", "webRequest"').replace('"https://notes.example.net/*"],\n  "ext', '"<all_urls>"],\n  "ext'));
+    // The newer one is given the way a browser keeps it.
+    const r = run('compare', extension, join(work, 'Extensions'), '--fail-on', 'permissions,sites');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /^Tiny Notes for Browsers 1\.0\.0 -> Tiny Notes for Browsers 1\.1\.0\n\nIt asks the user for one more thing: webRequest\.\nIt may now also read and change every website\.\n/u);
+    assert.match(r.stderr, /New, and watched for \(sites\): every website\n/u);
+    const out = join(work, 'extension.studio.json');
+    const made = run('analyze', extension, '--out', out);
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(made.stdout, /^Tiny Notes for Browsers v1\.0\.0 \(extension\) · complete coverage/u);
+    assert.equal((JSON.parse(readFileSync(out, 'utf8')) as StudioProject).analysis.engine.package, 'rea-for-web');
   });
 
   it('says what’s wrong with what it was given', () => {

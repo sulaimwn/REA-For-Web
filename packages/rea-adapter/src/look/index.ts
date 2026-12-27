@@ -18,8 +18,8 @@ export async function lookAtApp(source: Source, app: LookedAt): Promise<StudioPr
   return source.size > MOST_BYTES ? null : lookAtProgram(await source.read(0, source.size), app);
 }
 
-/** Why there's no map of a file: it's for a processor nobody here reads, holds no code, isn't whole, or is too big to hold. */
-export type Unread = 'processor' | 'no-code' | 'damaged' | 'too-big';
+/** Why there's no map of a file: it's for a processor nobody here reads, holds no code, isn't whole, is too big to hold, or its code is encrypted. */
+export type Unread = 'processor' | 'no-code' | 'damaged' | 'too-big' | 'encrypted';
 export async function whyUnread(source: Source): Promise<Unread> {
   const head = await source.read(0, 4);
   if (head[0] === 0x50 && head[1] === 0x4b) return 'damaged';
@@ -46,7 +46,7 @@ export async function whyUnread(source: Source): Promise<Unread> {
     if (head[0] === 0xce) return 'processor';
     const { machoImage } = await import('./macho.js');
     const image = v.byteLength > 32 ? machoImage(bytes) : null;
-    return !image ? 'damaged' : image.cpu ? 'no-code' : 'processor';
+    return !image ? 'damaged' : image.isLocked ? 'encrypted' : image.cpu ? 'no-code' : 'processor';
   }
   return 'damaged';
 }
@@ -70,7 +70,7 @@ export async function lookAtProgram(bytes: Uint8Array, app: LookedAt): Promise<S
   if (bytes[0] === 0xcf && bytes[1] === 0xfa && bytes[2] === 0xed && bytes[3] === 0xfe) {
     const [{ machoImage }, { mapOfImage }] = await Promise.all([import('./macho.js'), import('./native.js')]);
     const image = machoImage(bytes);
-    return image && mapOfImage(image, bytes, app);
+    return image && !image.isLocked ? mapOfImage(image, bytes, app) : null;
   }
   return null;
 }

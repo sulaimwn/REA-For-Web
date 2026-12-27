@@ -1,6 +1,6 @@
 # REA for Web
 
-**See how an app is put together.** Hand it a desktop program or an Android app and get a map of its parts: what talks to what, what it reaches on the computer or the phone, and where in the app each thing was found. Your browser reads it by itself, in seconds. Nothing is uploaded, and the app is never run.
+**See how an app is put together.** Hand it a desktop program, an Android app or a browser extension and get a map of its parts: what talks to what, what it reaches on the computer or the phone, and where in the app each thing was found. Your browser reads it by itself, in seconds. Nothing is uploaded, and the app is never run.
 
 **[reaforweb.com](https://reaforweb.com)** · [Map an app](https://reaforweb.com/upload) · [GitHub Desktop, taken apart](https://reaforweb.com/explore/github-desktop) · [REA, the analyzer](https://github.com/morluto/rea)
 
@@ -8,12 +8,13 @@
 
 *A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step shows the line of code it was read from, and the style of the lines on the map says how sure each step is.*
 
-It's built around [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. The examples were read by REA 6.4.0 and 7.2.0; each says which. The project also has readers of its own, for Electron, .NET, native and Android apps. They make a map by themselves in your browser, and fill in what REA leaves out of big packed Electron apps: most of GitHub Desktop's messages are their work.
+It's built around [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. The examples were read by REA 6.4.0 and 7.2.0; each says which. The project also has readers of its own, for Electron, .NET, native and Android apps, and for browser extensions. They make a map by themselves in your browser, and fill in what REA leaves out of big packed Electron apps: most of GitHub Desktop's messages are their work.
 
 ## What you can do
 
 - **Read the app in short.** A few sentences say what starts it, what it's made of, what it can do on the computer and which addresses it names. Every name in them opens its evidence.
 - **Follow what happens.** Pick a message, a function or an event and the map walks the path: the page calls the bridge, the bridge sends a message, the main process answers, a file is written. For Electron and JavaScript apps, each step shows the app's own code. Where that's packed into one endless line, it's laid out for reading, with nothing but white space added. For Android apps, it shows which screen's code gets to the camera, your location or your contacts, and what Android asks you first.
+- **Look before you install.** An installer says what it does besides copying files: starting by itself, a service, a driver, a certificate. A browser extension says which websites it can read, whether it listens for keys or looks for password fields there, what its permissions really allow and whether any of its code uses them. Each comes with the lines that say so.
 - **Look inside what it brings along.** Every program, native add-on and library in an app opens as a map of its own. Before you open one, the map already says what it could do, by the functions it borrows from the system: use saved passwords, watch keys, list the programs that are running.
 - **See where the space goes.** How much of an app's folder is Electron itself, its own scripts, packages, and programs that come along.
 - **Look around any part.** What leads to it, what it leads to, what was recorded about it and where.
@@ -38,7 +39,7 @@ Press **Ctrl K** (**⌘ K** on a Mac) to jump to any part by name. The address b
 
 [GitHub Desktop](https://reaforweb.com/explore/github-desktop), [VS Code](https://reaforweb.com/explore/vscode-core), [jq for Windows](https://reaforweb.com/explore/jq), [jq for macOS](https://reaforweb.com/explore/jq-macos), [Binary Eye](https://reaforweb.com/explore/binary-eye) for Android and [Caprine](https://reaforweb.com/explore/caprine). Some are cut down to their core, and say so.
 
-We also wrote the same small notes app five times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native) and [Linux](https://reaforweb.com/explore/tiny-linux). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps), with a second, richer Android app to try.
+We also wrote the same small notes app six times over, so you can check every line of its map against the source: [Electron](https://reaforweb.com/explore/tiny-electron), [Android](https://reaforweb.com/explore/tiny-android), [.NET](https://reaforweb.com/explore/tiny-dotnet), [Windows](https://reaforweb.com/explore/tiny-native), [Linux](https://reaforweb.com/explore/tiny-linux) and [browsers](https://reaforweb.com/explore/tiny-extension). Their code and answer keys are in [`fixtures/sample-apps`](fixtures/sample-apps), with a second, richer Android app to try.
 
 ## What it can read
 
@@ -48,12 +49,20 @@ We also wrote the same small notes app five times over, so you can check every l
 | **.NET** | `.exe`, `.dll` | Classes and methods, what they use of .NET, of Windows and of the program's other files, and the addresses and files they name |
 | **Windows programs** | `.exe`, `.dll` | Where its own code starts, its functions, what it borrows from the system and from other files, grouped by use, the libraries built into it, and the files, addresses and registry keys it names. For a library, what it offers other programs |
 | **Android** | `.apk`; `.apks`, `.xapk` and `.apkm`, where an app comes in several parts; `.aab` | What can start it, its screens and background parts, what its code does with the phone and which screen does it, what it listens for and hands to other apps, stored data and addresses, every permission in plain words, and the libraries inside, ads and trackers first |
+| **Browser extensions** | `.crx`, `.xpi`, `.zip`, or the folder they're kept in | Which websites it can read and change, its own pages, the messages between its parts and what the code behind each does, what it waits for in the background, what it uses of the browser and of the pages it's in, every permission in plain words, and the servers it talks to |
 | **Linux programs** | `.elf`, `.so` | As for Windows programs, with the libraries it needs |
-| **Mac programs** | `.macho`, `.dylib` | As for Windows programs |
+| **Mac programs** | `.app`, `.dylib` | As for Windows programs |
+| **iPhone apps** | `.ipa`, if it isn't encrypted | As for Windows programs. What comes from the App Store is encrypted, and only the iPhone it was downloaded for can read it |
 | **Go programs** | any of these | Its own packages, what each does, and the modules it was built from |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 
-It has to be the program itself, not its installer. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one. Handing over the app's whole folder is easiest: the right file is picked out for you, of several releases the newest, and with several apps in one folder it asks which. Then the map also knows which Electron runs the app, and the native modules that lie around its code. Two versions at once are compared.
+Hand it what you downloaded, or what's installed. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one.
+
+- **An installer or a package:** setup programs (electron-builder and others made with NSIS, Squirrel, Inno Setup, WiX, 7-Zip), `.msi`, `.msix`, `.dmg`, `.pkg`, `.deb`, `.rpm`, AppImages and snaps, and plain `.zip`, `.7z` and `.tar` archives. Your browser unpacks it by itself, as far in as the app. Nothing is installed or run.
+- **A browser extension:** its `.crx` or `.xpi`, or the folder where your browser keeps all of them. It asks which one you mean.
+- **The folder it's installed in:** the right file is picked out for you, of several releases the newest, and with several apps in one folder it asks which.
+
+Either way the map also knows which Electron runs the app, and the native modules that lie around its code. Two versions at once are compared.
 
 No server is needed. Your browser reads the app and shows the map, usually within a few seconds: 2 for Discord's start-up code, 4 for GitHub Desktop, 4 for YouTube on Android, 5 for Excel with its 154,000 functions and 10 for Claude's desktop app with its 2,200 messages, on the PC this was written on. Once the page has loaded it works without a connection, so you can go offline first and see for yourself that nothing is sent. For our samples, these maps say all that REA's do.
 

@@ -31,7 +31,7 @@ import { GroupDetails, PartDetails } from './PartDetails';
 import { RefContext, type Refs } from './RefLink';
 
 export const APP_KIND: Record<AppKind, string> = {
-  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app',
+  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app', extension: 'Browser extension',
 };
 
 interface HeadProps {
@@ -536,7 +536,7 @@ export function Legend({ kind }: { kind: AppKind }) {
       <li className="legend__line"><span className="sample" /> Seen in the code</li>
       <li className="legend__line"><span className="sample sample--inferred" /> Worked out from the code</li>
       <li className="legend__line"><span className="sample sample--heuristic" /> This site’s own guess</li>
-      {kind === 'electron' && <li className="legend__line"><span className="sample legend__message" /> Yellow: a message between page and app</li>}
+      {(kind === 'electron' || kind === 'extension') && <li className="legend__line"><span className="sample legend__message" /> Yellow: a message {kind === 'electron' ? 'between page and app' : 'from one part to another'}</li>}
       <li><span className="shape shape--gap" /> Hatched: couldn’t be read</li>
     </ul>
   );
@@ -544,7 +544,7 @@ export function Legend({ kind }: { kind: AppKind }) {
 
 /** The first look, drawn from data built ahead of time, while the full project loads. */
 export function Preview({ anatomy, title, what = null, version, canCompare = false, children }: { anatomy: Pick<Anatomy, 'appKind' | 'lanes' | 'wires' | 'summary'>; title: string; what?: string | null; version: string | null; /** It comes with an earlier version. */ canCompare?: boolean; children?: ReactNode }) {
-  const told = { ...anatomy, checks: [], paths: [], questions: [] };
+  const told = { ...anatomy, checks: [], paths: [], questions: [], installing: [] };
   return (
     <div className="explorer" aria-busy="true">
       <ExplorerHead title={title} version={version} appKind={anatomy.appKind} />

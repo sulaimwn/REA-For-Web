@@ -1,3 +1,4 @@
+import installing from '../public/projects/installing.json';
 import tiny from '../public/projects/tiny-electron.preview.json';
 import update from '../public/projects/update.json';
 import { REA_REPO_URL, REPO_URL, SiteFooter, SiteHeader } from '../components/site/Chrome';
@@ -12,7 +13,7 @@ import { SITE_JSON_LD } from '../lib/site';
 // Nothing here depends on the visitor. A build that would make it depend on one should fail.
 export const dynamic = 'error';
 
-const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website' };
+const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website', extension: 'browser extension' };
 
 export default function HomePage() {
   const demos = loadDemos();
@@ -27,7 +28,7 @@ export default function HomePage() {
         <section className="hero">
           <h1>See how an app is put together.</h1>
           <div>
-            <p className="hero__lead">Hand it a desktop program or an Android app. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, and your app is never run.</p>
+            <p className="hero__lead">Hand it an app: the installer you downloaded, its folder, an Android app or a browser extension. Your browser reads it right here, in seconds, and lays out its parts: what talks to what, and where in the app each thing was found. Nothing is uploaded, installed or run.</p>
             <div className="hero__go">
               <a className="btn btn--main" href="/upload">Map your own app</a>
               <a href="/explore/github-desktop">See GitHub Desktop taken apart</a>
@@ -44,9 +45,24 @@ export default function HomePage() {
           <ul className="examples">
             {known.map((d, i) => <Example key={d.slug} demo={d} wide={i < 2} />)}
           </ul>
-          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app five times over, for{' '}
+          <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app six times over, for{' '}
             {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
+        </section>
+
+        <section className="band" id="installers">
+          <h2>Look before you install</h2>
+          <p className="band__lead">Hand it a setup program, a package for Linux or a Mac, or a browser extension. You’ll read in plain words what it does besides what it’s there for, next to the lines that say so.</p>
+          <table className="deeds">
+            <caption className="muted small">From two little samples that we wrote ourselves.</caption>
+            {([['An installer', installing.installer], ['A browser extension', installing.extension]] as const).map(([of, deeds]) => (
+              <tbody key={of}>
+                <tr><th scope="rowgroup" colSpan={2}>{of}</th></tr>
+                {deeds.map((d) => <tr key={d.id}><td><strong>{d.title}</strong><span>{d.text}</span></td><td><code>{d.line}</code></td></tr>)}
+              </tbody>
+            ))}
+          </table>
+          <p><a className="btn" href="/upload">Look into one of yours</a></p>
         </section>
 
         <section className="band" id="updates">
@@ -74,38 +90,38 @@ export default function HomePage() {
 
         <section className="band" id="files">
           <h2>What you can hand it</h2>
-          <p className="band__lead">The app’s folder, or the one file that holds its code. Not an installer: what ends up on the computer after installing.</p>
+          <p className="band__lead">What you downloaded, or what’s installed. Your browser takes the app out of its installer by itself. Nothing is installed, and nothing is run.</p>
           <table className="kinds">
-            <thead><tr><th scope="col">Kind of app</th><th scope="col">File</th><th scope="col">Where it usually is</th></tr></thead>
+            <thead><tr><th scope="col">An app for</th><th scope="col">What you downloaded</th><th scope="col">Or what’s installed already</th></tr></thead>
             <tbody>
               <tr>
-                <th scope="row">Electron apps <span>desktop programs made of web pages, such as Slack and Notion</span></th>
-                <td className="code">app.asar</td>
-                <td><p>Windows: right-click the app’s shortcut, open its file location, then look in <span className="code">resources</span>.</p><p>Mac: right-click the app, choose Show Package Contents, then <span className="code">Contents/Resources</span>.</p></td>
+                <th scope="row">Windows</th>
+                <td>Its setup <span className="code">.exe</span>, <span className="code">.msi</span>, <span className="code">.msix</span> or <span className="code">.zip</span></td>
+                <td>Its folder: right-click the app’s shortcut and open its file location.</td>
               </tr>
               <tr>
-                <th scope="row">Windows programs <span>native or .NET</span></th>
-                <td className="code">.exe, .dll</td>
-                <td>Right-click the shortcut and open its file location. Pick the program, not its setup file.</td>
+                <th scope="row">Mac</th>
+                <td>Its <span className="code">.dmg</span>, <span className="code">.pkg</span> or <span className="code">.zip</span></td>
+                <td>The app itself: drag it out of Applications.</td>
               </tr>
               <tr>
-                <th scope="row">Android apps</th>
-                <td className="code">.apk, .apks, .xapk</td>
-                <td>Download one from F-Droid or APKMirror, or copy it off your own phone with <span className="code">adb</span>.</td>
+                <th scope="row">Linux</th>
+                <td>Its <span className="code">.AppImage</span>, <span className="code">.deb</span>, <span className="code">.rpm</span>, <span className="code">.snap</span> or <span className="code">.tar.gz</span></td>
+                <td>Its folder. For a command, <span className="code">which name</span> tells you where its file is.</td>
               </tr>
               <tr>
-                <th scope="row">Linux programs</th>
-                <td className="code">.elf, .so</td>
-                <td><span className="code">which name</span> tells you where a command lives. For an app with windows, take its folder.</td>
+                <th scope="row">Android</th>
+                <td>An <span className="code">.apk</span>, <span className="code">.apks</span> or <span className="code">.xapk</span>, from F-Droid or APKMirror</td>
+                <td>A copy off your own phone, made with <span className="code">adb</span>.</td>
               </tr>
               <tr>
-                <th scope="row">Mac programs</th>
-                <td className="code">.app</td>
-                <td>Drag the app itself out of Applications. Its program is in <span className="code">Contents/MacOS</span>.</td>
+                <th scope="row">A browser</th>
+                <td>An extension’s <span className="code">.crx</span>, <span className="code">.xpi</span> or <span className="code">.zip</span></td>
+                <td>The folder where your browser keeps its extensions. You’ll be asked which one.</td>
               </tr>
             </tbody>
           </table>
-          <p className="samples">There’s <a href="/upload#where-title">step-by-step help</a> for finding each one.</p>
+          <p className="samples">It reads Electron apps such as Slack and Notion, .NET programs, and native ones for Intel and ARM. A single file of an app will do as well: its <span className="code">app.asar</span>, an <span className="code">.exe</span>, a <span className="code">.dll</span> or an <span className="code">.so</span>. There’s <a href="/upload#where-title">step-by-step help</a> for finding each one.</p>
         </section>
 
         <div className="pair">

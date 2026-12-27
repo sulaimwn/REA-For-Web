@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CodeAt } from './Code';
 import { Words } from './Words';
 
-type Told = Pick<Anatomy, 'summary' | 'checks' | 'paths' | 'questions' | 'appKind'>;
+type Told = Pick<Anatomy, 'summary' | 'checks' | 'paths' | 'questions' | 'appKind' | 'installing'>;
 
 interface Props {
   title: string;
@@ -21,7 +21,7 @@ interface Props {
 }
 
 const PATHS_TITLE: Record<Anatomy['appKind'], string> = {
-  electron: 'Follow a message', javascript: 'Follow a path', native: 'Follow a function', dotnet: 'Follow a method', android: 'Follow what happens', web: 'Follow a path',
+  electron: 'Follow a message', javascript: 'Follow a path', native: 'Follow a function', dotnet: 'Follow a method', android: 'Follow what happens', web: 'Follow a path', extension: 'Follow a message',
 };
 /** Why there may be nothing to follow. A gap without a word would look like a fault of the page. */
 const NO_PATHS: Partial<Record<Anatomy['appKind'], string>> = {
@@ -29,19 +29,21 @@ const NO_PATHS: Partial<Record<Anatomy['appKind'], string>> = {
   dotnet: 'didn’t find a chain of calls that could be followed from start to finish.',
   native: 'didn’t find a chain of calls that could be followed from start to finish.',
   android: 'didn’t find a chain that could be followed from the home screen on.',
+  extension: 'couldn’t follow any message all the way, from the part that sends it to the code that answers it.',
 };
 
 /** Above the map on small screens, where the panel is out of sight. */
-export function AppIntro({ title, what = null, anatomy, following, onFollow, onMore }: Pick<Props, 'title' | 'what' | 'following' | 'onFollow'> & { anatomy: Pick<Told, 'summary' | 'checks' | 'paths' | 'appKind'>; onMore?: () => void }) {
-  const { summary, checks, paths, appKind } = anatomy;
-  const notable = [...new Set(checks.map((c) => c.title[0]!.toLowerCase() + c.title.slice(1)))];
+export function AppIntro({ title, what = null, anatomy, following, onFollow, onMore }: Pick<Props, 'title' | 'what' | 'following' | 'onFollow'> & { anatomy: Omit<Told, 'questions'>; onMore?: () => void }) {
+  const { summary, checks, paths, appKind, installing } = anatomy;
+  // What an installer does to a computer comes before how the app is set up.
+  const notable = [...new Set([...installing.filter((d) => d.isNotable), ...checks].map((c) => c.title[0]!.toLowerCase() + c.title.slice(1)))];
   return (
     <div className="about">
       <h2 className="panel__title">{title}, in short</h2>
       {what && <p className="about__line">{what}</p>}
       {summary.slice(0, what ? 1 : 2).map((s, i) => <p key={i} className="about__line"><Words text={s} /></p>)}
       {onMore && notable.length > 0 && <p className="about__line"><strong>Worth a look:</strong> {notable.slice(0, 2).join(', ')}{notable.length > 2 && ` and ${notable.length === 3 ? 'one more thing' : `${notable.length - 2} more things`}`}.</p>}
-      {onMore && <button type="button" className="act" onClick={onMore}>{summary.length > 2 || checks.length > 0 ? 'Read more about it' : 'More about it'}</button>}
+      {onMore && <button type="button" className="act" onClick={onMore}>{summary.length > 2 || notable.length > 0 ? 'Read more about it' : 'More about it'}</button>}
       {onFollow && paths.length > 0 && (
         <div className="about__follow" role="group" aria-label={PATHS_TITLE[appKind]}>
           <span aria-hidden="true">{PATHS_TITLE[appKind]}</span>
@@ -56,7 +58,7 @@ export function AppIntro({ title, what = null, anatomy, following, onFollow, onM
 
 /** The app in plain words: what it is, what to look at, and paths to follow through it. */
 export function AboutApp({ title, what = null, anatomy, following, onFollow, onAsk, elsewhere = null, reader = 'REA', more = null }: Props) {
-  const { summary, checks, paths, questions, appKind } = anatomy;
+  const { summary, checks, paths, questions, appKind, installing } = anatomy;
   // The answer to "How is this app put together?" is what stands right above it.
   const asks = questions.filter((q) => q !== 'How is this app put together?');
   return (
@@ -74,6 +76,25 @@ export function AboutApp({ title, what = null, anatomy, following, onFollow, onA
             <div key={c.id} className="check">
               <h4>{c.title}</h4>
               <p><Words text={c.text} /></p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {installing.length > 0 && (
+        <section className="panel__part">
+          <h3>What installing it does</h3>
+          <p className="muted small">Besides copying its files, as the installer’s own instructions have it. Nothing was installed here.</p>
+          {installing.map((d) => (
+            <div key={d.id} className="check">
+              <h4>{d.title}</h4>
+              <p><Words text={d.text} /></p>
+              {d.lines.length > 0 && (
+                <details className="check__lines">
+                  <summary>In its own words</summary>
+                  <pre className="source"><code>{d.lines.slice(0, 40).join('\n')}</code></pre>
+                </details>
+              )}
             </div>
           ))}
         </section>

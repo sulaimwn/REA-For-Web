@@ -2,6 +2,7 @@
 // maps alone, by the names that things keep from one version to the next. Nothing here says why.
 import type { StudioProject } from '@rea-studio/schema';
 import { entriesOf, eventMeaning, isOpenDoor, permissionMeaning, upTo } from './android-words.js';
+import { buildInstalling } from './installing.js';
 import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
@@ -124,6 +125,18 @@ const hasAll = (category: 'functions' | 'types', of: 'native-function' | 'manage
 /** Where pnpm keeps a package says its version as well. */
 const versionIn = (path: string) => /\/\.pnpm\/(?:@[^/+]+\+)?[^/@]+@(\d[^/_(]*)/u.exec(`/${path}`)?.[1];
 
+/** Of what the browser offers extensions, those that say something about the person come first. This many do. */
+const MANY_TELLING = 18;
+/** What an extension's code asks of the browser, or of the pages it's in. */
+function* usesOf(ix: ProjectIndex, module: string, of: (member: string) => { name: string; does: string | null; isBig: boolean } | null): Generator<[string, Known]> {
+  const found = new Map<string, Known>();
+  for (const m of nodesOf(ix, 'external-module')) if (m.specifier === module) for (const e of ix.incoming.get(m.id) ?? []) {
+    const f = e.details.member === undefined ? null : of(e.details.member);
+    if (f && !found.has(f.name)) found.set(f.name, { ...item(f.name, [e.source], f.does, f.does !== null), ...(f.isBig ? { big: true } : {}) });
+  }
+  yield* found;
+}
+
 /** The most telling first. */
 const KINDS: readonly Kind[] = [
   kind('permissions', 'Permissions', 'permission', 'permissions', function* (ix) {
@@ -131,6 +144,25 @@ const KINDS: readonly Kind[] = [
       const m = permissionMeaning(p.name);
       yield [p.name, { ...item(m?.label ?? displayName(p), [p.id], m?.reserved ? 'only for system apps' : m?.sensitive ? 'Android asks the user first' : m ? 'granted on install' : null, m === null), ...(m?.sensitive && !m.reserved ? { big: true } : {}), state: upTo(p.maxSdkVersion) ?? 'on every version' }];
     }
+    if (ix.project.target.appKind === 'extension') for (const p of nodesOf(ix, 'browser-permission')) if (!p.isHost) {
+      const m = table('extension').permissionMeaning(p.name);
+      yield [p.name, { ...item(p.name, [p.id], m?.allows.split('. ')[0] ?? null, true), ...(m?.isNotable && !p.isOptional ? { big: true } : {}), state: p.isOptional ? 'later, if at all' : 'when it’s installed' }];
+    }
+  }),
+  kind('sites', 'Websites it may read and change', 'website it may read and change', 'websites it may read and change', function* (ix) {
+    if (ix.project.target.appKind !== 'extension') return;
+    const { siteOf } = table('extension');
+    const found = new Map<string, { ids: string[]; isScripted: boolean; isOptional: boolean }>();
+    const add = (pattern: string, id: string, isScripted: boolean, isOptional: boolean) => { const { name } = siteOf(pattern); const known = found.get(name) ?? { ids: [], isScripted: false, isOptional: true }; known.ids.push(id); known.isScripted ||= isScripted; known.isOptional &&= isOptional; found.set(name, known); };
+    for (const p of nodesOf(ix, 'browser-permission')) if (p.isHost) add(p.name, p.id, false, p.isOptional);
+    for (const p of nodesOf(ix, 'process')) for (const on of p.runs?.on ?? []) add(on, p.id, true, false);
+    for (const [name, f] of found) yield [name, { ...item(name, [...new Set(f.ids)]), state: f.isScripted ? 'its scripts run there' : f.isOptional ? 'only if it asks for that later' : 'whenever its code wants to', ...(f.isOptional ? {} : { big: true }) }];
+  }),
+  kind('in-sites', 'What its scripts do in websites', 'thing that its scripts do in websites', 'things that its scripts do in websites', function* (ix) {
+    if (ix.project.target.appKind === 'extension') yield* usesOf(ix, 'page', (member) => { const what = table('extension').onPage(member); return what ? { name: what, does: null, isBig: true } : null; });
+  }),
+  kind('browser', 'What its code uses of the browser', 'part of the browser that its code uses', 'parts of the browser that its code uses', function* (ix) {
+    if (ix.project.target.appKind === 'extension') yield* usesOf(ix, 'browser', (member) => { const f = table('extension').featureOf(member); return f ? { name: f.name, does: f.does, isBig: f.rank < MANY_TELLING } : null; });
   }),
   kind('reach', 'What its code uses of the computer', 'part of the computer that its code uses', 'parts of the computer that its code uses', function* (ix) {
     if (!isScripted(ix)) return;
@@ -205,7 +237,11 @@ const KINDS: readonly Kind[] = [
     for (const p of nodesOf(ix, 'process')) if (p.role === 'renderer' && own(p.path)) yield [plainFile(p.path), item(basename(p.path), [p.id], null, true)];
   }),
   kind('background', 'Background parts', 'background part', 'background parts', function* (ix) { for (const c of nodesOf(ix, 'android-component')) if (c.componentType !== 'activity') yield [c.className, wokenBy(c, item(displayName(c), [c.id], { service: 'service', receiver: 'receiver', provider: 'data provider' }[c.componentType], true))]; }),
-  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
+  kind('events', 'What it waits for', 'thing that it waits for', 'things that it waits for', function* (ix) {
+    if (ix.project.target.appKind === 'extension') for (const n of nodesOf(ix, 'external-member')) if (n.feature === 'events') { const words = table('extension').eventWords(n.name); yield [n.name, item(words ? capital(words) : n.name, [n.id], words ? n.name : null, words === null)]; }
+  }),
+  kind('letters', 'Messages between its parts', 'message between its parts', 'messages between its parts', function* (ix) { if (ix.project.target.appKind === 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [steady(m.channel), item(m.channel, [m.id], null, true)]; }, hasRoomFor('messages')),
+  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { if (ix.project.target.appKind !== 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
   kind('bridges', 'What pages may call', 'function that pages may call', 'functions that pages may call', function* (ix) { for (const api of nodesOf(ix, 'bridge-api')) for (const f of bridgeFunctions(api)) yield [`${api.apiKey}.${f}`, item(`window.${api.apiKey ?? '?'}.${f}()`, [api.id], null, true)]; }),
   kind('stored', 'Stored data', 'place where data is stored', 'places where data is stored', function* (ix) {
     for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', 'settings-file': 'setting', registry: 'registry', file: 'file' }, x.storageKind) ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }];
@@ -226,6 +262,10 @@ const KINDS: readonly Kind[] = [
     const purposes = ix.project.target.appKind === 'native' ? importPurposes(imports) : null;
     // Whether one counts as part of every program depends on what else is borrowed, so that's asked of both versions.
     for (const i of imports) { const p = purposes?.get(i.id); yield [`${i.library.toLowerCase()}!${i.entryPoint}`, { ...item(i.entryPoint, [i.id], p && p.purpose !== 'other' ? `for ${PURPOSE.get(p.purpose)!.noun}` : i.library || null, true), ...(p?.runtime ? { quiet: true as const } : {}) }]; }
+  }),
+  // Two installers can be held against each other, and an installer can't be against a folder.
+  kind('installing', 'What installing it does', 'thing that installing it does', 'things that installing it does', function* (ix, other) {
+    if (ix.project.installer && other.project.installer) for (const d of buildInstalling(ix.project.installer)) yield [d.id, { ...item(d.title, [], plainText(d.text)), state: steady(plainText(d.text)), ...(d.isNotable ? { big: true as const } : {}) }];
   }),
   kind('programs', 'Programs it brings along', 'program that comes along', 'programs that come along', function* (ix) {
     for (const f of [...ix.project.contents ?? [], ...ix.project.around ?? []]) if (/\.exe$/iu.test(f.path) && !f.files) yield [basename(f.path).toLowerCase(), { ...item(basename(f.path), [], null, true), state: size(f.bytes), size: f.bytes }];
@@ -486,15 +526,24 @@ function topicsOf(items: readonly Item[], others: readonly Item[]): Topic[] {
 export function tellChanges({ sections, isSame, isSameCode, before, after, tooMany, stripped, grew }: Comparison): string[] {
   if (isSame) return ['Nothing can have changed: this is the very same file.'];
   if (!sections.length) return ['The two files differ, but nothing that’s compared here does.'];
-  if (sections.every((s) => s.id === 'made')) return [tooMany.length || stripped ? 'Of what could be compared, nothing is new or gone. Its size or its numbers changed.' : 'Nothing that goes by a name is new or gone. Only its size or its numbers changed.'];
-  const out: string[] = [];
-  if (isSameCode) out.push(before.made === after.made && before.reader === after.reader ? 'The app’s own code is the very same file. What differs lies next to it.' : 'This is the very same file. What’s listed here was there all along: the newer map only reads more.');
+  const same = isSameCode && (before.made === after.made && before.reader === after.reader ? 'The app’s own code is the very same file. What differs lies next to it.' : 'This is the very same file. What’s listed here was there all along: the newer map only reads more.');
+  if (sections.every((s) => s.id === 'made')) return [same || (tooMany.length || stripped ? 'Of what could be compared, nothing is new or gone. Its size or its numbers changed.' : 'Nothing that goes by a name is new or gone. Only its size or its numbers changed.')];
+  const out: string[] = same ? [same] : [];
   const said = (items: readonly Item[], of: (x: Item) => string = (x) => x.label) => plainText(list(items.map(of), 6));
   const by = (id: string) => sections.find((s) => s.id === id);
   const big = (id: string, side: 'added' | 'gone') => (by(id)?.[side] ?? []).filter((x) => x.big);
   const tell = (id: string, side: 'added' | 'gone', of: (items: Item[]) => string) => { const items = big(id, side); if (items.length) out.push(of(items)); };
+  const small = (d: Item) => d.label[0]!.toLowerCase() + d.label.slice(1);
+  tell('installing', 'added', (x) => `Installing it now does more: ${said(x, small)}.`);
+  tell('installing', 'gone', (x) => `Installing it no longer does this: ${said(x, small)}.`);
   tell('permissions', 'added', (x) => `It asks the user for ${x.length === 1 ? 'one more thing' : 'more'}: ${said(x)}.`);
   tell('permissions', 'gone', (x) => `It no longer asks for ${said(x)}.`);
+  tell('sites', 'added', (x) => `It may now also read and change ${said(x)}.`);
+  tell('sites', 'gone', (x) => `It may no longer read and change ${said(x)}.`);
+  tell('in-sites', 'added', (x) => `In websites it now also does this: ${said(x)}.`);
+  tell('in-sites', 'gone', (x) => `In websites it no longer does this: ${said(x)}.`);
+  tell('browser', 'added', (x) => `Its code can now also ${said(x, (f) => f.note!)}.`);
+  tell('browser', 'gone', (x) => `No code was found any more to ${said(x, (f) => f.note!)}.`);
   tell('features', 'added', (x) => `Its code now also ${said(x, (f) => f.note!)}.`);
   tell('features', 'gone', (x) => `No code was found any more that ${said(x, (f) => f.note!)}.`);
   tell('reach', 'added', (x) => `Its code can now also ${said(x, (r) => TELLING_REACH[r.label]!)}.`);
@@ -528,11 +577,11 @@ function countChanges({ sections }: Comparison): string[] {
 export function newIn({ sections }: Comparison, id: string): string[] {
   const s = sections.find((x) => x.id === id);
   if (!s) return [];
-  const opened = id === 'doors' ? s.changed.filter((x) => x.to === 'open to every app') : id === 'windows' ? [] : id === 'native-files' ? s.changed.filter((x) => x.gains?.length) : id === 'permissions' ? s.changed.filter((x) => x.to === 'on every version') : [];
+  const opened = id === 'doors' ? s.changed.filter((x) => x.to === 'open to every app') : id === 'windows' ? [] : id === 'native-files' ? s.changed.filter((x) => x.gains?.length) : id === 'permissions' ? s.changed.filter((x) => x.to === 'on every version' || x.to === 'when it’s installed') : [];
   return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
 }
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
-const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
 export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';
@@ -550,7 +599,8 @@ export const changeWords = ({ from, to, edited, gains, loses }: Pick<Moved, 'fro
 /** All of it as text, to keep or to send. */
 export function changesText(c: Comparison): string {
   const release = (r: Release) => [r.name, r.version].filter(Boolean).join(' ');
-  const note = (x: Item) => (x.note ? ` (${x.note})` : '');
+  // Some notes are whole sentences.
+  const note = (x: Item) => (!x.note ? '' : x.note.endsWith('.') ? `. ${x.note}` : ` (${x.note})`);
   const lines = [`${release(c.before)} -> ${release(c.after)}`, '', ...tellChanges(c), ...countChanges(c), ...doubtsAbout(c).map((n) => `(${n})`)];
   for (const s of c.sections) lines.push('', s.title, ...s.added.map((x) => `+ ${x.label}${note(x)}`), ...s.gone.map((x) => `- ${x.label}${note(x)}`), ...s.changed.map((x) => `~ ${x.label}: ${changeWords(x, '->')}`));
   return `${lines.join('\n')}\n`;

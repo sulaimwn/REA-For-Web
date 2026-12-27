@@ -13,7 +13,9 @@ what it found, so the map can show them. It needs Node.js 24
 
 ```sh
 # from the repository root
+npm run analyze -w rea-studio -- path/to/Setup.exe    # an installer or a package: .exe, .msi, .dmg, .deb, .rpm, .AppImage, .zip…
 npm run analyze -w rea-studio -- path/to/MyApp        # the folder an Electron app is installed in, or its unpacked code
+npm run analyze -w rea-studio -- path/to/notes.crx    # a browser extension: .crx, .xpi, or its folder
 npm run analyze -w rea-studio -- path/to/app.asar     # or only its code, an .asar archive
 npm run analyze -w rea-studio -- path/to/Program.exe  # or a .NET program (.exe or .dll)
 npm run analyze -w rea-studio -- path/to/app.apk      # Android, with JADX configured
@@ -52,9 +54,15 @@ npm run compare -w rea-studio -- old.apk new.apk --fail-on permissions,features,
 
 This says what an update changed, the way the site's "What changed" does: permissions, libraries, addresses, messages,
 settings, classes and files. It uses this project's own reader and not REA, so it takes seconds and needs nothing
-else installed. Either side can be an app's folder, an `.asar`, a program, an Android app or a saved `.studio.json`.
+else installed. Either side can be an installer or a package, an app's folder, an `.asar`, a program, an Android app or a saved `.studio.json`.
 
-Give it the whole folder that an Electron app is installed in, if you can. Then the comparison covers its native
+Installers are only unpacked, into a temporary folder that's gone afterwards. Nothing is installed or run:
+
+```sh
+npm run compare -w rea-studio -- MyApp-Setup-1.2.0.exe MyApp-Setup-1.3.0.exe --fail-on servers,libraries
+```
+
+Give it an installer or the whole folder that an Electron app is installed in, if you can. Then the comparison covers its native
 modules, the other programs in there and the Electron release too. Of several releases side by side, as Discord and
 GitHub Desktop keep them, the newest is read; give the `app-…` folder itself to read another one.
 

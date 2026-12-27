@@ -6,15 +6,21 @@
 // uploaded, and REA only reads the app's files; the app is never run.
 import { spawn } from 'node:child_process';
 import { closeSync, createWriteStream, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
-import { withAppCode } from '@rea-studio/rea-adapter/app-files';
+import { openListed, withAppCode } from '@rea-studio/rea-adapter/app-files';
 import { findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
+import { plainText } from '@rea-studio/anatomy';
+import { buildInstalling } from '@rea-studio/anatomy/installing';
+import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { adaptManagedFiles, adaptReaFile, reaOutputArgs, checkManagedArtifactFile, extractedArtifactRoot, isManagedArtifactFile, managedProjectionInput, reaErrorMessage } from '@rea-studio/rea-adapter/file';
+import { extensionLook } from '@rea-studio/rea-adapter/extension';
+import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { collectNativeBundle, ghidraConfigured } from '@rea-studio/rea-adapter/native-session';
 import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/android-session';
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
@@ -24,13 +30,18 @@ import { pipeBoundedOutput } from './output.js';
 
 const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>] [--no-recover]
 
-  <app>            The folder that an Electron app is installed in, an
-                   extracted Electron/JS app directory, an .asar file,
+  <app>            An installer or package (.exe, .msi, .dmg, .deb, .rpm,
+                   .AppImage, .zip and more): the app is taken out of it,
+                   and nothing is installed or run. Or the folder that an
+                   Electron app is installed in, an extracted
+                   Electron/JS app directory, an .asar file,
                    a Windows program (.exe or .dll: .NET, or native with
                    GHIDRA_INSTALL_DIR set), a Linux (ELF) or macOS
                    (Mach-O, single architecture) program (with
                    GHIDRA_INSTALL_DIR set, on a Linux or macOS machine),
-                   an Android app (.apk, with REA_JADX_MCP_JAR set), or a
+                   an Android app (.apk, with REA_JADX_MCP_JAR set), a
+                   browser extension (.crx, .xpi, or its folder: read by
+                   this tool alone, REA knows none), or a
                    website (https://…, opened in a headless Chrome with a
                    throwaway profile).
   --out <file>     Where to write the project (default: <app name>.studio.json).
@@ -43,7 +54,7 @@ Then open the file at /open on the REA for Web site. It stays on your machine.
 ${COMPARE_USAGE}`;
 
 /** What kind of REA analysis the input needs. */
-type TargetKind = 'javascript' | 'managed' | 'elf' | 'macho' | 'android' | 'web';
+type TargetKind = 'javascript' | 'managed' | 'elf' | 'macho' | 'android' | 'web' | 'extension';
 const MANAGED_EXTENSIONS = new Set(['.exe', '.dll']);
 
 /** Linux programs and shared libraries usually have no extension; recognize them by their header. */
@@ -76,7 +87,8 @@ class CliError extends Error {}
 
 interface Options {
   target: string;
-  kind: TargetKind;
+  /** Null until somebody has looked whether it's an installer with the app in it. */
+  kind: TargetKind | null;
   out: string;
   maxHeapMb: string | null;
   /** Re-analyze files whose relationships the whole-app run dropped (T008). */
@@ -120,6 +132,11 @@ function parseArgs(argv: string[]): Options {
   }
   const abs = resolve(cwd, target);
   if (!existsSync(abs)) throw new CliError(`Not found: ${abs}`);
+  const name = basename(abs, statSync(abs).isDirectory() ? '' : extname(abs)) || 'app';
+  return { target: abs, kind: null, out: resolve(cwd, out ?? `${name}.studio.json`), maxHeapMb, recover };
+}
+
+function kindOf(abs: string): TargetKind {
   const isDir = statSync(abs).isDirectory();
   const ext = isDir ? '' : extname(abs).toLowerCase();
   const program = !isDir && ext !== '.asar' && ext !== '.apk' && !MANAGED_EXTENSIONS.has(ext) ? programHeader(abs) : null;
@@ -127,11 +144,9 @@ function parseArgs(argv: string[]): Options {
     throw new CliError('This is a universal (multi-architecture) macOS program, which isn’t supported yet. Analyze one architecture: on a Mac, `lipo <program> -thin x86_64 -output <program>-x86_64` (or arm64).');
   }
   if (!isDir && !program && ext !== '.asar' && ext !== '.apk' && !MANAGED_EXTENSIONS.has(ext)) {
-    throw new CliError('The app must be a directory, an .asar file, an .exe/.dll program, a Linux (ELF) or macOS (Mach-O) program or an .apk.');
+    throw new CliError('The app must be an installer or a package with one in it, a directory, an .asar file, an .exe/.dll program, a Linux (ELF) or macOS (Mach-O) program or an .apk.');
   }
-  const name = basename(abs, isDir ? '' : extname(abs)) || 'app';
-  const kind: TargetKind = program ?? (MANAGED_EXTENSIONS.has(ext) ? 'managed' : ext === '.apk' ? 'android' : 'javascript');
-  return { target: abs, kind, out: resolve(cwd, out ?? `${name}.studio.json`), maxHeapMb, recover };
+  return program ?? (MANAGED_EXTENSIONS.has(ext) ? 'managed' : ext === '.apk' ? 'android' : 'javascript');
 }
 
 /** In .NET Core and later, `Name.exe` is a small native starter for `Name.dll`. The settings file tells them from other pairs. */
@@ -269,13 +284,30 @@ function summarize(project: StudioProject, outFile: string, seconds: number, rec
   if (recovery) {
     lines.push('', `  Re-analyzed ${recovery.recovered} files on their own to recover relationships REA's whole-app budget dropped${recovery.failed > 0 ? ` (${recovery.failed} couldn't be)` : ''}.`);
   }
+  const deeds = project.installer ? buildInstalling(project.installer) : [];
+  if (deeds.length) lines.push('', '  Installing it (as its installer is written, nothing was run):', ...deeds.map((d) => `  ${d.isNotable ? '!' : ' '} ${d.title}. ${plainText(d.text)}`));
   if (a.filesWithAnalysisIssues > 0) lines.push('', `  ${a.filesWithAnalysisIssues} files lost relationship details to REA resource limits.`);
   lines.push('', `Wrote ${outFile}`, 'Open it at /open on the REA for Web site (or `npm run dev` → http://localhost:3000/open).');
   return lines.join('\n');
 }
 
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  const given = parseArgs(process.argv.slice(2));
+  const scratch = given.kind === null && !statSync(given.target).isDirectory() ? await mkdtemp(join(tmpdir(), 'rea-studio-')) : null;
+  try {
+    const taken = scratch ? await takeOut(given.target, scratch).catch((e: unknown) => { throw e instanceof Error && e.name === 'Unreadable' ? new CliError(`${given.target}: ${e.message}`) : e; }) : null;
+    if (taken) process.stderr.write(`Took the app out of ${given.target}\n`);
+    const target = taken?.path ?? given.target;
+    // The folder of an extension, or one where a browser keeps them.
+    const extension = given.kind === null && statSync(target).isDirectory() ? await findAppIn(target).catch(() => null) : null;
+    await analyze(extension?.isExtension ? { ...given, target: extension.path, kind: 'extension' } : { ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
+  } finally {
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** `called`: what it's named after where the app itself doesn't say. `taken`: what the installer that it came in says. */
+async function analyze(opts: Options & { kind: TargetKind }, called: string, taken: TakenOut | null) {
   const rea = reaInstall();
   // Reserve the destination before analysis. Never truncate an existing file,
   // including when --out accidentally names the app being analyzed.
@@ -291,7 +323,7 @@ async function main() {
       ? `Opening ${opts.target} in a headless Chrome (throwaway profile) and analyzing its scripts with rea-agents@${rea.version}\n`
       : `Analyzing ${opts.target} with rea-agents@${rea.version} (static analysis; the app is not run)\n`);
     const started = Date.now();
-    const adapterOptions = { reaVersion: rea.version, targetName: opts.kind === 'web' ? new URL(opts.target).host : basename(opts.target), maxBytes: MAX_REA_OUTPUT_BYTES };
+    const adapterOptions = { reaVersion: rea.version, targetName: opts.kind === 'web' ? new URL(opts.target).host : called, maxBytes: MAX_REA_OUTPUT_BYTES };
     let project: StudioProject;
     let recovery: { recovered: number; failed: number } | null = null;
     if (opts.kind === 'web') {
@@ -358,6 +390,15 @@ async function main() {
         reaScript: rea.script, apk: opts.target, onProgress: (m) => process.stderr.write(`  ${m}\n`),
       })));
       ({ project } = await adaptReaFile(bundle, adapterOptions));
+    } else if (opts.kind === 'extension') {
+      const files = await openListed(opts.target);
+      try {
+        const all = createHash('sha256');
+        for (const f of files.list()) all.update(`${f.path}\0${f.bytes}\0`).update(await readFile(join(opts.target, f.path)));
+        const made = await extensionLook(files, { name: called, sha256: all.digest('hex'), format: 'directory' });
+        if (!made) throw new CliError(`${opts.target} has no manifest of a browser extension.`);
+        project = made;
+      } finally { await files.close(); }
     } else {
       // The folder that an app is installed in has its code further down, and more that belongs to it.
       let home: FoundApp['home'] = null;
@@ -380,6 +421,7 @@ async function main() {
       }
       project = await withAppCode(project, opts.target, {}, home);
     }
+    if (taken) project = withInstaller(project, { file: called, ...taken });
     await destination.writeFile(JSON.stringify(project));
     complete = true;
     process.stdout.write(`${summarize(project, opts.out, (Date.now() - started) / 1000, recovery)}\n`);

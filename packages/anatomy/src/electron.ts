@@ -17,7 +17,7 @@ import { ELECTRON_REACH, NODE_REACH } from './reach.js';
 import { sizeText, spaceOf } from './space.js';
 import { topicsOf } from './topics.js';
 import type { Card, Certainty, Lane, Part, Path, PathStep, Phrase, Row, Sentence } from './types.js';
-import { builtinName, capital, count, isNodeBuiltin, list, plainText, ref, say } from './words.js';
+import { builtinName, capital, count, inTheirWords, isNodeBuiltin, list, plainText, ref, say } from './words.js';
 
 const usesOf = (parts: PartIndex, p: Part) => (parts.outgoing.get(p.id) ?? []).filter((l) => l.verb === 'uses').map((l) => parts.partOf.get(l.to)!);
 
@@ -647,8 +647,7 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   // Which window shows which page isn't always known. Naming one page for two windows would make it the page of both.
   const showing: Sentence = !shown.length ? [] : windows.length <= Math.max(1, shown.length) ? say`, showing ${list(shown.map(page), 3)}` : say`. ${shown.length === 1 ? 'One of them shows' : `${capital(count(shown.length, '', '').trim())} of them show`} ${list(shown.map(page), 3)}`;
   const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${page(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(page), 3)}`);
-  const { description } = ix.project.target.about ?? {};
-  if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
+  out.push(...inTheirWords(ix.project.target));
   const { runsOn } = ix.project.target;
   out.push(say`It’s made with Electron${runsOn ? ` ${runsOn.electron}, which has Chromium ${runsOn.chromium.split('.')[0]!} inside` : ''}: web pages, plus a main process that can use the whole computer.`);
   // With only the app's own code at hand, its size would say the opposite: that it's small.

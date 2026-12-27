@@ -23,6 +23,12 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       const m = permissionMeaning(n.name);
       return m && `In plain words: ${m.label}. ${m.reserved ? 'Only apps from the phone’s maker get it.' : m.sensitive ? 'Android asks the user before the app gets it.' : 'Android grants it without asking.'}`;
     }
+    case 'browser-permission': {
+      if (kind !== 'extension') return null;
+      if (n.isHost) { const { name, isAll } = table('extension').siteOf(n.name); return isAll ? 'It’s a pattern that fits every website.' : `It fits ${name}${/^\w+:\/\/\*\.|^\*:\/\/\*\./u.test(n.name) ? ' and all addresses that end in it' : ''}.`; }
+      const m = table('extension').permissionMeaning(n.name);
+      return m && `${m.allows}.${n.isOptional ? ' The extension asks for that later, if at all.' : ''}`;
+    }
     case 'external-module': {
       if (kind !== 'electron' && kind !== 'javascript') return null;
       const m = table('node').classifyModule(n.specifier);
@@ -44,6 +50,7 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       return p.runtime ? 'Every Go program has it, whoever wrote it.' : p.weak ? 'It’s part of Go’s own library.' : `It’s one of the functions of Go’s own library for ${PURPOSE.get(p.purpose)!.noun}.`;
     }
     case 'external-member': {
+      if (n.feature === 'events' && kind === 'extension') { const when = table('extension').eventWords(n.name); return `The browser tells the extension${when ? ` when ${when}` : ' about it'}. Its code asked for that.`; }
       if (n.feature === 'events') { const when = eventMeaning(n.name); return `An announcement of Android’s or of another app’s${when ? `, for when ${when}` : ''}. The app starts to listen for it while it runs.`; }
       if (n.feature === 'handoffs') { const what = actionMeaning(n.name); return `A request to any app that can do it${what ? `: to ${what}` : ''}. Android picks the app, or asks the person which one.`; }
       if (n.feature !== undefined) {

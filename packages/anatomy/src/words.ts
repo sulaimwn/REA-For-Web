@@ -1,5 +1,5 @@
 // Plain words for REA's vocabulary: what a part is, and how two parts relate.
-import type { StudioEdge, StudioNode } from '@rea-studio/schema';
+import type { StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
 import type { Phrase, Ref, Sentence } from './types.js';
 
 export const ref = (text: string, ids: readonly string[], code = true): Ref => ({ text, ids: [...ids], code });
@@ -23,10 +23,10 @@ export function say(strings: TemplateStringsArray, ...values: (Phrase | Sentence
   return out;
 }
 
-/** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
 /** A word for something an app or a map file names. Looked up plainly, the name `constructor` would give one of JavaScript's own functions. */
 export const wordFor = <T>(words: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(words, name) ? words[name] : undefined);
 
+/** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
 export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and' | 'or' = 'and'): Sentence {
   const shown = items.length > max + 1 ? items.slice(0, max) : items;
   const rest = items.length - shown.length;
@@ -38,6 +38,13 @@ export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and'
   });
   if (rest > 0) out.push(` and ${rest.toLocaleString('en-US')} more`);
   return out;
+}
+
+/** What an app says it is. Nothing when that's only its name again, or a single word. */
+export function inTheirWords({ name, about }: StudioProject['target']): Sentence[] {
+  const words = about?.description?.trim().replace(/\.$/u, '') ?? '';
+  const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return !/\s/u.test(words) || [name, about?.productName ?? ''].some((n) => plain(n) === plain(words)) ? [] : [say`In its authors’ words: “${words}”.`];
 }
 
 const SMALL = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -53,7 +60,10 @@ export const plainText = (s: Sentence): string => s.map((p) => (typeof p === 'st
 export function typeName(n: StudioNode): string {
   switch (n.kind) {
     case 'process':
-      return { main: 'Main process', preload: 'Preload script', renderer: 'Page', utility: 'Helper process' }[n.role];
+      // Those of a browser extension are named in its manifest, or opened with the browser's own functions.
+      if (n.mechanism === 'manifest:background') return 'Background script';
+      if (n.role === 'renderer' && /^(?:manifest:|call:\w+\.)/u.test(n.mechanism)) return 'Extension page';
+      return { main: 'Main process', preload: 'Preload script', renderer: 'Page', utility: 'Helper process', 'content-script': 'Script for websites' }[n.role];
     case 'window': return 'Window';
     case 'bridge-api': return n.world === 'android-webview' ? 'WebView bridge' : 'Bridge';
     case 'ipc-channel': return 'Message';
@@ -61,13 +71,13 @@ export function typeName(n: StudioNode): string {
     case 'native-addon': return 'Native add-on';
     case 'endpoint': return n.endpointKind === 'route' ? 'Route' : 'Web address';
     case 'storage':
-      return wordFor<string>({ 'local-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' }, n.storageKind) ?? 'Saved data';
+      return wordFor<string>({ 'local-storage': 'Saved setting', 'browser-storage': 'Saved setting', sqlite: 'Database', 'shared-preferences': 'Preferences file', file: 'File on disk', registry: 'Registry key' }, n.storageKind) ?? 'Saved data';
     case 'worker': return 'Worker';
     case 'link-scheme': return 'App link';
     case 'package': return n.path === '' ? 'Library' : 'Package';
     case 'file': return n.path === '' ? 'App' : n.fileKind === 'html' ? 'Page file' : 'File';
     case 'module': return n.bundler ? 'Bundled module' : 'File';
-    case 'external-module': return isNodeBuiltin(n.specifier) ? 'Node.js module' : 'Imported module';
+    case 'external-module': return isNodeBuiltin(n.specifier) ? 'Node.js module' : n.specifier === 'browser' ? 'The browser' : n.specifier === 'page' ? 'Website' : n.specifier.startsWith('program:') ? 'Program on the computer' : n.specifier.startsWith('extension:') ? 'Another extension' : 'Imported module';
     case 'bundle-chunk': return 'Bundle part';
     case 'source-file': return 'Original source file';
     case 'source-map': return 'Source map';
@@ -80,6 +90,7 @@ export function typeName(n: StudioNode): string {
     case 'android-component':
       return { activity: 'Screen', service: 'Service', receiver: 'Receiver', provider: 'Data provider' }[n.componentType];
     case 'android-permission': return 'Permission';
+    case 'browser-permission': return n.isHost ? 'Access to websites' : 'Permission';
     case 'analysis-gap': return 'Unread part';
   }
 }
@@ -94,12 +105,20 @@ export const TYPE_MEANING: Record<string, string> = {
   Window: 'A window the app opens.',
   Bridge: 'Functions a preload script hands to the page, so the page can ask the app to do things.',
   'WebView bridge': 'App methods that web pages inside the app can call from JavaScript.',
-  Message: 'A named message between a page and the main process.',
+  'Background script': 'Works without being seen. The browser starts it when something happens that it waits for.',
+  'Extension page': 'A page of the extension’s own. It may use whatever the extension may use, and websites can’t see into it.',
+  'Script for websites': 'A script of the extension’s that runs in the pages of websites, and can read and change what’s on them.',
+  'The browser': 'What the extension’s code asks of the browser itself.',
+  Website: 'What the extension’s scripts do in the pages that they’re put into.',
+  'Program on the computer': 'A program that’s installed on the computer, and that the extension exchanges messages with.',
+  'Another extension': 'An extension that this one sends messages to, by the name that browsers know it by.',
+  'Access to websites': 'Websites that the extension may read and change.',
+  Message: 'A named message from one part of the app to another.',
   'Message handler': 'The code that runs when a message arrives.',
   'Native add-on': 'Compiled code shipped with the app and loaded from JavaScript.',
   'Web address': 'An address in the code. The code mentions it; that doesn’t show a request was made.',
   Route: 'A path in the code that looks like part of a web address.',
-  'Saved setting': 'A value kept in the page’s local storage.',
+  'Saved setting': 'A value that the app keeps under this name.',
   Database: 'A database file the app opens.',
   'Preferences file': 'Settings the app keeps on the device.',
   'File on disk': 'A file name found in the program.',
@@ -129,7 +148,7 @@ export const TYPE_MEANING: Record<string, string> = {
   Service: 'Runs without a screen of its own.',
   Receiver: 'Wakes up when the system or another app announces something.',
   'Data provider': 'Hands out the app’s data to other parts of the app, or to other apps.',
-  Permission: 'Something the app asks Android to allow.',
+  Permission: 'Something the app asks to be allowed.',
   'Unread part': 'REA couldn’t read this, so anything inside it is missing here.',
 };
 

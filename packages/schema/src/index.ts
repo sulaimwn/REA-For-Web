@@ -123,6 +123,9 @@ export const ANDROID_FINDING_CATEGORIES = ['components', 'permissions', 'bridge-
  * Areas the UI reports on. Each gets a FindingCoverage entry. A project lists only
  * the categories for its kind of app (see the lists above).
  */
+/** Finding categories of a browser extension, read by this site alone, in display order. */
+export const EXTENSION_FINDING_CATEGORIES = ['processes', 'permissions', 'ipc', 'endpoints', 'storage'] as const;
+
 export const FINDING_CATEGORIES = [...JAVASCRIPT_FINDING_CATEGORIES, ...DOTNET_FINDING_CATEGORIES, 'functions', 'components', 'permissions'] as const;
 export type FindingCategory = (typeof FINDING_CATEGORIES)[number];
 
@@ -251,8 +254,13 @@ export interface BundleChunkNode extends NodeBase<'bundle-chunk'> {
 
 /** An Electron process entrypoint (REA `electron-main` / `electron-renderer` / `electron-preload` / `electron-utility`). */
 export interface ProcessNode extends NodeBase<'process'> {
-  /** `utility`: a helper process the main process starts with `utilityProcess.fork`. */
-  role: 'main' | 'renderer' | 'preload' | 'utility';
+  /**
+   * `utility`: a helper process the main process starts with `utilityProcess.fork`. Of a browser extension, `main` is
+   * what it runs in the background, `renderer` a page of its own, and `content-script` what it puts into websites.
+   */
+  role: 'main' | 'renderer' | 'preload' | 'utility' | 'content-script';
+  /** Browser extensions: the websites that a script is put into, as patterns, and when. `asked`: whenever its own code says so. */
+  runs?: { on: string[]; except: string[]; when: 'start' | 'end' | 'idle' | 'asked'; /** In frames inside a page too. */ isInFrames: boolean; /** Among the page's own scripts. */ isInPage: boolean };
   /** File the process starts from, relative to the artifact root. When REA couldn't tell which file, the path or expression as written. */
   path: string;
   declaredPath: string;
@@ -291,9 +299,10 @@ export type IpcOperation = 'send' | 'send-sync' | 'invoke' | 'on' | 'handle';
 /**
  * The call the code makes when `operation` only names its nearest relative: `once` is an `on` that runs one time,
  * `handle-once` a `handle` that answers one time, `post-message` a `send` that can pass ports along. `send-to-host` is
- * a `send` too, but to the page that embeds this one, never to the main process.
+ * a `send` too, but to the page that embeds this one, never to the main process. `to-website` goes to what a browser
+ * extension has put into a website.
  */
-export type IpcVariant = 'once' | 'handle-once' | 'post-message' | 'send-to-host';
+export type IpcVariant = 'once' | 'handle-once' | 'post-message' | 'send-to-host' | 'to-website';
 export type ChannelResolution = 'literal' | 'dynamic';
 
 /**
@@ -563,6 +572,28 @@ export interface AndroidPermissionNode extends NodeBase<'android-permission'> {
   maxSdkVersion?: number | null;
 }
 
+/** What a browser extension asks the browser for in its manifest: a feature such as `cookies`, or websites. Only in maps made without REA. */
+export interface BrowserPermissionNode extends NodeBase<'browser-permission'> {
+  /** `tabs`, or a pattern such as `*://*.example.com/*`. */
+  name: string;
+  /** It names websites that the extension may read and change. */
+  isHost: boolean;
+  /** The extension asks for it later, if at all. */
+  isOptional: boolean;
+}
+
+/** What a browser extension's manifest says besides what has a place on the map. */
+export interface ExtensionInfo {
+  /** Which way of writing extensions it follows: 2 or 3. */
+  manifest: number;
+  /** Websites, as patterns, and other extensions that may send it messages. */
+  callers: string[];
+  /** What its own pages may load and run, where it says so. */
+  policy: string | null;
+  /** Where the browser looks for newer versions. */
+  updates: string | null;
+}
+
 /** Part of the artifact REA could not analyze (REA `unknown`). Shown so gaps are visible. */
 export interface AnalysisGapNode extends NodeBase<'analysis-gap'> {
   path: string;
@@ -596,6 +627,7 @@ export type StudioNode =
   | NativeFunctionNode
   | AndroidComponentNode
   | AndroidPermissionNode
+  | BrowserPermissionNode
   | AnalysisGapNode;
 
 export type StudioNodeKind = StudioNode['kind'];
@@ -626,6 +658,7 @@ export const NODE_KINDS = [
   'native-function',
   'android-component',
   'android-permission',
+  'browser-permission',
   'analysis-gap',
 ] as const satisfies readonly StudioNodeKind[];
 
@@ -739,17 +772,18 @@ export interface TargetInfo {
   /**
    * Extracted app directory or shipped ASAR archive, matching REA's artifact format; `pe` for a
    * Windows program (.NET or native) executable or DLL; `elf` for a Linux program or shared library;
-   * `macho` for a macOS program; `apk` for an Android package; `url` for a website captured through a browser.
+   * `macho` for a macOS program; `apk` for an Android package; `url` for a website captured through a browser;
+   * `crx` for a browser extension's package, whether that's a .crx, an .xpi or a ZIP.
    */
-  format: 'asar' | 'directory' | 'pe' | 'elf' | 'macho' | 'apk' | 'url';
+  format: 'asar' | 'directory' | 'pe' | 'elf' | 'macho' | 'apk' | 'url' | 'crx';
   /**
    * `electron` when something in it only makes sense in Electron: the app's code imports `electron`, opens a window, sets
    * up a bridge, uses messages or has a preload script, or it's an .asar archive with a page or start file. Otherwise
    * `javascript`: a `main` in package.json or an HTML page is common to Node programs and websites too.
    * `dotnet` for managed PE/CLI programs; `native` for machine-code programs; `android` for an
-   * APK; `web` for a website (T021).
+   * APK; `web` for a website (T021); `extension` for an extension of a browser.
    */
-  appKind: 'electron' | 'javascript' | 'dotnet' | 'web' | 'native' | 'android';
+  appKind: 'electron' | 'javascript' | 'dotnet' | 'web' | 'native' | 'android' | 'extension';
 }
 
 export interface AnalysisInfo {
@@ -809,6 +843,43 @@ export interface CodeExcerpt {
   cut?: true;
 }
 
+/**
+ * Something an installer does besides putting the app's files in their place, as its own script, tables or settings have it.
+ * Variables stand for folders the way the installer writes them, such as `$INSTDIR` or `{app}`.
+ */
+export type InstallerAct = {
+  /** Whoever installs it is asked first, by a box to tick. */
+  isChoice?: true;
+} & (
+  /** A value it writes into the Windows registry. `name` is empty for the value of the key itself. */
+  | { act: 'registry'; key: string; name: string; value: string }
+  /** A program or a command that it starts. */
+  | { act: 'runs'; command: string; when: 'installing' | 'removing' }
+  /** A script that the system's own tool runs, with all rights: `postinst` of a Debian package. */
+  | { act: 'script'; name: string; text: string; when: 'installing' | 'removing'; /** It runs with the rights of whoever installs it. Others run as the administrator. */ asUser?: true }
+  /** A program that the system keeps running. `isAutomatic`: the system starts it by itself. */
+  | { act: 'service'; name: string; command: string; isAutomatic: boolean }
+  /** A shortcut or a menu entry. */
+  | { act: 'shortcut'; at: string; to: string }
+  /** A variable of the system or the user, such as PATH. */
+  | { act: 'variable'; name: string; value: string }
+  /** A file outside the app's own folder, where it means something to the system. */
+  | { act: 'file'; path: string }
+  /** Something it registers the app for, in words of the package's own list: a kind of link, a file type, starting with the system. */
+  | { act: 'registers'; what: 'link' | 'file-type' | 'start-up'; name: string }
+);
+
+/** What the app came in, when that was an installer or a package. */
+export interface Installer {
+  /** The file that was picked, such as `Notes-Setup-1.0.0.exe`. */
+  file: string;
+  /** Whose rights it needs. Null where it doesn't say. */
+  rights: 'administrator' | 'user' | null;
+  acts: InstallerAct[];
+  /** How many more there were than a map holds. */
+  more?: number;
+}
+
 export interface StudioProject {
   schemaVersion: typeof STUDIO_SCHEMA_VERSION;
   /** Equals target.sha256. */
@@ -828,6 +899,10 @@ export interface StudioProject {
   contents?: { path: string; bytes: number; files?: number }[];
   /** The same for the rest of the folder that a desktop app came in, by the place in that folder. */
   around?: { path: string; bytes: number; files?: number }[];
+  /** What the app's installer does with a computer. Only in maps made without REA, of apps that were taken out of one. */
+  installer?: Installer;
+  /** Browser extensions: what the manifest says besides what's on the map. */
+  extension?: ExtensionInfo;
   /** What those two lists leave out: how many files whose names sound like somebody's secrets, and whether there was more than a list holds. */
   unlisted?: { hushed?: number; isCut?: true };
 }

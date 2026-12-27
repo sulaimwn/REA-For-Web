@@ -44,8 +44,8 @@ export function direction(m: Message): Direction | null {
   const all = usagesOf(m);
   const usages = all.filter((u) => u.variant !== 'send-to-host');
   if (all.length && !usages.length) return 'to outer page';
-  const up = usages.some((u) => (u.side === 'renderer' && u.operation !== 'on') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
-  const down = usages.some((u) => (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
+  const up = usages.some((u) => (u.side === 'renderer' && u.operation !== 'on' && u.variant !== 'to-website') || (u.side === 'main' && (u.operation === 'on' || u.operation === 'handle')));
+  const down = usages.some((u) => u.variant === 'to-website' || (u.side === 'renderer' && u.operation === 'on') || (u.side === 'main' && (u.operation === 'send' || u.operation === 'invoke')));
   return up && down ? 'both ways' : up ? 'to app' : down ? 'to page' : null;
 }
 const waits = (m: Message) => usagesOf(m).some((u) => u.operation === 'invoke' || u.operation === 'send-sync' || u.operation === 'handle');
@@ -61,17 +61,22 @@ const MANY_TOPICS = 4;
 /** With more cards than this, each one shows only what it's about. */
 const MANY_CARDS = 5;
 
-export function drawMessages(all: Message[], b: MapBuilder, lane: Lane) {
+/** What the two ends are called. */
+interface Said { ways: Partial<Record<Direction, string | null>>; asks: string; tells: string; told: string }
+const IN_AN_APP: Said = { ways: {}, asks: 'The page asks', tells: 'The page tells the app', told: 'The app tells the page' };
+
+export function drawMessages(all: Message[], b: MapBuilder, lane: Lane, said: Said = IN_AN_APP) {
+  const wayOf = (m: Message) => { const way = direction(m); return way !== null && way in said.ways ? said.ways[way]! : way; };
   const own = all.filter((m) => m.owner === null);
   const named = own.filter(isNamed);
   const { start, topics, rest } = named.length > FEW ? topicsOf(named, (m) => m.name) : { start: '', topics: [], rest: named };
   // `DISCORD_` in front of 20 topics and all their messages only hides what tells them apart.
   const unsaid = topics.length >= MANY_TOPICS || start.length > LONG_START || (topics.length === 0 && rest.length > MANY_ALONE) ? start : '';
-  /** `said`: what the card's title says of each name already. */
-  const add = (id: string, title: string, note: string | null, list: typeof named, said: string | null) => {
-    const card = b.card(lane, { id, title, note, code: said !== null, family: 'boundary' });
-    const before = said ?? (list.every((m) => m.name.startsWith(unsaid)) ? unsaid : '');
-    const inside = said === null ? null : insideOf(list, said);
+  /** `shared`: what the card's title says of each name already. */
+  const add = (id: string, title: string, note: string | null, list: typeof named, shared: string | null) => {
+    const card = b.card(lane, { id, title, note, code: shared !== null, family: 'boundary' });
+    const before = shared ?? (list.every((m) => m.name.startsWith(unsaid)) ? unsaid : '');
+    const inside = shared === null ? null : insideOf(list, shared);
     for (const t of inside ?? []) {
       const row = b.row(card, { id: `${id}${t.title}`, label: bareTitle(t.title), alone: `…${readable(title.replace(/^…/u, '')).replace(/ › $/u, '')} › ${bareTitle(t.title)}`, detail: count(t.items.length, 'message'), ids: t.items.flatMap((m) => m.ids) });
       for (const m of t.items) b.standsFor(row, m.id);
@@ -79,14 +84,14 @@ export function drawMessages(all: Message[], b: MapBuilder, lane: Lane) {
     const listed = new Set(inside?.flatMap((t) => t.items));
     for (const m of list) if (!listed.has(m)) {
       const label = m.name.startsWith(before) ? readable(m.name.slice(before.length)) : m.name;
-      b.row(card, { id: m.id, label, ...(label === m.name ? {} : { alone: m.short ?? m.name }), detail: direction(m), ids: m.ids });
+      b.row(card, { id: m.id, label, ...(label === m.name ? {} : { alone: m.short ?? m.name }), detail: wayOf(m), ids: m.ids });
     }
   };
   const alone = () => {
     if (rest.length <= MANY_ALONE) { if (rest.length) add('messages', topics.length ? 'Other messages' : capital(count(rest.length, 'message')), null, rest, null); return; }
     const kinds: [id: string, title: string, note: string, is: (m: Message) => boolean][] = [
-      ['asks', 'The page asks', 'and waits for the answer', (m) => direction(m) === 'to app' && waits(m)], ['tells', 'The page tells the app', '', (m) => direction(m) === 'to app' && !waits(m)],
-      ['told', 'The app tells the page', '', (m) => direction(m) === 'to page'], ['both', 'Both ways', '', (m) => direction(m) === 'both ways'], ['other', 'Other messages', '', () => true],
+      ['asks', said.asks, 'and waits for the answer', (m) => direction(m) === 'to app' && waits(m)], ['tells', said.tells, '', (m) => direction(m) === 'to app' && !waits(m)],
+      ['told', said.told, '', (m) => direction(m) === 'to page'], ['both', 'Both ways', '', (m) => direction(m) === 'both ways'], ['other', 'Other messages', '', () => true],
     ];
     const left = new Set(rest);
     for (const [id, title, note, is] of kinds) {

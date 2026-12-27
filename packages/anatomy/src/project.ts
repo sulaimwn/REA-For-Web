@@ -55,7 +55,7 @@ export function nodesOf<K extends StudioNodeKind>(ix: Pick<ProjectIndex, 'byKind
 export const KIND_FAMILY: Record<StudioNodeKind, KindFamily> = {
   process: 'runtime', window: 'runtime', worker: 'runtime', assembly: 'runtime', 'android-component': 'runtime',
   'link-scheme': 'boundary', 'bridge-api': 'boundary', 'ipc-channel': 'boundary', 'ipc-handler': 'boundary', 'native-import': 'boundary',
-  'native-addon': 'system', storage: 'system', endpoint: 'system', 'external-member': 'system', 'android-permission': 'system',
+  'native-addon': 'system', storage: 'system', endpoint: 'system', 'external-member': 'system', 'android-permission': 'system', 'browser-permission': 'boundary',
   package: 'code', file: 'code', module: 'code', 'external-module': 'code', 'bundle-chunk': 'code', 'source-file': 'code',
   'source-map': 'code', 'managed-type': 'code', 'managed-method': 'code', 'native-function': 'code',
   'analysis-gap': 'gap',
@@ -64,7 +64,7 @@ export const KIND_FAMILY: Record<StudioNodeKind, KindFamily> = {
 /** The order parts are listed in when nothing better decides it. Noisy, unfiltered kinds go last. */
 export const KIND_ORDER: readonly StudioNodeKind[] = [
   'process', 'android-component', 'window', 'bridge-api', 'ipc-channel', 'ipc-handler', 'link-scheme', 'native-addon', 'worker', 'storage',
-  'assembly', 'native-import', 'managed-type', 'managed-method', 'native-function', 'android-permission',
+  'assembly', 'native-import', 'managed-type', 'managed-method', 'native-function', 'android-permission', 'browser-permission',
   'package', 'file', 'module', 'bundle-chunk', 'external-module', 'external-member', 'source-file', 'endpoint', 'source-map', 'analysis-gap',
 ];
 
@@ -208,6 +208,8 @@ export function displayName(n: StudioNode): string {
       return shortType(n.className).replaceAll('$', '.');
     case 'android-permission':
       return n.name.replace(/^android\.permission\./u, '');
+    case 'browser-permission':
+      return n.name;
   }
 }
 

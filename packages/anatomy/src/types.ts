@@ -10,6 +10,7 @@
 //   can't be opened as evidence.
 // - Grouping and wording are ours, never REA's. A link that needs a guess of ours is `heuristic`.
 // - Nothing here claims absence. An empty lane says what wasn't found.
+import type { Deed } from './installing.js';
 import type { SourceRange } from './code.js';
 import type { Purpose } from './purposes.js';
 import type { StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
@@ -190,4 +191,9 @@ export interface Anatomy {
   places: Map<string, string>;
   borrowing: Borrowing[];
   phone: PhoneUse[];
+  /** Browser extensions: what it sees and does in the websites that somebody visits, and what each permission is for. One fact a sentence. */
+  sees: Sentence[];
+  asksFor: Sentence[];
+  /** What the app's installer does with a computer besides copying files to it. */
+  installing: Deed[];
 }

@@ -33,6 +33,18 @@
       "types": "./dist/excerpts.d.ts",
       "import": "./dist/excerpts.js"
     },
+    "./unpack": {
+      "types": "./dist/unpack/index.d.ts",
+      "import": "./dist/unpack/index.js"
+    },
+    "./extension": {
+      "types": "./dist/extension/index.d.ts",
+      "import": "./dist/extension/index.js"
+    },
+    "./installer": {
+      "types": "./dist/installer.d.ts",
+      "import": "./dist/installer.js"
+    },
     "./app-finder": {
       "types": "./dist/app-finder.d.ts",
       "import": "./dist/app-finder.js"
@@ -40,6 +52,10 @@
     "./app-folder": {
       "types": "./dist/app-folder.d.ts",
       "import": "./dist/app-folder.js"
+    },
+    "./app-installer": {
+      "types": "./dist/app-installer.d.ts",
+      "import": "./dist/app-installer.js"
     },
     "./app-files": {
       "types": "./dist/app-files.d.ts",

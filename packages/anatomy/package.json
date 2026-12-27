@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./installing": {
+      "types": "./dist/installing.d.ts",
+      "import": "./dist/installing.js"
+    },
     "./compare": {
       "types": "./dist/compare.d.ts",
       "import": "./dist/compare.js"

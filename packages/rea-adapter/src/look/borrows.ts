@@ -78,6 +78,17 @@ export async function detailsOf(source: Source): Promise<Record<string, string>>
   return small.about();
 }
 
+/**
+ * The same by the release of its JavaScript engine, which a small file next to it begins with: `15.0.245.23-electron.0` is
+ * the one of Chromium 150, and that's in Electron 43. Since Electron 15 every second Chromium gets one. Main numbers only.
+ */
+export async function electronBy(snapshot: Source): Promise<{ electron: string; chromium: string } | null> {
+  // A byte right in front of it can look like a digit of it.
+  const [, major, minor] = /([1-3]\d)\.(\d)\.\d+(?:\.\d+)?-electron\.\d/u.exec(new TextDecoder('latin1').decode(await snapshot.read(0, 256))) ?? [];
+  const chromium = Number(major) * 10 + Number(minor);
+  return chromium >= 94 && chromium % 2 === 0 ? { electron: String((chromium - 64) / 2), chromium: String(chromium) } : null;
+}
+
 /** What Electron says of itself to every server: `Chrome/148.0.7778.97 Electron/42.0.1`. */
 const SAYS = /Chrome\/(\d+(?:\.\d+)+) Electron\/(\d+\.\d+\.\d+[\w.-]{0,30})/u;
 /** Which Electron a program is, from the program itself. It can have 200 MB, and is read a piece at a time. */

@@ -1,0 +1,46 @@
+{
+ "LICENSES.chromium.html": {
+  "size": 300087,
+  "crc32": 2731209665
+ },
+ "Tiny Notes.exe": {
+  "size": 123416,
+  "crc32": 3395643917
+ },
+ "empty.txt": {
+  "size": 0,
+  "crc32": 0
+ },
+ "icudtl.dat": {
+  "size": 3000,
+  "crc32": 2496690790
+ },
+ "locales/en-US.pak": {
+  "size": 200,
+  "crc32": 3843576287
+ },
+ "locales/fr.pak": {
+  "size": 201,
+  "crc32": 3052713004
+ },
+ "resources/Größe und Maß.txt": {
+  "size": 6,
+  "crc32": 2486617157
+ },
+ "resources/app.asar": {
+  "size": 5241,
+  "crc32": 1010089342
+ },
+ "resources/deep/a-rather-long-name-a-rather-long-name-a-rather-long-name-a-rather-long-name-/and-one-more-and-one-more-and-one-more-and-one-more-and-one-more-.txt": {
+  "size": 9,
+  "crc32": 3968364459
+ },
+ "resources.pak": {
+  "size": 1000,
+  "crc32": 3762535010
+ },
+ "zeros.bin": {
+  "size": 150000,
+  "crc32": 2558035421
+ }
+}

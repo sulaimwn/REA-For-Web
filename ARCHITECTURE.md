@@ -36,6 +36,17 @@ that isn't read here.
   that REA is to read next. A note in the tab's own storage says that there was something, for when a release of the site
   makes the browser load the next page whole.
 
+- **Installers are opened, and never run.** `openPackage` (`@rea-studio/rea-adapter/unpack`) goes in layer by layer until it's at the
+  app's own files: an NSIS installer with a 7z archive in it, a Squirrel setup with a ZIP among its resources and a package in
+  that. Each format has a reader of its own in `unpack/`, written from the format's description, and all of them give the
+  same thing: a list of files, and a way to get at each (`Archive`). Nothing in there is trusted. Every size and place is
+  checked before it's used, and the only error that comes out is `Unreadable`, with words for the visitor.
+- **An archive poses as a folder.** `lib/unpack.ts` keeps the file open in a worker and hands out a folder whose files are only
+  unpacked when somebody reads them (`lib/folder-entry.ts`). From there on it's the same code as for a folder that was dropped.
+  The app's code is read while the bigger programs next to it are still being unpacked. The command unpacks what it needs into
+  a temporary folder (`app-installer.ts`).
+- **What installing does** comes from the installer's own script and tables: values in the registry, services, commands, a
+  package's scripts (`StudioProject.installer`). `anatomy/installing.ts` says in plain words what that means for a computer.
 - **Compiled programs** are read by `lookAtProgram` (`@rea-studio/rea-adapter/look`), as bytes and without Ghidra. `clr.ts`
   reads a .NET program's tables and the code of its methods. For machine code, `pe-image.ts`, `elf.ts` and `macho.ts` say
   how a file looks in memory and where its functions are listed, `x86.ts` and `arm64.ts` read instructions, and `follow.ts`
@@ -53,6 +64,15 @@ that isn't read here.
   main process, the pages and the source maps, and leaves the rest to the same reader that fills in REA's maps. Its
   `analysis.engine.package` is `rea-for-web`, and every node and link has a `studio-heuristic` origin: `first-look` for what's
   plain to see in the files, `code-reading` for what the code says.
+- **Browser extensions** are read by `extensionLook` (`@rea-studio/rea-adapter/extension`), since REA reads none. `manifest.ts` makes one
+  shape of the older and newer ways to write a manifest. `uses.ts` lists what each script asks of the browser and of the
+  pages it's in. `letters.ts` finds the messages: browsers give them no names, so it learns from the listeners which field
+  of a message they look at (`type`, `action`, `command`), reads that field where messages are sent, also through the
+  extension's own helper functions, and finds the branch, case or function that runs for each name. What that code leads to
+  comes from the same `Doing` as for Electron. A name that somebody sends and that a function is kept under elsewhere is
+  taken for the same, and marked as a match by name only. The words for permissions, features and events are in
+  `anatomy/names/extension.ts`. Over 64 extensions from the stores, big ones among them, it names 970 messages and finds the
+  code that answers two thirds of them.
 - **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and
   wasn't found uses it.
 - **It's the same map.** `tests/first-look.test.ts` and `tests/look.test.ts` hold these maps against REA's for our sample

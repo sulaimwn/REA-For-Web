@@ -60,38 +60,12 @@ describe('a picked file', () => {
 
 describe('a file with the right one inside', () => {
   const apk = sample('tiny-android/tiny-notes.apk');
-  const app = sample('tiny-electron.asar');
-  for (const deflate of [false, true]) {
-    for (const [what, bytes, name, id, inside, gives] of [
-      ['a zipped Mac app', zip([['Notes.app/Contents/MacOS/Notes', Buffer.alloc(9)], ['Notes.app/Contents/Resources/app.asar', app, deflate]]), 'Notes.app.zip', 'zip-electron', app, 'Notes.app.asar'],
-    ]) {
-      it(`is taken out of ${what}${deflate ? ', compressed' : ''}`, async () => {
-        const found = await identifyUpload(file(bytes, name));
-        assert.equal(found.id, id);
-        const out = await found.fixes[0].run();
-        assert.equal(out.name, gives);
-        assert.ok((await bytesOf(out)).equals(inside), 'byte for byte');
-      });
-    }
-  }
-
   it('is one app when it’s an Android app in several parts, and goes to the reader whole', async () => {
     for (const [name, entries] of [['App.apkm', [['base.apk', apk], ['split_config.arm64_v8a.apk', Buffer.alloc(9)], ['info.json', Buffer.from('{}')]]], ['Notes.xapk', [['manifest.json', Buffer.from('{}')], ['com.example.notes.apk', apk], ['icon.png', Buffer.alloc(9)]]]]) {
       const whole = file(zip(entries), name);
       const { found, file: out, taken } = await openUp(whole);
       assert.deepEqual([found.id, found.verdict, isReadableHere(found), taken, out === whole], ['apk-parts', 'ok', true, false, true], name);
     }
-  });
-
-  it('that lies about its size is damaged, and never unpacked past what it says', async () => {
-    const good = zip([['Notes/resources/app.asar', Buffer.alloc(3_000_000, 'x'), true]]);
-    const sized = (size) => { const b = Buffer.from(good); for (let i = 0; i + 46 < b.length; i++) if (b.readUInt32LE(i) === 0x02014b50) b.writeUInt32LE(size, i + 24); return file(b, 'Notes.zip'); };
-    for (const size of [900, 2_999_999, 3_000_001, 4_000_000_000]) await assert.rejects(async () => { const found = await identifyUpload(sized(size)); await found.fixes[0].run(); }, /This archive is damaged/u, String(size));
-    assert.equal((await (await identifyUpload(sized(3_000_000))).fixes[0].run()).size, 3_000_000);
-    const abort = new AbortController();
-    const found = await identifyUpload(sized(3_000_000), { signal: abort.signal });
-    abort.abort();
-    await assert.rejects(found.fixes[0].run(), { name: 'AbortError' });
   });
 
   it('is offered for each processor of a universal Mac program', async () => {
@@ -110,8 +84,6 @@ describe('a program inside a program', () => {
     const { found, file: inner, taken } = await openUp(file(packed, 'Notes.exe'));
     assert.deepEqual([found.id, inner.name, taken, isReadableHere(found)], ['dotnet', 'Notes.dll', true, true]);
     assert.ok((await bytesOf(inner)).equals(NOTES));
-    const zipped = await openUp(file(zip([['Notes/resources/app.asar', asar({ 'package.json': PACKAGE, 'main.js': 'one' }), true]]), 'Notes.zip'));
-    assert.deepEqual([zipped.found.id, zipped.taken], ['asar', true]);
   });
   it('is left alone when its list is damaged', async () => {
     const packed = dotnetStarter([{ name: 'Notes.dll', data: NOTES, kind: 1 }]);

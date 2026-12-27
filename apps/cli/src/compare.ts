@@ -2,7 +2,8 @@
 // reader, in seconds and without REA. Nothing in them is run, and nothing leaves this computer.
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { prepareFor, visible } from '@rea-studio/anatomy';
 import { cantTell, changesText, COMPARED, compareMaps, newIn, type Comparison, type TextAt } from '@rea-studio/anatomy/compare';
@@ -10,17 +11,23 @@ import { changesIn } from '@rea-studio/anatomy/laid';
 import { patchText } from '@rea-studio/anatomy/lines';
 import { openListed, type ListedApp } from '@rea-studio/rea-adapter/app-files';
 import { aroundApp, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
+import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
+import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
+import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
 import { parseStudioProject } from '@rea-studio/schema/check';
 
 export const COMPARE_USAGE = `Usage: rea-studio compare <older> <newer> [--lines] [--json <file>] [--fail-on <kinds>]
 
-  <older> <newer>  Two versions of one app: .asar files, app folders, programs
-                   (Windows, .NET, Linux, macOS), Android apps (.apk, .apks,
-                   .xapk, .aab), or maps saved earlier (.studio.json).
+  <older> <newer>  Two versions of one app: installers (.exe, .msi, .dmg, .deb,
+                   .rpm, .AppImage, .zip and more), app folders, .asar files,
+                   programs (Windows, .NET, Linux, macOS), Android apps (.apk,
+                   .apks, .xapk, .aab), browser extensions (.crx, .xpi, or
+                   their folder), or maps saved earlier (.studio.json).
+                   Nothing is installed or run: installers are only unpacked.
   --lines          Also print the lines that changed, for files with text.
   --json <file>    Write the whole comparison to a file.
   --fail-on <…>    End with code 2 when the newer version has something new of
@@ -33,19 +40,30 @@ export const COMPARE_USAGE = `Usage: rea-studio compare <older> <newer> [--lines
 class CompareError extends Error { override name = 'CompareError'; }
 
 interface Version { project: StudioProject; /** Its files, when there's an app and not only a map. */ files: ListedApp | null }
+/** Apps out of installers lie in these until everything is said. */
+type Scratch = string[];
 
-/** The file or folder with the code, and the folder that's the app's. */
-async function appIn(given: string): Promise<FoundApp> {
+/** The file or folder with the code, and the folder that's the app's. `taken`: what the installer that it was in says. */
+async function appIn(given: string, scratch: Scratch): Promise<FoundApp & { taken?: TakenOut }> {
   if (!existsSync(given)) throw new CompareError(`Not found: ${given}`);
-  const path = realpathSync(given);
-  if (!statSync(path).isDirectory()) return { path, home: null };
+  let path = realpathSync(given);
+  let taken: TakenOut | null = null;
+  if (!statSync(path).isDirectory()) {
+    const into = await mkdtemp(join(tmpdir(), 'rea-studio-'));
+    scratch.push(into);
+    taken = await takeOut(path, into).catch((e: unknown) => { throw e instanceof Error && e.name === 'Unreadable' ? new CompareError(`${given}: ${e.message}`) : e; });
+    if (!taken) return { path, home: null };
+    if (taken.isProgram) return { path: taken.path, home: null, taken };
+    process.stderr.write(`Took the app out of ${given}\n`);
+    path = taken.path;
+  }
   const found = await findAppIn(path).catch((e: unknown) => { throw e instanceof SeveralApps ? new CompareError(`${given}: ${e.message}`) : e; });
-  if (!found) throw new CompareError(`No app was found in ${given}. Give its app.asar, its program, or the folder with its package.json.`);
-  return found;
+  if (!found) throw new CompareError(`No app was found in ${given}. Give its installer, its app.asar, its program, or the folder with its package.json.`);
+  return { ...found, ...(taken ? { taken } : {}) };
 }
 
 const WHY: Record<Awaited<ReturnType<typeof whyUnread>>, string> = {
-  processor: 'it’s made for a processor that this reader doesn’t know', 'no-code': 'there’s no code in it', damaged: 'it’s damaged, cut short, or no program', 'too-big': 'it’s too big',
+  processor: 'it’s made for a processor that this reader doesn’t know', 'no-code': 'there’s no code in it', damaged: 'it’s damaged, cut short, or no program', 'too-big': 'it’s too big', encrypted: 'Apple encrypted it, as all apps in its App Store are',
 };
 
 /** With what its native modules borrow, and what else is in its folder. */
@@ -54,8 +72,13 @@ async function whole(project: StudioProject | null, files: ListedApp, given: str
   return { project: await withMachineCode(project, files, await aroundApp(app)), files };
 }
 
-async function read(given: string): Promise<Version> {
-  const app = await appIn(given);
+async function read(given: string, scratch: Scratch): Promise<Version> {
+  const app = await appIn(given, scratch);
+  const { project, files } = await readFrom(given, app);
+  return { project: app.taken ? withInstaller(project, { file: basename(given), ...app.taken }) : project, files };
+}
+
+async function readFrom(given: string, app: FoundApp): Promise<Version> {
   const { path } = app;
   if (app.home) process.stderr.write(`Reading ${path}\n`);
   const name = basename(path) === 'app.asar' || basename(path) === 'app' ? basename(given) : basename(path);
@@ -64,7 +87,9 @@ async function read(given: string): Promise<Version> {
     // A folder has no bytes of its own to tell it by: the files in it do.
     const all = createHash('sha256');
     for (const f of files.list()) { all.update(`${f.path}\0${f.bytes}\0`); for await (const part of createReadStream(join(path, f.path))) all.update(part as Buffer); }
-    return whole(await firstLook(files, { name, sha256: all.digest('hex'), format: 'directory' }), files, given, app);
+    const about = { name, sha256: all.digest('hex'), format: 'directory' as const };
+    if (app.isExtension) { const project = await extensionLook(files, about); if (project) return { project, files }; }
+    return whole(await firstLook(files, about), files, given, app);
   }
   const handle = await open(path, 'r');
   try {
@@ -149,8 +174,11 @@ export async function compare(argv: string[]): Promise<number> {
   if (json && existsSync(json)) throw new CompareError(`Output already exists: ${json}. Choose another name.`);
   if (json && !existsSync(dirname(json))) throw new CompareError(`There’s no folder ${dirname(json)} to write to.`);
 
-  const [before, after] = [await read(apps[0]!), await read(apps[1]!)];
+  const scratch: Scratch = [];
+  const versions: Version[] = [];
   try {
+    for (const app of apps) versions.push(await read(app, scratch));
+    const [before, after] = versions as [Version, Version];
     await Promise.all([before, after].map((v) => prepareFor(v.project)));
     const comparison = compareMaps(before.project, after.project);
     process.stdout.write(changesText(comparison));
@@ -167,7 +195,7 @@ export async function compare(argv: string[]): Promise<number> {
     }
     return isNew ? 2 : isBlind ? 3 : written ? 0 : 1;
   } finally {
-    await before.files?.close();
-    await after.files?.close();
+    for (const v of versions) await v.files?.close();
+    for (const dir of scratch) await rm(dir, { recursive: true, force: true });
   }
 }

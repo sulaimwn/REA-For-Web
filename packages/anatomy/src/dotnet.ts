@@ -7,7 +7,7 @@ import { everydayNote, groupByPurpose, memberPurpose, PURPOSES, type MemberPurpo
 import { table } from './tables.js';
 import type { Lane, Path, PathStep, Sentence } from './types.js';
 import { borrowingOf, type Built } from './built.js';
-import { capital, count, list, ref, say } from './words.js';
+import { capital, count, inTheirWords, list, ref, say } from './words.js';
 
 type Method = NodeOf<'managed-method'>;
 
@@ -305,8 +305,7 @@ function dotnetSummary(
   const types = nodesOf(ix, 'managed-type').filter((t) => parts.partOf.get(t.id)!.owner === null).sort((x, y) => (place.get(x.fullName) ?? ranked.length) - (place.get(y.fullName) ?? ranked.length));
   const own = types.filter((t) => t.fullName !== entry?.declaringType);
   const assembly = nodesOf(ix, 'assembly')[0];
-  const { description } = ix.project.target.about ?? {};
-  if (description) out.push(say`In its authors’ words: “${description.replace(/\.$/u, '')}”.`);
+  out.push(...inTheirWords(ix.project.target));
   const isUsed = (uses: RegExp) => nodesOf(ix, 'external-member').some((m) => !m.declaringType || uses.test(m.declaringType)) || nodesOf(ix, 'managed-type').some((t) => t.extends && uses.test(t.extends));
   const kit = table('dotnet').DOTNET_KITS.find((k) => assembly?.references.some((r) => k.test.test(r.name)) && (!k.uses || isUsed(k.uses)));
   if (kit || assembly?.framework) out.push(say`It’s made ${assembly?.framework ? `for ${assembly.framework}` : ''}${kit && assembly?.framework ? ', ' : ''}${kit ? `with ${kit.name}, ${kit.what}` : ''}.`);
