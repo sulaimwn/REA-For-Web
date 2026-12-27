@@ -6,7 +6,7 @@ import { certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, shownAddress, type No
 import { everydayNote, groupByPurpose, PURPOSES, type NamePurpose, type PurposeGroup } from './purposes.js';
 import { table } from './tables.js';
 import type { Path, PathStep, Phrase, Sentence } from './types.js';
-import { capital, count, list, ref, say } from './words.js';
+import { capital, count, inTheirWords, list, ref, say } from './words.js';
 
 type Fn = NodeOf<'native-function'>;
 const MAX_CARDS = 7;
@@ -181,8 +181,8 @@ function goSummary(ix: ProjectIndex, { main, ranked, uses, foreign, modules, add
   main: Fn | undefined; ranked: [string, Fn[]][]; uses: ReadonlyMap<Fn, PurposeGroup<Fn>[]>; foreign: ReadonlyMap<string, Fn[]>; modules: NodeOf<'package'>[]; addresses: NodeOf<'endpoint'>[]; short: (pack: string) => string; inside: (f: Fn) => string;
 }): Sentence[] {
   const out: Sentence[] = [];
-  const { about, madeWith } = ix.project.target;
-  if (about?.description && !/^\S+$/u.test(about.description)) out.push(say`In its authors’ words: “${about.description.replace(/\.$/u, '')}”.`);
+  const { madeWith } = ix.project.target;
+  out.push(...inTheirWords(ix.project.target));
   const total = ix.project.findings.find((f) => f.category === 'functions')?.count ?? 0;
   out.push(say`It’s written in ${madeWith ?? 'Go'}, which keeps the names of all ${count(total, 'function')}.`);
   const named = (pack: string, fns: Fn[]) => ref(short(pack), fns.slice(0, 200).map((f) => f.id));

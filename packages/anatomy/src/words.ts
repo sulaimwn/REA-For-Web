@@ -1,5 +1,5 @@
 // Plain words for REA's vocabulary: what a part is, and how two parts relate.
-import type { StudioEdge, StudioNode } from '@rea-studio/schema';
+import type { StudioEdge, StudioNode, StudioProject } from '@rea-studio/schema';
 import type { Phrase, Ref, Sentence } from './types.js';
 
 export const ref = (text: string, ids: readonly string[], code = true): Ref => ({ text, ids: [...ids], code });
@@ -23,10 +23,10 @@ export function say(strings: TemplateStringsArray, ...values: (Phrase | Sentence
   return out;
 }
 
-/** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
 /** A word for something an app or a map file names. Looked up plainly, the name `constructor` would give one of JavaScript's own functions. */
 export const wordFor = <T>(words: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(words, name) ? words[name] : undefined);
 
+/** `a, b and c`, or `a, b, c and 5 more` when there are more than `max`. */
 export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and' | 'or' = 'and'): Sentence {
   const shown = items.length > max + 1 ? items.slice(0, max) : items;
   const rest = items.length - shown.length;
@@ -38,6 +38,13 @@ export function list(items: readonly (Phrase | Sentence)[], max = 4, last: 'and'
   });
   if (rest > 0) out.push(` and ${rest.toLocaleString('en-US')} more`);
   return out;
+}
+
+/** What an app says it is. Nothing when that's only its name again, or a single word. */
+export function inTheirWords({ name, about }: StudioProject['target']): Sentence[] {
+  const words = about?.description?.trim().replace(/\.$/u, '') ?? '';
+  const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return !/\s/u.test(words) || [name, about?.productName ?? ''].some((n) => plain(n) === plain(words)) ? [] : [say`In its authors’ words: “${words}”.`];
 }
 
 const SMALL = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];

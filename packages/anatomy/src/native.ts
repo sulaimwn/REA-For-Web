@@ -13,7 +13,7 @@ import { isLoader, isSystemLibrary } from './system-libraries.js';
 import { table } from './tables.js';
 import type { Card, Path, PathStep, Phrase, Sentence } from './types.js';
 import { borrowingOf, type Built } from './built.js';
-import { capital, count, list, ref, say, wordFor } from './words.js';
+import { capital, count, inTheirWords, list, ref, say, wordFor } from './words.js';
 
 type Fn = NodeOf<'native-function'>;
 type Import = NodeOf<'native-import'>;
@@ -377,8 +377,8 @@ const PACKED: Record<string, string> = {
 
 function nativeSummary(ix: ProjectIndex, _parts: PartIndex, g: CallGraph, main: MainFunction | null, own: Fn[], runtime: Fn[], groups: PurposeGroup<Import>[]): Sentence[] {
   const out: Sentence[] = [];
-  const { about, madeWith } = ix.project.target;
-  if (about?.description && !/^\S+$/u.test(about.description)) out.push(say`In its authors’ words: “${about.description.replace(/\.$/u, '')}”.`);
+  const { madeWith } = ix.project.target;
+  out.push(...inTheirWords(ix.project.target));
   if (madeWith) { const packed = wordFor(PACKED, madeWith); out.push(packed ? [packed] : say`It was made with ${madeWith}.`); }
   const unnamed = own.filter(isUnnamedFunction).length;
   // A map of a huge program holds only some of its functions. How many there are is counted before.
