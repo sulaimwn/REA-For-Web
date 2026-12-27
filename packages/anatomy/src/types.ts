@@ -25,6 +25,8 @@ export type Certainty = 'observed' | 'inferred' | 'heuristic';
 
 /** One thing in the app, made of every node that describes it. */
 export interface Part {
+  /** The name of its file alone, where `name` has some of its path to tell it from others of that name. */
+  short?: string;
   /** The main node's id. Stable for a project, so links to parts can be shared. */
   id: string;
   /** All nodes that are this part, main node first. */

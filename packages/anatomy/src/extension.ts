@@ -6,7 +6,7 @@ import type { StudioEdge, StudioNode } from '@rea-studio/schema';
 import type { Built } from './built.js';
 import { MapBuilder } from './map.js';
 import { drawMessages, messagesOf, type Message } from './messages.js';
-import { edgesFrom, partNode, type PartIndex } from './parts.js';
+import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
 import { basename, certaintyOf, isUnlikelyEndpoint, lineOf, nodesOf, pushTo, seenAt, shownAddress, spotIn, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Card, Check, Lane, Part, Path, PathStep, Sentence } from './types.js';
@@ -120,7 +120,7 @@ function background(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lan
   const others = [...reached].filter((p) => !b.has(p.id));
   if (others.length) {
     const card = b.card(lane, { id: 'background-files', title: others.length === 1 ? 'Also uses' : capital(count(others.length, 'more file')), note: others.length === 1 ? null : 'used in the background', family: 'code', quiet: others.length > 12 });
-    for (const p of others) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of others) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
   const events = eventsOf(ix).filter((n) => listeners(ix, parts, n).some((p) => reached.has(p)));
   if (events.length) {
@@ -138,7 +138,7 @@ function leftOver(b: MapBuilder, lane: Lane, own: Part[]) {
   const loose = own.filter((p) => !b.has(p.id));
   if (loose.length) {
     const card = b.card(lane, { id: 'loose-files', title: capital(count(loose.length, 'other script')), note: 'this site didn’t see what loads these', family: 'code', quiet: true });
-    for (const p of loose) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of loose) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
 }
 
@@ -413,7 +413,7 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, s: Sides, all: Message[],
   else if (!always.length && click) out.push(say`It puts no script into websites by itself. When you use it, it may read and change ${ref('the page you’re on', [click.id], false)}.`);
 
   const opened = (how: string) => s.pages.find((p) => p.mechanism === `manifest:${how}`);
-  const shows = ([['popup', 'its button opens'], ['side-panel', 'its panel shows'], ['new-tab', 'new tabs show'], ['options', 'its settings are in']] as const).flatMap(([how, words]) => { const p = opened(how); return p ? [say`${words} ${ref(basename(p.path), [p.id])}`] : []; });
+  const shows = ([['popup', 'its button opens'], ['side-panel', 'its panel shows'], ['new-tab', 'new tabs show'], ['options', 'its settings are in']] as const).flatMap(([how, words]) => { const p = opened(how); return p ? [say`${words} ${ref(parts.partOf.get(p.id)!.name, [p.id])}`] : []; });
   if (shows.length) { const [first, ...rest] = shows; out.push(say`${list([[capital(first![0] as string), ...first!.slice(1)], ...rest], 4)}.`); }
 
   if (s.background) {

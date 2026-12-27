@@ -10,7 +10,7 @@ import { drawMessages, direction, messagesOf, themesOf, type Message } from './m
 import { memberDoing } from './members.js';
 import type { Built } from './built.js';
 import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
-import { edgesFrom, partNode, type PartIndex } from './parts.js';
+import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
 import { basename, bridgeFunctions, certaintyOf, dirname, displayName, isUnlikelyEndpoint, lineOf, nodesOf, onWindow, pushTo, seenAt, shownAddress, spotIn, whereOf, workerFile, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import { ELECTRON_REACH, NODE_REACH } from './reach.js';
@@ -222,22 +222,22 @@ function mainProcess(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: La
       // Without a file of its own the "path" is the code that works it out. Minified, that's one letter.
       const unresolved = !partNode(p, 'file');
       const said = !unresolved || p.name.length > 2;
-      b.row(card, { id: p.id, label: said ? p.name : 'chosen while running', alone: said ? p.name : 'a helper process', detail: p.where, ids: idsOf(p), code: said, unresolved });
+      b.row(card, { id: p.id, label: said ? p.short ?? p.name : 'chosen while running', alone: said ? p.name : 'a helper process', detail: p.where, ids: idsOf(p), code: said, unresolved });
     }
   }
   const others = s.mainFiles.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (others.length) {
     const card = b.card(lane, { id: 'main-files', title: others.length === 1 ? 'Also uses' : `${capital(count(others.length, 'more file'))}`, note: others.length === 1 ? null : `used by ${s.main?.name ?? 'the main process'}`, family: 'code' });
-    for (const p of others) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of others) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
   const loose = s.loose.filter((p) => b.at(p.id) === null).sort(byDegree(parts));
   if (loose.length) {
     const card = b.card(lane, { id: 'loose-files', title: capital(count(loose.length, 'other script')), note: `${capital(ix.reader)} didn’t see what loads these`, family: 'code', quiet: true });
-    for (const p of loose) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of loose) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
   if (s.sources.length) {
     const card = b.card(lane, { id: 'typescript', title: capital(count(s.sources.length, 'TypeScript file')), note: 'shipped as source, not run', family: 'code', quiet: true });
-    for (const p of [...s.sources].sort(byDegree(parts))) b.row(card, { id: p.id, label: p.name, detail: p.where, ids: idsOf(p) });
+    for (const p of [...s.sources].sort(byDegree(parts))) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
   }
 }
 const startLine = (n: StudioNode) => {
@@ -655,11 +655,9 @@ function electronSummary(ix: ProjectIndex, parts: PartIndex, s: Sides, paths: Pa
   const rest = pages.filter((p) => !shown.includes(p));
   const windowIds = windows.map((w) => w.id);
   const opens: Sentence = windows.length === 1 ? say` and opens ${ref('a window', windowIds, false)}` : windows.length ? say` and opens ${ref('windows', windowIds, false)} from ${count(windows.length, 'place')} in its code` : [];
-  const shared = new Set(pages.map((p) => p.name).filter((name, i, all) => all.indexOf(name) !== i));
-  const page = (p: Part) => (shared.has(p.name) && p.where ? ref(`${p.where.split('/').at(-1)}/${p.name}`, idsOf(p)) : file(p));
   // Which window shows which page isn't always known. Naming one page for two windows would make it the page of both.
-  const showing: Sentence = !shown.length ? [] : windows.length <= Math.max(1, shown.length) ? say`, showing ${list(shown.map(page), 3)}` : say`. ${shown.length === 1 ? 'One of them shows' : `${capital(count(shown.length, '', '').trim())} of them show`} ${list(shown.map(page), 3)}`;
-  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${page(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(page), 3)}`);
+  const showing: Sentence = !shown.length ? [] : windows.length <= Math.max(1, shown.length) ? say`, showing ${list(shown.map(file), 3)}` : say`. ${shown.length === 1 ? 'One of them shows' : `${capital(count(shown.length, '', '').trim())} of them show`} ${list(shown.map(file), 3)}`;
+  const pagesOf = (found: Part[]) => (found.length === 1 ? say`one page, ${file(found[0]!)}` : say`${count(found.length, 'page')}: ${list(found.map(file), 3)}`);
   out.push(...inTheirWords(ix.project.target));
   const { runsOn } = ix.project.target;
   out.push(say`It’s made with Electron${runsOn ? ` ${runsOn.electron}, which has Chromium ${runsOn.chromium.split('.')[0]!} inside` : ''}: web pages, plus a main process that can use the whole computer.`);
@@ -828,7 +826,7 @@ export function filesByFolder(parts: PartIndex, b: MapBuilder, files: Lane, own:
   const open = sorted.length > MAX_FOLDERS + 1 ? MAX_FOLDERS : sorted.length;
   for (const [where, list] of sorted.slice(0, open)) {
     const card = b.card(files, { id: `folder:${where}`, title: where || 'Top level', note: count(list.length, 'file'), code: where !== '', family: 'code' });
-    for (const p of list.sort(byDegree(parts))) b.row(card, { id: p.id, label: p.name, ids: idsOf(p) });
+    for (const p of list.sort(byDegree(parts))) b.row(card, { id: p.id, ...fileRow(p), ids: idsOf(p) });
   }
   if (sorted.length > open) {
     const rest = sorted.slice(open);
