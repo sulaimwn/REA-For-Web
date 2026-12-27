@@ -32,10 +32,9 @@ export function buildAnatomy(project: StudioProject, ix: ProjectIndex = indexPro
   const { b, paths, summary, borrowing = [], phone = [], checks = [], sees = [], asksFor = [] } = drawingOf(project.target.appKind)(ix, parts);
   // Where each step's code is, so following a path shows the file as well.
   const files = new Map<string, string>();
-  for (const p of parts.parts) for (const n of p.nodes) {
-    if (n.kind !== 'process' && n.kind !== 'file' && n.kind !== 'module') continue;
-    const at = p.nodes.map((x) => b.places.get(x.id)).find((x) => x !== undefined);
-    if (at !== undefined && !files.has(n.path)) files.set(n.path, at);
+  for (const p of parts.parts) {
+    const placed = p.nodes.find((x) => b.places.has(x.id));
+    if (placed) for (const n of p.nodes) if ((n.kind === 'process' || n.kind === 'file' || n.kind === 'module') && !files.has(n.path)) files.set(n.path, b.places.get(placed.id)!);
   }
   for (const s of paths.flatMap((p) => p.steps)) {
     const file = s.range && files.get(s.range.file);

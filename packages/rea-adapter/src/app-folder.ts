@@ -3,7 +3,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import { appsIn, enginesIn, releasesOf, restOf, type Disk, type Entry, type Home, type Opened } from './app-finder.js';
 import { fileSource, openListed } from './app-files.js';
-import { readManifest } from './extension/manifest.js';
+import { readManifest, type Manifest } from './extension/manifest.js';
 import type { Around } from './around.js';
 
 interface OnDisk extends Entry { readonly path: string }
@@ -27,19 +27,21 @@ const disk: Disk<OnDisk, OpenFile> = {
 };
 const at = (path: string): OnDisk => ({ name: basename(path), isFile: false, isDirectory: true, path });
 
-/** What a browser extension calls itself. Null for any other folder. */
-async function extensionIn(dir: string): Promise<string | null> {
+/** What a browser extension says of itself. Null for any other folder. */
+async function extensionIn(dir: string): Promise<Manifest | null> {
   const text = (path: string) => readFile(join(dir, path), 'utf8').catch(() => null);
   const written = await text('manifest.json');
-  return (written === null ? null : await readManifest(written, text))?.name ?? null;
+  return written === null ? null : readManifest(written, text);
 }
 /** Browsers keep each extension in a folder with 32 letters for a name, and each version of it in one inside. */
 const IN_A_BROWSER = /^[a-p]{32}$/u;
-async function extensionsIn(root: string): Promise<{ name: string; path: string }[]> {
+/** All of them in there, each in its newest version. `at`: its place in the folder. */
+export async function extensionsIn(folder: string): Promise<{ name: string; path: string; at: string; manifest: Manifest }[]> {
+  const root = await realpath(folder);
   const inside = (await disk.list(at(root))).filter((e) => e.isDirectory);
   const all = IN_A_BROWSER.test(basename(root)) ? [at(root)] : inside.filter((e) => IN_A_BROWSER.test(e.name));
   return (await Promise.all(all.map(async (dir) => {
-    for (const v of (await disk.list(dir)).filter((e) => e.isDirectory).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }))) { const name = await extensionIn(v.path); if (name) return [{ name, path: v.path }]; }
+    for (const v of (await disk.list(dir)).filter((e) => e.isDirectory).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }))) { const manifest = await extensionIn(v.path); if (manifest) return [{ name: manifest.name ?? dir.name, path: v.path, at: relative(root, v.path).split(sep).join('/'), manifest }]; }
     return [];
   }))).flat();
 }
@@ -49,7 +51,7 @@ export async function findAppIn(folder: string): Promise<FoundApp | null> {
   const root = await realpath(folder);
   if (await extensionIn(root)) return { path: root, home: null, isExtension: true };
   const extensions = await extensionsIn(root);
-  if (extensions.length > 1) throw new SeveralApps(extensions.map((e) => `${e.name} (${relative(root, e.path).split(sep).join('/')})`));
+  if (extensions.length > 1) throw new SeveralApps(extensions.map((e) => `${e.name} (${e.at})`));
   if (extensions[0]) return { path: extensions[0].path, home: null, isExtension: true };
   if ((await disk.list(at(root))).some((e) => e.isFile && e.name === 'package.json')) return { path: root, home: null };
   const apps = releasesOf(await appsIn(disk, at(root)));

@@ -13,6 +13,10 @@
       "types": "./dist/installing.d.ts",
       "import": "./dist/installing.js"
     },
+    "./glance": {
+      "types": "./dist/glance.d.ts",
+      "import": "./dist/glance.js"
+    },
     "./compare": {
       "types": "./dist/compare.d.ts",
       "import": "./dist/compare.js"

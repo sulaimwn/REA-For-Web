@@ -51,11 +51,26 @@ const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string' && x !== '');
 const list = (v: unknown): Loose[] => (Array.isArray(v) ? v.map(object) : []);
 
-/** Browsers allow comments in it. Nothing between quotes is one. */
+/** Without its comments. Nothing between quotes is one, and one that never ends takes the rest with it. */
+function withoutComments(json: string): string {
+  const kept: string[] = [];
+  let from = 0;
+  const upTo = (what: string, at: number) => { const end = json.indexOf(what, at); return end < 0 ? json.length : end; };
+  for (let at = 0; at < json.length; at++) {
+    if (json[at] === '"') { for (at++; at < json.length && json[at] !== '"' && json[at] !== '\n'; at++) if (json[at] === '\\') at++; continue; }
+    const isLine = json.startsWith('//', at);
+    if (!isLine && !json.startsWith('/*', at)) continue;
+    kept.push(json.slice(from, at));
+    from = isLine ? upTo('\n', at) : upTo('*/', at + 2) + 2;
+    at = from - 1;
+  }
+  return kept.join('') + json.slice(from);
+}
+/** Browsers allow comments in it. */
 function parse(json: string): Loose {
   const plain = json.replace(/^\ufeff/u, '');
   try { return object(JSON.parse(plain)); } catch { /* with its comments taken out, maybe */ }
-  try { return object(JSON.parse(plain.replace(/("(?:[^"\\\n]|\\.)*")|\/\/[^\n]*|\/\*[^]*?\*\//gu, (_, quoted?: string) => quoted ?? ''))); } catch { return {}; }
+  try { return object(JSON.parse(withoutComments(plain))); } catch { return {}; }
 }
 
 /** `*://*.example.com/*`, `<all_urls>` and `file:///*` say where, `tabs` says what. The older ones have both in one list. */
@@ -86,7 +101,8 @@ export async function readManifest(json: string, read: (path: string) => Promise
   ];
   const asked = (key: string, isOptional: boolean): Asked[] => texts(m[key]).map((name) => ({ name, isOptional }));
   const all = [...asked('permissions', false), ...asked('host_permissions', false), ...asked('optional_permissions', true), ...asked('optional_host_permissions', true)];
-  const once = (list: Asked[]): Asked[] => list.filter((x, i) => list.findIndex((y) => y.name === x.name) === i);
+  // What it needs from the start was put in before what it may ask for later.
+  const once = (list: Asked[]): Asked[] => { const names = new Set<string>(); return list.filter((x) => !names.has(x.name) && names.add(x.name)); };
   const callers = object(m['externally_connectable']);
   const policy = m['content_security_policy'];
   return {

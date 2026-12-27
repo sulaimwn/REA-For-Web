@@ -132,6 +132,12 @@
 .upload__problem { margin-top: 18px; }
 .upload__limits { min-height: 47px; margin: 14px 0; color: var(--ink-3); font-size: 15.5px; }
 .found .numbered { margin-top: 6px; }
+/* Every extension of a browser, by how far it gets */
+.found h3 { margin: 26px 0 8px; font-size: 19px; }
+.every li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2px 24px; padding: 9px 0; border-top: 1px solid var(--line); line-height: 1.4; }
+.every .act { font-weight: 600; }
+.every__more { margin-top: 24px; }
+.every__more p + p { margin-top: 10px; }
 /* A sentence that's true in a moment. It has its place already, so nothing moves when it comes. */
 .is-coming { visibility: hidden; }
 .job__keep { margin-top: 10px; }
@@ -185,6 +191,7 @@
   .kinds tr { padding: 14px 0; border-top: 1px solid var(--line); }
   .kinds th, .kinds td { padding: 0; border: 0; white-space: normal !important; }
   .kinds td { margin-top: 5px; }
+  .every li { grid-template-columns: minmax(0, 1fr); }
   .site-foot { margin-top: 64px; }
 }
 /* The foot of the page has it as well. Up here it would stand in a line of its own. */

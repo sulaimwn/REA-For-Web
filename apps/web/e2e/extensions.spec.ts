@@ -39,7 +39,7 @@ test('an extension’s package opens, says what it can see, and stays here', asy
   clean();
 });
 
-test('of the folder where a browser keeps them, one is picked, and its versions are compared', async ({ page }) => {
+test('the folder where a browser keeps them shows all of them, and one with an older version is compared with it', async ({ page }) => {
   const root = mkdtempSync(join(tmpdir(), 'rea-extensions-'));
   try {
     const at = (id: string, version: string) => join(root, 'Extensions', id.repeat(32), `${version}_0`);
@@ -52,12 +52,54 @@ test('of the folder where a browser keeps them, one is picked, and its versions 
     writeFileSync(join(at('b', '2.0'), 'manifest.json'), '{"manifest_version":3,"name":"Another one","version":"2.0"}');
     await page.goto('/upload');
     await page.locator('input[webkitdirectory]').setInputFiles(join(root, 'Extensions'));
-    await expect(page.getByRole('heading', { name: '2 extensions are in Extensions' })).toBeVisible();
-    await button(page, 'Tiny Notes for Browsers 1.1.0').click();
+    await expect(page.getByRole('heading', { name: '2 extensions are in this folder' })).toBeVisible();
+    // What their manifests say is there at once, and what's in their code comes after that.
+    const about = (name: string) => page.getByRole('listitem').filter({ has: button(page, name) });
+    await expect(page.getByRole('heading', { name: 'One can read and change some websites' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'One can’t read any website' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Their code was read as well: one notices what you type.' })).toBeVisible();
+    await expect(about('Tiny Notes for Browsers')).toContainText('1.1.0On example.com, example.org and notes.example.net. Can notice what you type, read cookies, read your browsing history and watch what pages load.');
+    await expect(about('Another one')).toContainText('Nothing else stands out.');
+    await button(page, 'Another one').click();
+    await ready(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Another one' })).toBeVisible();
+    // The list is still there, for the next one, and so is what was found.
+    await button(page, 'Back to the list').click();
+    await expect(about('Tiny Notes for Browsers')).toContainText('Can notice what you type');
+    await button(page, 'Tiny Notes for Browsers').click();
     await ready(page);
     await page.getByRole('tab', { name: 'What changed' }).click();
     await button(page, /1\.0\.0/).click();
     await expect(page.getByText('It asks the user for one more thing: webRequest.')).toBeVisible();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the front page leads to where a browser keeps them', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'See what all of your browser’s extensions can do' }).click();
+  await expect(page.getByText('chrome://version')).toBeInViewport();
+});
+
+test('Firefox keeps them packed, and shows all of them just the same', async ({ page }) => {
+  const root = mkdtempSync(join(tmpdir(), 'rea-xpi-'));
+  try {
+    const folder = join(root, 'extensions');
+    mkdirSync(folder);
+    const packed = (manifest: object, files: Record<string, string> = {}) => zip([['manifest.json', JSON.stringify(manifest)], ...Object.entries(files)].map(([name, text]): [string, Buffer] => [name!, Buffer.from(text!)]));
+    writeFileSync(join(folder, 'one@example.net.xpi'), packed({ manifest_version: 2, name: 'Speaks up', version: '1.2', permissions: ['<all_urls>', 'tabs'], background: { scripts: ['back.js'] } }, { 'back.js': "browser.tabs.onUpdated.addListener((id, change, tab) => { if (change.url) fetch('https://example.net/seen?at=' + tab.url); });" }));
+    writeFileSync(join(folder, 'two@example.net.xpi'), packed({ manifest_version: 2, name: 'Only a color', version: '3.0', theme: {} }));
+    await page.goto('/upload');
+    await page.locator('input[webkitdirectory]').setInputFiles(folder);
+    await expect(page.getByRole('heading', { name: 'One can read and change every website you open' })).toBeVisible();
+    // Firefox still runs the older kind.
+    await expect(page.getByText('Chrome no longer runs it')).toHaveCount(0);
+    await expect(page.getByRole('listitem').filter({ has: button(page, 'Speaks up') })).toContainText('Can contact a server when you open a page.');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await fits(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await button(page, 'Speaks up').click();
+    await ready(page);
+    await expect(details(page).getByRole('heading', { name: 'Opening a page can make it ask a server' })).toBeVisible();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

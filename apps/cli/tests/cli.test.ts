@@ -364,6 +364,23 @@ describe('rea-studio compare', () => {
     assert.equal((JSON.parse(readFileSync(out, 'utf8')) as StudioProject).analysis.engine.package, 'rea-for-web');
   });
 
+  it('puts all the extensions of a browser side by side', () => {
+    const folder = join(work, 'Profile', 'Extensions');
+    cpSync(fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-extension', import.meta.url)), join(folder, 'a'.repeat(32), '1.0.0_0'), { recursive: true });
+    const add = (id: string, files: Record<string, string>) => { const dir = join(folder, id.repeat(32), '2.0_0'); mkdirSync(dir, { recursive: true }); for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text); };
+    add('b', { 'manifest.json': '{"manifest_version":3,"name":"Speaks up","version":"2.0","permissions":["tabs"],"host_permissions":["<all_urls>"],"background":{"service_worker":"bg.js"}}', 'bg.js': "chrome.tabs.onUpdated.addListener((id, change, tab) => { fetch('https://example.net/seen?at=' + tab.url); });" });
+    add('c', { 'manifest.json': '{"manifest_version":2,"name":"Old","version":"2.0"}' });
+    const r = run('analyze', folder);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.stdout.trimEnd().split('\n').slice(1), [
+      'Their code was read as well: one notices what you type and one can contact a server when you open a page.', '',
+      'One can read and change every website you open', `  Speaks up 2.0  (${'b'.repeat(32)}/2.0_0)`, '    Can contact a server when you open a page.', '',
+      'One can read and change some websites', `  Tiny Notes for Browsers 1.0.0  (${'a'.repeat(32)}/1.0.0_0)`, '    On example.com, example.org and notes.example.net. Can notice what you type, read cookies and read your browsing history.', '',
+      'One can’t read any website', `  Old 2.0  (${'c'.repeat(32)}/2.0_0)`, '    Nothing else stands out. Chrome no longer runs it.', '',
+      'None of this means that an extension does harm. An ad blocker has to see every page, and shortcuts need to know which keys you press.', 'Give the folder of one of them for its map, which shows what the code does with it.',
+    ]);
+  });
+
   it('says what’s wrong with what it was given', () => {
     const bad = (...args: string[]) => { const r = run('compare', ...args); assert.equal(r.status, 1); return r.stderr; };
     assert.match(bad(tiny), /^Usage: rea-studio compare/u);

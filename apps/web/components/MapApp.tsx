@@ -5,6 +5,7 @@
 import { useRouter } from 'next/navigation';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { handOn, nameOf, pickedFolder, takeOver, type InHand } from '../lib/dropped';
+import type { Choice, Found } from '../lib/app-in-folder';
 import type { Picked } from '../lib/open-app';
 import { saveProject } from '../lib/save-project';
 import { megabytes } from '../lib/sizes';
@@ -21,6 +22,7 @@ const opening = () => part(() => import('../lib/open-app'));
 const explorer = () => import('./explorer/Explorer');
 const Explorer = lazy(() => explorer().then((m) => ({ default: m.Explorer })));
 const SendToRea = lazy(() => import('./SendToRea').then((m) => ({ default: m.SendToRea })));
+const Extensions = lazy(() => import('./Extensions').then((m) => ({ default: m.Extensions })));
 
 interface Problem { message: string; reload?: boolean }
 const notThere = (): Problem => ({
@@ -56,6 +58,8 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
   /** The same for one file of the app that's open. Its map stays in sight meanwhile. `trouble`: why there's none of this file. */
   const [inner, setInner] = useState<(Reading & { trouble?: string }) | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
+  /** Several apps that came as one. They're there to pick another one of when the map of one is closed. */
+  const [several, setSeveral] = useState<Picked | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   /** An app on its way to the server, or the page where its map will be. It goes on while its map from here is looked at. */
   const [sending, setSending] = useState<{ app: File; job: string | null } | null>(null);
@@ -71,8 +75,8 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
   const stop = useCallback(() => { busy.current?.abort(); busy.current = null; setLooking(null); setReading(null); setInner(null); }, []);
   const { shown, isGone, go, open, leave, known } = useMaps(stop);
 
-  /** `again`: whoever picked it has read what's said about it, and wants the map all the same. */
-  const run = useCallback(async (given: InHand | { again: Picked }) => {
+  /** `again`: whoever picked it has read what's said about it, and wants the map all the same. `isOneOf`: it's one of several that came as one. */
+  const run = useCallback(async (given: InHand | { again: Picked }, isOneOf = false) => {
     if ('files' in given && !given.folder && !given.found && !given.files.length) return;
     busy.current?.abort();
     const abort = new AbortController();
@@ -83,6 +87,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
     let what: Picked | null = null;
     setProblem(null);
     setPicked(null);
+    if (!isOneOf) setSeveral(null);
     setLooking({ name, seen: 0 });
     try {
       const { isPlain, look, mapOf, openAtOnce, ReadHereError, whyNot } = await opening();
@@ -91,7 +96,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
         if (!made) {
           what = 'again' in given ? given.again : await look(given, how);
           if (!isMine()) return;
-          if (!isPlain(what) && !('again' in given)) { setPicked(what); return; }
+          if (!isPlain(what) && !('again' in given)) { (what.which ? setSeveral : setPicked)(what); return; }
           setReading({ name: what.called, share: null });
           made = await mapOf(what, how);
         }
@@ -111,6 +116,24 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
       if (isMine()) { busy.current = null; setLooking(null); setReading(null); }
     }
   }, [open]);
+  /** One of several. Its map may still be there from before. */
+  const taken = useRef(new WeakMap<Choice, Found>());
+  const pickOne = async (choice: Choice) => {
+    stop();
+    const abort = new AbortController();
+    busy.current = abort;
+    setProblem(null);
+    setLooking({ name: choice.label, seen: 0 });
+    try {
+      const found = taken.current.get(choice) ?? { prepared: true, ...await choice.take() };
+      if (busy.current !== abort) return;
+      taken.current.set(choice, found);
+      const before = known(found.file);
+      if (before) { stop(); go(before); } else void run({ folder: null, files: [], found }, true);
+    } catch (e) {
+      if (busy.current === abort) { stop(); setProblem({ message: wordsFor(e) }); }
+    }
+  };
   /** One file of an open app, as a map of its own. */
   const openFile = async (outer: Shown, path: string) => {
     stop();
@@ -199,9 +222,10 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
 
   const pick = () => picker.current?.click();
   const forApps = here === 'upload';
+  const about = picked ?? several;
   return (
     <>
-      {shown && <OpenMap key={shown.id} shown={shown} canPickFolders={folders && !isPhone} onLeave={() => leave(shown)} onAnother={close} onFile={(path) => void openFile(shown, path)}
+      {shown && <OpenMap key={shown.id} shown={shown} isOneOf={several !== null} canPickFolders={folders && !isPhone} onLeave={() => leave(shown)} onAnother={close} onFile={(path) => void openFile(shown, path)}
         more={shown.made.app && api !== null && <ForRea app={shown.made.app} project={shown.made.project} sending={sending} onSend={forRea} onSee={close} onJob={(job) => router.push(job)} />} />}
       {shown && inner && <Inner {...inner} onStop={stop} />}
       {/* While an app is being sent, this stays where it is, out of sight: it goes on behind the map. */}
@@ -223,14 +247,14 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
                   <p className="page__lead">REA reads apps on our server, so this one has to be uploaded. The file is deleted right after, and it’s never run.</p>
                 </>
               ) : heading}
-              {isGone && !picked && !looking && <p className="notice upload__gone">The map that was open here is gone, because the page was loaded anew. Maps aren’t kept anywhere unless you save them. Pick the app again, or open a map that you saved.</p>}
+              {isGone && !about && !looking && <p className="notice upload__gone">The map that was open here is gone, because the page was loaded anew. Maps aren’t kept anywhere unless you save them. Pick the app again, or open a map that you saved.</p>}
               <section aria-label={sending ? `Uploading ${picked?.name}` : forApps ? 'Pick an app' : 'Pick a map or an app'} tabIndex={-1} ref={place} className="upload">
                 {!sending && (
                   <label className={`drop${over ? ' is-over' : ''}`}>
                     {/* No "accept": Mac and Linux programs have no ending, and a word on a wrong pick helps more than a greyed-out file. */}
                     <input ref={picker} id={forApps ? 'app-file' : 'map-file'} type="file" multiple aria-describedby="upload-found" onChange={(e) => { void run({ folder: null, files: [...e.target.files ?? []] }); e.target.value = ''; }} />
-                    <span className={`drop__title${picked || looking ? ' code' : ''}`}>{looking?.name ?? picked?.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
-                    <span className="drop__hint">{looking?.unpacked !== undefined ? `Unpacking it, right here… ${Math.floor(looking.unpacked * 100)}%` : looking ? `Having a look at it…${looking.seen > MANY_SEEN ? ` ${looking.seen.toLocaleString('en-US')} files and folders so far.` : ''}` : picked?.which ? 'Click to pick a different file' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isApple ? 'The file of an Android, Windows, Mac or Linux app.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'The installer you downloaded, or the folder it’s installed in. Or click to pick a file.'}</span>
+                    <span className={`drop__title${about || looking ? ' code' : ''}`}>{looking?.name ?? about?.name ?? (!forApps ? 'Drop a map or an app here' : isPhone ? 'Tap to pick an app' : 'Drop an app here')}</span>
+                    <span className="drop__hint">{looking?.unpacked !== undefined ? `Unpacking it, right here… ${Math.floor(looking.unpacked * 100)}%` : looking ? `Having a look at it…${looking.seen > MANY_SEEN ? ` ${looking.seen.toLocaleString('en-US')} files and folders so far.` : ''}` : !picked && several ? 'Click to pick a different file' : picked ? `${megabytes(picked.app.file.size)}. Click to pick a different file` : !forApps ? 'Or click to choose a file.' : isApple ? 'The file of an Android, Windows, Mac or Linux app.' : isPhone ? 'An .apk, .apks, .xapk or .apkm file.' : 'The installer you downloaded, or the folder it’s installed in. Or click to pick a file.'}</span>
                   </label>
                 )}
                 {looking && (looking.seen > MANY_SEEN || looking.unpacked !== undefined) && <p className="go"><button type="button" className="btn" onClick={stop}>Stop</button></p>}
@@ -248,10 +272,10 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
                   </>
                 )}
                 <div id="upload-found" aria-live="polite">
-                  {picked && (
-                    <About key={picked.app.file.name} picked={picked} api={api} publicSiteKey={publicSiteKey} sending={sending !== null} onWork={(on) => setSending(on ? { app: picked.app.file, job: null } : null)} onSent={(job) => onSentLatest.current(job)} forRea={() => forRea(picked.app)}
-                      anyway={() => { const before = known(picked.app.file); if (before) go(before); else void run({ again: { ...picked, deeper: false } }); }}
-                      fix={(file) => void run({ folder: null, files: [], found: { file, missing: [], prepared: true } })} onWhich={(take) => void take().then((found) => run({ folder: null, files: [], found: { prepared: true, ...found } }), (e: unknown) => setProblem({ message: wordsFor(e) }))} onProblem={setProblem} pick={pick} pickFolder={forApps && folders && !isPhone ? () => folderPicker.current?.click() : undefined} guides={forApps} />
+                  {about && (
+                    <About key={about.app.file.name} picked={about} api={api} publicSiteKey={publicSiteKey} sending={sending !== null} onWork={(on) => setSending(on ? { app: about.app.file, job: null } : null)} onSent={(job) => onSentLatest.current(job)} forRea={() => forRea(about.app)} onBack={picked && several ? () => setPicked(null) : undefined}
+                      anyway={() => { const before = known(about.app.file); if (before) go(before); else void run({ again: { ...about, deeper: false } }, several !== null); }}
+                      fix={(file) => void run({ folder: null, files: [], found: { file, missing: [], prepared: true } })} onWhich={(choice) => void pickOne(choice)} onProblem={setProblem} pick={pick} pickFolder={forApps && folders && !isPhone ? () => folderPicker.current?.click() : undefined} guides={forApps} />
                   )}
                 </div>
                 {problem && !sending && (
@@ -271,7 +295,7 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
 }
 
 /** A map in the place of the page. */
-function OpenMap({ shown, canPickFolders, onLeave, onAnother, onFile, more }: { shown: Shown; canPickFolders: boolean; onLeave: () => void; onAnother: () => void; onFile: (path: string) => void; more: ReactNode }) {
+function OpenMap({ shown, isOneOf, canPickFolders, onLeave, onAnother, onFile, more }: { shown: Shown; isOneOf: boolean; canPickFolders: boolean; onLeave: () => void; onAnother: () => void; onFile: (path: string) => void; more: ReactNode }) {
   const { made: { project, title, note, app, hearsay, other = null, called, changed }, within } = shown;
   const outer = within?.map.made.title;
   return (
@@ -281,7 +305,7 @@ function OpenMap({ shown, canPickFolders, onLeave, onAnother, onFile, more }: { 
           within={outer ? { title: outer, onBack: onLeave } : null} onFile={app ? onFile : null} onAnother={onAnother} more={more}
           actions={<>
             {app && <button type="button" className="btn btn--small" onClick={() => saveProject(project)}>Save map</button>}
-            <button type="button" className={`btn btn--small${app ? ' bar__extra' : ''}`} onClick={onAnother}>{app ? 'Another app' : 'Open another'}</button>
+            <button type="button" className={`btn btn--small${app ? ' bar__extra' : ''}`} onClick={onAnother}>{isOneOf ? 'Back to the list' : app ? 'Another app' : 'Open another'}</button>
           </>} />
       </Suspense>
     </ProjectBoundary>
@@ -330,9 +354,9 @@ function Inner({ name, share, trouble, onStop }: Reading & { trouble?: string; o
 }
 
 /** What was picked, when there's something to say about it before a map, or instead of one. */
-function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, anyway, fix, onWhich, onProblem, pick, pickFolder, guides }: {
+function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, anyway, fix, onWhich, onBack, onProblem, pick, pickFolder, guides }: {
   picked: Picked; api: string | null | undefined; publicSiteKey: string | undefined; sending: boolean; onWork: (working: boolean) => void; onSent: (job: string) => void; forRea: () => void;
-  anyway: () => void; fix: (file: File) => void; onWhich: (take: NonNullable<Picked['which']>[number]['take']) => void; onProblem: (problem: Problem) => void; pick: () => void; pickFolder: (() => void) | undefined; guides: boolean;
+  anyway: () => void; fix: (file: File) => void; onWhich: (which: Choice) => void; onBack: (() => void) | undefined; onProblem: (problem: Problem) => void; pick: () => void; pickFolder: (() => void) | undefined; guides: boolean;
 }) {
   const { app, what, stuck, deeper, which } = picked;
   const said = stuck ?? what;
@@ -340,6 +364,7 @@ function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, an
   /** The server knows the same kinds of file, apart from Android apps in several parts. */
   const isForRea = (deeper || Boolean(stuck?.rea)) && !/^(?:aab|apk-parts)$/u.test(what.id);
   const canMap = !stuck && (what.verdict === 'warn' || deeper);
+  const areExtensions = which?.every((w) => w.manifest) ?? false;
   const other = (
     <>
       {canMap && <button type="button" className={`btn${isForRea ? '' : ' btn--main'}`} onClick={anyway}>{deeper ? 'See the map my browser makes' : 'Map it anyway'}</button>}
@@ -358,12 +383,14 @@ function About({ picked, api, publicSiteKey, sending, onWork, onSent, forRea, an
           {unread.length > 0 && <p>{unread.length === 1 ? 'One file or folder in it' : `${unread.length.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so {unread.length === 1 ? 'it’s' : 'they’re'} left out: <span className="code">{unread.slice(0, 3).join(', ')}{unread.length > 3 && '…'}</span></p>}
         </>
       )}
+      {which && areExtensions && <Suspense fallback={null}><Extensions which={which} onPick={onWhich} /></Suspense>}
       {isForRea && typeof api === 'string' ? <Suspense fallback={null}><SendToRea api={api} publicSiteKey={publicSiteKey} picked={picked} onWork={onWork} onSent={onSent}>{other}</SendToRea></Suspense> : (
         <>
           {isForRea && api === null && <p className="muted">Uploads are closed on this copy of the site. You can <a href="/open#rea">run REA on your own computer</a> instead.</p>}
           <div className="go">
             {isForRea && api === undefined && <button type="button" className="btn btn--main" onClick={forRea}>Upload it for REA to read</button>}
-            {which?.map(({ label, take }, i) => <button key={`${i} ${label}`} type="button" className="btn" onClick={() => onWhich(take)}>{label}</button>)}
+            {onBack && <button type="button" className="btn" onClick={onBack}>Back to the list</button>}
+            {!areExtensions && which?.map((one, i) => <button key={`${i} ${one.label}`} type="button" className="btn" onClick={() => onWhich(one)}>{one.label}</button>)}
             {!stuck && what.verdict === 'fixable' && what.fixes?.map(({ label, run }, i) => <button key={`${i} ${label}`} type="button" className={`btn${i === 0 ? ' btn--main' : ''}`} onClick={() => void run().then(fix, (e: unknown) => onProblem({ message: e instanceof Error ? e.message : 'That didn’t work. Unpack it first, then pick the app’s own file.' }))}>{label}</button>)}
             {what.help === 'folder' && pickFolder && <button type="button" className="btn btn--main" onClick={pickFolder}>Pick its folder</button>}
             {other}

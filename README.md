@@ -59,7 +59,7 @@ We also wrote the same small notes app six times over, so you can check every li
 Hand it what you downloaded, or what's installed. Drop it anywhere on the site, or pick it on [this page](https://reaforweb.com/upload), which says what a file is and explains how to find the right one.
 
 - **An installer or a package:** setup programs (electron-builder and others made with NSIS, Squirrel, Inno Setup, WiX, 7-Zip), `.msi`, `.msix`, `.dmg`, `.pkg`, `.deb`, `.rpm`, AppImages and snaps, and plain `.zip`, `.7z` and `.tar` archives. Your browser unpacks it by itself, as far in as the app. Nothing is installed or run.
-- **A browser extension:** its `.crx` or `.xpi`, or the folder where your browser keeps all of them. It asks which one you mean.
+- **A browser extension:** its `.crx` or `.xpi`. Or the folder where your browser keeps all of them: then you see them side by side, by how far each gets into the websites you open.
 - **The folder it's installed in:** the right file is picked out for you, of several releases the newest, and with several apps in one folder it asks which.
 
 Either way the map also knows which Electron runs the app, and the native modules that lie around its code. Two versions at once are compared.
