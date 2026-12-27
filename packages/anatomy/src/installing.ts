@@ -28,8 +28,16 @@ const some = (names: readonly string[], most = 4): string => {
   const rest = names.length - shown.length;
   return rest ? `${shown.join(', ')} and ${rest} more` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0] ?? '';
 };
-/** The program in a command: `"C:\Notes\Notes.exe" --hidden` is Notes.exe. */
-const programOf = (command: string): string => (/^\s*"([^"]+)"/u.exec(command)?.[1] ?? /^\s*(\S+?\.(?:exe|dll|cmd|bat|msi|ps1|sh))\b/iu.exec(command)?.[1] ?? command.trim().split(/\s+/u)[0] ?? '').split(/[\\/]/u).at(-1)!;
+/** The program in a command: `"C:\Notes\Notes.exe" --hidden` is Notes.exe. Some only pass on what they're given, and then it's that. */
+function programOf(command: string): string {
+  const inner = /^\s*"?(?:[^"\s]*[\\/])?cmd(?:\.exe)?"?\s+\/[ck]\s+(.+)$/iu.exec(command)?.[1] ?? /^\s*"?(?:[^"]*[\\/])?explorer(?:\.exe)?"?\s+("?[^/].*)$/iu.exec(command)?.[1] ?? /\bpowershell(?:\.exe)?"?\s.*?-File\s+(.+)$/iu.exec(command)?.[1];
+  if (inner && inner.length < command.length) return programOf(inner);
+  return (/^\s*"([^"]+)"/u.exec(command)?.[1] ?? /^\s*(\S+?\.(?:exe|dll|cmd|bat|msi|ps1|sh))\b/iu.exec(command)?.[1] ?? command.trim().split(/\s+/u)[0] ?? '').split(/[\\/]/u).at(-1)!;
+}
+/** Commands that only have a look: whether something is running, or there already. */
+const ONLY_LOOKS = /\btasklist\b|\{\s*exit\s+\d\s*\}|\bcertutil(?:\.exe)?"?\s+-store\b|\bsc(?:\.exe)?"?\s+query|\bnetsh(?:\.exe)?"?\s+\w+\s+show\b|\/select,/iu;
+/** The same for a path, which has no options after it. */
+const nameIn = (path: string): string => path.replace(/^"|"$/gu, '').split(/[\\/]/u).at(-1)!;
 const registry = (key: RegExp, name: (a: Of<'registry'>, m: RegExpExecArray) => string | null) => (a: InstallerAct): string | null => { const m = a.act === 'registry' ? key.exec(a.key) : null; return m && a.act === 'registry' ? name(a, m) : null; };
 const command = (pattern: RegExp, name: (m: RegExpExecArray, command: string) => string = (_, c) => programOf(c)) => (a: InstallerAct): string | null => { const text = a.act === 'runs' && a.when === 'installing' ? a.command : a.act === 'script' && a.when === 'installing' ? a.text : null; const m = text === null ? null : pattern.exec(text); return m && name(m, text!); };
 const file = (path: RegExp) => (a: InstallerAct): string | null => (a.act === 'file' ? path.exec(a.path)?.slice(1).find((x) => x !== undefined) ?? null : null);
@@ -55,11 +63,15 @@ const KINDS: Kind[] = [
   },
   {
     id: 'starts', title: 'It starts by itself', isNotable: true, text: (n) => `Whenever somebody signs in, the system starts ${some(n)}.`,
-    sees: any(registry(/\\CurrentVersion\\Run(?:Once)?$/iu, (a) => programOf(a.value) || a.name), (a) => (a.act === 'registers' && a.what === 'start-up' ? a.name : a.act === 'shortcut' && /\$SMSTARTUP|\{(?:user|common|auto)startup\}|StartupFolder/iu.test(a.at) ? programOf(a.to) : null), file(/(?:^|\/)etc\/xdg\/autostart\/([^/]+)\.desktop$/u), file(/(?:^|\/)Library\/LaunchAgents\/([^/]+)\.plist$/u)),
+    sees: any(registry(/\\CurrentVersion\\Run(?:Once)?$/iu, (a) => programOf(a.value) || a.name), (a) => (a.act === 'registers' && a.what === 'start-up' ? a.name : a.act === 'shortcut' && /\$SMSTARTUP|\{(?:user|common|auto)startup\}|StartupFolder/iu.test(a.at) ? nameIn(a.to) : null), file(/(?:^|\/)etc\/xdg\/autostart\/([^/]+)\.desktop$/u), file(/(?:^|\/)Library\/LaunchAgents\/([^/]+)\.plist$/u)),
   },
   {
     id: 'task', title: 'It sets up a task that runs again and again', isNotable: true, text: (n) => `The system starts ${some(n)} on a schedule.`,
-    sees: any(command(/schtasks(?:\.exe)?"?\s.*\/create\b.*?\/tn\s+"?([^"]+?)"?(?:\s\/|$)|Register-ScheduledTask\b.*?-TaskName\s+"?([^\s"]+)/isu, (m) => (m[1] ?? m[2])!), file(/(?:^|\/)etc\/cron\.(?:d|hourly|daily|weekly|monthly)\/([^/]+)$/u)),
+    sees: any(command(/schtasks(?:\.exe)?"?\s.*\/create\b.*?\/tn\s+(?:"([^"]+)"|(\S+))|Register-ScheduledTask\b.*?-TaskName\s+(?:"([^"]+)"|(\S+))/isu, (m) => (m[1] ?? m[2] ?? m[3] ?? m[4])!), file(/(?:^|\/)etc\/cron\.(?:d|hourly|daily|weekly|monthly)\/([^/]+)$/u)),
+  },
+  {
+    id: 'others', title: 'It changes how other services start', isNotable: true, text: (n) => `${some(n)}.`,
+    sees: command(/\bsc(?:\.exe)?"?\s+config\s+(?:"([^"]+)"|(\S+))\s.*\bstart=|Set-Service\s+(?:-Name\s+)?(\S+)\s.*-StartupType/iu, (m) => (m[1] ?? m[2] ?? m[3])!),
   },
   {
     id: 'source', title: 'It adds a place that software comes from', isNotable: true, text: (n) => `${some(n)}. The system then looks for updates there too, along with its own.`,
@@ -67,7 +79,7 @@ const KINDS: Kind[] = [
   },
   {
     id: 'firewall', title: 'It changes the firewall', isNotable: true, text: () => 'Programs on other computers can then reach it, or it can reach them, where Windows would have asked.',
-    sees: command(/netsh(?:\.exe)?"?\s+(?:advfirewall|firewall)|New-NetFirewallRule|\bufw\s+allow|firewall-cmd/iu, () => 'a rule'),
+    sees: command(/netsh(?:\.exe)?"?\s+(?:advfirewall|firewall)\s.*?\badd\b|New-NetFirewallRule|\bufw\s+allow|firewall-cmd/iu, () => 'a rule'),
   },
   {
     id: 'browser', title: 'Browser extensions can start it', isNotable: true, text: (n) => `It registers ${some(n)} with browsers. Their extensions can start it then, and exchange messages with it.`,
@@ -79,7 +91,8 @@ const KINDS: Kind[] = [
   },
   {
     id: 'installs', title: 'It installs other things too', isNotable: true, text: (n) => `${some(n)}.`,
-    sees: command(/(?:vc_?redist|vcredist|ndp\d|dotnet|windowsdesktop-runtime|webview2|MicrosoftEdge|dxwebsetup|dxsetup|oalinst|bonjour|npcap|winpcap)[^\s"]*\.(?:exe|msi)|msiexec(?:\.exe)?"?\s.*\/i\b/iu),
+    // Told to be silent, a setup program does its work without a question.
+    sees: command(/(?:vc_?redist|vcredist|ndp\d|dotnet|windowsdesktop-runtime|webview2|MicrosoftEdge|dxwebsetup|dxsetup|oalinst|bonjour|npcap|winpcap)[^\s"]*\.(?:exe|msi)|msiexec(?:\.exe)?"?\s.*\/i\b|^(?!.*unins).*\.exe"?\s(?:.*\s)?\/(?:S|silent|verysilent|quiet|qn)\b/iu),
   },
   {
     id: 'script', title: 'It runs a script with all rights', isNotable: true, text: (n) => `The system runs ${some(n)} as the administrator, as part of installing the package.`,
@@ -98,8 +111,12 @@ const KINDS: Kind[] = [
     sees: any((a) => (a.act === 'variable' ? a.name : null), registry(/\\Session Manager\\Environment$|^HK(?:CU|EY_CURRENT_USER)\\Environment$/iu, (a) => a.name)),
   },
   {
-    id: 'closes', title: 'It closes programs that are running', text: (n) => `${some(n)}, before it copies its files.`,
-    sees: command(/taskkill(?:\.exe)?"?\s.*?\/im\s+"?([^\s"]+)|\b(?:pkill|killall)\s+(?:-\S+\s+)*"?([^\s"]+)/iu, (m) => (m[1] ?? m[2])!),
+    id: 'closes', title: 'It closes programs that are running', text: (n) => `Before it copies its files: ${some(n)}.`,
+    sees: command(/taskkill(?:\.exe)?"?\s.*?\/im\s+(?:"([^"]+)"|(\S+))|\b(?:pkill|killall)\s+(?:-\S+\s+)*(?:"([^"]+)"|(\S+))|\bStop-Process\b/iu, (m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? 'whatever runs from its folder'),
+  },
+  {
+    id: 'older', title: 'It removes an older version first', text: () => 'By that one’s own uninstaller.',
+    sees: command(/^"?[^"]*\bunins(?:tall\w*|\d+)\.exe\b|^"?[^"]*old-uninstaller\.exe\b/iu, () => 'it'),
   },
   { id: 'runs', title: 'It starts programs while it installs', text: (n) => `${some(n)}.`, sees: (a) => (a.act === 'runs' && a.when === 'installing' ? programOf(a.command) || null : null) },
 ];
@@ -122,6 +139,7 @@ export function buildInstalling({ rights, acts }: Installer): Deed[] {
   const found = new Map<Kind, { names: Set<string>; lines: Set<string> }>();
   const put = (kind: Kind, name: string, line: string) => { const known = found.get(kind); if (known) { known.names.add(name); known.lines.add(line); } else found.set(kind, { names: new Set([name]), lines: new Set([line]) }); };
   for (const a of acts) {
+    if (a.act === 'runs' && ONLY_LOOKS.test(a.command)) continue;
     // One script can do several of these things, and each is worth its own word.
     if (a.act === 'script') { for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) put(kind, name, kind.id === 'script' ? `# ${a.name}\n${a.text}` : a.text.split('\n').filter((l) => kind.sees({ ...a, text: l }) !== null).map((l) => l.trim()).join('\n') || a.name); } continue; }
     for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) { put(kind, name, lineOf(a)); break; } }

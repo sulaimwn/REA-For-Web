@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -316,6 +316,22 @@ describe('rea-studio compare', () => {
     const program = join(samples, 'tiny-dotnet/TinyNotes.exe');
     assert.match(run('compare', program, program).stdout, /this is the very same file/u);
     assert.match(run('compare', tinyApk, join(samples, 'field-notes/field-notes.apk')).stdout, /These look like two different apps/u);
+  });
+
+  it('takes the app out of installers and packages, and leaves nothing behind', () => {
+    const made = (name: string) => fileURLToPath(new URL(`../../../../fixtures/archives/${name}`, import.meta.url));
+    const own = join(work, 'own-temp');
+    mkdirSync(own);
+    const r = runWith({ TEMP: own, TMP: own, TMPDIR: own }, 'compare', made('lzma-each.nsis.exe'), made('acts.nsis.exe'), '--fail-on', 'installing');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /^Tiny Notes 1\.0\.0 -> Tiny Notes 1\.0\.0\n/u);
+    assert.match(r.stdout, /\nWhat installing it does\n(?:[+~-][^\n]*\n)*\+ It starts by itself\n/u);
+    assert.match(r.stderr, /New, and watched for \(installing\): /u);
+    assert.deepEqual(readdirSync(own), []);
+    for (const name of ['squirrel.exe', 'wix-mszip.msi', 'xz.deb', 'hfs-lzfse.dmg', 'gzip.AppImage', 'gnu.tar.gzip']) assert.match(run('compare', made(name), made('plain.zip')).stdout, /The app’s own code is the very same file|this is the very same file/u, name);
+    const locked = run('compare', made('locked-list.7z'), tiny);
+    assert.equal(locked.status, 1);
+    assert.match(locked.stderr, /locked-list\.7z: This archive is locked with a password\./u);
   });
 
   it('says what’s wrong with what it was given', () => {

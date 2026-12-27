@@ -14,10 +14,24 @@ describe('what installing an app does', () => {
   });
 
   it('says what starts by itself, and how', () => {
-    assert.deepEqual(says([value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', '"$INSTDIR\\Notes.exe" --hidden'), { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync.exe.']);
+    assert.deepEqual(says([value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', '"$INSTDIR\\Notes.exe" --hidden'), { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync Notes.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync Notes.exe.']);
+    assert.deepEqual(says([runs('taskkill /F /IM "Tiny Notes.exe"'), runs('taskkill /im sync.exe /f')]), ['It closes programs that are running. Before it copies its files: Tiny Notes.exe and sync.exe.']);
     assert.deepEqual(says([{ act: 'service', name: 'NotesSync', command: 'sync.exe', isAutomatic: true }, runs('sc.exe create "NotesUpdate" binPath= "$INSTDIR\\update.exe"')]), ['It keeps running in the background. It installs the services NotesSync and NotesUpdate. The system runs them, also when nobody is signed in.']);
     assert.deepEqual(says([runs('schtasks /create /tn "Notes Update" /tr "$INSTDIR\\update.exe" /sc daily')]), ['It sets up a task that runs again and again. The system starts Notes Update on a schedule.']);
     assert.deepEqual(says([{ act: 'file', path: 'Library/LaunchDaemons/com.example.notes.plist' }, { act: 'file', path: 'etc/cron.daily/notes' }]).map((s) => s.split('.')[0]), ['It keeps running in the background', 'It sets up a task that runs again and again']);
+  });
+
+  it('looks through commands that only pass others on, and past those that change nothing', () => {
+    assert.deepEqual(says([
+      runs('"$SYSDIR\\cmd.exe" /C tasklist /FI "IMAGENAME eq Notes.exe" | find "Notes.exe"'), runs('"certutil" -store root d69b56'), runs('powershell.exe -C "if (Get-Command x) { exit 0 } else { exit 1 }"'), runs('"explorer" /select,"$EXEDIR\\inst_cat.cmd"'),
+    ]), []);
+    assert.deepEqual(says([
+      runs('"$WINDIR\\explorer.exe" "$INSTDIR\\Notes.exe"'), runs('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\\resources\\first run.ps1"'), runs('cmd /c "$INSTDIR\\usb\\notes-usb.exe" /S'),
+      runs('"$PLUGINSDIR\\old-uninstaller.exe" /S /KEEP_APP_DATA'), runs('powershell.exe -C "Get-CimInstance Win32_Process | % { Stop-Process -Id $_.ProcessId }"'), runs('"sc" config dot3svc start= auto'), runs('"netsh" advfirewall firewall delete rule name=Notes'),
+    ]), [
+      'It changes how other services start. dot3svc.', 'It installs other things too. notes-usb.exe.', 'It closes programs that are running. Before it copies its files: whatever runs from its folder.',
+      'It removes an older version first. By that one’s own uninstaller.', 'It starts programs while it installs. Notes.exe, first run.ps1 and netsh.',
+    ]);
   });
 
   it('knows what a package’s script does with all rights, line by line', () => {

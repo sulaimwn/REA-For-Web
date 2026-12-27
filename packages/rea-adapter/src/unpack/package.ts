@@ -95,7 +95,7 @@ function renamed(archive: Archive, nameOf: (path: string) => string, more: Parti
 }
 /** Files that do something by where they lie: the system starts them, trusts them, or gets software by them. */
 const TELLING = /(?:^|\/)(?:etc\/(?:apt|yum\.repos\.d|cron|xdg\/autostart|systemd|init\.d|udev|sudoers|polkit-1|profile\.d|ld\.so)|(?:usr\/)?lib\/(?:systemd|udev|modules)\/|usr\/share\/(?:polkit-1|dbus-1)\/|Library\/(?:Launch(?:Agents|Daemons)|Extensions|SystemExtensions|PrivilegedHelperTools)\/)|\.(?:sys|kext)$|native-messaging-hosts\//iu;
-const MOST_ACTS = 400;
+const MOST_ACTS = 2_000;
 /** What all the layers do, one after the other, and what their files do by being there. */
 function installingOf(layers: readonly Archive[]): Unpacked['installing'] {
   const known = layers.flatMap((a) => (a.installing ? [a] : []));
