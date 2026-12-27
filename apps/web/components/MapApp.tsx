@@ -226,7 +226,15 @@ export function MapApp({ here, api, publicSiteKey, isPhone = false, isApple = fa
   return (
     <>
       {shown && <OpenMap key={shown.id} shown={shown} isOneOf={several !== null} canPickFolders={folders && !isPhone} onLeave={() => leave(shown)} onAnother={close} onFile={(path) => void openFile(shown, path)}
-        more={shown.made.app && api !== null && <ForRea app={shown.made.app} project={shown.made.project} sending={sending} onSend={forRea} onSee={close} onJob={(job) => router.push(job)} />} />}
+        more={<>
+          {shown.made.app?.packages && (
+            <div className="about__more">
+              <p>The packages that npm installed for it came along, in <span className="code">node_modules</span>.</p>
+              <button type="button" className="btn btn--small" onClick={() => { const folder = shown.made.app!.packages!; close(); void run({ folder, files: [] }); }}>See what its packages run when they’re installed</button>
+            </div>
+          )}
+          {shown.made.app && api !== null && <ForRea app={shown.made.app} project={shown.made.project} sending={sending} onSend={forRea} onSee={close} onJob={(job) => router.push(job)} />}
+        </>} />}
       {shown && inner && <Inner {...inner} onStop={stop} />}
       {/* While an app is being sent, this stays where it is, out of sight: it goes on behind the map. */}
       {(!shown || sending) && (

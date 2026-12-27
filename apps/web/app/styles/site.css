@@ -57,15 +57,11 @@
 .update figcaption { margin-top: 8px; }
 @media (max-width: 900px) { .update { grid-template-columns: minmax(0, 1fr); } }
 
-.deeds { width: 100%; margin: 26px 0 22px; border-collapse: collapse; }
-.deeds caption { caption-side: bottom; padding-top: 12px; text-align: left; }
-.deeds th { padding: 0 22px 8px 0; font-weight: 600; text-align: left; color: var(--ink-3); }
-.deeds tbody + tbody th { padding-top: 30px; }
-.deeds td { width: 50%; padding: 14px 30px 14px 0; border-top: 1px solid var(--line); vertical-align: top; line-height: 1.42; }
-.deeds td:last-child { padding-right: 0; }
-.deeds strong, .deeds span { display: block; }
-.deeds strong { font-size: 19px; }
-.deeds span { margin-top: 2px; color: var(--ink-2); }
+.deeds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 56px; margin: 30px 0 24px; padding: 0; list-style: none; }
+.deeds li { display: flex; flex-direction: column; align-items: flex-start; padding-top: 14px; border-top: 1px solid var(--line); line-height: 1.42; }
+.deeds h3 { margin-top: 2px; font-size: 21px; }
+.deeds h3 + p { margin-top: 3px; color: var(--ink-2); }
+.deeds code { align-self: stretch; margin: 12px 0; }
 .deeds code { display: block; padding: 10px 14px; border-radius: var(--radius); background: var(--wash); font: 14px/1.5 var(--code); font-feature-settings: 'calt' 0; overflow-wrap: anywhere; }
 
 .kinds { width: 100%; margin-top: 26px; border-collapse: collapse; }
@@ -183,10 +179,13 @@
   .band, .pair { padding-top: 64px; }
   .example, .example--wide { grid-column: 1 / -1; }
   .kinds thead { display: none; }
-  .deeds, .deeds tbody, .deeds tr, .deeds th, .deeds td, .deeds caption { display: block; width: auto; }
-  .deeds caption { padding: 0 0 14px; }
-  .deeds td { padding: 14px 0 0; }
-  .deeds td:last-child { padding: 8px 0 16px; border: 0; }
+  .deeds { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  /* A phone shows them as a list: the map small, and next to it what it is. */
+  .examples { gap: 22px; }
+  .example a, .example--wide a { display: grid; grid-template-columns: 38% minmax(0, 1fr); column-gap: 14px; align-items: start; }
+  .example__map { grid-row: 1 / span 3; }
+  .example h3, .example--wide h3 { margin-top: 0; font-size: 18px; }
+  .example__kind { display: block; font-size: 15px; }
   .kinds, .kinds tbody, .kinds tr, .kinds th, .kinds td { display: block; width: auto !important; }
   .kinds tr { padding: 14px 0; border-top: 1px solid var(--line); }
   .kinds th, .kinds td { padding: 0; border: 0; white-space: normal !important; }

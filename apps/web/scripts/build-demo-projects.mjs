@@ -199,20 +199,23 @@ writeFileSync(new URL('index.json', out), JSON.stringify(index));
   const bytes = new Uint8Array(readFileSync(new URL('../archives/acts.nsis.exe', samples)));
   const { installing } = await openPackage({ size: bytes.length, read: async (at, n) => bytes.subarray(at, at + n) }, 'acts.nsis.exe');
   const deeds = buildInstalling({ file: 'acts.nsis.exe', ...installing });
-  const shown = ['service', 'starts', 'firewall'].map((id) => deeds.find((d) => d.id === id));
-  if (shown.some((d) => !d)) throw new Error('The installer on the front page doesn’t do all of that any more');
-  // And what our own extension can do, with the lines that say so.
-  const theirs = async (folder, kind, lines) => {
+  const deed = deeds.find((d) => d.id === 'service');
+  if (!deed) throw new Error('The installer on the front page doesn’t do that any more');
+  // And one thing each of our own extensions and packages can do, with the line that says so.
+  const theirs = async (folder, kind, id, line) => {
     const { project } = await readExtension(folder);
     await prepareAnatomy(kind);
     const { checks } = buildAnatomy(project);
     const root = new URL(`../../../fixtures/sample-apps/${folder}/`, import.meta.url);
     const all = readdirSync(root, { recursive: true }).filter((p) => /\.js(?:on)?$/u.test(p)).map((p) => readFileSync(new URL(p.replaceAll('\\', '/'), root), 'utf8')).join('\n');
-    return Object.entries(lines).map(([id, line]) => { const c = checks.find((x) => x.id === id); if (!c || !all.includes(line)) throw new Error(`An extension on the front page has no ${id} any more`); return { id, title: c.title, text: plainText(c.text).replace(/^It asks for .*? uses? it\. /u, ''), line }; });
+    const c = checks.find((x) => x.id === id);
+    if (!c || !all.includes(line)) throw new Error(`${folder} on the front page has no ${id} any more`);
+    // Two sentences or three say enough here. The map has the rest.
+    return { title: c.title, text: plainText(c.text).replace(/ (?:There’s more code|What it sends along).*$/su, ''), line };
   };
-  const extension = await theirs('tiny-extension', 'extension', { keys: 'document.addEventListener(\'keydown\', (event) => {', 'may:cookies': '"permissions": ["storage", "contextMenus", "alarms", "cookies", "history"]' });
-  const npm = await theirs('tiny-package', 'npm-package', { installs: 'https.get(url, (answer) => {' });
-  const editor = await theirs('tiny-editor-extension', 'editor-extension', { programs: 'const out = await run(\'git\', [\'log\', \'--oneline\', \'--\', file]);', visits: 'vscode.workspace.onDidSaveTextDocument((document) => { if (document.languageId === \'markdown\') share(context); }),' });
-  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] })), extension, editor, npm }));
+  const extension = await theirs('tiny-extension', 'extension', 'keys', 'document.addEventListener(\'keydown\', (event) => {');
+  const npm = await theirs('tiny-package', 'npm-package', 'installs', '"postinstall": "npm run setup"');
+  const editor = await theirs('tiny-editor-extension', 'editor-extension', 'visits', 'vscode.workspace.onDidSaveTextDocument((document) => { if (document.languageId === \'markdown\') share(context); }),');
+  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: { title: deed.title, text: plainText(deed.text), line: deed.lines[0] }, extension, editor, npm }));
 }
 console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);

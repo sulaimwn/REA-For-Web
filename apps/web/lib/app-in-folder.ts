@@ -36,6 +36,8 @@ export interface Found {
   isPackage?: true;
   /** The name that npm put that under. */
   installedAs?: string;
+  /** The folder with the packages that npm installed for it, when it's a project of somebody's own. */
+  packages?: FileSystemDirectoryEntry;
   /** The release before this one, when both lay in the folder. */
   older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
@@ -266,7 +268,10 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: S
   const inside = await insideVsix(root, top);
   const forEditor = await editorExtensionIn(inside);
   if (forEditor) return packFolder(inside, `${forEditor.name}.asar`, how, 'extension');
-  if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how, how.isPublished ? 'package' : undefined);
+  if (top.some((e) => e.isFile && e.name === 'package.json')) {
+    const packages = how.isPublished ? undefined : top.find((e) => e.isDirectory && e.name === 'node_modules') as FileSystemDirectoryEntry | undefined;
+    return { ...await packFolder(root, `${root.name}.asar`, how, how.isPublished ? 'package' : undefined), ...(packages ? { packages } : {}) };
+  }
   // `.vscode` has a folder for them. That one has a list, or names that say what they are.
   const theirs = top.find((e) => e.isDirectory && e.name === 'extensions') as FileSystemDirectoryEntry | undefined;
   const kept = theirs && /^\.[\w-]+$/u.test(root.name) ? theirs : top.some((e) => (e.isFile && e.name === 'extensions.json') || (e.isDirectory && IN_AN_EDITOR.test(e.name))) || /^extensions$/iu.test(root.name) ? root : null;
