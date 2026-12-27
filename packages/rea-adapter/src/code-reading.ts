@@ -215,7 +215,10 @@ class Merge {
       if (listens) {
         const known = answers.get(key(side, operation, m.text, m.at.file));
         if (known) {
-          if (known.origin.source === 'rea' && m.handler) running.push({ id: known.id, name: m.text, handler: m.handler });
+          // `() => command.execute()` says nothing by itself. What's kept under that name does the work.
+          const before = m.isKept && m.handler ? running.find((r) => r.id === known.id) : undefined;
+          if (before && m.handler) before.handler = { ...before.handler, also: [...before.handler.also ?? [], m.handler] };
+          else if ((known.origin.source === 'rea' || m.isKept) && m.handler) running.push({ id: known.id, name: m.text, handler: m.handler });
           continue;
         }
         const node: IpcHandlerNode = {
@@ -228,6 +231,12 @@ class Merge {
         this.link(file, 'contains', node.id, m.at, basis, { side, operation });
         this.link(node.id, 'handles', channel, m.at, basis, facts);
         if (m.handler) running.push({ id: node.id, name: m.text, handler: m.handler });
+        if (m.isKept && node.evidence[0]) node.evidence[0].confidence = 'medium';
+      } else if (m.sink.by !== undefined) {
+        // One of an editor's commands. What another command leads to can be starting this one.
+        const channel = channelFor(m);
+        this.ledTo.set(placeKey(m.at), { what: 'message', id: channel });
+        this.link(file, relation, channel, m.at, basis, facts, side);
       } else if (!this.known.has(`${relation} ${m.at.file} ${m.text}`)) {
         this.link(file, relation, channelFor(m), m.at, basis, { ...facts, ...(m.bridge ? { mechanism: m.bridge } : {}) }, side);
       }
@@ -242,7 +251,8 @@ class Merge {
       const file = this.fileId.get(at.file);
       if (!file) continue;
       const basis = `The code asks to have a function run on ${name}.`;
-      const id = `event:${name}`;
+      // Several files can wait for the same, and each does something else then.
+      const id = `event:${name}@${at.file}`;
       const known = this.nodes.get(id);
       if (!known) this.add({ id, kind: 'external-member', label: name, name, declaringType: null, parameterTypes: [], returnType: null, feature: 'events', evidence: [seenAt(at)], origin: readOrigin(basis) });
       else if (known.evidence.length < 6) known.evidence.push(seenAt(at));
@@ -339,7 +349,7 @@ class Merge {
   }
 
   /** Where the code asks an address or starts a program: which one that is. */
-  private readonly ledTo = new Map<string, { what: 'address' | 'program'; id: string }>();
+  private readonly ledTo = new Map<string, { what: 'address' | 'program' | 'message'; id: string }>();
   /** The programs it starts, by name. */
   private programs(): void {
     let count = 0;
@@ -349,12 +359,21 @@ class Merge {
       const { by } = f.sink as Runs;
       const id = `program:${f.text}`;
       const basis = f.helper ? `The code gives ${f.text} to ${f.helper.name ? `its own function ${f.helper.name}()` : 'a function of its own'}, which starts it with ${by}.` : `The code starts ${f.text} with ${by}.`;
-      if (!this.nodes.has(id)) {
+      if (!this.byId.has(id)) {
         if (count++ >= MOST.programs) continue;
         this.add({ id, kind: 'external-module', label: f.text, specifier: id, resolution: 'external', evidence: [seenAt(f.at)], origin: readOrigin(basis) });
       }
-      this.link(file, 'calls', id, f.at, basis, { member: by });
+      if (!this.known.has(`calls ${f.at.file} ${id}`)) this.link(file, 'calls', id, f.at, basis, { member: by });
       this.ledTo.set(placeKey(f.at), { what: 'program', id });
+    }
+    // Those whose names nothing in the code says are one more, so that nobody takes the others for all of them.
+    for (const { by, at } of this.read.unnamed) {
+      const file = this.fileId.get(at.file);
+      const [id, basis] = ['program:?', `The code starts a program with ${by}. Which one is only known while it runs.`];
+      if (!file) continue;
+      if (!this.byId.has(id)) this.add({ id, kind: 'external-module', label: 'named while it runs', specifier: id, resolution: 'unresolved', evidence: [seenAt(at)], origin: readOrigin(basis) });
+      if (!this.known.has(`calls ${at.file} ${id}`)) this.link(file, 'calls', id, at, basis, { member: by });
+      if (!this.ledTo.has(placeKey(at))) this.ledTo.set(placeKey(at), { what: 'program', id });
     }
   }
   /** The address or the program behind a call that something was followed to, or behind the function of the app's own that made it. */
@@ -403,6 +422,7 @@ class Merge {
     const doing = new Doing(this.read.values, asksTheWeb(this.read.values));
     const others = new Set<Js>(running.map((r) => r.handler.node));
     const found: { id: string; name: string; does: Outside[] }[] = [];
+    for (const r of running) for (const more of r.handler.also ?? []) others.add(more.node);
     for (const { id, name, handler } of running) {
       const node = this.byId.get(id);
       if (((node?.kind === 'ipc-handler' && node.side === 'main') || node?.kind === 'external-member') && !done.has(id)) found.push({ id, name, does: doing.of(handler, others) });
@@ -415,7 +435,7 @@ class Merge {
         const via = d.via.map(({ calledAt, ...v }) => ({ ...v, name: names.get(calledAt) ?? v.name }));
         const through = via.map((v) => v.name ?? 'an unnamed function').join(', then ');
         const edge = `heuristic:${HANDLER_REACH}:${id}->${target}${d.member && `:${d.member}`}`;
-        this.edges.set(edge, {
+        if (!this.edges.has(edge)) this.edges.set(edge, {
           id: edge, source: id, target, relation: 'calls', details: { ...(d.member ? { member: d.member } : {}), via },
           origin: readOrigin(`Following the code that ${id.startsWith('event:') ? `runs on ${name}` : `answers ${quoted(name)}`}${through && ` through ${through}`} leads to ${d.module === WEB ? `${d.member}()` : `${d.member ? `${d.member} from ` : ''}${d.module}`}.`, HANDLER_REACH),
           evidence: seenAt(d.at, HANDLER_REACH, 'medium', 'The code can get here. Whether it does each time isn’t known, and calls that couldn’t be followed are missing.'),

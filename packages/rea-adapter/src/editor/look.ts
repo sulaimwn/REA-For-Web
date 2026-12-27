@@ -6,15 +6,16 @@ import type { ListedFiles } from '../excerpts.js';
 import { firstLook } from '../first-look.js';
 import { resolveIn, type Reading } from '../js/app.js';
 import { Doing } from '../js/doing.js';
-import type { Range } from '../js/finder.js';
+import type { Finder, Range } from '../js/finder.js';
 import { FIRST_LOOK } from '../reader.js';
 import { keptCommands } from './kept.js';
+import { loadedFrom, type Loaded } from './loaded.js';
 import { readEditorManifest, type EditorManifest } from './manifest.js';
 import { Uses } from './uses.js';
 
 /** What makes a script worth reading: what it asks of the editor, and then of anything else. */
 const TELLS = [/["'`]vscode["'`]|\bregisterCommand\b|\bchild_process\b/gu, /\b(?:fetch|WebSocket|require|import)\b|\bhttps?:\/\/|\bexport\b/u] as const;
-const MOST = { asks: 80, keeps: 400 };
+const MOST = { asks: 3_000, keeps: 400 };
 /** Commands that only tell the editor which of the extension's menus to show. */
 const HOUSEKEEPING = /^setContext$/u;
 
@@ -31,23 +32,41 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
   const manifest = written === null ? null : await readEditorManifest(written, (path) => files.read(path));
   if (!manifest) return null;
   let uses: Uses | null = null;
+  let loaded: Loaded | null = null;
+  const scripts = new Set(files.list().map((f) => f.path).filter((p) => /\.[cm]?js$/iu.test(p) && !/(?:^|\/)node_modules\//u.test(p)));
+  // On a computer it's `main`. For the editor's version in a browser it's another file, and some have only that.
+  const named = manifest.main ?? manifest.browser;
+  const entry = named === null ? null : resolveIn(scripts, 'package.json', named);
   const project = await firstLook(files, app, {
     ...how, tells: TELLS,
     onFound: (finder) => {
+      loaded = entry === null ? { files: new Set(), named: [] } : loadedFrom(entry, scripts, finder);
+      if (loaded) keepOnly(finder, loaded.files);
       uses = new Uses(finder).run();
       finder.events.push(...uses.listens.map(({ event, at, code }) => ({ name: event, at, handler: code })));
+      // What it does as soon as the editor starts it, without anybody asking.
+      const first = finder.files.find((f) => f.path === entry);
+      const starts = first && finder.values.member(finder.values.exportsOf(first), 'activate');
+      if (starts?.t === 'function') finder.events.push({ name: 'activate', at: { file: starts.file.path, start: starts.file.place(starts.node.start), end: starts.file.place(starts.node.start) }, handler: { node: starts.node, file: starts.file } });
       // Nothing has to be guessed for a command that's handed over with its function. `() => command.execute()` says nothing, though.
       const doing = new Doing(finder.values);
       const known = new Set(finder.found.flatMap((f) => (f.sink.what === 'message' && f.sink.operation === 'handle' && f.handler && (f.handler.node.end - f.handler.node.start > 200 || doing.of(f.handler, new Set()).length) ? [f.text] : [])));
       const kept = keptCommands(finder.files, finder.values, new Set(manifest.commands.map((c) => c.id).filter((id) => !known.has(id))));
       finder.found.push(...kept.map(({ name, at, code }) => ({ sink: { what: 'message' as const, side: 'main' as const, operation: 'handle' as const, by: 'commands.registerCommand' }, text: name, at, helper: null, bridge: null, member: null, handler: code, isKept: true as const })));
     },
-    adds: (made) => withEditor(made, manifest, uses),
+    adds: (made) => withEditor(made, manifest, uses, entry, loaded),
   });
   return project && { ...project, findings: project.findings.filter((f) => (EDITOR_FINDING_CATEGORIES as readonly string[]).includes(f.category)) };
 }
 
-function withEditor(project: StudioProject, m: EditorManifest, uses: Uses | null): StudioProject {
+/** Without what was found in scripts that nothing loads. */
+function keepOnly(finder: Finder, files: ReadonlySet<string>): void {
+  const lists: { at: Range }[][] = [finder.found, finder.unnamed, finder.used, finder.loads, finder.named, finder.windows, finder.pages, finder.bridges, finder.bridgeCalls];
+  for (const list of lists) list.splice(0, list.length, ...list.filter((x) => files.has(x.at.file)));
+  finder.files.splice(0, finder.files.length, ...finder.files.filter((f) => files.has(f.path)));
+}
+
+function withEditor(project: StudioProject, m: EditorManifest, uses: Uses | null, entry: string | null, loaded: Loaded | null): StudioProject {
   const nodes = new Map(project.nodes.map((n) => [n.id, n]));
   const edges = new Map(project.edges.map((e) => [e.id, e]));
   const files = new Map(project.nodes.flatMap((n) => (n.kind === 'file' && n.path ? [[n.path, n.id] as const] : [])));
@@ -57,11 +76,10 @@ function withEditor(project: StudioProject, m: EditorManifest, uses: Uses | null
     if (source && !edges.has(id)) edges.set(id, { id, source, target, relation, evidence: seenAt(at), origin: origin(basis), details });
   };
 
-  // An extension for the editor's version in a browser starts from another file, and some have only that.
-  const scripts = new Set([...files.keys()]);
-  const { browser } = m;
-  const inBrowser = browser === null || project.nodes.some((n) => n.kind === 'process' && n.role === 'main') ? null : resolveIn(scripts, 'package.json', browser);
-  if (inBrowser && browser !== null) add({ id: `main:${inBrowser}`, kind: 'process', label: inBrowser, role: 'main', path: inBrowser, declaredPath: browser, mechanism: 'package.json:browser', evidence: [inManifest], origin: origin('package.json names it as the file that it starts from in a browser.') });
+  // A package of Node.js starts at index.js when it names nothing. The editor runs only what's named.
+  for (const [id, n] of nodes) if (n.kind === 'process' && n.role === 'main') nodes.delete(id);
+  if (entry !== null) add({ id: `main:${entry}`, kind: 'process', label: entry, role: 'main', path: entry, declaredPath: m.main ?? m.browser ?? entry, mechanism: m.main === null ? 'editor:browser' : 'editor:main', evidence: [inManifest], origin: origin(`package.json names it as the file that the editor ${m.main === null ? 'in a browser ' : ''}starts.`) });
+  for (const { from, to, at } of loaded?.named ?? []) { const target = files.get(to); if (target) link(from, 'references', target, at, 'The code names this file.', {}, ''); }
 
   const channels = new Map(project.nodes.flatMap((n) => (n.kind === 'ipc-channel' && n.channel !== null ? [[n.channel, n.id] as const] : [])));
   for (const { id } of m.commands) if (!channels.has(id)) add({ id: `command:${id}`, kind: 'ipc-channel', label: id, channel: id, channelExpression: null, resolution: 'literal', usages: [], evidence: [inManifest], origin: origin('package.json offers it as a command.') });
@@ -94,7 +112,7 @@ function withEditor(project: StudioProject, m: EditorManifest, uses: Uses | null
     if (more && e.details.member && more.startsWith(`${e.details.member}(`)) edges.set(id, { ...e, details: { ...e.details, member: more } });
   }
 
-  const editor: EditorInfo = { engine: m.engine, starts: m.starts, commands: m.commands, brings: m.brings.map((b) => ({ kind: b.kind, names: b.names.slice(0, 200) })), settings: m.settings, needs: m.needs, pack: m.pack, untrusted: m.untrusted, uninstall: m.uninstall };
+  const editor: EditorInfo = { ...(entry === null && (m.main ?? m.browser) !== null ? { lost: (m.main ?? m.browser)! } : {}), engine: m.engine, starts: m.starts, commands: m.commands, brings: m.brings.map((b) => ({ kind: b.kind, names: b.names.slice(0, 200) })), settings: m.settings, needs: m.needs, pack: m.pack, untrusted: m.untrusted, uninstall: m.uninstall };
   const about = { ...project.target.about, productName: m.name, ...(m.description ? { description: m.description } : {}), ...(m.author ? { author: m.author } : {}) };
   return { ...project, target: { ...project.target, name: m.id, version: m.version, appKind: 'editor-extension', about, madeWith: `VS Code ${m.engine}` }, editor, nodes: [...nodes.values()], edges: [...edges.values()] };
 }

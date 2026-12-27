@@ -12,8 +12,12 @@ const RUNS = ['execute', 'run', 'handler', 'handle', 'callback', 'action', 'call
 /** A place in the tree with the way to it. */
 interface Place { node: Js; above: Place | null; scope: Scope }
 
+/** A name can stand in a file thousands of times. Its command is next to one of the first. */
+const MOST = 40;
+
 export function keptCommands(files: readonly JsFile[], values: Values, wanted: ReadonlySet<string>): Kept[] {
   const left = new Set(wanted);
+  const tried = new Map<string, number>();
   const found: Kept[] = [];
   for (const file of files) {
     if (!left.size) break;
@@ -24,7 +28,9 @@ export function keptCommands(files: readonly JsFile[], values: Values, wanted: R
       const { node } = at;
       const name = node.type === 'Literal' ? node['value'] : node.type === 'TemplateLiteral' && node['quasis'].length === 1 ? node['quasis'][0].value.cooked : null;
       if (typeof name === 'string') {
-        const code = left.has(name) ? beside(at, file, values) : null;
+        const times = left.has(name) ? (tried.get(name) ?? 0) + 1 : MOST + 1;
+        if (times <= MOST) tried.set(name, times);
+        const code = times <= MOST ? beside(at, file, values) : null;
         if (code) { left.delete(name); found.push({ name, at: { file: file.path, start: file.place(node.start), end: file.place(node.end) }, code }); }
         continue;
       }
@@ -60,7 +66,8 @@ function beside({ node, above, scope }: Place, file: JsFile, values: Values): Co
     case 'AssignmentExpression': return on['left'].type === 'MemberExpression' && on['left'].object.type === 'ThisExpression' ? inClass() : null;
     case 'ArrayExpression': return above.above?.node['callee']?.type === 'Super' ? inClass() : first((on['elements'] as (Js | null)[]).slice(on['elements'].indexOf(node) + 1));
     case 'CallExpression': case 'NewExpression': {
-      if (on['callee'].type === 'Super') return inClass();
+      // `super('notes.save')`, and `__publicField(this, 'id', 'notes.save')`, which is how some compilers write a field.
+      if (on['callee'].type === 'Super' || on['arguments'][0]?.type === 'ThisExpression') return inClass();
       const code = first((on['arguments'] as Js[]).slice(on['arguments'].indexOf(node) + 1));
       if (code) return code;
       // `__decorate([command('notes.save')], Notes.prototype, 'save', null)`

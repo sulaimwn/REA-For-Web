@@ -49,6 +49,9 @@ const COMMANDS: Record<string, MessageCall> = {
   registerCommand: { ...message('main', 'handle'), by: 'commands.registerCommand' }, registerTextEditorCommand: { ...message('main', 'handle'), by: 'commands.registerTextEditorCommand' }, executeCommand: { ...message('main', 'invoke'), by: 'commands.executeCommand' },
 };
 
+/** Functions of something that a call gave back, where what they do goes further than the call: `createTerminal().sendText`, `axios.create().post`. */
+export const tellsOnWhatWasMade = (module: string, path: readonly string[]): boolean => (module === 'vscode' ? /\.(?:sendText|update|edit|sendRequest)$/u.test(path.join('.')) : ASKING.has(module) && path.length === 2 && path[1] !== '' && VERBS.test(path[1]!));
+
 /** What a call to this does. `isNew`: it's called with `new`. */
 export function sinkOf(callee: Value | null, isNew: boolean): Sink | null {
   if (callee?.t === 'page') {
@@ -70,7 +73,9 @@ export function sinkOf(callee: Value | null, isNew: boolean): Sink | null {
   }
   if (callee.module === 'vscode') {
     // What's typed into a terminal for somebody runs like anything they'd type there, and so do tasks.
-    if (isNew ? /^(?:Shell|Process)Execution$/u.test(first ?? '') && callee.path.length === 1 : callee.made && callee.path.join('.') === 'window.createTerminal.sendText') return { what: 'program', by: isNew ? first! : 'terminal.sendText' };
+    if (isNew ? /^(?:Shell|Process)Execution$/u.test(first ?? '') && callee.path.length === 1 : /^window\..*\.sendText$/u.test(callee.path.join('.'))) return { what: 'program', by: isNew ? first! : 'terminal.sendText' };
+    // One can be opened with another program than the usual shell in it.
+    if (!isNew && !callee.made && callee.path.join('.') === 'window.createTerminal') return { what: 'program', by: 'window.createTerminal' };
     return !isNew && !callee.made && first === 'commands' && callee.path.length === 2 ? own(COMMANDS, last) : null;
   }
   if (!isNew && callee.path.length < 2 && (callee.module === 'child_process' ? STARTS.test(first ?? '') : STARTING.has(callee.module) && STARTING_CALLS.test(first ?? ''))) return { what: 'program', by: [callee.module, first].filter(Boolean).join('.') };

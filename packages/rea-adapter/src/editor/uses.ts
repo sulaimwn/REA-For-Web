@@ -1,26 +1,28 @@
 // What an extension's code asks of the editor and of the computer, call by call: `vscode.window.createTerminal`, a
 // listener for what's typed, a key it keeps. Programs that it runs and addresses that it asks come from the finder.
-import type { Code, Finder, Point, Range } from '../js/finder.js';
-import { isFunction, type Js, type JsFile, type Scope } from '../js/scope.js';
-import type { Value } from '../js/values.js';
+import type { Code, Finder, Range } from '../js/finder.js';
+import { children, isFunction, type Js, type JsFile, type Scope } from '../js/scope.js';
 
 /** `editor`: one of the editor's functions. `computer`: something that any program could do. `of`: what it's for, where that says something: \`github\` for an account. */
 export interface Asks { on: 'editor' | 'computer'; member: string; of: string | null; at: Range }
 export interface Listens { event: string; at: Range; code: Code | null }
 export interface Keeps { name: string; as: 'secret' | 'state'; at: Range }
 
-const isBefore = (a: Point, b: Point) => a.line < b.line || (a.line === b.line && a.column < b.column);
 const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 /** Functions whose first text says whom or what it's about. */
 const OF_WHAT = /^(?:authentication\.getSession|authentication\.registerAuthenticationProvider|lm\.registerTool|chat\.createChatParticipant|window\.register(?:TreeDataProvider|WebviewViewProvider|CustomEditorProvider)|window\.create(?:TreeView|WebviewPanel)|workspace\.register(?:TextDocumentContent|FileSystem)Provider)$/u;
 /** Places on a computer where passwords and keys are kept, by names that nothing else has. */
 const SECRET_PLACES: [name: string, is: RegExp][] = [
   ['.ssh', /["'`\\/]\.ssh\b(?!\.)|\bid_(?:rsa|ed25519|ecdsa)\b/u], ['.aws', /["'`\\/]\.aws["'`\\/]/u], ['.kube', /["'`\\/]\.kube["'`\\/]/u], ['.gnupg', /["'`\\/]\.gnupg\b/u], ['.git-credentials', /\.git-credentials\b/u], ['.netrc', /["'`\\/][._]netrc\b/u],
-  ['.npmrc', /["'`\\/]\.npmrc\b/u], ['.docker', /["'`\\/]\.docker["'`\\/]/u], ['a browser’s passwords', /["'`\\/]Login Data["'`]|\blogins\.json\b|\bkey4\.db\b/u], ['a wallet', /\bwallet\.dat\b|["'`\\/](?:Exodus|Electrum|MetaMask)["'`\\/]/u],
+  ['.npmrc', /["'`\\/]\.npmrc\b/u], ['.docker', /["'`\\/]\.docker["'`\\/]/u], ['a browser’s passwords', /["'`\\/]Login Data["'`]|\blogins\.json\b|\bkey4\.db\b/u], ['a wallet', /\bwallet\.dat\b/u],
 ];
 
+/** Places that belong to the extension itself: what it came with, and what the editor keeps for it. */
+const OWN_PLACE = /^(?:extensionUri|extensionPath|globalStorageUri|globalStoragePath|storageUri|storagePath|logUri|logPath|asAbsolutePath|__dirname)$/u;
+/** Functions that are told which file they're for. */
+const FOR_A_FILE = /^workspace\.(?:fs\.\w+|openTextDocument)$/u;
 /** A script from the internet that's run without a look at it: `curl … | sh`. */
-const DOWNLOADS_AND_RUNS = /\b(?:curl|wget)\b[^"'`\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\b(?:irm|iwr|Invoke-(?:WebRequest|RestMethod)|DownloadString)\b[^"'`\n]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\s*[("'&$][^\n]{0,80}\b(?:irm|iwr|DownloadString|Invoke-(?:WebRequest|RestMethod))\b/giu;
+const DOWNLOADS_AND_RUNS = /\b(?:curl|wget)\b[^"'`\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\b(?:irm|iwr|Invoke-(?:WebRequest|RestMethod)|DownloadString)\b[^"'`\n]{0,200}\|\s*(?:iex|Invoke-Expression)\b|\b(?:iex|Invoke-Expression)\s*[("'&$][^\n]{0,80}\b(?:irm|iwr|DownloadString|Invoke-(?:WebRequest|RestMethod))\b/iu;
 
 export class Uses {
   readonly asks: Asks[] = [];
@@ -31,6 +33,8 @@ export class Uses {
 
   run(): this {
     const { values } = this.finder;
+    // Where a program is started, on the spot or through a function of the extension's own.
+    const runs = new Set(this.finder.found.flatMap((f) => (f.sink.what === 'program' ? [`${f.at.file}:${f.at.start.line}:${f.at.start.column}`] : [])));
     for (const file of this.finder.files) {
       const seen = new Set<string>();
       const add = (on: Asks['on'], member: string, at: Range, of: string | null = null) => { const key = `${on} ${member} ${of ?? ''}`; if (!seen.has(key)) { seen.add(key); this.asks.push({ on, member, of, at }); } };
@@ -39,6 +43,12 @@ export class Uses {
         const args = c['arguments'] as Js[];
         const at = () => this.range(c.start, c.end, file);
         const value = values.of(callee, scope, file);
+        // The line has to be what's handed over. In a message next to it, it's there to be read.
+        const start = runs.size ? file.place(c.start) : null;
+        if (start && runs.has(`${file.path}:${start.line}:${start.column}`)) for (const a of args.slice(0, 3)) {
+          const m = isFunction(a) ? null : DOWNLOADS_AND_RUNS.exec(file.code.slice(a.start, Math.min(a.end, a.start + 20_000)));
+          if (m) { add('computer', 'download and run', this.range(a.start + m.index, a.start + m.index + m[0].length, file)); break; }
+        }
         if (value?.t === 'outside' && value.module === 'vscode') this.editor(value.path, c, args, scope, file, add);
         else if (value?.t === 'page' && /^(?:eval|Function)$/u.test(value.path.join('.'))) {
           // `Function('return this')()` is how packed code gets at the page. What it runs is written right there.
@@ -47,9 +57,6 @@ export class Uses {
         this.kept(callee, c, args, scope, file);
       }
       for (const [pattern, member] of [[/\.env\??\.machineId\b/u, 'env.machineId']] as const) { const m = pattern.exec(file.code); if (m) add('editor', member, this.range(m.index, m.index + m[0].length, file)); }
-      // Such a line can also be there to be read. It counts where it's given to something that runs it.
-      const runs = this.finder.found.filter((f) => f.sink.what === 'program' && f.at.file === file.path);
-      if (runs.length) for (const m of file.code.matchAll(DOWNLOADS_AND_RUNS)) { const at = this.range(m.index, m.index + m[0].length, file); if (runs.some((r) => !isBefore(at.start, r.at.start) && !isBefore(r.at.end, at.end))) { add('computer', 'download and run', at); break; } }
       for (const [name, pattern] of SECRET_PLACES) { const m = pattern.exec(file.code); if (m) add('computer', 'secret place', this.range(m.index, m.index + m[0].length, file), name); }
     }
     return this;
@@ -61,16 +68,17 @@ export class Uses {
     const member = path.join('.');
     // Commands and the programs in them have a place of their own.
     if (!path.length || path[0] === 'commands' || path.length > 6) return;
-    if (/^on[A-Z]/u.test(path.at(-1)!) && c.type === 'CallExpression') { this.listens.push({ event: member, at, code: this.codeOf(args[0], scope, file) }); return; }
+    if (/^on[A-Z]/u.test(path.at(-1)!) && c.type === 'CallExpression') { this.listens.push({ event: member, at, code: this.finder.functionAt(args[0], scope, file) }); return; }
+    // What it does with its own files is nobody's business but its own.
+    if (FOR_A_FILE.test(member) && this.isOwn(args[0], scope)) return;
     add('editor', member, at, OF_WHAT.test(member) ? this.text(args[0], scope, file) : null);
   }
-  private codeOf(e: Js | undefined, scope: Scope, file: JsFile): Code | null {
-    if (!e) return null;
-    const value: Value | null = isFunction(e) ? { t: 'function', node: e, file } : this.finder.values.of(e, scope, file);
-    if (value?.t === 'function') return { node: value.node, file: value.file };
-    // `debounce((e) => { … }, 200)`: the function that's given is what runs in the end.
-    if (e.type === 'CallExpression') for (const a of e['arguments'] as Js[]) { const inner = this.codeOf(a, scope, file); if (inner) return inner; }
-    return null;
+  /** An address made from a folder of the extension's own, however many steps before. */
+  private isOwn(e: Js | null | undefined, scope: Scope, depth = 0): boolean {
+    if (!e || depth > 8) return false;
+    if (e.type === 'Identifier') { if (OWN_PLACE.test(e['name'])) return true; const b = scope.find(e['name']); return Boolean(b?.init) && !isFunction(b!.init) && this.isOwn(b!.init, b!.scope, depth + 1); }
+    if (e.type === 'MemberExpression' && !e['computed'] && OWN_PLACE.test(e['property'].name)) return true;
+    return !isFunction(e) && children(e).some((x) => this.isOwn(x, scope, depth + 1));
   }
   /** `context.secrets.store('token', …)`, `context.globalState.update('seen', …)`. Where `context` comes from can't be followed, and nothing else is called like that. */
   private kept(callee: Js, c: Js, args: Js[], scope: Scope, file: JsFile): void {

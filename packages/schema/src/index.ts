@@ -605,6 +605,8 @@ export interface ExtensionInfo {
 export interface EditorInfo {
   /** The versions of the editor that it's for: `^1.90.0`. */
   engine: string;
+  /** The file that it's meant to start from, when that isn't there. */
+  lost?: string;
   /** When the editor starts it, in the editor's own words: `onLanguage:python`. `*` is whenever the editor itself starts. */
   starts: string[];
   /** The commands it offers, which are `ipc-channel` nodes by their id, and what people pick them by. */

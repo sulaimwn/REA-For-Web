@@ -8,7 +8,7 @@ export type Value =
   | { t: 'text'; text: string }
   | { t: 'flag'; on: boolean }
   /** `by`: the call that made it, when a function of the app's gives it back: `const save = message('save')`. */
-  | { t: 'function'; node: Js; file: JsFile; by?: Js }
+  | { t: 'function'; node: Js; file: JsFile; by?: Js; /** The file that this call is in. */ byIn?: JsFile }
   | { t: 'class'; node: Js; file: JsFile }
   /** Something made with `new` from one of the app's classes. */
   | { t: 'instance'; of: Js; file: JsFile }
@@ -289,8 +289,8 @@ export class Values {
       }
     }
     const target = this.of(callee, scope, file);
-    // `(0, util.promisify)(cp.exec)` runs the same function in the end.
-    if (target?.t === 'outside' && target.module === 'util' && target.path.join() === 'promisify') return this.of(first, scope, file);
+    // `tslib_1.__importStar(require('vscode'))` is what's loaded, and `(0, util.promisify)(cp.exec)` runs the same function in the end.
+    if (target?.t === 'outside' && !target.made && HANDS_BACK.test(target.path.at(-1) ?? '') && /^(?:util|tslib)$/u.test(target.module)) return this.of(first, scope, file);
     if (target?.t === 'outside') return this.pathTo(target, e, scope, file) ?? { ...target, made: true };
     if (callee.type === 'MemberExpression') {
       const [on, name] = [this.of(callee['object'], scope, file), callee['computed'] ? null : callee['property'].name as string];
@@ -315,7 +315,7 @@ export class Values {
       // `(() => ({ … }))()` and other functions that only give something back. What depends on their parameters isn't settled.
       const [text, late] = [returned(target.node), givenInTheEnd(target.node)];
       const given = text ? this.of(text, target.file.inside.get(target.node)!, target.file) : late && this.of(late, target.file.inside.get(target.node['body'])!, target.file);
-      if (given) return given.t === 'function' ? { ...given, by: e } : given;
+      if (given) return given.t === 'function' ? { ...given, by: e, byIn: file } : given;
     }
     // An unknown helper around an import nearly always gives the import back.
     const inner = e['arguments'].length <= 2 && first ? this.of(first, scope, file) : null;

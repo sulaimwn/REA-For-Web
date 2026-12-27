@@ -194,7 +194,8 @@ export function readFile(path: string, code: string): JsFile | null {
       if (n['operator'] === '=' && n['right'].type === 'LogicalExpression' && n['right'].left.type === 'Identifier') { const twin = scope.find(n['right'].left.name); if (twin && twin !== b) twins.push([twin, b]); }
       // `let save; save = () => …` is given something once, like a declaration.
       if (n['operator'] === '=' && !b.init && b.writes === 0 && (b.kind === 'var' || b.kind === 'let')) Object.assign(b, { init: n['right'], scope });
-      else b.writes++;
+      // `client = undefined` only lets go of what was there.
+      else if (n['operator'] !== '=' || !isNothing(n['right'])) b.writes++;
     } else if (left.type === 'MemberExpression') {
       const key = nameIn(left);
       // Packed enums start with `(A = B || (B = {})).Save = 'save'`.
@@ -212,11 +213,11 @@ export function readFile(path: string, code: string): JsFile | null {
       }
     } else for (const [name] of named(left)) { const b = scope.find(name); if (b) b.writes++; }
   }
-  // TypeScript's enums: `(function (E) { E.Save = 'save' })(E || (E = {}))`. What's put on the parameter is put on E.
+  // TypeScript's enums: `(function (E) { E.Save = 'save' })(E || (E = {}))`, or `(E ||= {})`. What's put on the parameter is put on E.
   for (const { node: c, scope } of file.calls) {
     const [first] = c['arguments'] ?? [];
     const fn: Js = c['callee'];
-    const from = first?.type === 'LogicalExpression' && first.left.type === 'Identifier' ? scope.find(first.left.name) : null;
+    const from = (first?.type === 'LogicalExpression' || (first?.type === 'AssignmentExpression' && first.operator === '||=')) && first.left.type === 'Identifier' ? scope.find(first.left.name) : null;
     const to = isFunction(fn) && fn['params'][0]?.type === 'Identifier' ? file.inside.get(fn)!.names.get(fn['params'][0].name) : null;
     if (from && to) twins.push([from, to]);
   }
@@ -227,6 +228,8 @@ export function readFile(path: string, code: string): JsFile | null {
 }
 
 const isLoaded = (n: Js | null): boolean => n?.type === 'CallExpression' && n['callee'].type === 'Identifier' && /^(?:__)?require\w*$/u.test(n['callee'].name);
+/** `undefined`, `null` and `void 0`. */
+const isNothing = (n: Js): boolean => (n.type === 'Identifier' && n['name'] === 'undefined') || (n.type === 'Literal' && n['raw'] === 'null') || (n.type === 'UnaryExpression' && n['operator'] === 'void');
 /** `helper(name)`, with at most a setting next to it. */
 const isAround = (n: Js, name: string): boolean => n.type === 'CallExpression' && n['arguments'].length <= 2 && n['arguments'][0]?.type === 'Identifier' && n['arguments'][0].name === name && (n['arguments'][1]?.type ?? 'Literal') === 'Literal';
 const putOn = (all: Map<string, Put[]>, key: string, put: Put) => { const known = all.get(key); if (known) known.push(put); else all.set(key, [put]); };

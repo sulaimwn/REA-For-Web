@@ -3,6 +3,7 @@
 import type { Js, JsFile, Scope } from './scope.js';
 import { isFunction } from './scope.js';
 import type { Range } from './finder.js';
+import { sinkOf, tellsOnWhatWasMade } from './sinks.js';
 import type { Values } from './values.js';
 
 export interface Outside {
@@ -40,10 +41,10 @@ export class Doing {
   }
 
   /** `skip`: functions that answer other messages. Setting one up doesn't run it. */
-  of(start: { node: Js; file: JsFile }, skip: ReadonlySet<Js>): Outside[] {
+  of(start: { node: Js; file: JsFile; also?: readonly { node: Js; file: JsFile }[] }, skip: ReadonlySet<Js>): Outside[] {
     const found = new Map<string, Outside>();
-    const seen = new Set<Js>([start.node]);
-    let level: { node: Js; file: JsFile; via: Outside['via'] }[] = [{ ...start, via: [] }];
+    const seen = new Set<Js>([start.node, ...(start.also ?? []).map((x) => x.node)]);
+    let level: { node: Js; file: JsFile; via: Outside['via'] }[] = [start, ...start.also ?? []].map(({ node, file }) => ({ node, file, via: [] }));
     for (let depth = 0; level.length && depth <= MAX_LEVELS; depth++) {
       const next: typeof level = [];
       for (const { node: fn, file, via } of level) {
@@ -52,12 +53,17 @@ export class Doing {
           if (others.some((o) => c.start >= o.start && c.end <= o.end)) continue;
           const callee: Js = c['callee'].type === 'ChainExpression' ? c['callee'].expression : c['callee'];
           const target = this.values.of(callee, scope, file);
-          const out = target?.t === 'outside' && !target.made ? { module: target.module, member: target.path.join('.') } : this.more(callee, scope, file);
+          const out = target?.t === 'outside' && (!target.made || tellsOnWhatWasMade(target.module, target.path)) ? { module: target.module, member: target.path.join('.') } : this.more(callee, scope, file);
           if (out) {
-            const key = `${out.module} ${out.member}`;
-            if (!found.has(key)) found.set(key, { ...out, via, at: { file: file.path, start: file.place(c.start), end: file.place(c.end) } });
+            const at = { file: file.path, start: file.place(c.start), end: file.place(c.end) };
+            // Each call that starts a program or asks an address may be for another one.
+            const what = sinkOf({ t: 'outside', module: out.module, path: out.member ? out.member.split('.') : [] }, false)?.what;
+            const key = `${out.module} ${out.member}${what === 'program' || what === 'address' || what === 'message' || out.module === 'web' ? ` ${at.file}:${c.start}${via.length ? ` ${via.at(-1)!.file}:${via.at(-1)!.calledAt.start.line}:${via.at(-1)!.calledAt.start.column}` : ''}` : ''}`;
+            if (!found.has(key)) found.set(key, { ...out, via, at });
             if (found.size >= MAX_FOUND) return [...found.values()];
           } else if ((target?.t === 'function' || target?.t === 'class') && !seen.has(target.node) && seen.size < MAX_FUNCTIONS && depth < MAX_LEVELS) {
+            // `const sync = debounce(() => { … })`: what debounce was given is what runs in the end.
+            if (target.t === 'function' && target.by && target.byIn) for (const { node, file: at } of givenTo(target.by, this.values, target.byIn)) if (!seen.has(node) && !(at === file && node.start >= fn.start && node.end <= fn.end)) { seen.add(node); next.push({ node, file: at, via }); }
             seen.add(target.node);
             const node = target.t === 'class' ? (target.node['body'].body as Js[]).find((m) => m['kind'] === 'constructor')?.['value'] as Js | undefined : target.node;
             // One written right here is part of this code already.
@@ -71,5 +77,13 @@ export class Doing {
     }
     return [...found.values()];
   }
+}
+const scopes = new WeakMap<JsFile, Map<Js, Scope>>();
+/** The functions among what a call in this file is given. */
+export function givenTo(call: Js, values: Values, file: JsFile): { node: Js; file: JsFile }[] {
+  let all = scopes.get(file);
+  if (!all) scopes.set(file, all = new Map(file.calls.map((c) => [c.node, c.scope])));
+  const scope = all.get(call);
+  return scope ? (call['arguments'] as Js[]).flatMap((a) => { const v = values.of(a, scope, file); return v?.t === 'function' ? [{ node: v.node, file: v.file }] : []; }) : [];
 }
 export { isFunction };

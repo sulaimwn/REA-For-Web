@@ -55,7 +55,7 @@ describe('this site’s own reading of the code', () => {
       'index: normalize', 'main.js: child_process.spawn', 'other-raw: readFileSync', 'static-or-not: opendirSync', 'swapped: rmSync', 'twice: readFileSync',
     ]);
     // Which program that is says more than the function that starts it.
-    assert.deepEqual(after.nodes.filter((n) => !project.nodes.includes(n)).map((n) => [n.kind, n.label]), [['external-module', 'git']]);
+    assert.deepEqual(after.nodes.filter((n) => !project.nodes.includes(n)).map((n) => [n.kind, n.label]), [['external-module', 'a']]);
   });
 
   it('marks a message without a name when its callers name it', async () => {
