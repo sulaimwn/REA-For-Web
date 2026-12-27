@@ -27,8 +27,11 @@ const PAGES: Record<PageRole, string> = {
   'new-tab': 'The manifest puts it in place of the page for new tabs.', history: 'The manifest puts it in place of the browser’s history.', bookmarks: 'The manifest puts it in place of the browser’s bookmarks.', sandbox: 'The manifest names it as a page without the extension’s own rights.',
 };
 
+/** `beside`: files of it that can't be read here, only listed. */
+interface Extension { name: string; sha256: string; format: 'crx' | 'directory'; beside?: readonly { path: string; bytes: number }[] | undefined }
+
 /** Null when it isn't an extension: there's no manifest.json, or it's one for something else. */
-export async function extensionLook(given: ListedFiles, app: { name: string; sha256: string; format: 'crx' | 'directory' }, how: Reading = {}): Promise<StudioProject | null> {
+export async function extensionLook(given: ListedFiles, app: Extension, how: Reading = {}): Promise<StudioProject | null> {
   const prints = new Map<string, string>();
   const files: ListedFiles = { ...given, read: async (path) => { const text = await given.read(path); if (text !== null && !prints.has(path) && /^(?:javascript|html)$/u.test(kindOf(path))) prints.set(path, printOf(text).print); return text; } };
   const written = await files.read('manifest.json');
@@ -51,7 +54,7 @@ class Look {
   private readonly scripts: Set<string>;
   private isCut = false;
 
-  constructor(private readonly files: ListedFiles, private readonly manifest: Manifest, private readonly app: { name: string; sha256: string; format: 'crx' | 'directory' }, private readonly prints: ReadonlyMap<string, string>) {
+  constructor(private readonly files: ListedFiles, private readonly manifest: Manifest, private readonly app: Extension, private readonly prints: ReadonlyMap<string, string>) {
     this.paths = new Set(files.list().map((f) => f.path));
     this.scripts = new Set([...this.paths].filter((p) => kindOf(p) === 'javascript'));
   }
@@ -66,7 +69,7 @@ class Look {
     const { manifest: m, app } = this;
     this.add({ id: 'app', kind: 'file', label: app.name, path: '', fileKind: 'other', bytes: null, parseStatus: null, analysisIssue: null, evidence: [], origin: origin('The extension itself.') });
     // Translations are for people, and the store signs every file.
-    const own = this.files.list().filter((f) => !/^_(?:locales|metadata)\//u.test(f.path));
+    const own = [...this.files.list(), ...app.beside ?? []].filter((f) => !/^_(?:locales|metadata)\//u.test(f.path));
     const rank = { javascript: 0, html: 0, 'package-json': 1, json: 1, other: 2 };
     const depth = (path: string) => path.split('/').length;
     const shown = own.filter((f) => !/\.map$/iu.test(f.path)).sort((a, b) => rank[kindOf(a.path)] - rank[kindOf(b.path)] || depth(a.path) - depth(b.path) || (a.path < b.path ? -1 : 1));
@@ -110,7 +113,7 @@ class Look {
       findings: this.findings(nodes, status, letters.unnamed),
       ipcSummary: { operations: channels.reduce((n, c) => n + c.usages.length, 0), literalChannels: channels.length, dynamicChannelOperations: letters.unnamed, rendererTransmissions: sent.length, rendererListeners: handlers.filter((h) => h.side === 'renderer').length, mainHandlers: handlers.filter((h) => h.side === 'main').length, pairedRendererTransmissions: paired, ambiguousRendererTransmissions: 0, unpairedLiteralRendererTransmissions: sent.length - paired },
       extension: { manifest: m.generation, callers: m.callers.slice(0, 200), policy: m.policy, updates: m.updates },
-      nodes, edges: [...this.edges.values()], contents: contentsOf(this.files.list(), (path) => isOnMap.has(path)),
+      nodes, edges: [...this.edges.values()], contents: contentsOf([...this.files.list(), ...app.beside ?? []], (path) => isOnMap.has(path)),
     }, this.files);
   }
 

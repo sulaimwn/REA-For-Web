@@ -21,7 +21,7 @@ interface Props {
 }
 
 const PATHS_TITLE: Record<Anatomy['appKind'], string> = {
-  electron: 'Follow a message', javascript: 'Follow a path', native: 'Follow a function', dotnet: 'Follow a method', android: 'Follow what happens', web: 'Follow a path',
+  electron: 'Follow a message', javascript: 'Follow a path', native: 'Follow a function', dotnet: 'Follow a method', android: 'Follow what happens', web: 'Follow a path', extension: 'Follow a message',
 };
 /** Why there may be nothing to follow. A gap without a word would look like a fault of the page. */
 const NO_PATHS: Partial<Record<Anatomy['appKind'], string>> = {
@@ -29,6 +29,7 @@ const NO_PATHS: Partial<Record<Anatomy['appKind'], string>> = {
   dotnet: 'didn’t find a chain of calls that could be followed from start to finish.',
   native: 'didn’t find a chain of calls that could be followed from start to finish.',
   android: 'didn’t find a chain that could be followed from the home screen on.',
+  extension: 'couldn’t follow any message all the way, from the part that sends it to the code that answers it.',
 };
 
 /** Above the map on small screens, where the panel is out of sight. */

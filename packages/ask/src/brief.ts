@@ -71,7 +71,7 @@ export interface AboutApp {
 
 export const APP_WORDS: Record<Anatomy['appKind'], string> = {
   electron: 'a desktop app', javascript: 'a JavaScript app', dotnet: 'a .NET program',
-  native: 'a native program, compiled to machine code', android: 'an Android app', web: 'a website',
+  native: 'a native program, compiled to machine code', android: 'an Android app', web: 'a website', extension: 'an extension for web browsers',
 };
 
 /**

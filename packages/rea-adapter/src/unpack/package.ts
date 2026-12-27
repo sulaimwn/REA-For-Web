@@ -49,7 +49,8 @@ async function layerIn(source: Source, name: string, onShare?: OnShare): Promise
   const head = await source.read(0, 512);
   const as = (kind: Kind, archive: Archive | null): Layer | null => archive && { kind, archive };
   if (isAt(head, 'MZ')) return installerIn(source, onShare);
-  if (isAt(head, 'PK')) return fromZip(await openZip(source));
+  // A browser's own packages have a signature in front of the ZIP.
+  if (isAt(head, 'PK') || isAt(head, 'Cr24')) return fromZip(await openZip(source));
   if (isAt(head, SEVEN_ZIP)) return as('archive', await openSevenZip(source));
   if (isAt(head, 'MSCF')) return as('archive', await openCab(source));
   if (isAt(head, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return as('installer', await openMsi(source));
@@ -128,7 +129,7 @@ async function fromZip(zip: Archive | null): Promise<Layer | null> {
   // An iPhone app has its program right in its folder, under the same name.
   const phone = zip.files.map((f) => /^Payload\/([^/]+)\.app\//u.exec(f.path)?.[1]).find((name) => name !== undefined);
   if (phone !== undefined) return { kind: 'package', root: `Payload/${phone}.app/`, archive: { ...zip, starts: [`Payload/${phone}.app/${phone}`], about: { name: phone } } };
-  if (!has('[Content_Types].xml')) return { kind: 'archive', archive: zip };
+  if (!has('[Content_Types].xml')) return { kind: has('manifest.json') ? 'package' : 'archive', archive: zip };
   const spec = zip.files.find((f) => /^[^/]+\.nuspec$/iu.test(f.path));
   const xml = await textOf(zip, has('AppxManifest.xml') ? 'AppxManifest.xml' : spec?.path ?? '').catch(() => '');
   const said = (tag: string) => wordsIn(xml, tag)[0];

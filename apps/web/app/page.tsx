@@ -13,7 +13,7 @@ import { SITE_JSON_LD } from '../lib/site';
 // Nothing here depends on the visitor. A build that would make it depend on one should fail.
 export const dynamic = 'error';
 
-const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website' };
+const KIND: Record<string, string> = { electron: 'Electron', javascript: 'JavaScript', dotnet: '.NET', native: 'native program', android: 'Android', web: 'website', extension: 'browser extension' };
 
 export default function HomePage() {
   const demos = loadDemos();

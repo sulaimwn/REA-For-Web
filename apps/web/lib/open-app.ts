@@ -116,7 +116,7 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   if (folder && !inside) throw new ProjectFileError(`No program was found in ${folder.name}. Pick the app’s own file instead.`);
   if (inside && 'apps' in inside) return {
     app: { file: new File([], outside), missing: [] }, name: outside, called: outside, changed: 0, deeper, which: inside.apps,
-    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length} ${inside.of === 'android' ? 'Android apps' : 'apps'} are in ${outside}`, message: 'Which one shall it be?' },
+    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length} ${{ android: 'Android apps', extension: 'extensions', desktop: 'apps' }[inside.of]} are in ${outside}`, message: 'Which one shall it be?' },
   };
   const first: Found = found ?? (inside ? { prepared: true, ...inside } : { file: files[0]!, missing: [] });
   // How big it may be depends on where it's read, so that's asked when it's sent.
@@ -219,7 +219,7 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
 
 /** Everything that reading and drawing an app may need, fetched ahead. After this it works without a connection. */
 export async function getReady(): Promise<void> {
-  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android'] as const).map((kind) => prepareAnatomy(kind))]);
+  await Promise.all([warmUp(), warmUpUnpacking(), prepareInstalling(), import('@rea-studio/anatomy/compare'), import('./read-lines').then((m) => m.warmUp()), ...(['electron', 'dotnet', 'native', 'android', 'extension'] as const).map((kind) => prepareAnatomy(kind))]);
 }
 
 export { nameOf };

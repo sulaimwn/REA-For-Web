@@ -1,6 +1,7 @@
 // The app in a folder that was dropped or picked: which one it is, its code in one file, and what else belongs to it.
 // Files are pointed to and not read, apart from the few that say what's what. Nothing is sent.
 import { appsIn, isHelper, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
+import { readManifest, type Manifest } from '@rea-studio/rea-adapter/extension';
 import type { CameIn } from '@rea-studio/rea-adapter/installer';
 import { bodyOf, openFile, type Body } from './folder-entry.ts';
 import { extract, identifyUpload, MAX_DIRECTORY, MIB, read, rename, stem, text, utf8, zipEntries, type AsarEntry } from './identify-upload.ts';
@@ -47,7 +48,7 @@ export interface Surroundings {
 /** `isPacked`: the folder is an archive, and its files aren't on the disk. */
 type Search = How & { isPacked?: boolean };
 /** Several apps are in the folder, and only the visitor knows which one is meant. */
-export interface Several { of: 'android' | 'desktop'; apps: { label: string; take: () => Promise<Found> }[] }
+export interface Several { of: 'android' | 'desktop' | 'extension'; apps: { label: string; take: () => Promise<Found> }[] }
 
 /** A file out of the archive that an Electron app's code is in. Null when it's not there, or kept outside. */
 async function asarFileAt(archive: File, path: string): Promise<File | null> {
@@ -129,8 +130,36 @@ export function partsTogether(files: readonly File[]): File | null {
   return new File([...out, ...list, end.buffer], `${stem(others[0]!.name)}.apks`, { type: 'application/octet-stream', lastModified: latest(files) });
 }
 
+/** The manifest of a browser extension, when that's what a folder holds. */
+async function extensionIn(dir: FileSystemDirectoryEntry, entries: readonly FileSystemEntry[]): Promise<Manifest | null> {
+  const file = entries.find((e) => e.isFile && e.name === 'manifest.json');
+  const body = file && await openFile(file).catch(() => null);
+  if (!body || body.size > MIB) return null;
+  const read = (path: string) => new Promise<string | null>((ok) => { dir.getFile(path, {}, (e) => { openFile(e).then((f) => f.text()).then(ok, () => ok(null)); }, () => ok(null)); });
+  return readManifest(await body.text(), read).catch(() => null);
+}
+/** Browsers keep each extension in a folder with 32 letters for a name, and each version of it in one inside. */
+const IN_A_BROWSER = /^[a-p]{32}$/u;
+/** The extensions in a folder of a browser's: all of them, or one with its versions. */
+async function extensionsIn(root: FileSystemDirectoryEntry, how: Search): Promise<Found | Several | null> {
+  const folders = async (dir: FileSystemEntry) => (await listFolder(dir).catch(() => [])).filter((e) => e.isDirectory) as FileSystemDirectoryEntry[];
+  const inside = await folders(root);
+  const all = inside.filter((e) => IN_A_BROWSER.test(e.name));
+  const found = (await Promise.all((all.length ? all : [root]).slice(0, 500).map(async (dir) => {
+    const versions = (await Promise.all((dir === root ? inside : await folders(dir)).slice(0, 12).map(async (v) => { const m = await extensionIn(v, await listFolder(v).catch(() => [])); return m ? { dir: v, name: m.name ?? dir.name, version: m.version ?? '' } : null; }))).filter((v) => v !== null);
+    return versions.sort((a, b) => b.dir.name.localeCompare(a.dir.name, 'en', { numeric: true }));
+  }))).filter((v) => v.length);
+  const take = async ([newest, before]: (typeof found)[number]): Promise<Found> => ({
+    ...await packFolder(newest!.dir, `${newest!.name}.asar`, how, true),
+    ...(before && before.version !== newest!.version ? { older: { version: before.version, take: () => take([before]) } } : {}),
+  });
+  if (found.length < 2) return found[0] ? take(found[0]) : null;
+  return { of: 'extension', apps: found.sort((a, b) => a[0]!.name.localeCompare(b[0]!.name)).map((v) => ({ label: `${v[0]!.name} ${v[0]!.version}`.trim(), take: () => take(v) })) };
+}
+
 /**
  * For a dropped folder (a macOS .app is a folder too): the file worth reading, or null.
+ * 0. A browser extension, or a folder where a browser keeps them.
  * 1. An app that ships as a plain folder, when that's the one that was dropped, packed into an .asar.
  * 2. Android apps, such as in Downloads. Several are named, to pick one of.
  * 3. app.asar or resources/app, a few levels down. Of several releases side by side, the one that says it's the newest,
@@ -140,6 +169,9 @@ export function partsTogether(files: readonly File[]): File | null {
  */
 export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: Search = {}): Promise<Found | Several | null> {
   const top = await listFolder(root).catch(() => { throw new Error(`Your browser couldn’t look into ${root.name}. If you dropped it, try the button that picks a folder instead.`); });
+  const extension = await extensionIn(root, top);
+  if (extension) return packFolder(root, `${extension.name ?? root.name}.asar`, how, true);
+  if (IN_A_BROWSER.test(root.name) || top.some((e) => e.isDirectory && IN_A_BROWSER.test(e.name))) { const found = await extensionsIn(root, how); if (found) return found; }
   if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how);
   const phone = top.filter((e) => e.isFile && ANDROID.test(e.name)).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true })).slice(0, 40);
   const files = (await Promise.all(phone.map((e) => openFile(e).catch(() => null)))).filter((f) => f !== null);
@@ -294,6 +326,8 @@ export async function mergeUnpacked(archive: File, folder: FileSystemDirectoryEn
  * that's only what a package says about itself: the others are settings, keys and data.
  */
 const READ = /(?:\.(?:[cm]?jsx?|[cm]?tsx?|html?|css|map|node|wasm|asar)|^package\.json)$/iu;
+/** What an extension says about itself, and its name in each language. */
+const READ_OF_AN_EXTENSION = /^(?:manifest\.json|_locales\/[\w-]+\/messages\.json)$/u;
 /** A project folder also holds things nobody means to hand over: `.env`, `.git`, and files whose name says what's in them. `secretary.js`, `reset-password.tsx` and `url-without-credentials.ts` are code like any other. */
 const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?account|private[-_ ]?key|api[-_ ]?keys?|id_rsa)[^/]*\.(?:map|html?)$|^(?:secrets?|credentials?|passwords?|api[-_ ]?keys?)(?:\.[\w-]+)?\.[cm]?[jt]sx?$|(?:[-_ ]secrets|\.secrets?)\.[cm]?[jt]sx?$/iu;
 
@@ -301,8 +335,9 @@ const PRIVATE = /^\.|(?:secret|credential|password|passwd|token|service[-_ ]?acc
  * Packs an app folder into the .asar format the analyzer reads. File contents are referenced, not read.
  * Only what the analyzer can use goes in; the rest is named, so a visitor sees what leaves their computer.
  * Sorted by name, so the same folder always gives the same bytes and can reuse an earlier result.
+ * `isExtension`: everything in it went to everybody who installed it, so none of its code is private.
  */
-export async function packFolder(root: FileSystemDirectoryEntry, name: string, { signal, onSeen }: How = {}): Promise<Found> {
+export async function packFolder(root: FileSystemDirectoryEntry, name: string, { signal, onSeen }: How = {}, isExtension = false): Promise<Found> {
   const packed: Packed = { sent: [], kept: [] };
   const unread: string[] = [];
   /** Those that stay, for the list of what was shipped. */
@@ -348,7 +383,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
         if (!inner) { packed.kept.push(`${at}/`); continue; }
         const inside = sort(inner, `${at}/`);
         if (Object.keys(inside).length) files[entry.name] = { files: inside };
-      } else if (!READ.test(entry.name) || PRIVATE.test(entry.name)) {
+      } else if (isExtension ? !(READ.test(entry.name) || READ_OF_AN_EXTENSION.test(at)) || entry.name.startsWith('.') : !READ.test(entry.name) || PRIVATE.test(entry.name)) {
         packed.kept.push(at);
         if (isPrivateName(entry.name) && !isProgram(entry.name)) hushed++; else others.set(at, entry);
       } else {

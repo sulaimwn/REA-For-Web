@@ -333,7 +333,7 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, s: Sides, all: Message[],
 
   const opened = (how: string) => s.pages.find((p) => p.mechanism === `manifest:${how}`);
   const shows = ([['popup', 'its button opens'], ['side-panel', 'its panel shows'], ['new-tab', 'new tabs show'], ['options', 'its settings are in']] as const).flatMap(([how, words]) => { const p = opened(how); return p ? [say`${words} ${ref(basename(p.path), [p.id])}`] : []; });
-  if (shows.length) { const [first, ...rest] = shows; out.push(say`${[capital(first![0] as string), ...first!.slice(1)]}${rest.length ? say`, ${list(rest, 4)}` : ''}.`); }
+  if (shows.length) { const [first, ...rest] = shows; out.push(say`${list([[capital(first![0] as string), ...first!.slice(1)], ...rest], 4)}.`); }
 
   if (s.background) {
     const reached = [...s.scripts.get(s.background.id)!.all];

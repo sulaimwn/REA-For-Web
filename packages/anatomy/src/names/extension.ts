@@ -15,7 +15,7 @@ const FEATURES: Record<string, string> = {
 const ORDER = Object.keys(FEATURES);
 export interface Feature { name: string; does: string; rank: number }
 /** Null for what every extension uses for itself, such as `runtime.getURL`. */
-export const featureOf = (member: string): Feature | null => { const [name] = member.split('.'); return Object.hasOwn(FEATURES, name!) ? { name: name!, does: FEATURES[name!]!, rank: ORDER.indexOf(name!) } : null; };
+export const featureOf = (member: string): Feature | null => { const [name] = member.split('.'); return member !== 'management.getSelf' && Object.hasOwn(FEATURES, name!) ? { name: name!, does: FEATURES[name!]!, rank: ORDER.indexOf(name!) } : null; };
 
 /** What a single function does, to finish "That code …". A lower number says more about what a message is for. */
 const DOES: [RegExp, string, number][] = [
@@ -24,7 +24,7 @@ const DOES: [RegExp, string, number][] = [
   [/^browsingData\./u, 'deletes browsing data', 1], [/^privacy\./u, 'changes the browser’s privacy settings', 1], [/^contentSettings\./u, 'changes what websites may do', 1], [/^(?:scripting\.(?:executeScript|registerContentScripts)|tabs\.executeScript|userScripts\.\w+)$/u, 'puts code into a page', 1],
   [/^(?:scripting|tabs)\.(?:insert|remove)CSS$/u, 'changes how a page looks', 2], [/^tabs\.captureVisibleTab$/u, 'takes a picture of the tab', 1], [/^tabCapture\./u, 'records a tab', 1], [/^desktopCapture\./u, 'records the screen', 1], [/^pageCapture\./u, 'saves the whole page', 1],
   [/^downloads\.download$/u, 'downloads a file', 1], [/^downloads\./u, 'looks after downloads', 2], [/^bookmarks\.(?:get\w*|search)$/u, 'reads bookmarks', 1], [/^bookmarks\./u, 'changes bookmarks', 1], [/^identity\.getProfileUserInfo$/u, 'looks up the address of your account', 1], [/^identity\./u, 'signs you in with an account', 1],
-  [/^declarativeNetRequest\.(?:update|set)/u, 'changes what it blocks', 1], [/^(?:fetch|XMLHttpRequest|navigator\.sendBeacon|WebSocket|EventSource)$/u, 'makes a web request', 2], [/^tabs\.create$/u, 'opens a tab', 2], [/^windows\.create$/u, 'opens a window', 2], [/^tabs\.remove$/u, 'closes tabs', 2], [/^tabs\.(?:update|reload|goBack|goForward)$/u, 'moves a tab to another page', 2],
+  [/^declarativeNetRequest\.(?:update|set)/u, 'changes what it blocks', 1], [/^(?:fetch|XMLHttpRequest|navigator\.sendBeacon|WebSocket|EventSource)$/u, 'makes a web request', 2], [/^tabs\.create$/u, 'opens a tab', 2], [/^windows\.create$/u, 'opens a window', 2], [/^tabs\.remove$/u, 'closes tabs', 2], [/^tabs\.(?:reload|goBack|goForward)$/u, 'loads a tab again', 3], [/^tabs\.update$/u, 'changes a tab, such as the page it shows', 2],
   [/^notifications\./u, 'shows a notification', 2], [/^offscreen\./u, 'opens a page that nobody sees', 3], [/^sidePanel\./u, 'opens its side panel', 2], [/^permissions\.request$/u, 'asks for more permissions', 1], [/^contextMenus\.|^menus\./u, 'changes the right-click menu', 3], [/^(?:action|browserAction|pageAction)\./u, 'changes its button', 3],
   [/^storage\.\w+\.(?:set|remove|clear)$/u, 'saves something', 3], [/^storage\./u, 'looks up what it saved', 4], [/^alarms\./u, 'sets a timer', 4], [/^tts\./u, 'reads text aloud', 2], [/^tabs\.|^windows\./u, 'looks up tabs', 5], [/^search\./u, 'searches the web', 2], [/^topSites\./u, 'looks up the most visited websites', 1], [/^sessions\./u, 'looks up closed tabs', 1],
 ];

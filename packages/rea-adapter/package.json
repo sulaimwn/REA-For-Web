@@ -37,6 +37,10 @@
       "types": "./dist/unpack/index.d.ts",
       "import": "./dist/unpack/index.js"
     },
+    "./extension": {
+      "types": "./dist/extension/index.d.ts",
+      "import": "./dist/extension/index.js"
+    },
     "./installer": {
       "types": "./dist/installer.d.ts",
       "import": "./dist/installer.js"
