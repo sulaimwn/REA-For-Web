@@ -40,6 +40,18 @@ export class Doing {
     return false;
   }
 
+  /** The functions to skip that are in this one, in the order of the code. There can be thousands, and every function on the way asks for them. */
+  private inside(skip: ReadonlySet<Js>, fn: Js): Js[] {
+    let all = this.sorted.get(skip);
+    if (!all) this.sorted.set(skip, all = [...skip].sort((a, b) => a.start - b.start));
+    let [low, high] = [0, all.length];
+    while (low < high) { const middle = (low + high) >> 1; if (all[middle]!.start <= fn.start) low = middle + 1; else high = middle; }
+    const found: Js[] = [];
+    for (let i = low; i < all.length && all[i]!.start < fn.end; i++) if (all[i]!.end <= fn.end) found.push(all[i]!);
+    return found;
+  }
+  private readonly sorted = new WeakMap<ReadonlySet<Js>, Js[]>();
+
   /** `skip`: functions that answer other messages. Setting one up doesn't run it. */
   of(start: { node: Js; file: JsFile; also?: readonly { node: Js; file: JsFile }[] }, skip: ReadonlySet<Js>): Outside[] {
     const found = new Map<string, Outside>();
@@ -48,9 +60,12 @@ export class Doing {
     for (let depth = 0; level.length && depth <= MAX_LEVELS; depth++) {
       const next: typeof level = [];
       for (const { node: fn, file, via } of level) {
-        const others = [...skip].filter((o) => o !== fn && o.start > fn.start && o.end <= fn.end);
+        const others = this.inside(skip, fn);
+        // Both come in the order of the code, and functions are in one another or apart. So it's enough to know how far the ones that began reach.
+        let [i, reach] = [0, 0];
         for (const { node: c, scope } of this.callsIn(fn, file)) {
-          if (others.some((o) => c.start >= o.start && c.end <= o.end)) continue;
+          for (; i < others.length && others[i]!.start <= c.start; i++) reach = Math.max(reach, others[i]!.end);
+          if (c.end <= reach) continue;
           const callee: Js = c['callee'].type === 'ChainExpression' ? c['callee'].expression : c['callee'];
           const target = this.values.of(callee, scope, file);
           const out = target?.t === 'outside' && (!target.made || tellsOnWhatWasMade(target.module, target.path)) ? { module: target.module, member: target.path.join('.') } : this.more(callee, scope, file);

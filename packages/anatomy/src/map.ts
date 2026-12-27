@@ -1,6 +1,6 @@
 // Assembles lanes, cards, rows and wires, and remembers where each node was placed.
 import type { Card, Certainty, KindFamily, Lane, Row, Wire, WireKind } from './types.js';
-import { strongest } from './project.js';
+import { pushTo, strongest } from './project.js';
 
 /** A source linked to at least this many rows of one card gets one line to the card instead. */
 const BUNDLE_AT = 3;
@@ -109,7 +109,7 @@ export class MapBuilder {
     const between = new Map<string, Wire[]>();
     for (const w of out.values()) {
       const [from, to] = [this.cardOfRow.get(w.from), this.cardOfRow.get(w.to)];
-      if (from !== undefined && to !== undefined) { const key = `${from}|${to}`; between.set(key, [...(between.get(key) ?? []), w]); }
+      if (from !== undefined && to !== undefined) { const key = `${from}|${to}`; pushTo(between, key, w); }
     }
     const folded = new Set(this.lanes.flatMap((l) => l.cards.filter((c) => c.quiet).map((c) => c.id)));
     const all = new Map<string, Wire>();

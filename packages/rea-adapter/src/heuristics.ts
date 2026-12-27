@@ -3,6 +3,7 @@
 // edges; they never change or remove REA facts.
 import type { BridgeApiNode, EndpointAssessment, EndpointNode, StudioEdge, StudioNode } from '@rea-studio/schema';
 import { toLocation } from './evidence.js';
+import { pushTo } from './push.js';
 import type { ReaSemanticNode } from './rea-types.js';
 
 export const BRIDGE_MEMBER_READ = 'bridge-member-read';
@@ -90,9 +91,7 @@ export function linkBridgeMemberReads(semanticNodes: readonly ReaSemanticNode[],
   const bridges = new Map<string, BridgeApiNode[]>();
   for (const n of nodes) {
     if (n.kind !== 'bridge-api' || n.apiKey === null) continue;
-    const list = bridges.get(n.apiKey);
-    if (list) list.push(n);
-    else bridges.set(n.apiKey, [n]);
+    pushTo(bridges, n.apiKey, n);
   }
   if (bridges.size === 0) return [];
   const fileByPath = new Map<string, string>();

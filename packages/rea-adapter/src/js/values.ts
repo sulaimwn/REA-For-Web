@@ -2,6 +2,7 @@
 // functions or objects, or something from outside, such as `require('electron').shell`. Names are followed through
 // variables, imports, exports and what bundlers and compilers wrap around those. A name that isn't settled stands for
 // nothing: a parameter, something chosen while the app runs, what an unknown function gives back.
+import { pushTo } from '../push.js';
 import { children, isFunction, keyOf, type Binding, type Js, type JsFile, type Put, type Scope } from './scope.js';
 
 export type Value =
@@ -390,7 +391,7 @@ export class Values {
         const [first, second, ...more]: Js[] = node['arguments'];
         if (node.type !== 'CallExpression' || first?.type !== 'Identifier' || !(more.length === 1 ? second!.type === 'Literal' || (second!.type === 'ObjectExpression' && more[0]!.type === 'ObjectExpression') : more.length === 0 && second?.type === 'ObjectExpression')) continue;
         const key = scope.find(first['name']) ?? (first['name'] === 'exports' ? 'exports' : null);
-        if (key) all.set(key, [...(all.get(key) ?? []), { node, scope }]);
+        if (key) pushTo(all, key, { node, scope });
       }
     }
     const own = new Map<string, () => Value | null>();

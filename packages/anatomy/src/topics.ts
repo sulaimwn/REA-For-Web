@@ -1,6 +1,8 @@
 // Sorts many names into topics by how they're written: `vscode:browserView:setTheme`, `DISCORD_CLIPBOARD_COPY`,
 // `clipboard.copyImage`. Names of one kind nearly always start alike, and a list of topics says more than one of names.
 
+import { pushTo } from './project.js';
+
 export interface Topic<T> {
   /** What its names start with, less what all names start with: `CLIPBOARD_`. */
   title: string;
@@ -36,7 +38,7 @@ export function topicsOf<T>(items: readonly T[], nameOf: (item: T) => string, le
     const inside = x.words.slice(0, shared).join('') === start;
     const word = inside && x.words.length > shared + 1 ? x.words[shared]! : null;
     if (word === null || VERB.test(word)) rest.push(x.item);
-    else groups.set(word, [...(groups.get(word) ?? []), x]);
+    else pushTo(groups, word, x);
   }
   const topics: Topic<T>[] = [];
   for (let [title, list] of groups) {
