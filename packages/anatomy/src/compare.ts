@@ -523,9 +523,9 @@ function topicsOf(items: readonly Item[], others: readonly Item[]): Topic[] {
 export function tellChanges({ sections, isSame, isSameCode, before, after, tooMany, stripped, grew }: Comparison): string[] {
   if (isSame) return ['Nothing can have changed: this is the very same file.'];
   if (!sections.length) return ['The two files differ, but nothing that’s compared here does.'];
-  if (sections.every((s) => s.id === 'made')) return [tooMany.length || stripped ? 'Of what could be compared, nothing is new or gone. Its size or its numbers changed.' : 'Nothing that goes by a name is new or gone. Only its size or its numbers changed.'];
-  const out: string[] = [];
-  if (isSameCode) out.push(before.made === after.made && before.reader === after.reader ? 'The app’s own code is the very same file. What differs lies next to it.' : 'This is the very same file. What’s listed here was there all along: the newer map only reads more.');
+  const same = isSameCode && (before.made === after.made && before.reader === after.reader ? 'The app’s own code is the very same file. What differs lies next to it.' : 'This is the very same file. What’s listed here was there all along: the newer map only reads more.');
+  if (sections.every((s) => s.id === 'made')) return [same || (tooMany.length || stripped ? 'Of what could be compared, nothing is new or gone. Its size or its numbers changed.' : 'Nothing that goes by a name is new or gone. Only its size or its numbers changed.')];
+  const out: string[] = same ? [same] : [];
   const said = (items: readonly Item[], of: (x: Item) => string = (x) => x.label) => plainText(list(items.map(of), 6));
   const by = (id: string) => sections.find((s) => s.id === id);
   const big = (id: string, side: 'added' | 'gone') => (by(id)?.[side] ?? []).filter((x) => x.big);
@@ -596,7 +596,8 @@ export const changeWords = ({ from, to, edited, gains, loses }: Pick<Moved, 'fro
 /** All of it as text, to keep or to send. */
 export function changesText(c: Comparison): string {
   const release = (r: Release) => [r.name, r.version].filter(Boolean).join(' ');
-  const note = (x: Item) => (x.note ? ` (${x.note})` : '');
+  // Some notes are whole sentences.
+  const note = (x: Item) => (!x.note ? '' : x.note.endsWith('.') ? `. ${x.note}` : ` (${x.note})`);
   const lines = [`${release(c.before)} -> ${release(c.after)}`, '', ...tellChanges(c), ...countChanges(c), ...doubtsAbout(c).map((n) => `(${n})`)];
   for (const s of c.sections) lines.push('', s.title, ...s.added.map((x) => `+ ${x.label}${note(x)}`), ...s.gone.map((x) => `- ${x.label}${note(x)}`), ...s.changed.map((x) => `~ ${x.label}: ${changeWords(x, '->')}`));
   return `${lines.join('\n')}\n`;

@@ -4,7 +4,7 @@ import { PURPOSE } from './purposes.js';
 import type { Borrowing, Check, Path, PhoneUse, Sentence } from './types.js';
 
 /** What the drawing of each kind of app gives back. */
-export interface Built { b: MapBuilder; paths: Path[]; summary: Sentence[]; borrowing?: Borrowing[]; phone?: PhoneUse[]; checks?: Check[] }
+export interface Built { b: MapBuilder; paths: Path[]; summary: Sentence[]; borrowing?: Borrowing[]; phone?: PhoneUse[]; checks?: Check[]; sees?: Sentence[]; asksFor?: Sentence[] }
 
 /** What a function calls outside of the program, when at least one of the calls says something. */
 export function borrowingOf(id: string, calls: Iterable<string>, purposeOf: (id: string) => NamePurpose | undefined): Borrowing[] {

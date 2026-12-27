@@ -271,7 +271,45 @@ export function buildExtension(ix: ProjectIndex, parts: PartIndex): Built {
   const at = b.linkedPositions('from');
   for (const card of messages.cards) b.orderRowsBy(card, at);
   const paths = pathsOf(ix, parts, b, all);
-  return { b, paths, summary: summaryOf(ix, parts, s, all, own), checks: checksOf(ix, parts, s) };
+  return { b, paths, summary: summaryOf(ix, parts, s, all, own), checks: checksOf(ix, parts, s), sees: seesOf(ix, parts, s), asksFor: asksForOf(ix, parts) };
+}
+
+/** What each permission lets it do, and which of its files use that. Those that go the furthest come first. */
+function asksForOf(ix: ProjectIndex, parts: PartIndex): Sentence[] {
+  const names = table('extension');
+  const known = nodesOf(ix, 'browser-permission').filter((p) => !p.isHost).map((p) => ({ p, m: names.permissionMeaning(p.name) }));
+  return known.sort((x, y) => Number(x.p.isOptional) - Number(y.p.isOptional) || Number(y.m?.isNotable ?? false) - Number(x.m?.isNotable ?? false)).map(({ p, m }) => {
+    const used = [...new Map(usesOf(ix, p.name).map((e) => parts.partOf.get(e.source)!).filter((x) => partNode(x, 'file')).map((x) => [x.id, x])).values()];
+    const by: Sentence = !m || !m.uses.length ? [] : used.length ? say` ${list(used.map((x) => ref(x.name, idsOf(x))), 3)} ${used.length === 1 ? 'uses' : 'use'} it.` : [' No code was found that uses it.'];
+    return say`${ref(p.name, [p.id])}${p.isOptional ? ', which it asks for later, if at all' : ''}: ${m ? `${m.allows}.` : 'this site doesn’t know what it’s for.'}${by}`;
+  });
+}
+
+/** What of the websites that somebody visits it can see, and what its code does there. */
+function seesOf(ix: ProjectIndex, parts: PartIndex, s: Sides): Sentence[] {
+  const names = table('extension');
+  const out: Sentence[] = [];
+  const always = s.content.filter((p) => p.runs?.when !== 'asked');
+  const where = whereOf(always.flatMap((p) => p.runs?.on ?? []));
+  const scripts = [...new Set(always.flatMap((p) => s.scripts.get(p.id)!.first))].filter((p) => !isNoCode(p.name));
+  if (scripts.length) out.push(say`${list(scripts.map((x) => ref(x.name, idsOf(x))), 3)} ${scripts.length === 1 ? 'runs' : 'run'} in the pages of ${where.isAll ? 'every website you open' : list(where.sites, 4)}. A script in a page can read all of it and change it.`);
+  const hosts = nodesOf(ix, 'browser-permission').filter((p) => p.isHost && !p.isOptional);
+  const sites = whereOf(hosts.map((p) => p.name));
+  if (hosts.length && !(where.isAll && scripts.length)) out.push(say`It may put scripts into ${ref(sites.isAll ? 'every website' : plainText(list(sites.sites, 4)), hosts.map((p) => p.id), false)} whenever its code wants to, and fetch from there as you.`);
+  const click = nodesOf(ix, 'browser-permission').find((p) => p.name === 'activeTab');
+  if (click && !where.isAll && !sites.isAll) out.push(say`With ${ref('activeTab', [click.id])}, it may read and change the page you’re on when you use it.`);
+  // What its scripts were seen to do in pages.
+  const inSites = new Set(s.content.flatMap((p) => [...s.scripts.get(p.id)!.all]));
+  const does = new Map<string, Part[]>();
+  for (const part of inSites) for (const e of asksOf(ix, part, 'page')) { const what = names.onPage(e.details.member!); if (what && !does.get(what)?.includes(part)) pushTo(does, what, part); }
+  for (const [what, by] of does) out.push(say`In those pages, ${list(by.map((x) => ref(x.name, idsOf(x))), 3)} ${by.length === 1 ? what : what.replace(/^(\w+?)(?:(?<=ch)es|s)\b/u, '$1')}.`);
+  // What it learns without being in a page.
+  const learns: [permission: string, what: string][] = [['tabs', 'the address and the title of every open tab'], ['webNavigation', 'which pages you open, and when'], ['webRequest', 'everything that pages load'], ['history', 'your browsing history'], ['cookies', 'the cookies of the websites it may use']];
+  const told = learns.flatMap(([name, what]) => { const p = nodesOf(ix, 'browser-permission').find((x) => x.name === name && !x.isOptional); return p ? [say`${what} (${ref(name, [p.id])})`] : []; });
+  if (told.length) out.push(say`Without being in a page, it can see ${list(told, 5)}.`);
+  const { asked } = serversOf(ix);
+  out.push(asked.length ? say`Its code asks these servers for things, or sends them something: ${list(asked.map((e) => ref(shownAddress(e.value), [e.id])), 4)}.` : ['No code was found that asks a server for anything.']);
+  return out;
 }
 
 /** Everything else that somebody might want to know before installing it. Each is ordinary for some extensions, and the text says for which. */

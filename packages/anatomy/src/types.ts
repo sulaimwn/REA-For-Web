@@ -191,6 +191,9 @@ export interface Anatomy {
   places: Map<string, string>;
   borrowing: Borrowing[];
   phone: PhoneUse[];
+  /** Browser extensions: what it sees and does in the websites that somebody visits, and what each permission is for. One fact a sentence. */
+  sees: Sentence[];
+  asksFor: Sentence[];
   /** What the app's installer does with a computer besides copying files to it. */
   installing: Deed[];
 }

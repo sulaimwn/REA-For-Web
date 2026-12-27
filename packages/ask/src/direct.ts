@@ -121,6 +121,7 @@ function reaching(app: AppIndex, wanted: Purpose[]): string | null {
 /** What each permission means, in the words the map uses, and what in the app plainly goes with it. */
 function permissions(app: AppIndex): string | null {
   const { ix, parts } = app;
+  if (app.anatomy.asksFor.length) return `${capped(app.anatomy.asksFor.map((s) => `- ${written(s)}`), 24)}\n\nA permission says what the extension may do, not what it does with it.${partly(app)}`;
   const asked = nodesOf(ix, 'android-permission').map((n) => ({ n, m: permissionMeaning(n.name) }));
   if (!asked.length) return null;
   const connects = app.anatomy.lanes.flatMap((l) => l.cards).find((c) => c.id === 'network')?.rows.flatMap((r) => r.ids).map((id) => ix.byId.get(id)!) ?? [];
@@ -200,18 +201,22 @@ export interface DirectAnswer { answer: string; path?: string }
 /** An exact answer from the map, as Markdown with links to parts, or null. */
 export function directAnswer(app: AppIndex, question: string): DirectAnswer | null {
   const q = question.trim();
-  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What happens when the page sends ${p.title}?`) || same(q, `What does ${p.title} do?`) || same(q, p.title)) ?? askedMessage(app, q);
+  const path = app.anatomy.paths.find((p) => same(q, `What happens when the page calls ${p.title}?`) || same(q, `What happens when the page sends ${p.title}?`) || same(q, `What happens when it sends ${p.title}?`) || same(q, `What does ${p.title} do?`) || same(q, p.title)) ?? askedMessage(app, q);
   if (path) return { answer: followed(app, path), path: path.id };
   const answer = fromTheMap(app, q);
   if (answer !== null) return { answer };
   const about = everydayQuestion(app, q);
   if (!about) return null;
   if (about.about === 'phone') return phone(app, about.features);
-  const plain = { trackers, permissions, servers, stores: stored, installing }[about.about](app);
+  const plain = { trackers, permissions, servers, stores: stored, installing, websites }[about.about](app);
   return plain === null ? null : { answer: plain };
 }
 
+/** What a browser extension can see of the websites that somebody visits. */
+const websites = (app: AppIndex): string | null => (app.anatomy.sees.length ? `${app.anatomy.sees.map((s) => `- ${written(s)}`).join('\n')}\n\nWhat it could do and what it does aren’t the same: this lists what it may see, and what was found in its code. ${fromCode(app)}${partly(app)}` : null);
+
 function fromTheMap(app: AppIndex, q: string): string | null {
+  if (same(q, 'What can it see of the websites I visit?')) return websites(app);
   if (same(q, 'How is this app put together?')) return overview(app);
   if (same(q, 'Why might it need the permissions it asks for?')) return permissions(app);
   if (same(q, 'Which libraries is this page built with?')) return libraries(app);

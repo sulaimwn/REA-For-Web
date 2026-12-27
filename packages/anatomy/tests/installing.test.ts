@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { InstallerAct } from '@rea-studio/schema';
+import { prepareInstalling } from '../src/index.js';
 import { buildInstalling } from '../src/installing.js';
 import { plainText } from '../src/words.js';
+import { draw, FIXTURES, project } from './apps.js';
 
 const says = (acts: InstallerAct[], rights: 'administrator' | 'user' | null = null) => buildInstalling({ file: 'Setup.exe', rights, acts }).map((d) => `${d.title}. ${plainText(d.text)}`);
 const value = (key: string, name: string, v = ''): InstallerAct => ({ act: 'registry', key, name, value: v });
@@ -24,7 +26,7 @@ describe('what installing an app does', () => {
 
   it('tells what it does from what it asks about', () => {
     const start = value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', 'Notes.exe');
-    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if you leave that ticked while installing.']);
+    assert.deepEqual(says([{ ...start, isChoice: true }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe. Only if the box for that is ticked while installing.']);
     assert.deepEqual(says([{ ...start, isChoice: true }, { act: 'shortcut', at: '{userstartup}\\Sync.lnk', to: '{app}\\Sync.exe' }]), ['It starts by itself. Whenever somebody signs in, the system starts Notes.exe and Sync.exe.']);
   });
 
@@ -52,6 +54,30 @@ describe('what installing an app does', () => {
     ]);
     assert.deepEqual(deeds[0]!.lines, ['systemctl enable notes-sync.service']);
     assert.match(deeds[3]!.lines[0]!, /^# postinst\n#!\/bin\/bash/u);
+  });
+
+  it('finds all that a script does, and only that', () => {
+    const script = (text: string) => says([{ act: 'script', name: 'postinst', text, when: 'installing' }]).slice(0, -1);
+    assert.deepEqual(script('# systemctl enable never.service\nsystemctl enable a.service\nsystemctl --now enable b.service\n  # ufw allow 80\n'), ['It keeps running in the background. It installs the services a.service and b.service. The system runs them, also when nobody is signed in.']);
+    assert.deepEqual(script('Register-ScheduledTask `\r\n  -TaskName "Notes Update" `\r\n  -Action $a'), ['It sets up a task that runs again and again. The system starts Notes Update on a schedule.']);
+  });
+
+  it('isn’t kept busy by an installer that somebody made for that', () => {
+    const start = performance.now();
+    for (const text of ['pnputil ', 'sc config a ', 'a.exe ', 'certutil ', 'schtasks /create ', 'chmod u+s ', 'powershell -File ', 'x', 'cmd /c ', 'taskkill /im "', 'deb [', 'msiexec ']) {
+      const long = text.repeat(Math.floor(60_000 / text.length));
+      says([...Array.from({ length: 300 }, () => runs(long)), { act: 'script', name: 'postinst', text: `${long}\n`.repeat(20), when: 'installing' }]);
+    }
+    assert.ok(performance.now() - start < 4_000, `${Math.round(performance.now() - start)} ms`);
+  });
+
+  it('is a part of what’s said of the app in short, where it goes further than most', async () => {
+    await prepareInstalling();
+    const short = async (acts: InstallerAct[]) => (await draw({ ...project(FIXTURES.find((f) => f.startsWith('tiny-electron'))!), installer: { file: 'Setup.exe', rights: null, acts } })).anatomy.summary.map(plainText).filter((s) => s.startsWith('Installing'));
+    const start = value('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Notes', 'Notes.exe');
+    assert.deepEqual(await short([value('HKCR\\.note', '', 'Notes.Document')]), []);
+    assert.deepEqual(await short([start, runs('sc create sync')]), ['Installing it does more than copy its files: it keeps running in the background and it starts by itself.']);
+    assert.deepEqual(await short([start, runs('sc create sync'), runs('schtasks /create /tn a'), runs('certutil -addstore root a.cer')]), ['Installing it does more than copy its files: it adds a certificate that the computer then trusts, it keeps running in the background and two more things.']);
   });
 
   it('names links, files, browsers and what else it brings along', () => {

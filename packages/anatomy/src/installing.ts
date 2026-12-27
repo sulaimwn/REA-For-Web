@@ -48,7 +48,7 @@ const any = (...all: Kind['sees'][]): Kind['sees'] => (a) => { for (const sees o
 const KINDS: Kind[] = [
   {
     id: 'driver', title: 'It installs a driver', isNotable: true, text: (n) => say`${some(n)}. A driver runs inside of the system itself, with more rights than any program.`,
-    sees: any(file(/([^/]+\.(?:sys|kext))(?:\/|$)/iu), command(/pnputil(?:\.exe)?"?\s.*?([^\s"\\/]+\.inf)|\b(?:modprobe|dkms install)\s+(\S+)|kextload\s+(\S+)/iu, (m) => (m[1] ?? m[2] ?? m[3])!)),
+    sees: any(file(/([^/]+\.(?:sys|kext))(?:\/|$)/iu), command(/pnputil(?:\.exe)?"?\s.*?\b([^\s"\\/]{1,100}\.inf)|\b(?:modprobe|dkms install)\s+(\S+)|kextload\s+(\S+)/iu, (m) => (m[1] ?? m[2] ?? m[3])!)),
   },
   {
     id: 'certificate', title: 'It adds a certificate that the computer then trusts', isNotable: true, text: () => ['Whoever has the key to such a certificate can vouch for programs or websites on this computer.'],
@@ -93,7 +93,7 @@ const KINDS: Kind[] = [
   {
     id: 'installs', title: 'It installs other things too', isNotable: true, text: (n) => say`${some(n)}.`,
     // Told to be silent, a setup program does its work without a question.
-    sees: command(/(?:vc_?redist|vcredist|ndp\d|dotnet|windowsdesktop-runtime|webview2|MicrosoftEdge|dxwebsetup|dxsetup|oalinst|bonjour|npcap|winpcap)[^\s"]*\.(?:exe|msi)|msiexec(?:\.exe)?"?\s.*\/i\b|^(?!.*unins).*\.exe"?\s(?:.*\s)?\/(?:S|silent|verysilent|quiet|qn)\b/iu),
+    sees: command(/(?:vc_?redist|vcredist|ndp\d|dotnet|windowsdesktop-runtime|webview2|MicrosoftEdge|dxwebsetup|dxsetup|oalinst|bonjour|npcap|winpcap)[^\s"]*\.(?:exe|msi)|msiexec(?:\.exe)?"?\s.*\/i\b|^(?!.*unins)(?:(?!\.exe"?\s).)*\.exe"?\s(?:.*\s)?\/(?:S|silent|verysilent|quiet|qn)\b/iu),
   },
   {
     id: 'script', title: 'It runs a script with all rights', isNotable: true, text: (n) => say`The system runs ${some(n)} as the administrator, as part of installing the package.`,
@@ -135,17 +135,31 @@ const lineOf = (a: InstallerAct): string => {
   }
 };
 
+/** What's looked at of one command, of all scripts together, and of any other text. It's enough for real ones, and nobody can keep the page busy with more. */
+const [COMMAND, LINES] = [1_000, 5_000];
+/** The commands of a script, one on each line. A line can go on in the next one, and the rest of a line with a # is only for people. */
+const linesOf = (text: string): string[] => text.replace(/[`\\^]\r?\n[ \t]*/gu, ' ').split('\n').map((l) => l.trim().slice(0, COMMAND)).filter((l) => l !== '' && !/^(?:#|::|rem\s)/iu.test(l));
+
 /** Nothing for an installer that only copies files, makes shortcuts and puts itself on the list of installed apps. */
 export function buildInstalling({ rights, acts }: Installer): Deed[] {
   const found = new Map<Kind, { names: Set<string>; lines: Set<string>; /** Nothing of it happens unasked. */ isChoice: boolean }>();
   const put = (kind: Kind, name: string, line: string, isChoice = false) => { const known = found.get(kind); if (known) { known.names.add(name); known.lines.add(line); known.isChoice &&= isChoice; } else found.set(kind, { names: new Set([name]), lines: new Set([line]), isChoice }); };
-  for (const a of acts) {
+  let lines = 0;
+  for (const given of acts) {
+    const a = given.act === 'runs' ? { ...given, command: given.command.slice(0, COMMAND) } : given;
     if (a.act === 'runs' && ONLY_LOOKS.test(a.command)) continue;
-    // One script can do several of these things, and each is worth its own word.
-    if (a.act === 'script') { for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) put(kind, name, kind.id === 'script' ? `# ${a.name}\n${a.text}` : a.text.split('\n').filter((l) => kind.sees({ ...a, text: l }) !== null).map((l) => l.trim()).join('\n') || a.name); } continue; }
+    if (a.act === 'script') {
+      // One script can do several of these things, and each is worth its own word.
+      const parts = linesOf(a.text).slice(0, LINES - lines);
+      lines += parts.length;
+      for (const kind of KINDS) {
+        if (kind.id === 'script') { if (a.when === 'installing') put(kind, a.name, `# ${a.name}\n${a.text}`); } else for (const text of parts) { const name = kind.sees({ ...a, text }); if (name !== null) put(kind, name, text); }
+      }
+      continue;
+    }
     for (const kind of KINDS) { const name = kind.sees(a); if (name !== null) { put(kind, name, lineOf(a), a.isChoice); break; } }
   }
-  const deeds = KINDS.flatMap((kind) => { const f = found.get(kind); return f ? [{ id: kind.id, title: kind.title, text: [...kind.text([...f.names]), ...(f.isChoice ? [' Only if you leave that ticked while installing.'] : [])], lines: [...f.lines], isNotable: kind.isNotable === true }] : []; });
+  const deeds = KINDS.flatMap((kind) => { const f = found.get(kind); return f ? [{ id: kind.id, title: kind.title, text: [...kind.text([...f.names]), ...(f.isChoice ? [' Only if the box for that is ticked while installing.'] : [])], lines: [...f.lines], isNotable: kind.isNotable === true }] : []; });
   if (rights === 'administrator') deeds.push({ id: 'rights', title: 'It asks for the administrator’s rights', text: ['It installs the app for everybody who uses the computer, or in a place that only the administrator may change.'], lines: [], isNotable: false });
   return deeds;
 }

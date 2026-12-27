@@ -112,3 +112,22 @@ it('what installing it does is answered from the installer’s own instructions'
   }
   assert.match(plain(await app({ ...made, installer: { file: 'Notes.exe', rights: null, acts: [{ act: 'shortcut', at: 'Notes.lnk', to: 'Notes.exe' }] } }), 'Is there anything it installs?')!, /^Its installer copies the app’s files and makes its shortcuts\./u);
 });
+
+it('what an extension sees of websites, and what its permissions are for, is answered from its manifest and its code', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { extensionLook } = await import('@rea-studio/rea-adapter/extension');
+  const root = new URL('../../../../fixtures/sample-apps/tiny-extension/', import.meta.url);
+  const files = readdirSync(root, { recursive: true }).map((p) => String(p).replaceAll('\\', '/')).filter((p) => statSync(new URL(p, root)).isFile());
+  const made = await extensionLook({ list: () => files.map((path) => ({ path, bytes: 1, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: 'x', sha256: 'x', format: 'directory' });
+  const a = await app(made!);
+  for (const question of ['What can it see of the websites I visit?', 'Can it read my passwords?', 'does it watch what I type', 'Does it track me?', 'which websites does it run on']) {
+    const answer = plain(a, question)!;
+    assert.match(answer, /^- mark\.js runs in the pages of example\.com and example\.org\. .*\n- It may put scripts into example\.com and notes\.example\.net .*\n- In those pages, mark\.js listens for keys\.\n- Without being in a page, it can see your browsing history \(history\) and the cookies /u, question);
+    assert.match(answer, /lists what it may see, and what was found in its code\./u);
+  }
+  const permissions = plain(a, 'What permissions does it have?')!;
+  assert.match(permissions, /^- cookies: It can read and change the cookies .* background\.js uses it\.\n- history: .* No code was found that uses it\.\n/u);
+  assert.match(permissions, /- notifications, which it asks for later, if at all: /u);
+  assert.equal(directAnswer(a, 'Is it safe to install?'), null, 'a judgement is left to the model');
+  assert.equal(directAnswer(a, 'What happens when it sends notes:save?')!.path, a.anatomy.paths.find((p) => p.title === 'notes:save')!.id);
+});
