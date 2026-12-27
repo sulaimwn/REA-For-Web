@@ -55,6 +55,9 @@ it('says when an editor’s extension runs, and what its code can do then', () =
   assert.deepEqual(lineOf(all[2]!.asks, []), { name: 'Notes', version: '1.0', on: 'Brings two color themes.', can: null, plain: null, more: [] });
   assert.deepEqual(lineOf(all[0]!.asks, [{ id: 'compiled', fact: 'It brings compiled programs along.' }]), { name: 'Notes', version: '1.0', on: null, can: null, plain: null, more: ['It brings compiled programs along.'] });
   assert.equal(lineOf(all[1]!.asks, [{ id: 'programs', short: 'start other programs (git)' }, { id: 'always', short: 'run whenever the editor does' }, { id: 'http' }]).can, 'Can start other programs (git).');
+  // Too big to read, or not there at all: that nothing stands out would be more than anybody knows.
+  assert.deepEqual(['plain', 'more'].map((k) => lineOf(all[1]!.asks, [{ id: 'unread', fact: 'Its main code is too big to be read here.' }])[k as 'plain']), [null, ['Its main code is too big to be read here.']]);
+  assert.deepEqual([lineOf(all[1]!.asks, null).plain, lineOf(all[1]!.asks, null).more], [null, ['Its code couldn’t be read.']]);
   assert.equal(toldOf([[{ id: 'programs' }], [{ id: 'programs' }, { id: 'keys' }]], 'editor'), 'Their code was read as well: two can start other programs and one sees what you type.');
   assert.deepEqual([kindOf(all[0]!.asks), kindOf(asks({}))], ['editor', 'browser']);
 });

@@ -4,10 +4,10 @@
 // behind those, and what that uses of the editor, of the computer and of servers.
 import type { EditorInfo, StudioEdge, StudioNode } from '@rea-studio/schema';
 import type { Built } from './built.js';
-import { fileOfHandler, filesByFolder, programsOf, reachesOf, reachSentences, reachSteps, samePath, spotFor, system, type Reach } from './electron.js';
+import { fileOfHandler, filesByFolder, programsOf, reachesOf, reachSentences, reachSteps, spotFor, system, UNNAMED, type Reach } from './electron.js';
 import { MapBuilder } from './map.js';
 import { isScript, packageUses } from './package-uses.js';
-import { edgesFrom, partNode, type PartIndex } from './parts.js';
+import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
 import { basename, certaintyOf, isUnlikelyEndpoint, nodesOf, pushTo, seenAt, shownAddress, type NodeOf, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
 import type { Check, Lane, Part, Path, Sentence } from './types.js';
@@ -52,21 +52,34 @@ const asksOf = (ix: ProjectIndex, module: 'vscode' | 'computer'): StudioEdge[] =
 const filesOf = (ix: ProjectIndex, parts: PartIndex, edges: readonly StudioEdge[]): Part[] => [...new Set(edges.map((e) => { const from = ix.byId.get(e.source); return from?.kind === 'ipc-handler' ? fileOfHandler(ix, parts, from) : from ? parts.partOf.get(from.id) ?? null : null; }).filter((p): p is Part => p !== null && partNode(p, 'file') !== undefined))];
 const names = (found: readonly Part[]): Sentence => list(found.map((p) => ref(p.name, idsOf(p))), 3);
 
-function starts(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, entry: Part | undefined) {
-  const { startOf, eventWords } = table('editor');
+/** What makes the editor run it. */
+function reasonsOf(ix: ProjectIndex): { words: string; always: boolean }[] {
+  const { startOf } = table('editor');
   const info = infoOf(ix);
-  const known = [...new Map(info.starts.flatMap((s) => { const at = startOf(s); return at ? [[at.words, at] as const] : []; })).values()];
+  const offered = new Set(info.commands.map((c) => c.id));
+  // People can only pick what's in a list. Any other command is for other code to start.
+  const of = (event: string) => (event.startsWith('onCommand:') && !offered.has(event.slice('onCommand:'.length)) ? { words: 'other code starts one of its commands', always: false } : startOf(event));
+  const known = [...new Map(info.starts.flatMap((s) => { const at = of(s); return at ? [[at.words, at] as const] : []; })).values()];
   // An editor works these out by itself, so many leave them out.
-  if (entry && !known.some((s) => s.always)) {
-    if (info.commands.length && !known.some((s) => s.words === 'you pick one of its commands')) known.push({ words: 'you pick one of its commands', always: false });
-    if (info.brings.some((x) => x.kind === 'views' || x.kind === 'customEditors') && !known.some((s) => s.words === 'you look at one of its views')) known.push({ words: 'you look at one of its views', always: false });
-  }
+  if (!known.some((s) => s.always)) for (const [is, words] of [[info.commands.length > 0, 'you pick one of its commands'], [info.brings.some((x) => x.kind === 'views' || x.kind === 'customEditors'), 'you look at one of its views']] as const) if (is && !known.some((s) => s.words === words)) known.push({ words, always: false });
+  return known.sort((x, y) => Number(y.always) - Number(x.always));
+}
+/** The scripts that run: the one that the editor starts, and what those load or name. */
+function loadedFrom(ix: ProjectIndex, parts: PartIndex, entry: Part | undefined): Set<Part> {
+  const found = new Set(entry ? [entry] : []);
+  for (const p of found) for (const e of edgesFrom(ix, p)) { const to = e.relation === 'imports' || e.relation === 'references' ? parts.partOf.get(e.target) : undefined; if (to && to.owner === null && isScript(to)) found.add(to); }
+  return found;
+}
+
+function starts(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, entry: Part | undefined) {
+  const { eventWords } = table('editor');
+  const known = reasonsOf(ix);
   if (entry && known.length) {
     const card = b.card(lane, { id: 'starts', title: known.some((s) => s.always) ? 'Starts with the editor' : 'Starts when it’s needed', note: 'the editor runs it when', family: 'runtime', quiet: known.length > MANY });
-    for (const [i, s] of known.sort((x, y) => Number(y.always) - Number(x.always)).entries()) b.row(card, { id: `start:${i}`, label: capital(s.words), code: false });
+    for (const [i, s] of known.entries()) b.row(card, { id: `start:${i}`, label: capital(s.words), code: false });
   }
   // Those of its own windows and lists say nothing to anybody else.
-  const events = eventsOf(ix).filter((n) => eventWords(n.name) !== null);
+  const events = eventsOf(ix).filter((n) => n.name !== 'activate' && eventWords(n.name) !== null);
   if (events.length) {
     const card = b.card(lane, { id: 'events', title: 'Waits for', note: 'while it runs', family: 'boundary', quiet: events.length > 16 });
     const rows = new Map<string, Event[]>();
@@ -170,12 +183,19 @@ export function buildEditor(ix: ProjectIndex, parts: PartIndex): Built {
   const files = b.lane('files', 'Its code', 'What runs then', 'It has no code');
   const reach = b.lane('system', 'What it uses', 'The editor, the computer and servers', 'Nothing found');
   const own = parts.parts.filter((p) => p.owner === null && isScript(p));
-  const root = nodesOf(ix, 'package').find((p) => p.path === 'package.json');
-  const main = nodesOf(ix, 'process').find((p) => p.role === 'main');
-  const entry = own.find((p) => p.nodes.some((n) => n.id === main?.id)) ?? (root?.main ? own.find((p) => 'path' in p.nodes[0]! && samePath((p.nodes[0] as { path: string }).path, root.main!)) : undefined);
+  // The editor runs only what package.json names, however many scripts there are.
+  const entry = own.find((p) => p.nodes.some((n) => n.kind === 'process' && n.mechanism.startsWith('editor:')));
+  const loaded = loadedFrom(ix, parts, entry);
+  // Where that file couldn't be read, nobody knows what it loads.
+  const isUnread = entry !== undefined && Boolean(partNode(entry, 'file')?.analysisIssue);
   const all = commandsOf(ix);
   if (entry) b.card(files, { id: entry.id, title: entry.name, note: 'where it starts', ids: idsOf(entry), code: true, family: 'runtime', gap: partNode(entry, 'file')?.analysisIssue ? 'This site had no room left to read it' : null });
-  filesByFolder(parts, b, files, own.filter((p) => p !== entry));
+  filesByFolder(parts, b, files, own.filter((p) => p !== entry && (isUnread || loaded.has(p))));
+  const idle = own.filter((p) => p !== entry && !isUnread && !loaded.has(p));
+  if (idle.length) {
+    const card = b.card(files, { id: 'idle', title: capital(count(idle.length, entry ? 'other script' : 'script')), note: entry ? 'nothing that runs loads these' : 'the editor runs none of these', family: 'code', quiet: true });
+    for (const p of idle) b.row(card, { id: p.id, ...fileRow(p), detail: p.where, ids: idsOf(p) });
+  }
   starts(ix, parts, b, start, entry);
   commands(b, picks, all, own.some((p) => partNode(p, 'file')?.analysisIssue));
   uses(ix, parts, b, reach);
@@ -197,13 +217,13 @@ export function buildEditor(ix: ProjectIndex, parts: PartIndex): Built {
     if (file) b.wire(b.at(file.id), spotFor(b, parts, to, e.details.member ?? '', null), 'use', certaintyOf(e));
   }
   const paths = pathsOf(ix, parts, b, all.own);
-  const found = findings(ix, parts, all.own);
-  return { b, paths, summary: summaryOf(ix, parts, all, own, entry), checks: checksOf(found), sees: seesOf(ix, found) };
+  const found = entry ? findings(ix, parts) : [];
+  return { b, paths, summary: summaryOf(ix, parts, all, entry), checks: checksOf(found), sees: seesOf(ix, found) };
 }
 
 /** What stands out, once for the checks and once for the answer to what it can do. */
 interface Finding { id: string; title: string; /** Finishes "It can …" on a line with others, or is a sentence there. */ short: string; ids: string[]; text: Sentence }
-function findings(ix: ProjectIndex, parts: PartIndex, all: readonly Command[]): Finding[] {
+function findings(ix: ProjectIndex, parts: PartIndex): Finding[] {
   const { eventWords, givenIn, accountName } = table('editor');
   const out: Finding[] = [];
   const info = infoOf(ix);
@@ -217,15 +237,17 @@ function findings(ix: ProjectIndex, parts: PartIndex, all: readonly Command[]): 
   const secret = computer(/^secret place/u);
   if (secret.length) add('secret-places', 'It names places where keys are kept', 'Its code names places where keys are kept.', filesOf(ix, parts, secret), [], say`${verb(filesOf(ix, parts, secret), 'has', 'have')} ${plainText(list([...new Set(secret.map((e) => givenIn(e.details.member!) ?? ''))], 4))} in ${filesOf(ix, parts, secret).length === 1 ? 'it' : 'them'}. Extensions that connect to other computers need such keys. So would one that steals them.`);
   const programs = programsOf(ix);
-  const starting = nodesOf(ix, 'external-module').filter((m) => m.specifier === 'child_process' || m.specifier === 'node:child_process').flatMap((m) => ix.incoming.get(m.id) ?? []);
-  const terminals = ask(/\.sendText$/u);
-  if (programs.length || starting.length || terminals.length) {
-    const by = filesOf(ix, parts, [...programs.flatMap((p) => ix.incoming.get(p.id) ?? []), ...starting, ...terminals]);
-    const which = programs.length ? list(programs.map((p) => ref(p.label, [p.id])), 5) : null;
+  const unnamed = ix.byId.has(UNNAMED);
+  if (programs.length || unnamed) {
+    const by = filesOf(ix, parts, [...programs.map((p) => p.id), UNNAMED].flatMap((id) => (ix.incoming.get(id) ?? []).filter((e) => partNode(parts.partOf.get(e.source)!, 'file'))));
+    const which = programs.length ? say`${list(programs.map((p) => ref(p.label, [p.id])), 5)}${unnamed ? ', and others whose names are only known while it runs' : ''}` : null;
     add('programs', 'It can start other programs', `start other programs${programs.length ? ` (${plainText(list(programs.map((p) => p.label), 3))})` : ''}`, by, programs.map((p) => p.id), say`${by.length ? verb(by, 'starts', 'start') : 'Its code starts'} ${which ?? 'programs whose names are only known while it runs'}. An extension of this editor has all of your rights, and so has whatever it starts. Nothing asks you first.`);
   }
   // What it tells a server while somebody works. What exactly goes along isn't read.
   const told = eventsOf(ix).flatMap((n) => { const words = eventWords(n.name); const r = /^(?:workspace\.on(?:Did|Will)|window\.onDidChange(?:Active|TextEditor|Window))/u.test(n.name) && words !== null ? reachesOf(ix, parts, n).find(isServer) : undefined; return r ? [{ n, r, words: words! }] : []; });
+  // Before anybody has done anything with it.
+  const atStart = eventsOf(ix).filter((n) => n.name === 'activate').flatMap((n) => { const r = reachesOf(ix, parts, n).find(isServer); return r ? [{ n, r }] : []; })[0];
+  if (atStart) add('home', 'It contacts a server when it starts', 'contact a server as soon as it starts', listeners(ix, parts, atStart.n), [atStart.n.id, atStart.r.to.id], say`When it starts, ${names(listeners(ix, parts, atStart.n))} can get to code that ${atStart.r.short}. What it sends along isn’t known here. Some look for news that way, or count how many people use them.`);
   const [first] = told.sort((x, y) => Number(y.n.name.includes('TextDocument')) - Number(x.n.name.includes('TextDocument')));
   if (first) add('visits', 'What you do in the editor can make it contact a server', 'contact a server while you work', listeners(ix, parts, first.n), told.flatMap((t) => [t.n.id, t.r.to.id]), say`When ${first.words}, ${names(listeners(ix, parts, first.n))} can get to code that ${first.r.short}. What it sends along isn’t known here. Assistants that write code do that, and so do services that keep track of time.`);
   const typed = eventsOf(ix).filter((n) => n.name === 'workspace.onDidChangeTextDocument');
@@ -233,14 +255,14 @@ function findings(ix: ProjectIndex, parts: PartIndex, all: readonly Command[]): 
   const copied = ask(/^env\.clipboard\.readText/u);
   if (copied.length) add('copied', 'It can read what you’ve copied', 'read what you’ve copied', filesOf(ix, parts, copied), [], say`${verb(filesOf(ix, parts, copied), 'reads', 'read')} the clipboard, which can have anything in it: also a password.`);
   const accounts = ask(/^authentication\.getSession/u);
-  if (accounts.length) { const whose = [...new Set(accounts.flatMap((e) => { const g = givenIn(e.details.member!); return g ? [accountName(g)] : []; }))]; const which = whose.length ? `${plainText(list(whose, 3))} ` : ''; add('accounts', `It can sign in with your ${which}account`, `sign in with your ${which}account`, filesOf(ix, parts, accounts), [], say`${verb(filesOf(ix, parts, accounts), 'asks', 'ask')} the editor for it. The editor asks you before the first time.`); }
+  if (accounts.length) { const whose = [...new Set(accounts.flatMap((e) => { const g = givenIn(e.details.member!); return g ? [accountName(g)] : []; }))]; const which = whose.length ? `${plainText(list(whose, 3))} ` : ''; add('accounts', `It can sign in with your ${which}account`, `sign in with your ${which}account`, filesOf(ix, parts, accounts), [], say`${verb(filesOf(ix, parts, accounts), 'asks', 'ask')} the editor to sign in with ${which ? `your ${which}account` : 'an account of yours'}. The editor asks you before the first time.`); }
   const code = computer(/^eval/u);
   if (code.length) add('eval', 'It runs text as code', 'run text as code', filesOf(ix, parts, code), [], say`${verb(filesOf(ix, parts, code), 'turns', 'turn')} text into code while running. What that text says isn’t in these files if it comes from elsewhere. Some libraries do it too.`);
   const links = ask(/^window\.registerUriHandler/u);
   if (links.length) add('links', 'Links on websites can reach it', 'be reached by links on websites', filesOf(ix, parts, links), [], say`${verb(filesOf(ix, parts, links), 'takes', 'take')} links that start with the editor’s own name. The editor asks before it opens one. What’s in such a link is input from outside.`);
-  if (info.starts.includes('*') && all.length + eventsOf(ix).length > 0) add('always', 'It runs whenever the editor does', 'run whenever the editor does', [], [], ['Its code starts together with the editor, whether you use it or not.']);
-  if (info.untrusted === 'yes' && (programs.length || starting.length)) add('untrusted', 'It also runs in folders that you don’t trust', 'run in folders that you don’t trust', [], [], ['The editor holds most extensions back in a folder until you say that you trust it. This one says that it’s safe there, and its code starts programs.']);
-  if (info.uninstall) add('uninstall', 'It runs a script when it’s removed', 'It runs a script when it’s removed.', [], [], say`Its package.json has the command ${info.uninstall.slice(0, 200)} for that.`);
+  if (info.starts.includes('*')) add('always', 'It runs whenever the editor does', 'run whenever the editor does', [], [], ['Its code starts together with the editor, whether you use it or not.']);
+  if (info.untrusted === 'yes' && (programs.length || unnamed)) add('untrusted', 'It also runs in folders that you don’t trust', 'run in folders that you don’t trust', [], [], ['The editor holds most extensions back in a folder until you say that you trust it. This one says that it’s safe there, and its code starts programs.']);
+  if (info.uninstall) add('uninstall', 'It runs a script when it’s removed', 'It runs a script when it’s removed.', [], [], say`When it’s removed, the editor runs the command ${info.uninstall.slice(0, 200)}, which its package.json has for that.`);
   const compiled = compiledIn(ix);
   if (compiled.length) add('compiled', compiled.length === 1 ? 'It brings a compiled program along' : 'It brings compiled programs along', 'It brings compiled programs along.', [], [], say`${capital(count(compiled.length, 'file'))} ${compiled.length === 1 ? 'is' : 'are'} machine code and not JavaScript: ${plainText(list([...new Set(compiled.map(basename))], 3))}. This map says nothing about what’s in ${compiled.length === 1 ? 'it. You can open that by itself' : 'them. You can open each by itself'}.`);
   return out;
@@ -253,14 +275,15 @@ const checksOf = (found: readonly Finding[]): Check[] => found.map(({ id, title,
 /** For whoever asks what it can do to them. */
 function seesOf(ix: ProjectIndex, found: readonly Finding[]): Sentence[] {
   const out: Sentence[] = [['An extension of this editor is a program with all of your rights. It asks for no permissions, so only its code says what it does.']];
-  for (const f of found) out.push(f.text);
+  // Each has to say by itself what it's about.
+  for (const f of found) out.push(say`${f.title}. ${f.text}`);
   const asked = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && e.mechanism !== 'string-literal');
   out.push(asked.length ? say`Its code asks these servers for things, or sends them something: ${list(asked.map((e) => ref(shownAddress(e.value), [e.id])), 4)}.` : ['No code was found that asks a server by an address that’s written in it.']);
   return out;
 }
 
-function summaryOf(ix: ProjectIndex, parts: PartIndex, all: ReturnType<typeof commandsOf>, own: Part[], entry: Part | undefined): Sentence[] {
-  const { BRINGS, startOf, featureOf } = table('editor');
+function summaryOf(ix: ProjectIndex, parts: PartIndex, all: ReturnType<typeof commandsOf>, entry: Part | undefined): Sentence[] {
+  const { BRINGS, featureOf } = table('editor');
   const info = infoOf(ix);
   const out: Sentence[] = [...inTheirWords(ix.project.target)];
   out.push(say`It’s an extension for VS Code and editors like it, such as Cursor and VSCodium.`);
@@ -268,15 +291,16 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, all: ReturnType<typeof co
   // The biggest group says the most about what they're for.
   const size = (c: Command) => all.own.filter((x) => x.isOffered && x.group === c.group).length;
   const offered = all.own.filter((c) => c.isOffered).map((c) => ({ c, n: size(c) })).sort((x, y) => y.n - x.n).map(({ c }) => c);
-  if (!own.length) out.push(brings.length ? say`It has no code to run. It brings ${list(brings, 5)}.` : ['It has no code to run.']);
+  if (info.lost) out.push(say`Its package.json has ${info.lost.slice(0, 200)} for the editor to run, and that isn’t in it.`);
+  if (!entry) out.push(brings.length ? say`It has no code to run. It brings ${list(brings, 5)}.` : ['It has no code to run.']);
   else {
-    const known = [...new Map(info.starts.flatMap((s) => { const at = startOf(s); return at ? [[at.words, at] as const] : []; })).values()];
-    const file = entry ? ref(entry.name, idsOf(entry)) : 'Its code';
-    if (known.some((s) => s.always)) out.push(say`${file} runs from the moment that the editor starts.`);
-    else { const when = [...new Set([...known.map((s) => s.words), ...(offered.length ? ['you pick one of its commands'] : [])])]; out.push(when.length ? say`The editor runs ${file} when ${plainText(list(when, 3, 'or'))}.` : say`It starts in ${file}.`); }
+    const known = reasonsOf(ix);
+    const file = ref(entry.name, idsOf(entry));
+    if (known[0]?.always) out.push(say`${file} runs from the moment that the editor starts.`);
+    else out.push(known.length ? say`The editor runs ${file} when ${plainText(list(known.map((s) => s.words), 3, 'or'))}.` : say`It starts in ${file}.`);
     if (offered.length) out.push(say`It offers ${count(offered.length, 'command')}${offered.length > 3 ? ', such as' : ':'} ${list(offered.slice(0, 3).map((c) => ref(c.title, [c.id], false)), 3)}.`);
     if (brings.length) out.push(say`It also brings ${list(brings, 4)}.`);
-    const features = [...new Map(asksOf(ix, 'vscode').flatMap((e) => { const f = featureOf(e.details.member!); return f ? [[f.id, { f, e }] as const] : []; })).values()].sort((x, y) => x.f.rank - y.f.rank).slice(0, 5);
+    const features = [...new Map(asksOf(ix, 'vscode').flatMap((e) => { const f = featureOf(e.details.member!); return f ? [[f.id, { f, e }] as const] : []; })).values()].filter(({ f }, _, all) => f.id !== 'terminals' || !all.some((x) => x.f.id === 'types')).sort((x, y) => x.f.rank - y.f.rank).slice(0, 5);
     if (features.length) out.push(say`In the editor its code can ${list(features.map(({ f, e }) => ref(f.does, [e.target], false)), 5)}.`);
     const programs = programsOf(ix);
     if (programs.length) out.push(say`It starts ${programs.length === 1 ? 'another program' : 'other programs'} on the computer: ${list(programs.map((p) => ref(p.label, [p.id])), 4)}.`);

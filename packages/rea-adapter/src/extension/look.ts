@@ -232,7 +232,8 @@ class Look {
     for (const l of uses.listens.slice(0, MOST.events)) {
       if (!this.nodes.has(`file:${l.at.file}`)) continue;
       const basis = `The code asks the browser to run a function on ${l.event}.`;
-      const id = `event:${l.event}`;
+      // Several files can wait for the same, and each does something else then.
+      const id = `event:${l.event}@${l.at.file}`;
       const node = this.add({ id, kind: 'external-member', label: l.event, name: l.event, declaringType: null, parameterTypes: [], returnType: null, feature: 'events', evidence: [], origin: origin(basis) } as ExternalMemberNode);
       if (node.evidence.length < 6) node.evidence.push(seenAt(l.at));
       this.link(`file:${l.at.file}`, 'references', id, seenAt(l.at), basis);

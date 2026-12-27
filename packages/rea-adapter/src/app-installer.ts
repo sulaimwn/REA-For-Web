@@ -3,7 +3,7 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileSource } from './app-files.js';
-import { isAppCode, isProject, mainProgram, openPackage, outermost, Unreadable, type Kept, type Unpacked } from './unpack/index.js';
+import { isAppCode, isExtension, isProject, mainProgram, openPackage, outermost, Unreadable, type Kept, type Unpacked } from './unpack/index.js';
 
 export interface TakenOut {
   /** Where the app's folder is, or its program when it's one without Electron. */
@@ -32,7 +32,7 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
   const { archive, root, about, installing } = found;
   const files = archive.files.filter((f) => f.path.startsWith(root));
   const hasCode = files.some((f) => isAppCode(f.path));
-  const isWhole = isProject(found);
+  const isWhole = isProject(found) || await isExtension(found);
   const main = hasCode || isWhole ? null : await mainProgram(found, name);
   if (!hasCode && !isWhole && !main) return { path: into, isProgram: false, about, installing };
   // A small file can hold far more than there's room for on a disk, all of it under thousands of names.

@@ -164,8 +164,8 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
 
 /** What stands out in the code of one extension among many: its map's checks, in short. The map itself isn't kept. */
 export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<{ id: string; short?: string | undefined; fact?: string | undefined }[]> {
-  const { file } = await take();
-  const project = await readHere({ app: file, folder: true }, { signal });
+  const { file, beside } = await take();
+  const project = await readHere({ app: file, folder: true, ...(beside ? { beside: await beside.list() } : {}) }, { signal });
   await prepareFor(project);
   return buildAnatomy(project).checks.map(({ id, short, fact }) => ({ id, short, fact }));
 }

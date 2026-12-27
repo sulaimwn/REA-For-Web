@@ -9,7 +9,7 @@ const size = (bytes: number | null) => (bytes === null ? null : bytes >= 1_048_5
 const yes = (v: boolean | null, no = 'no') => (v === null ? null : v ? 'yes' : no);
 
 const FOUND_BY: Record<string, string> = {
-  'package.json:main': 'package.json names it as the starting file', 'html-script-entrypoint': 'an HTML page in the app loads scripts',
+  'package.json:main': 'package.json names it as the starting file', 'editor:main': 'package.json names it as what the editor starts', 'editor:browser': 'package.json names it as what the editor starts in a browser', 'html-script-entrypoint': 'an HTML page in the app loads scripts',
   'BrowserWindow:webPreferences.preload': 'a window names it as its preload script', 'property:preload': 'code names it as a preload script',
   'manifest:background': 'the manifest names it as what runs in the background', 'manifest:content_scripts': 'the manifest puts it into websites', 'manifest:popup': 'the manifest opens it from the extension’s button', 'manifest:options': 'the manifest names it as the page for settings',
   'manifest:side-panel': 'the manifest names it as its panel', 'manifest:devtools': 'the manifest adds it to the developer tools', 'manifest:new-tab': 'the manifest puts it in place of new tabs', 'manifest:history': 'the manifest puts it in place of the history', 'manifest:bookmarks': 'the manifest puts it in place of the bookmarks', 'manifest:sandbox': 'the manifest names it as a page without rights',
@@ -87,7 +87,7 @@ function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
     case 'browser-permission':
       return [['Written as', n.name], ['Asked for', n.isOptional ? 'later, if at all' : 'when it’s installed']];
     case 'external-module':
-      if (appKind === 'extension' || /^(?:program:|vscode$|computer$)/u.test(n.specifier)) return [['Name', /^(?:program|extension):/u.test(n.specifier) ? n.label : null]];
+      if (appKind === 'extension' || /^(?:program:|vscode$|computer$|web$)/u.test(n.specifier)) return [['Name', /^(?:program|extension):/u.test(n.specifier) ? n.label : null]];
       return [['Imported as', n.specifier || `a name ${reader} couldn’t read`], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
     case 'bundle-chunk':
       return [['File', n.path]];

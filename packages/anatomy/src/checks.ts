@@ -44,7 +44,7 @@ function unreadChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
   const isOdd = (p: Part) => p.nodes.some((n) => n.kind === 'file' && n.analysisIssue?.category === 'syntax');
   const [odd, big] = [central.filter(isOdd), central.filter((p) => !isOdd(p))];
   const names = (found: Part[]) => list(found.map((p) => ref(p.name, [p.id])), 3);
-  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ${big.length ? say`ran out of room on ${names(big)}` : ''}${big.length && odd.length ? ' and ' : ''}${odd.length ? say`couldn’t make sense of the code in ${names(odd)}` : ''}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
+  return [{ id: 'unread', title: 'Some of its main code wasn’t read in full', fact: 'Its main code is too big to be read here.', ids: central.map((p) => p.id), text: say`${capital(ix.reader)} ${big.length ? say`ran out of room on ${names(big)}` : ''}${big.length && odd.length ? ' and ' : ''}${odd.length ? say`couldn’t make sense of the code in ${names(odd)}` : ''}. What ${central.length === 1 ? 'it does' : 'they do'} may be missing from this map.` }];
 }
 
 /** Things an Electron app does that this map can't follow, or that open it up more than usual. */

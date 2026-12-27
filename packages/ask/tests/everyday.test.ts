@@ -122,8 +122,8 @@ it('what an editor’s extension can do is answered from its code, since nothing
   assert.ok(a.anatomy.questions.includes('What can it do with my computer?'));
   for (const question of ['What can it do with my computer?', 'what can this extension do', 'Can it read my files?', 'does it see what I type', 'What permissions does it have?', 'does it run other programs', 'Is there any telemetry?']) {
     const answer = plain(a, question)!;
-    assert.match(answer, /^- An extension of this editor is a program with all of your rights. .*\n- extension\.js and clean\.js start git and rm\. /u, question);
-    assert.match(answer, /\n- When you save a file, extension\.js can get to code that makes a web request to notes\.example\.net\/api\/notes\. /u);
+    assert.match(answer, /^- An extension of this editor is a program with all of your rights. .*\n- It can start other programs\. extension\.js and clean\.js start git and rm\. /u, question);
+    assert.match(answer, /\n- What you do in the editor can make it contact a server\. When you save a file, extension\.js can get to code that makes a web request to notes\.example\.net\/api\/notes\. /u);
   }
   assert.match(plain(a, 'Which servers does it contact?')!, /notes\.example\.net/u);
 });

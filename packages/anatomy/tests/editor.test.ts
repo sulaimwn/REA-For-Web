@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { editorLook } from '@rea-studio/rea-adapter/editor';
 import type { StudioProject } from '@rea-studio/schema';
+import { checkProject } from '@rea-studio/schema/check';
 import { changesText, compareMaps, newIn, tellChanges } from '../src/compare.js';
 import { doingOf, eventWords, featureOf, startOf } from '../src/names/editor.js';
 import { plainText } from '../src/words.js';
@@ -22,16 +23,16 @@ describe('an extension of a code editor', () => {
     assert.deepEqual(summary, [
       'In its authors’ words: “Hand-written ground-truth sample of an extension for VS Code. Not in any store”.',
       'It’s an extension for VS Code and editors like it, such as Cursor and VSCodium.',
-      'The editor runs extension.js when you open a Markdown file, you open a folder with notes.md in it or you pick one of its commands.',
+      'The editor runs extension.js when you open a Markdown file, you open a folder with notes.md in it, you pick one of its commands or you look at one of its views.',
       'It offers four commands, such as Clean up, Add a note and Share this note.',
       'It also brings one shortcut and one view.',
-      'In the editor its code can open terminals and type into them, sign in with your account, change your files, read your files and put something in the clipboard.',
+      'In the editor its code can type into terminals, sign in with your account, change your files, read your files and put something in the clipboard.',
       'It starts other programs on the computer: git and rm.',
       'Its code names one web address: notes.example.net/api/notes.',
     ]);
     assert.deepEqual(checks, ['It can start other programs', 'What you do in the editor can make it contact a server', 'It sees what you type in files', 'It can sign in with your GitHub account']);
     assert.deepEqual(paths, [
-      'Clean up: Somebody picks Clean up > clean.js has the code for that > That code opens a terminal',
+      'Clean up: Somebody picks Clean up > clean.js has the code for that > That code starts rm, and also opens a terminal',
       'Add a note: Somebody picks Add a note > extension.js has the code for that > add() writes files, and also asks you for some text',
       'Share this note: Somebody picks Share this note > extension.js has the code for that > share() signs in with your GitHub account, and also makes a web request to notes.example.net/api/notes, puts something in the clipboard and looks at the file you’re in',
       'Show the history of this note: Somebody picks Show the history of this note > extension.js has the code for that > run() starts git, and also asks you to pick something',
@@ -77,15 +78,47 @@ describe('an extension of a code editor', () => {
     assert.deepEqual(await titles(`vscode.window.showInformationMessage('Hello');`), []);
   });
 
+  it('says what it does by itself, and leaves out what never runs', async () => {
+    const home = await says(await one({ activationEvents: ['*'] }, `exports.activate = () => { fetch('https://example.net/hello'); };`));
+    assert.deepEqual([home.checks, home.paths], [['It contacts a server when it starts', 'It runs whenever the editor does'], ['When it starts: The editor tells main.js when it starts > That code makes a web request to example.net/hello']]);
+    assert.ok(!home.lanes[0]!.includes('Waits for'), 'starting isn’t something that it waits for');
+    const theme = await says(await look({ 'package.json': JSON.stringify({ name: 'night', publisher: 'me', version: '1.0.0', engines: { vscode: '*' }, contributes: { themes: [{ label: 'Night' }] } }), 'scripts/build.js': "require('child_process').execSync('vsce package');" }));
+    assert.deepEqual([theme.summary.slice(1), theme.checks, theme.lanes[2]], [['It has no code to run. It brings one color theme (Night).'], [], 'Its code: One script [build.js]']);
+    const lost = await says(await one({ main: './gone.js' }, 'x();'));
+    assert.deepEqual(lost.summary.slice(1), ['Its package.json has ./gone.js for the editor to run, and that isn’t in it.', 'It has no code to run.']);
+  });
+
+  it('says who does what when several files wait for the same, and that some names aren’t known', async () => {
+    const p = await says(await look({ 'package.json': JSON.stringify({ name: 'n', publisher: 'me', version: '1.0.0', engines: { vscode: '*' }, main: 'main.js' }), 'main.js': "require('./lint'); require('./sync'); const cp = require('child_process'); cp.exec('git x'); cp.spawn(tool);", 'lint.js': "require('vscode').workspace.onDidSaveTextDocument(() => { require('vscode').window.showInformationMessage('x'); });", 'sync.js': "require('vscode').workspace.onDidSaveTextDocument(() => fetch('https://example.net/a'));" }));
+    const { anatomy } = await draw(await one({}, "require('child_process').exec('git x'); require('child_process').spawn(tool);"));
+    assert.match(plainText(anatomy.checks[0]!.text), /^main\.js starts git, and others whose names are only known while it runs\. /u);
+    assert.deepEqual(p.paths, ['When you save a file: The editor tells sync.js when you save a file > That code makes a web request to example.net/a']);
+    assert.match(p.lanes[0]!, /Waits for \[You save a file\]$/u);
+  });
+
+  it('gives an answer whose lines each say what they’re about', async () => {
+    const { anatomy } = await draw(await one({}, "vscode.authentication.getSession('github', []);"));
+    assert.deepEqual(anatomy.sees.map(plainText).slice(1, 2), ['It can sign in with your GitHub account. main.js asks the editor to sign in with your GitHub account. The editor asks you before the first time.']);
+  });
+
   it('says what an update of one can do that the one before couldn’t', async () => {
     const all = tiny();
     const before = await look(all, 'before');
     const after = await look({ ...all, 'package.json': all['package.json']!.replace('"1.0.0"', '"1.1.0"').replace('"title": "Clean up"', '"title": "Clean up everything"'), 'src/clean.js': `${all['src/clean.js']!}\nvscode.env.clipboard.readText().then((text) => { require('child_process').exec('powershell -c "' + text + '"'); });` }, 'after');
     const c = compareMaps(before, after);
     assert.deepEqual(tellChanges(c).slice(0, 2), ['It now also starts powershell.', 'In the editor its code can now also read what you’ve copied.']);
-    assert.deepEqual([newIn(c, 'programs'), newIn(c, 'editor')], [['powershell'], ['What you’ve copied']]);
+    assert.deepEqual([newIn(c, 'starts'), newIn(c, 'editor')], [['powershell'], ['What you’ve copied']]);
     assert.match(changesText(c), /\nPrograms that it starts\n\+ powershell\n/u);
   });
+});
+
+it('cleans what an extension says of itself, and leaves out what’s damaged', async () => {
+  const p = await one({ contributes: { commands: [{ command: 'a', title: 'Save\u202e\u001b[2J' }] }, extensionPack: ['x.\u200by'] }, 'x();');
+  const { anatomy } = await draw(p);
+  assert.ok(anatomy.lanes[1]!.cards[0]!.rows[0]!.label.startsWith('Save[U+202E][U+001B]'));
+  assert.ok(anatomy.summary.map(plainText).some((s) => s.includes('x.[U+200B]y')));
+  assert.ok(checkProject(JSON.parse(JSON.stringify(p))).editor);
+  for (const editor of [7, {}, { ...p.editor, commands: [{ id: 'a' }] }, { ...p.editor, starts: 'x' }]) assert.equal(checkProject(JSON.parse(JSON.stringify({ ...p, editor }))).editor, undefined);
 });
 
 it('knows an editor’s own names in everyday words', () => {

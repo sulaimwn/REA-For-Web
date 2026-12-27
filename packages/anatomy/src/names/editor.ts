@@ -5,7 +5,7 @@
 
 export interface Feature { id: string; label: string; /** Finishes "Its code can …". */ does: string; /** A lower number says more about it. */ rank: number }
 const FEATURES: [member: RegExp, id: string, label: string, does: string][] = [
-  [/^window\.createTerminal|^window\.(?:activeTerminal|terminals)\b|\.sendText$/u, 'terminals', 'Terminals', 'open terminals and type into them'],
+  [/\.sendText$/u, 'types', 'Typing into terminals', 'type into terminals'],
   [/^env\.clipboard\.readText/u, 'clipboard-read', 'What you’ve copied', 'read what you’ve copied'],
   [/^authentication\.getSession|^authentication\.getAccounts/u, 'accounts', 'Your accounts', 'sign in with your account'],
   [/^workspace\.applyEdit|^workspace\.fs\.(?:write|delete|rename|copy|createDirectory)|^WorkspaceEdit\b|\.edit$|^workspace\.(?:save|saveAs|saveAll)\b/u, 'edits', 'Changes to files', 'change your files'],
@@ -13,12 +13,13 @@ const FEATURES: [member: RegExp, id: string, label: string, does: string][] = [
   [/^workspace\.createFileSystemWatcher/u, 'watches', 'Changes on disk', 'notice when files change'],
   [/^(?:lm\.(?:selectChatModels|sendRequest|invokeTool|computeEmbeddings)|.*\.sendRequest$)/u, 'models', 'Language models', 'ask the editor’s language models'],
   [/^(?:chat\.|lm\.register)/u, 'chat', 'The chat', 'add to the editor’s chat'],
+  [/^window\.createTerminal|^window\.(?:activeTerminal|terminals)\b/u, 'terminals', 'Terminals', 'open terminals'],
   [/^window\.registerUriHandler/u, 'links', 'Links from outside', 'be opened by links on websites'],
   [/^env\.openExternal/u, 'opens', 'Your browser', 'open web pages in your browser'],
   [/^env\.machineId/u, 'machine', 'This computer’s number', 'tell this computer from others'],
   [/^window\.create(?:WebviewPanel|WebviewTextEditorInset)|^window\.register(?:WebviewViewProvider|WebviewPanelSerializer|CustomEditorProvider)/u, 'pages', 'Pages of its own', 'show pages of its own'],
   [/^workspace\.getConfiguration\.update/u, 'settings-change', 'Changes to settings', 'change the editor’s settings'],
-  [/^(?:tasks\.|Task$|ShellExecution|ProcessExecution|CustomExecution)/u, 'tasks', 'Tasks', 'start tasks'], [/^debug\./u, 'debugging', 'Debugging', 'start and follow debugging'], [/^tests\./u, 'tests', 'Tests', 'find and run tests'],
+  [/^tasks\.executeTask/u, 'tasks', 'Tasks', 'start tasks'], [/^(?:tasks\.|Task$|ShellExecution|ProcessExecution|CustomExecution)/u, 'offers-tasks', 'Tasks to pick', 'offer tasks'], [/^debug\./u, 'debugging', 'Debugging', 'start and follow debugging'], [/^tests\./u, 'tests', 'Tests', 'find and run tests'],
   [/^languages\.register|^languages\.createLanguageStatusItem/u, 'languages', 'Help with code', 'suggest, explain and change code while you write'], [/^languages\.createDiagnosticCollection/u, 'problems', 'Problems in code', 'mark problems in your code'],
   [/^scm\./u, 'scm', 'Version control', 'show what changed in version control'], [/^comments\./u, 'comments', 'Comments', 'show comments next to code'], [/^notebooks\.|^workspace\.registerNotebookSerializer/u, 'notebooks', 'Notebooks', 'open and run notebooks'],
   [/^authentication\.register/u, 'signing-in', 'A way to sign in', 'offer other extensions a way to sign in'], [/^workspace\.register(?:FileSystem|TextDocumentContent|RemoteAuthorityResolver)Provider/u, 'file-systems', 'Files of its own', 'show files that aren’t on your disk'],
@@ -36,7 +37,7 @@ export const computerWords = (member: string): string => (member === 'eval' ? 'R
 
 /** What a single function does, to finish "That code …". A lower number says more about what a command is for. */
 const DOES: [RegExp, string, number][] = [
-  [/\.sendText$/u, 'types into a terminal', 1], [/^window\.createTerminal/u, 'opens a terminal', 1], [/^env\.clipboard\.readText/u, 'reads what you’ve copied', 1], [/^env\.clipboard\.writeText/u, 'puts something in the clipboard', 2],
+  [/\.sendText$/u, 'types into a terminal', 1], [/^window\.createTerminal/u, 'opens a terminal', 2], [/^env\.clipboard\.readText/u, 'reads what you’ve copied', 1], [/^env\.clipboard\.writeText/u, 'puts something in the clipboard', 2],
   [/^workspace\.fs\.delete/u, 'deletes files', 1], [/^workspace\.fs\.(?:writeFile|copy|rename)/u, 'writes files', 1], [/^workspace\.fs\.createDirectory/u, 'makes a folder', 3], [/^workspace\.applyEdit|\.edit$/u, 'changes your files', 1], [/^WorkspaceEdit\.\w/u, 'changes your files', 2],
   [/^workspace\.fs\.readFile/u, 'reads files', 2], [/^workspace\.findFiles|^workspace\.fs\.readDirectory/u, 'looks for files', 3], [/^workspace\.open\w*Document/u, 'opens a file', 3], [/^window\.showTextDocument/u, 'shows a file', 3], [/^workspace\.fs\./u, 'looks at files', 4],
   [/^(?:lm\.|.*\.sendRequest$)/u, 'asks a language model', 1], [/^env\.openExternal/u, 'opens a web page in your browser', 2], [/^window\.create(?:WebviewPanel)/u, 'shows a page of its own', 2], [/^workspace\.getConfiguration\.update/u, 'changes a setting', 2],
@@ -54,6 +55,7 @@ export const accountName = (id: string): string => ({ github: 'GitHub', 'github-
 
 /** What it waits for, to finish "when …". */
 const EVENTS: Record<string, string> = {
+  activate: 'it starts',
   'workspace.onDidSaveTextDocument': 'you save a file', 'workspace.onWillSaveTextDocument': 'you’re about to save a file', 'workspace.onDidChangeTextDocument': 'you type in a file', 'workspace.onDidOpenTextDocument': 'you open a file', 'workspace.onDidCloseTextDocument': 'you close a file',
   'window.onDidChangeActiveTextEditor': 'you switch to another file', 'window.onDidChangeVisibleTextEditors': 'you switch to another file', 'window.onDidChangeTextEditorSelection': 'you move the cursor or select something', 'window.onDidChangeTextEditorVisibleRanges': 'you scroll in a file',
   'window.onDidChangeWindowState': 'you come to the editor or leave it', 'window.onDidChangeActiveColorTheme': 'you pick other colors', 'workspace.onDidChangeConfiguration': 'settings change', 'workspace.onDidChangeWorkspaceFolders': 'you open or close folders', 'workspace.onDidGrantWorkspaceTrust': 'you say that you trust a folder',

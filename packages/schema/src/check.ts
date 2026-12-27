@@ -95,10 +95,14 @@ const without = (from: Loose, checks: Record<string, (v: unknown) => boolean>): 
   return bad.length ? Object.fromEntries(Object.entries(from).filter(([field]) => !bad.includes(field))) : from;
 };
 
+/** What an extension of a code editor says of itself. */
+const goodEditor = (v: unknown): boolean => object(v) && text(v['engine']) && words(v['lost'] ?? null) && texts(v['starts']) && texts(v['settings']) && texts(v['needs']) && texts(v['pack']) && words(v['uninstall'] ?? null) && words(v['untrusted'] ?? null)
+  && listOf((c) => text(c['id']) && text(c['title']))(v['commands']) && listOf((b) => text(b['kind']) && texts(b['names']))(v['brings']);
+
 export function checkProject(given: unknown): StudioProject {
   if (!object(given)) throw new ProjectFileError('This isn’t a map file.', 'other-file');
   // The app's code and the lists of its files are extras: without them the map is still whole.
-  const raw = without(given, { excerpts: goodExcerpts, contents: goodFiles, around: goodFiles, installer: goodInstaller, extension: (v) => object(v) && number(v['manifest']) && texts(v['callers']) && words(v['policy'] ?? null) && words(v['updates'] ?? null), unlisted: (v) => object(v) && orNull(number)(v['hushed'] ?? null) });
+  const raw = without(given, { excerpts: goodExcerpts, contents: goodFiles, around: goodFiles, installer: goodInstaller, extension: (v) => object(v) && number(v['manifest']) && texts(v['callers']) && words(v['policy'] ?? null) && words(v['updates'] ?? null), editor: goodEditor, unlisted: (v) => object(v) && orNull(number)(v['hushed'] ?? null) });
   if (object(raw['target'])) raw['target'] = without(raw['target'], { runsOn: (v) => object(v) && text(v['electron']) && text(v['chromium']) && words(v['path'] ?? null), madeWith: words, needs: texts, offers: texts });
   if (object(raw['analysis'])) raw['analysis'] = without(raw['analysis'], { shortened: texts });
   if ('project_managed_application_graph' in raw || 'binary_overview' in raw || 'inspect_android_package' in raw)

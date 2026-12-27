@@ -1,6 +1,6 @@
 import { basename, capital, count, displayName, nodesOf, pushTo, readableName, whereOf, type ProjectIndex } from '@rea-studio/anatomy';
 import { useMemo } from 'react';
-import { CATEGORY, engineWords, foundWords, notFound } from '../../lib/findings';
+import { categoryWords, engineWords, foundWords, notFound } from '../../lib/findings';
 import { groupNotes, plainNote, reasonWords } from '../../lib/notes';
 
 /** What couldn't be seen, so nobody mistakes a blank for a "no". */
@@ -38,7 +38,7 @@ export function LimitsView({ ix, note, hearsay = false, canMapFiles = false, onP
         <tbody>
           {findings.filter((f) => f.status === 'found').map((f) => (
             <tr key={f.category}>
-              <td>{CATEGORY[f.category]}</td>
+              <td>{categoryWords(ix, f.category)}</td>
               <td className="num">{foundWords(ix, f)}</td>
               <td>
                 {f.unresolvedCount > 0 && !f.notes.some((n) => n.startsWith(`${f.unresolvedCount.toLocaleString('en-US')} `)) && <p>{f.unresolvedCount === 1 ? 'One was' : `${f.unresolvedCount.toLocaleString('en-US')} were`} seen but couldn’t be read.</p>}

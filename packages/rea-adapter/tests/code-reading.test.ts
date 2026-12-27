@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { StudioNode, StudioNodeKind, StudioProject } from '@rea-studio/schema';
 import { openApp, withAppCode } from '../src/app-files.js';
 import { withCodeReading } from '../src/code-reading.js';
+import { firstLook } from '../src/first-look.js';
 import { toStudioProject } from '../src/index.js';
 
 const TINY = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-electron', import.meta.url));
@@ -52,10 +53,20 @@ describe('this site’s own reading of the code', () => {
     const after = await read(project, fileURLToPath(new URL('electron-names', samples)));
     const label = new Map(after.nodes.map((n) => [n.id, n.label]));
     assert.deepEqual(after.edges.filter((e) => !known.has(e.id)).map((e) => `${label.get(e.source)}: ${e.details.member}`).sort(), [
-      'index: normalize', 'main.js: child_process.spawn', 'other-raw: readFileSync', 'static-or-not: opendirSync', 'swapped: rmSync', 'twice: readFileSync',
+      // `save: later(list)` runs `list` in the end.
+      'index: normalize', 'main.js: child_process.spawn', 'mixed-save: readdirSync', 'other-raw: readFileSync', 'static-or-not: opendirSync', 'swapped: rmSync', 'twice: readFileSync',
     ]);
     // Which program that is says more than the function that starts it.
     assert.deepEqual(after.nodes.filter((n) => !project.nodes.includes(n)).map((n) => [n.kind, n.label]), [['external-module', 'a']]);
+  });
+
+  it('adds nothing twice to a map that it made before', async () => {
+    const code = { 'package.json': '{"name":"notes","main":"main.js"}', 'main.js': "const { ipcMain } = require('electron'); const cp = require('child_process'); ipcMain.handle('log', () => { cp.exec('git log'); fetch('https://example.net/a'); }); cp.spawn(tool);" };
+    const files = { list: () => Object.entries(code).map(([path, text]) => ({ path, bytes: text.length, beside: false })), read: async (f: string) => (code as Record<string, string>)[f] ?? null };
+    const made = (await firstLook(files, { name: 'notes', sha256: 'x', format: 'directory' }))!;
+    const again = await withCodeReading(made, files);
+    for (const p of [made, again]) for (const all of [p.nodes, p.edges]) assert.equal(new Set(all.map((x) => x.id)).size, all.length);
+    assert.deepEqual(ofKind(again, 'external-module').map((m) => m.label).sort(), ofKind(made, 'external-module').map((m) => m.label).sort());
   });
 
   it('marks a message without a name when its callers name it', async () => {

@@ -389,7 +389,7 @@ describe('rea-studio compare', () => {
     writeFileSync(join(newer, 'package.json'), readFileSync(join(newer, 'package.json'), 'utf8').replace('"1.0.0"', '"1.1.0"'));
     writeFileSync(join(newer, 'src', 'clean.js'), `${readFileSync(join(newer, 'src', 'clean.js'), 'utf8')}\nrequire('child_process').exec('powershell -c ls');`);
     writeFileSync(join(kept, 'extensions.json'), '[]');
-    const r = run('compare', extension, newer, '--fail-on', 'programs');
+    const r = run('compare', extension, newer, '--fail-on', 'starts');
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stdout, /^Tiny Notes for VS Code 1\.0\.0 -> Tiny Notes for VS Code 1\.1\.0\n\nIt now also starts powershell\.\n/u);
     const out = join(work, 'editor.studio.json');

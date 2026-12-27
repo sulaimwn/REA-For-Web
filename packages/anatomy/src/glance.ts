@@ -99,7 +99,7 @@ export function groupsOf<T extends { asks: Asks | EditorAsks }>(all: readonly T[
 /** The line of one of them. `can`: what about it stands out. `plain`: that nothing does, once its code is read. `more`: whole sentences that come after. */
 export function lineOf(asks: Asks | EditorAsks, seen: Seen): { name: string; version: string; on: string | null; can: string | null; plain: string | null; more: string[] } {
   const { reach, on, also, more } = glanceAt(asks, seen);
-  return { plain: seen !== undefined && !also.length && !more.length && reach !== 'nothing' ? 'Nothing else stands out.' : null, name: readableName(asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...more, ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
+  return { plain: seen && !also.length && !more.length && reach !== 'nothing' ? 'Nothing else stands out.' : null, name: readableName(asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...more, ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
 }
 
 /** What reading their code brought to light. */

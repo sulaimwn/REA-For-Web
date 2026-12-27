@@ -60,6 +60,7 @@ export const plainText = (s: Sentence): string => s.map((p) => (typeof p === 'st
 export function typeName(n: StudioNode): string {
   switch (n.kind) {
     case 'process':
+      if (n.mechanism.startsWith('editor:')) return 'Start file';
       // Those of a browser extension are named in its manifest, or opened with the browser's own functions.
       if (n.mechanism === 'manifest:background') return 'Background script';
       if (n.role === 'renderer' && /^(?:manifest:|call:\w+\.)/u.test(n.mechanism)) return 'Extension page';
@@ -111,6 +112,7 @@ export const TYPE_MEANING: Record<string, string> = {
   'The browser': 'What the extension’s code asks of the browser itself.',
   Website: 'What the extension’s scripts do in the pages that they’re put into.',
   'Program on the computer': 'Another program on the computer, which this one starts or exchanges messages with.',
+  'Start file': 'The file of the extension that the editor runs first. It works inside of the editor, with all of your rights.',
   Command: 'Something people can pick from the editor’s list of commands, a menu or a shortcut. Other code can start it, too.',
   'What a command runs': 'The code that runs when somebody picks the command.',
   'The editor': 'What the extension’s code asks of the editor that it’s in.',

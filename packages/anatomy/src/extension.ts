@@ -125,7 +125,9 @@ function background(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lan
   const events = eventsOf(ix).filter((n) => listeners(ix, parts, n).some((p) => reached.has(p)));
   if (events.length) {
     const card = b.card(lane, { id: 'events', title: 'Waits for', note: 'and then does something by itself', family: 'boundary', quiet: events.length > 16 });
-    for (const n of events) { const words = table('extension').eventWords(n.name); b.row(card, { id: n.id, label: words ? capital(words) : n.name, detail: null, ids: [n.id], code: words === null }); }
+    const rows = new Map<string, StudioNode[]>();
+    for (const n of events) pushTo(rows, n.name, n);
+    for (const [name, same] of rows) { const words = table('extension').eventWords(name); b.row(card, { id: same[0]!.id, label: words ? capital(words) : name, detail: null, ids: same.map((n) => n.id), code: words === null }); }
   }
 }
 /** What the browser tells it about, and the scripts that asked for that. */

@@ -270,15 +270,19 @@ function writtenServers(ix: ProjectIndex, ours: (n: StudioNode) => boolean): [se
 }
 
 /** What the app's own code reaches: addresses, stored data, Node.js, Electron features, packages and native code. */
+/** Stands for the programs whose names only running the code would tell. */
+export const UNNAMED = 'program:?';
 /** The programs that its code starts, by name. */
-export const programsOf = (ix: ProjectIndex): NodeOf<'external-module'>[] => nodesOf(ix, 'external-module').filter((m) => m.specifier.startsWith('program:')).sort((x, y) => (ix.incoming.get(y.id)?.length ?? 0) - (ix.incoming.get(x.id)?.length ?? 0) || x.label.localeCompare(y.label));
+export const programsOf = (ix: ProjectIndex): NodeOf<'external-module'>[] => nodesOf(ix, 'external-module').filter((m) => m.specifier.startsWith('program:') && m.specifier !== UNNAMED).sort((x, y) => (ix.incoming.get(y.id)?.length ?? 0) - (ix.incoming.get(x.id)?.length ?? 0) || x.label.localeCompare(y.label));
 export function system(ix: ProjectIndex, parts: PartIndex, b: MapBuilder, lane: Lane, own: Part[]) {
   const ownIds = new Set(own.flatMap(idsOf));
   const ours = inOwnCode(parts);
   const programs = programsOf(ix);
-  if (programs.length) {
-    const card = b.card(lane, { id: 'programs', title: programs.length === 1 ? 'Another program' : 'Other programs', note: programs.length === 1 ? 'its code starts it' : 'its code starts them', family: 'boundary', quiet: programs.length > 24 });
+  const unnamed = nodesOf(ix, 'external-module').find((m) => m.specifier === UNNAMED);
+  if (programs.length || unnamed) {
+    const card = b.card(lane, { id: 'programs', title: programs.length + (unnamed ? 1 : 0) === 1 ? 'Another program' : 'Other programs', note: programs.length + (unnamed ? 1 : 0) === 1 ? 'its code starts it' : 'its code starts them', family: 'boundary', quiet: programs.length > 24 });
     for (const p of programs) b.row(card, { id: p.id, label: p.label, ids: [p.id] });
+    if (unnamed) b.row(card, { id: unnamed.id, label: programs.length ? 'and others, named while it runs' : 'named while it runs', alone: 'a program named while it runs', ids: [unnamed.id], code: false, unresolved: true });
   }
   const addresses = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && !isOnlyWritten(e) && ours(e));
   if (addresses.length) {
@@ -398,7 +402,7 @@ export const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode)
 
 /** Where on the map something a handler reaches is drawn. The app itself is its main file. */
 export function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string, main: Part | null): string | null {
-  if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return b.has(to.id);
+  if (to.kind === 'ipc-channel' || (to.kind === 'external-module' && to.specifier.startsWith('program:'))) return b.at(to.id);
   if (to.kind === 'external-module' && to.specifier === 'vscode') { const f = table('editor').featureOf(member); return f && b.has(`editor:${f.id}`); }
   if (to.kind === 'module') return b.has(`package:${parts.partOf.get(to.id)!.owner}`);
   if (to.kind !== 'external-module') return b.at(to.id);
@@ -427,11 +431,14 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
     case 'endpoint':
       if (isUnlikelyEndpoint(to)) return null;
       return to.mechanism.startsWith('call:') ? same(say`makes a web request to ${ref(shownAddress(to.value), [to.id])}`, 1) : same(say`mentions ${ref(shownAddress(to.value), [to.id])}`, MINOR);
+    // One command of an extension can start another.
+    case 'ipc-channel': return to.isCommand ? same(say`starts the command ${ref(to.channel ?? '?', [to.id])}`, 3) : null;
     case 'storage': return same(say`uses ${to.storageKind === 'sqlite' ? 'the database' : 'the saved setting'} ${ref(to.name ?? 'without a name', [to.id], to.name !== null)}`, 2);
     case 'window': return same(say`opens ${ref('a window', [to.id], false)}`, 2);
     case 'worker': return same(say`starts ${ref('a background worker', [to.id], false)}`, 3);
     case 'native-addon': return { short: say`runs compiled code in ${ref(basename(to.path), [to.id])}`, full: say`${member ? say`calls ${ref(`${member}()`, [to.id])}, compiled code in ` : 'runs compiled code in '}${ref(basename(to.path), [to.id])}`, rank: 3 };
     case 'module': case 'external-module': {
+      if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 1);
       if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 1);
       if (to.kind === 'external-module' && to.specifier === 'vscode') { const d = table('editor').doingOf(member); return d && same([d.does], d.rank); }
       const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);

@@ -128,7 +128,7 @@ const versionIn = (path: string) => /\/\.pnpm\/(?:@[^/+]+\+)?[^/@]+@(\d[^/_(]*)/
 
 /** Of what the browser offers extensions, those that say something about the person come first. This many do. */
 const MANY_TELLING = 18;
-const MANY_TELLING_THERE = 13;
+const MANY_TELLING_THERE = 14;
 /** What an extension's code asks of the browser, or of the pages it's in. */
 function* usesOf(ix: ProjectIndex, module: string, of: (member: string) => { name: string; does: string | null; isBig: boolean } | null): Generator<[string, Known]> {
   const found = new Map<string, Known>();
@@ -166,7 +166,7 @@ const KINDS: readonly Kind[] = [
   kind('browser', 'What its code uses of the browser', 'part of the browser that its code uses', 'parts of the browser that its code uses', function* (ix) {
     if (ix.project.target.appKind === 'extension') yield* usesOf(ix, 'browser', (member) => { const f = table('extension').featureOf(member); return f ? { name: f.name, does: f.does, isBig: f.rank < MANY_TELLING } : null; });
   }),
-  kind('programs', 'Programs that it starts', 'program that it starts', 'programs that it starts', function* (ix) { for (const m of nodesOf(ix, 'external-module')) if (m.specifier.startsWith('program:') && ix.project.target.appKind !== 'extension') yield [m.label, { ...item(m.label, [m.id], null, true), big: true }]; }),
+  kind('starts', 'Programs that it starts', 'program that it starts', 'programs that it starts', function* (ix) { for (const m of nodesOf(ix, 'external-module')) if (m.specifier.startsWith('program:') && ix.project.target.appKind !== 'extension') yield [m.label, { ...item(m.label, [m.id], null, true), big: true }]; }),
   kind('on-computer', 'What else its code does', 'thing that its code does', 'things that its code does', function* (ix) {
     if (isEditors(ix)) yield* usesOf(ix, 'computer', (member) => { const name = table('editor').computerWords(member); return { name, does: null, isBig: true }; });
   }),
@@ -212,7 +212,7 @@ const KINDS: readonly Kind[] = [
     }
     for (const m of nodesOf(ix, 'external-module')) {
       const name = m.specifier.startsWith('@') ? m.specifier.split('/').slice(0, 2).join('/') : m.specifier.split('/')[0]!;
-      if (/^[a-z@][\w@/.-]*$/iu.test(name) && !/^(?:electron|vscode|computer)$/u.test(name) && !isNodeBuiltin(m.specifier)) yield [name, item(name, [m.id])];
+      if (/^[a-z@][\w@/.-]*$/iu.test(name) && !/^(?:electron|vscode|computer|web)$/u.test(name) && !isNodeBuiltin(m.specifier)) yield [name, item(name, [m.id])];
     }
     for (const a of nodesOf(ix, 'assembly')) for (const r of a.references) yield [r.name, { ...item(r.name, [a.id]), ...(r.version ? { state: r.version } : {}) }];
     for (const name of ix.project.target.needs ?? []) yield [name.replace(/\.so[\d.]*$/u, ''), { ...item(name, nodesOf(ix, 'native-import').filter((i) => i.library === name).slice(0, 50).map((i) => i.id), 'needed to start', true), state: name }];
@@ -248,7 +248,7 @@ const KINDS: readonly Kind[] = [
   kind('background', 'Background parts', 'background part', 'background parts', function* (ix) { for (const c of nodesOf(ix, 'android-component')) if (c.componentType !== 'activity') yield [c.className, wokenBy(c, item(displayName(c), [c.id], { service: 'service', receiver: 'receiver', provider: 'data provider' }[c.componentType], true))]; }),
   kind('events', 'What it waits for', 'thing that it waits for', 'things that it waits for', function* (ix) {
     if (ix.project.target.appKind === 'extension') for (const n of nodesOf(ix, 'external-member')) if (n.feature === 'events') { const words = table('extension').eventWords(n.name); yield [n.name, item(words ? capital(words) : n.name, [n.id], words ? n.name : null, words === null)]; }
-    if (isEditors(ix)) for (const n of nodesOf(ix, 'external-member')) { const words = n.feature === 'events' ? table('editor').eventWords(n.name) : null; if (words) yield [words, item(capital(words), [n.id], n.name)]; }
+    if (isEditors(ix)) for (const n of nodesOf(ix, 'external-member')) { const words = n.feature === 'events' && n.name !== 'activate' ? table('editor').eventWords(n.name) : null; if (words) yield [words, item(capital(words), [n.id], n.name)]; }
   }),
   kind('commands', 'Its commands', 'command', 'commands', function* (ix) {
     if (!isEditors(ix)) return;
@@ -559,8 +559,8 @@ export function tellChanges({ sections, isSame, isSameCode, before, after, tooMa
   tell('in-sites', 'gone', (x) => `In websites it no longer does this: ${said(x)}.`);
   tell('browser', 'added', (x) => `Its code can now also ${said(x, (f) => f.note!)}.`);
   tell('browser', 'gone', (x) => `No code was found any more to ${said(x, (f) => f.note!)}.`);
-  tell('programs', 'added', (x) => `It now also starts ${said(x)}.`);
-  tell('programs', 'gone', (x) => `It no longer starts ${said(x)}.`);
+  tell('starts', 'added', (x) => `It now also starts ${said(x)}.`);
+  tell('starts', 'gone', (x) => `It no longer starts ${said(x)}.`);
   tell('on-computer', 'added', (x) => `New in its code: it ${said(x, small)}.`);
   tell('on-computer', 'gone', (x) => `No longer in its code: it ${said(x, small)}.`);
   tell('editor', 'added', (x) => `In the editor its code can now also ${said(x, (f) => f.note!)}.`);
@@ -602,7 +602,7 @@ export function newIn({ sections }: Comparison, id: string): string[] {
   return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
 }
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
-const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'programs', 'on-computer', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'starts', 'on-computer', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
 export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';
