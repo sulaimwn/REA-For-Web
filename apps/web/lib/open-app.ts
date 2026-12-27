@@ -1,8 +1,9 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
 import { prepareAnatomy, prepareFor, prepareInstalling, titleOf } from '@rea-studio/anatomy';
 import { compareVersions } from '@rea-studio/anatomy/compare';
-import type { Installer, StudioProject } from '@rea-studio/schema';
+import type { StudioProject } from '@rea-studio/schema';
 import { enginesIn } from '@rea-studio/rea-adapter/app-finder';
+import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { fileInside, findInDroppedFolder, findInPackage, partsTogether, type Found, type Several, type Surroundings } from './app-in-folder';
 import { nameOf, type InHand } from './dropped';
 import type { Body } from './folder-entry';
@@ -94,7 +95,7 @@ async function unwrap(file: File, { signal, onSeen, onUnpack }: Pick<How, 'signa
   // A program that isn't there to install anything has a map of its own.
   if (!what) return null;
   const inside = await findInPackage(what, { signal, onSeen });
-  const from = { name: file.name, about: what.about, installing: what.installing };
+  const from = { file: file.name, about: what.about, installing: what.installing };
   if (inside) return { inside: 'apps' in inside ? { ...inside, apps: inside.apps.map(({ label, take }) => ({ label, take: async () => ({ ...await take(), from }) })) } : { ...inside, from } };
   // Some programs keep an archive with their pictures or their pages behind them. They're the app themselves.
   if (/^(?:windows-program|dotnet|updater)$/u.test(seen.id)) return null;
@@ -123,7 +124,7 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   // Programs for Linux and the Mac have no ending. The server wants one, and people don't.
   const isRenamed = file.name.startsWith(`${first.file.name}.`);
   const name = isRenamed ? first.file.name : file.name;
-  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name, called: first.from?.name ?? folder?.name ?? name, changed: first.file.lastModified, what, deeper };
+  return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name, called: first.from?.file ?? folder?.name ?? name, changed: first.file.lastModified, what, deeper };
 }
 
 /** How long the exact release of Electron may take once everything else is read. */
@@ -147,13 +148,6 @@ async function surroundings({ rest, isInstalled, isPacked }: Surroundings, isRea
   return { list, hushed, isCut, addons, engines, info: info ?? null, snapshot: snapshot?.[0] ? { path: programs[0]!.path, file: snapshot[0].file } : null };
 }
 
-/** What the app doesn't say of itself, such as the name that people know it by, its installer may. */
-function withInstaller(made: StudioProject, { name, about, installing }: NonNullable<Found['from']>): StudioProject {
-  const { target } = made;
-  const installer: Installer | null = installing && { file: name, ...installing };
-  return { ...made, target: { ...target, version: target.version ?? about.version ?? null, ...(about.name && !target.about?.productName ? { about: { ...target.about, productName: about.name } } : {}) }, ...(installer ? { installer } : {}) };
-}
-
 /** Its map, made here. */
 export async function mapOf({ app, name, called, changed }: Picked, how: How): Promise<Opened> {
   let isRead = () => {};
@@ -165,7 +159,7 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   await prepareFor(project);
   const [lost, unread] = [app.missing.length, app.unread?.length ?? 0];
   const notes = [lost ? `It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : '', unread ? `${unread === 1 ? 'One file or folder in it' : `${unread.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so ${unread === 1 ? 'that one is' : 'those are'} missing here` : ''];
-  return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took the app out of ${from.name} and read it, without uploading it` : 'Your browser read the app by itself, without uploading it', ...notes].filter(Boolean).join('. ') };
+  return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took the app out of ${from.file} and read it, without uploading it` : 'Your browser read the app by itself, without uploading it', ...notes].filter(Boolean).join('. ') };
 }
 
 /** An app or a map, without a question on the way. Errors are written for whoever picked it. */

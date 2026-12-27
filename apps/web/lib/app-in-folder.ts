@@ -1,6 +1,7 @@
 // The app in a folder that was dropped or picked: which one it is, its code in one file, and what else belongs to it.
 // Files are pointed to and not read, apart from the few that say what's what. Nothing is sent.
 import { appsIn, isHelper, isPrivateName, releasesOf, restOf, type AppHere, type Disk, type Home, type How, type Rest } from '@rea-studio/rea-adapter/app-finder';
+import type { CameIn } from '@rea-studio/rea-adapter/installer';
 import { bodyOf, openFile, type Body } from './folder-entry.ts';
 import { extract, identifyUpload, MAX_DIRECTORY, MIB, read, rename, stem, text, utf8, zipEntries, type AsarEntry } from './identify-upload.ts';
 import { isProgram } from './programs.ts';
@@ -31,7 +32,7 @@ export interface Found {
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
   prepared?: boolean;
   /** The installer or archive that it was taken out of, and what that says of the app and does with a computer. */
-  from?: Pick<Package, 'about' | 'installing'> & { name: string };
+  from?: CameIn;
 }
 export interface Packed { sent: string[]; kept: string[] }
 /** Files in a folder, by their place in it. They're only listed once somebody wants to know. */

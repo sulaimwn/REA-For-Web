@@ -14,6 +14,7 @@ import { aroundApp, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/re
 import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
 import { sourcesIn, withMachineCode } from '@rea-studio/rea-adapter/code';
 import { firstLook } from '@rea-studio/rea-adapter/first-look';
+import { withInstaller } from '@rea-studio/rea-adapter/installer';
 import { lookAtApp, whyUnread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
 import { parseStudioProject } from '@rea-studio/schema/check';
@@ -72,10 +73,7 @@ async function whole(project: StudioProject | null, files: ListedApp, given: str
 async function read(given: string, scratch: Scratch): Promise<Version> {
   const app = await appIn(given, scratch);
   const { project, files } = await readFrom(given, app);
-  if (!app.taken) return { project, files };
-  const { about, installing } = app.taken;
-  const { target } = project;
-  return { project: { ...project, target: { ...target, version: target.version ?? about.version ?? null, ...(about.name && !target.about?.productName ? { about: { ...target.about, productName: about.name } } : {}) }, ...(installing ? { installer: { file: basename(given), ...installing } } : {}) }, files };
+  return { project: app.taken ? withInstaller(project, { file: basename(given), ...app.taken }) : project, files };
 }
 
 async function readFrom(given: string, app: FoundApp): Promise<Version> {
