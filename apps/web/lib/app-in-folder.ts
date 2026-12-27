@@ -39,8 +39,12 @@ export interface Surroundings {
   rest: () => Promise<Rest<Body>>;
   /** The folder is the app's own. In any other, only the programs in it are listed, and nothing says that they belong to it. */
   isInstalled: boolean;
+  /** Getting at a big file in there takes seconds, because it has to be unpacked. */
+  isPacked?: boolean;
   take: (path: string) => Promise<File | null>;
 }
+/** `isPacked`: the folder is an archive, and its files aren't on the disk. */
+type Search = How & { isPacked?: boolean };
 /** Several apps are in the folder, and only the visitor knows which one is meant. */
 export interface Several { of: 'android' | 'desktop'; apps: { label: string; take: () => Promise<Found> }[] }
 
@@ -133,7 +137,7 @@ export function partsTogether(files: readonly File[]): File | null {
  * 4. A native macOS app: the program in Contents/MacOS.
  * 5. Any other Windows or Linux program: the one that goes by the folder's name, or else the biggest.
  */
-export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: How = {}): Promise<Found | Several | null> {
+export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: Search = {}): Promise<Found | Several | null> {
   const top = await listFolder(root).catch(() => { throw new Error(`Your browser couldn’t look into ${root.name}. If you dropped it, try the button that picks a folder instead.`); });
   if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how);
   const phone = top.filter((e) => e.isFile && ANDROID.test(e.name)).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true })).slice(0, 40);
@@ -159,7 +163,8 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: H
 const entryAt = (root: FileSystemDirectoryEntry, path: string, isFolder: boolean) => new Promise<FileSystemEntry>((ok, no) => { if (!path) ok(root); else if (isFolder) root.getDirectory(path, {}, ok, no); else root.getFile(path, {}, ok, no); });
 
 /** The same for what an installer or an archive holds. All of that is the app's, and it's known which program it's for. */
-export async function findInPackage({ folder, main }: Pick<Package, 'folder' | 'main'>, how: How = {}): Promise<Found | Several | null> {
+export async function findInPackage({ folder, main }: Pick<Package, 'folder' | 'main'>, given: How = {}): Promise<Found | Several | null> {
+  const how: Search = { ...given, isPacked: true };
   if (main === null) {
     // Many have everything in one folder, and some that in another one. A Mac app is a folder too, and stays whole.
     let root = folder;
@@ -177,8 +182,8 @@ export async function findInPackage({ folder, main }: Pick<Package, 'folder' | '
 }
 
 /** The app in its newest release here, with what lies around it, and the release before. */
-async function take([newest, before]: readonly AppHere<FileSystemEntry>[], root: FileSystemDirectoryEntry, how: How): Promise<Found> {
-  const { code, isArchive, dir, home } = newest!;
+async function take([newest, before]: readonly AppHere<FileSystemEntry>[], root: FileSystemDirectoryEntry, how: Search): Promise<Found> {
+  const { code, isArchive, isStarted, dir, home } = newest!;
   let found = isArchive ? await whole(code, dir) : await packFolder(code as FileSystemDirectoryEntry, `${root.name}.asar`, how);
   // Discord's own archive only shows its start-up screen. The rest comes along as a module.
   const isStarter = isArchive && (await identifyUpload(found.file, { unpackedAsarSupported: true, maxBytes: Infinity })).id === 'asar-discord-bootstrap';
@@ -186,7 +191,7 @@ async function take([newest, before]: readonly AppHere<FileSystemEntry>[], root:
   if (core) found = { file: await openFile(core.entry), missing: [] };
   return {
     ...found,
-    ...(home ? { around: surroundings(home, true, how, (path) => path === core?.path) } : {}),
+    ...(home ? { around: surroundings(home, true, how, (path) => path === core?.path || (isStarted === true && path.toLowerCase().endsWith(`resources/${code.name.toLowerCase()}`))) } : {}),
     ...(before?.version && before.version !== newest!.version ? { older: { version: before.version, take: () => take([before], root, {}) } } : {}),
   };
 }
@@ -198,10 +203,10 @@ async function whole(code: FileSystemEntry, dir: FileSystemEntry): Promise<Found
   return outside ? mergeUnpacked(archive, outside as FileSystemDirectoryEntry) : { file: archive, missing: [] };
 }
 
-function surroundings(home: Home<FileSystemEntry>, isInstalled: boolean, { signal }: How, isCode: (path: string) => boolean = () => false): Surroundings {
+function surroundings(home: Home<FileSystemEntry>, isInstalled: boolean, { signal, isPacked = false }: Search, isCode: (path: string) => boolean = () => false): Surroundings {
   let found: Promise<Rest<Body>> | null = null;
   const rest = () => found ??= restOf(disk, home, { signal, skip: isCode, ...(isInstalled ? {} : { only: isProgram }) });
-  return { rest, isInstalled, take: async (path) => await (await rest()).files.get(path)?.file() ?? null };
+  return { rest, isInstalled, isPacked, take: async (path) => await (await rest()).files.get(path)?.file() ?? null };
 }
 
 /** The first file with such a name, the newest folder of each level first. `path`: from the folder that the search began in. */

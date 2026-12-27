@@ -29,10 +29,12 @@ export async function readApp({ app, name = app.name, project, folder, beside, h
     const files = await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : read(at, bytes)));
     const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar', beside }, how);
     if (!made) return { problem: 'no-code' };
+    // Whoever is still getting at the rest knows by this that everything else is done.
+    onShare(1);
     const around = await later;
     const { withMachineCode } = await import('@rea-studio/rea-adapter/code');
     const source = (file: File) => ({ size: file.size, read: async (at: number, bytes: number) => new Uint8Array(await file.slice(at, at + bytes).arrayBuffer()) });
-    return { project: project ? made : await withMachineCode(made, files, around ? { list: around.list, addons: around.addons.map(({ path, file }) => ({ path, source: source(file) })), engines: around.engines.map(({ path, file }) => ({ path, source: source(file) })), info: around.info && source(around.info), hushed: around.hushed, isCut: around.isCut } : null, hushed).catch(() => made) };
+    return { project: project ? made : await withMachineCode(made, files, around ? { list: around.list, addons: around.addons.map(({ path, file }) => ({ path, source: source(file) })), engines: around.engines.map(({ path, file }) => ({ path, source: source(file) })), snapshot: around.snapshot ? { path: around.snapshot.path, source: source(around.snapshot.file) } : null, info: around.info && source(around.info), hushed: around.hushed, isCut: around.isCut } : null, hushed).catch(() => made) };
   } catch {
     return { problem: 'damaged' };
   }

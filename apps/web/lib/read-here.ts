@@ -3,7 +3,7 @@ import type { Unread } from '@rea-studio/rea-adapter/look';
 import type { StudioProject } from '@rea-studio/schema';
 import { notHere } from './not-here';
 
-export interface Around { list: { path: string; bytes: number }[]; hushed: number; isCut: boolean; addons: { path: string; file: File }[]; engines: { path: string; file: File }[]; info: File | null }
+export interface Around { list: { path: string; bytes: number }[]; hushed: number; isCut: boolean; addons: { path: string; file: File }[]; engines: { path: string; file: File }[]; snapshot?: { path: string; file: File } | null; info: File | null }
 export interface Job {
   app: File;
   /** What the visitor knows it as, where the file itself had to be given an ending. */

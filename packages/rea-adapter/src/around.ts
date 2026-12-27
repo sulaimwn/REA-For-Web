@@ -3,7 +3,7 @@
 import type { NativeAddonNode, StudioProject } from '@rea-studio/schema';
 import { contentsOf } from './contents.js';
 import type { ListedFiles } from './excerpts.js';
-import { borrowsOf, detailsOf, electronIn } from './look/borrows.js';
+import { borrowsOf, detailsOf, electronBy, electronIn } from './look/borrows.js';
 import type { Source } from './look/zip.js';
 import { FIRST_LOOK } from './reader.js';
 
@@ -14,6 +14,8 @@ export interface Around {
   addons: readonly { path: string; source: Source }[];
   /** The programs that may be the one with Electron in it, or the library that has it. Its own text says which it is. */
   engines: readonly { path: string; source: Source }[];
+  /** Where getting at the program itself would take too long: the file that it starts its JavaScript engine from, and which program that is most likely. */
+  snapshot?: { source: Source; path: string } | null;
   /** A Mac app's Info.plist. */
   info?: Source | null;
   /** How many files aren't listed because of their names, and whether there were more than a list holds. */
@@ -67,6 +69,7 @@ export async function withMachineCode(project: StudioProject, files: ListedFiles
   for (const { node, source } of outside) nodes.push(await withBorrows(node, source));
   let [runsOn, engine]: [NonNullable<StudioProject['target']['runsOn']> | null, Source | null] = [null, null];
   for (const { path, source } of around?.engines ?? []) { const found = await electronIn(source).catch(() => null); if (found) { [runsOn, engine] = [{ ...found, path }, source]; break; } }
+  if (!runsOn && around?.snapshot) { const found = await electronBy(around.snapshot.source).catch(() => null); if (found) runsOn = { ...found, path: around.snapshot.path }; }
   const named: Awaited<ReturnType<typeof namedBy>> = around ? await namedBy(around.info, engine).catch(() => ({})) : {};
   const { target } = project;
   const about = named.name && !target.about?.productName && named.name.toLowerCase() !== target.name.toLowerCase() ? { ...target.about, productName: named.name } : target.about;

@@ -6,7 +6,7 @@ import type { NativeAddonNode } from '@rea-studio/schema';
 import { withMachineCode } from '../src/around.js';
 import type { ListedFiles } from '../src/excerpts.js';
 import { firstLook } from '../src/first-look.js';
-import { borrowedBy, borrowsOf, detailsOf, electronIn } from '../src/look/borrows.js';
+import { borrowedBy, borrowsOf, detailsOf, electronBy, electronIn } from '../src/look/borrows.js';
 import type { Source } from '../src/look/zip.js';
 import { printOfBytes } from '../src/print.js';
 import { smallElf, smallExe } from './helpers/small-program.js';
@@ -29,6 +29,13 @@ describe('machine code inside an app', () => {
     const step = 8 * 1024 * 1024;
     for (const at of [0, step - 30, step + 5]) assert.deepEqual(await electronIn(program(at, step + 200)), { electron: '42.0.1', chromium: '148.0.7778.97' }, String(at));
     assert.equal(await electronIn(source(new Uint8Array(100))), null);
+  });
+
+  it('works out the main version from the file that starts its JavaScript engine', async () => {
+    const by = (text: string) => electronBy(source(new TextEncoder().encode(`\0\0\u0001\0At7${text}\0\0`)));
+    assert.deepEqual(await by('15.0.245.23-electron.0'), { electron: '43', chromium: '150' });
+    assert.deepEqual(await by('13.4.114.21-electron.0'), { electron: '35', chromium: '134' });
+    for (const other of ['15.0.245.23', '13.5.1.2-electron.0', '8.0.1.2-electron.0', '']) assert.equal(await by(other), null, other);
   });
 
   it('reads a program’s details without the rest of it', async () => {

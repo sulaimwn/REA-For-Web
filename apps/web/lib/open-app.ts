@@ -126,13 +126,25 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   return { app: { ...first, file, ...(taken ? { prepared: true } : {}) }, name, called: first.from?.name ?? folder?.name ?? name, changed: first.file.lastModified, what, deeper };
 }
 
+/** How long the exact release of Electron may take once everything else is read. */
+const GRACE_MS = 800;
 /** What the reader looks at in the folder an app is installed in: native add-ons, and the programs that may hold Electron. In any other folder nothing says whose those are. */
-async function surroundings({ rest, isInstalled }: Surroundings): Promise<Around> {
+async function surroundings({ rest, isInstalled, isPacked }: Surroundings, isRead: Promise<void>): Promise<Around> {
   const { files, hushed, isCut } = await rest();
   // One that can't be opened, or not be unpacked, is only listed.
   const opened = async (some: Iterable<readonly [string, Body]>) => (await Promise.all([...some].map(async ([path, body]) => ({ path, file: await body.file().catch(() => null) })))).flatMap(({ path, file }) => (file ? [{ path, file }] : []));
-  const [addons, engines, info] = isInstalled ? await Promise.all([opened([...files].filter(([path]) => /\.node$/iu.test(path))), opened(enginesIn(files).map(({ path, file }) => [path, file] as const)), files.get('Contents/Info.plist')?.file().catch(() => null)]) : [[], [], null];
-  return { list: [...files].map(([path, body]) => ({ path, bytes: body.size })), hushed, isCut, addons, engines, info: info ?? null };
+  const list = [...files].map(([path, body]) => ({ path, bytes: body.size }));
+  if (!isInstalled) return { list, hushed, isCut, addons: [], engines: [], info: null };
+  const programs = enginesIn(files).slice(0, isPacked ? 1 : undefined);
+  // Nobody waits for 200 MB to be unpacked only to learn which Electron that is. A small file next to it says nearly as much.
+  const blob = isPacked && programs[0] ? [...files].find(([path]) => /(?:^|\/)(?:snapshot_blob|v8_context_snapshot[\w.]*)\.bin$/iu.test(path)) : undefined;
+  const all = opened(programs.map(({ path, file }) => [path, file] as const));
+  const [addons, engines, info, snapshot] = await Promise.all([
+    opened([...files].filter(([path]) => /\.node$/iu.test(path))),
+    blob ? Promise.race([all, isRead.then(() => new Promise<[]>((ok) => { setTimeout(ok, GRACE_MS, []); }))]) : all,
+    files.get('Contents/Info.plist')?.file().catch(() => null), blob && opened([blob]),
+  ]);
+  return { list, hushed, isCut, addons, engines, info: info ?? null, snapshot: snapshot?.[0] ? { path: programs[0]!.path, file: snapshot[0].file } : null };
 }
 
 /** What the app doesn't say of itself, such as the name that people know it by, its installer may. */
@@ -144,9 +156,10 @@ function withInstaller(made: StudioProject, { name, about, installing }: NonNull
 
 /** Its map, made here. */
 export async function mapOf({ app, name, called, changed }: Picked, how: How): Promise<Opened> {
-  const around = app.around ? surroundings(app.around) : null;
+  let isRead = () => {};
+  const around = app.around ? surroundings(app.around, new Promise((ok) => { isRead = ok; })) : null;
   const beside = await app.beside?.list();
-  const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, how);
+  const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, { ...how, onShare: (share) => { if (share >= 1) isRead(); how.onShare(share); } });
   const { from } = app;
   const project = from ? withInstaller(made, from) : made;
   await prepareFor(project);
