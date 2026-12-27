@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import type { Identified } from '../../lib/identify-upload';
 import { CopyLine } from './CopyLine';
 
@@ -27,6 +27,8 @@ const guideFor = (userAgent: string): Help | null => (/Windows/u.test(userAgent)
 /** How to find the one file that holds an app's code. Starts open at the visitor's own system, which a phone has first. */
 export function WhereToFind({ userAgent }: { userAgent: string }) {
   const mine = guideFor(userAgent);
+  // A link from another page can lead to one of the guides, and a closed one would say nothing.
+  useEffect(() => { const guide = document.getElementById(location.hash.slice(1)); if (guide instanceof HTMLDetailsElement) { guide.open = true; guide.scrollIntoView(); } }, []);
   const android = (
       <Guide id="android" title="An Android app">
         <h3>Without a computer</h3>
@@ -83,15 +85,17 @@ Get-AppxPackage *slack* | ForEach-Object { Get-Item "$($_.InstallLocation)\\app\
       </Guide>
       {mine !== 'android' && android}
       {mine !== 'android' && (
-        <Guide id="extension" title="An extension of your browser">
+        <Guide id="extension" title="The extensions of your browser">
           <h3>Chrome, Edge, Brave and others like them</h3>
           <ol className="numbered">
             <li>Type <P>chrome://version</P> into the address bar. In Edge it’s <P>edge://version</P>. Copy what it says next to <strong>Profile path</strong>.</li>
             <li>Paste that into the address bar of a File Explorer window. In a Mac’s Finder, press <Keys>⇧ ⌘ G</Keys> first.</li>
-            <li>Drag the folder called <P>Extensions</P> from there onto the green box. It has all of your extensions in it, and you’ll be asked which one you mean.</li>
+            <li>Drag the folder called <P>Extensions</P> from there onto the green box. You’ll see all of your extensions side by side: which websites each of them can read, and what else it can do.</li>
           </ol>
           <h3>Firefox</h3>
-          <p>Find the extension on <a href="https://addons.mozilla.org">addons.mozilla.org</a>, right-click <strong>Add to Firefox</strong> and save the file. That <P>.xpi</P> can be dropped as it is, and so can a <P>.crx</P>.</p>
+          <p>Type <P>about:support</P> into the address bar, and open the <strong>Profile Folder</strong> from there. The folder called <P>extensions</P> in it has all of yours.</p>
+          <h3>One that you don’t have yet</h3>
+          <p>On <a href="https://addons.mozilla.org">addons.mozilla.org</a>, right-click <strong>Add to Firefox</strong> and save the file. That <P>.xpi</P> can be dropped as it is, and so can a <P>.crx</P>.</p>
         </Guide>
       )}
     </section></Mine.Provider>

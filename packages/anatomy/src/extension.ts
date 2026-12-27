@@ -29,10 +29,17 @@ interface Sides {
 function sidesOf(ix: ProjectIndex, parts: PartIndex): Sides {
   const all = nodesOf(ix, 'process');
   const scripts = new Map<string, { first: Part[]; all: Set<Part> }>();
+  /** One script can be put into thousands of kinds of websites, each of which is a node of its part. */
+  const known = new Map<Part, Part[]>();
+  const loadedBy = (part: Part): Part[] => {
+    const loaded = known.get(part) ?? [...new Set(edgesFrom(ix, part).filter((e) => e.relation === 'imports' && ix.byId.get(e.target)?.kind === 'file').map((e) => parts.partOf.get(e.target)!))];
+    known.set(part, loaded);
+    return loaded;
+  };
   for (const p of all) {
     const first = [...new Set((ix.outgoing.get(p.id) ?? []).filter((e) => e.relation === 'loads').map((e) => parts.partOf.get(e.target)!))];
     const reached = new Set(first);
-    for (const part of reached) for (const e of edgesFrom(ix, part)) if (e.relation === 'imports' && ix.byId.get(e.target)?.kind === 'file') reached.add(parts.partOf.get(e.target)!);
+    for (const part of reached) for (const to of loadedBy(part)) reached.add(to);
     scripts.set(p.id, { first, all: reached });
   }
   return { background: all.find((p) => p.role === 'main') ?? null, content: all.filter((p) => p.role === 'content-script'), pages: all.filter((p) => p.role === 'renderer'), scripts };

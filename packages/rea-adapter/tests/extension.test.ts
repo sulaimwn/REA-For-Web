@@ -37,6 +37,18 @@ describe('the manifest of an extension', () => {
     ]);
   });
 
+  it('keeps nobody waiting, however much is in it', async () => {
+    const start = performance.now();
+    // Quotes, comments and escapes that never end; more websites and permissions than there are; one script for thousands of sites.
+    assert.equal(await read(`{"manifest_version": 3, "name": "${'\\\\"/*'.repeat(100_000)}`), null);
+    assert.equal(await read(`{${'/*'.repeat(200_000)}"manifest_version": 3}`), null);
+    const many = Array.from({ length: 18_000 }, (_, i) => `p${i}`);
+    assert.equal((await read({ manifest_version: 3, name: 'Notes', permissions: [...many, ...many] }))!.permissions.length, many.length);
+    const p = await look({ 'manifest.json': JSON.stringify({ manifest_version: 3, name: 'Notes', content_scripts: many.slice(0, 6_000).map((x) => ({ matches: [`https://${x}.net/*`], js: ['a.js', 'b.js'] })) }), 'a.js': 'x()', 'b.js': 'y()' });
+    assert.equal(ofKind(p, 'process').length, 6_000);
+    assert.ok(performance.now() - start < 4_000, 'it took seconds');
+  });
+
   it('may have comments, and names for each language', async () => {
     const said = '\ufeff{ // which one\n "manifest_version": 3, /* two\n lines */ "name": "__MSG_appName__", "version": "2.1", "homepage_url": "https://example.com//notes", "description": "__MSG_none__", "default_locale": "pt_BR" }';
     const m = (await read(said, { '_locales/pt_BR/messages.json': '{ "APPNAME": { "message": "Notas" } }' }))!;

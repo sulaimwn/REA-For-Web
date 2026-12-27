@@ -1,10 +1,10 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
-import { prepareAnatomy, prepareFor, prepareInstalling, titleOf } from '@rea-studio/anatomy';
+import { buildAnatomy, prepareAnatomy, prepareFor, prepareInstalling, readableName, titleOf } from '@rea-studio/anatomy';
 import { compareMaps, compareVersions } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { enginesIn } from '@rea-studio/rea-adapter/app-finder';
 import { withInstaller } from '@rea-studio/rea-adapter/installer';
-import { fileInside, findInDroppedFolder, findInPackage, partsTogether, type Found, type Several, type Surroundings } from './app-in-folder';
+import { fileInside, findInDroppedFolder, findInPackage, partsTogether, type Choice, type Found, type Several, type Surroundings } from './app-in-folder';
 import { nameOf, type InHand } from './dropped';
 import type { Body } from './folder-entry';
 import { identifyUpload, isReadableHere, openUp, type Identified } from './identify-upload';
@@ -51,7 +51,7 @@ export interface Picked {
   deeper: boolean;
   stuck?: Stuck;
   /** Several apps came as one: to pick one of them. */
-  which?: { label: string; take: () => Promise<Found> }[];
+  which?: Choice[];
 }
 /** Whether its map can be made right away, without a word from whoever picked it. */
 export const isPlain = ({ what, deeper }: Picked) => !deeper && what.verdict === 'ok' && isReadableHere(what);
@@ -112,15 +112,15 @@ export async function look(given: InHand, how: Pick<How, 'signal' | 'onSeen' | '
   const wrapped = folder || found || whole ? null : await unwrap(files[0]!, how);
   const outside = folder?.name ?? files[0]?.name ?? '';
   if (wrapped && 'why' in wrapped) return { app: { file: files[0]!, missing: [] }, name: outside, called: outside, changed: files[0]!.lastModified, deeper, what: wrapped.why };
-  const inside = folder ? await findInDroppedFolder(folder, { signal, onSeen }) : wrapped?.inside ?? null;
+  const inside = folder ? await findInDroppedFolder(folder, { signal, onSeen, unpack: (file) => openPackage(file, file.name, { signal }) }) : wrapped?.inside ?? null;
   if (folder && !inside) throw new ProjectFileError(`No program was found in ${folder.name}. Pick the app’s own file instead.`);
   if (inside && 'apps' in inside) return {
-    app: { file: new File([], outside), missing: [] }, name: outside, called: outside, changed: 0, deeper, which: inside.apps,
-    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length} ${{ android: 'Android apps', extension: 'extensions', desktop: 'apps' }[inside.of]} are in ${outside}`, message: 'Which one shall it be?' },
+    app: { file: new File([], outside), missing: [] }, name: outside, called: outside, changed: 0, deeper, which: inside.apps.map((one) => ({ ...one, label: readableName(one.label) })),
+    what: { verdict: 'fixable', id: 'several', title: `${inside.apps.length} ${{ android: 'Android apps', extension: 'extensions', desktop: 'apps' }[inside.of]} are in ${/^extensions$/iu.test(outside) ? 'this folder' : outside}`, message: inside.of === 'extension' ? 'Each name opens its map.' : 'Which one shall it be?' },
   };
   const first: Found = found ?? (inside ? { prepared: true, ...inside } : { file: files[0]!, missing: [] });
   // How big it may be depends on where it's read, so that's asked when it's sent.
-  const { found: what, file, taken } = await openUp(first.file, { unpackedAsarSupported: true, maxBytes: Infinity, signal });
+  const { found: what, file, taken }: Awaited<ReturnType<typeof openUp>> = first.isExtension ? { found: { verdict: 'ok', id: 'asar', title: 'Browser extension', message: '' }, file: first.file, taken: false } : await openUp(first.file, { unpackedAsarSupported: true, maxBytes: Infinity, signal });
   // Programs for Linux and the Mac have no ending. The server wants one, and people don't.
   const isRenamed = file.name.startsWith(`${first.file.name}.`);
   const name = isRenamed ? first.file.name : file.name;
@@ -160,6 +160,14 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   const [lost, unread] = [app.missing.length, app.unread?.length ?? 0];
   const notes = [lost ? `It lists ${lost === 1 ? 'a file that wasn’t' : `${lost.toLocaleString('en-US')} files that weren’t`} in the folder` : '', unread ? `${unread === 1 ? 'One file or folder in it' : `${unread.toLocaleString('en-US')} files and folders in it`} couldn’t be opened, so ${unread === 1 ? 'that one is' : 'those are'} missing here` : ''];
   return { project, title: titleOf(project), app, hearsay: false, called, changed, note: [from ? `Your browser took the app out of ${from.file} and read it, without uploading it` : 'Your browser read the app by itself, without uploading it', ...notes].filter(Boolean).join('. ') };
+}
+
+/** What stands out in the code of one extension among many: the ids of its map's checks. The map itself isn't kept. */
+export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<string[]> {
+  const { file } = await take();
+  const project = await readHere({ app: file, folder: true }, { signal });
+  await prepareFor(project);
+  return buildAnatomy(project).checks.map((c) => c.id);
 }
 
 /** An app or a map, without a question on the way. Errors are written for whoever picked it. */

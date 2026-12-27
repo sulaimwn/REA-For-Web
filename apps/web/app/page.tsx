@@ -62,7 +62,7 @@ export default function HomePage() {
               </tbody>
             ))}
           </table>
-          <p><a className="btn" href="/upload">Look into one of yours</a></p>
+          <div className="row"><a className="btn" href="/upload">Look into one of yours</a> <a href="/upload#find-extension">See what all of your browser’s extensions can do</a></div>
         </section>
 
         <section className="band" id="updates">
@@ -117,7 +117,7 @@ export default function HomePage() {
               <tr>
                 <th scope="row">A browser</th>
                 <td>An extension’s <span className="code">.crx</span>, <span className="code">.xpi</span> or <span className="code">.zip</span></td>
-                <td>The folder where your browser keeps its extensions. You’ll be asked which one.</td>
+                <td>The folder where your browser keeps its extensions. You’ll see them all, side by side.</td>
               </tr>
             </tbody>
           </table>

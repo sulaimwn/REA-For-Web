@@ -28,6 +28,8 @@ export interface Found {
   beside?: { take: (path: string) => Promise<File | null>; list: () => Promise<{ path: string; bytes: number }[]>; hushed: number };
   /** The rest of the folder that a desktop app is installed in, outside its own code. */
   around?: Surroundings;
+  /** It's an extension of a browser. That can be nothing but a few colors, or a link to a website, and still ask for a lot. */
+  isExtension?: true;
   /** The release before this one, when both lay in the folder. */
   older?: { version: string; take: () => Promise<Found> };
   /** It came out of a folder, so a visitor who has to pick it again won't know where it is, or that it isn't on their disk. */
@@ -45,10 +47,12 @@ export interface Surroundings {
   isPacked?: boolean;
   take: (path: string) => Promise<File | null>;
 }
-/** `isPacked`: the folder is an archive, and its files aren't on the disk. */
-type Search = How & { isPacked?: boolean };
+/** `isPacked`: the folder is an archive, and its files aren't on the disk. `unpack`: what a file holds that is an archive itself. */
+type Search = How & { isPacked?: boolean; unpack?: (file: File) => Promise<Pick<Package, 'folder' | 'rest'> | null> };
+/** `manifest`: what an extension of a browser asks for, which says a lot about it before its code is read. */
+export interface Choice { label: string; take: () => Promise<Found>; manifest?: Manifest }
 /** Several apps are in the folder, and only the visitor knows which one is meant. */
-export interface Several { of: 'android' | 'desktop' | 'extension'; apps: { label: string; take: () => Promise<Found> }[] }
+export interface Several { of: 'android' | 'desktop' | 'extension'; apps: Choice[] }
 
 /** A file out of the archive that an Electron app's code is in. Null when it's not there, or kept outside. */
 async function asarFileAt(archive: File, path: string): Promise<File | null> {
@@ -146,7 +150,7 @@ async function extensionsIn(root: FileSystemDirectoryEntry, how: Search): Promis
   const inside = await folders(root);
   const all = inside.filter((e) => IN_A_BROWSER.test(e.name));
   const found = (await Promise.all((all.length ? all : [root]).slice(0, 500).map(async (dir) => {
-    const versions = (await Promise.all((dir === root ? inside : await folders(dir)).slice(0, 12).map(async (v) => { const m = await extensionIn(v, await listFolder(v).catch(() => [])); return m ? { dir: v, name: m.name ?? dir.name, version: m.version ?? '' } : null; }))).filter((v) => v !== null);
+    const versions = (await Promise.all((dir === root ? inside : await folders(dir)).slice(0, 12).map(async (v) => { const m = await extensionIn(v, await listFolder(v).catch(() => [])); return m ? { dir: v, name: m.name ?? dir.name, version: m.version ?? '', manifest: m } : null; }))).filter((v) => v !== null);
     return versions.sort((a, b) => b.dir.name.localeCompare(a.dir.name, 'en', { numeric: true }));
   }))).filter((v) => v.length);
   const take = async ([newest, before]: (typeof found)[number]): Promise<Found> => ({
@@ -154,7 +158,22 @@ async function extensionsIn(root: FileSystemDirectoryEntry, how: Search): Promis
     ...(before && before.version !== newest!.version ? { older: { version: before.version, take: () => take([before]) } } : {}),
   });
   if (found.length < 2) return found[0] ? take(found[0]) : null;
-  return { of: 'extension', apps: found.sort((a, b) => a[0]!.name.localeCompare(b[0]!.name)).map((v) => ({ label: `${v[0]!.name} ${v[0]!.version}`.trim(), take: () => take(v) })) };
+  return { of: 'extension', apps: found.sort((a, b) => a[0]!.name.localeCompare(b[0]!.name)).map((v) => ({ label: `${v[0]!.name} ${v[0]!.version}`.trim(), take: () => take(v), manifest: v[0]!.manifest })) };
+}
+/** Firefox keeps each of its extensions in one file. */
+async function packedExtensionsIn(files: readonly FileSystemEntry[], how: Search): Promise<Found | Several | null> {
+  const found: Choice[] = [];
+  for (let i = 0; i < Math.min(files.length, 500); i += 4) {
+    how.signal?.throwIfAborted();
+    found.push(...(await Promise.all(files.slice(i, i + 4).map(async (e): Promise<Choice[]> => {
+      const inside = await openFile(e).then(how.unpack!).catch(() => null);
+      const m = inside && await extensionIn(inside.folder, await listFolder(inside.folder));
+      inside?.rest();
+      const name = m?.name ?? stem(e.name);
+      return m ? [{ label: `${name} ${m.version ?? ''}`.trim(), take: () => packFolder(inside!.folder, `${name}.asar`, how, true), manifest: /\.xpi$/iu.test(e.name) ? { ...m, isForFirefox: true } : m }] : [];
+    }))).flat());
+  }
+  return found.length > 1 ? { of: 'extension', apps: found.sort((a, b) => a.label.localeCompare(b.label)) } : found[0]?.take() ?? null;
 }
 
 /**
@@ -173,6 +192,8 @@ export async function findInDroppedFolder(root: FileSystemDirectoryEntry, how: S
   if (extension) return packFolder(root, `${extension.name ?? root.name}.asar`, how, true);
   if (IN_A_BROWSER.test(root.name) || top.some((e) => e.isDirectory && IN_A_BROWSER.test(e.name))) { const found = await extensionsIn(root, how); if (found) return found; }
   if (top.some((e) => e.isFile && e.name === 'package.json')) return packFolder(root, `${root.name}.asar`, how);
+  const packed = top.filter((e) => e.isFile && /\.(?:xpi|crx)$/iu.test(e.name));
+  if (how.unpack && packed.length && packed.length === top.filter((e) => e.isFile && !e.name.startsWith('.')).length) { const found = await packedExtensionsIn(packed, how); if (found) return found; }
   const phone = top.filter((e) => e.isFile && ANDROID.test(e.name)).sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true })).slice(0, 40);
   const files = (await Promise.all(phone.map((e) => openFile(e).catch(() => null)))).filter((f) => f !== null);
   if (files.length) {
@@ -417,7 +438,7 @@ export async function packFolder(root: FileSystemDirectoryEntry, name: string, {
       return sizes;
     },
   };
-  return { file: asarFile(without(tree), contents, name, latest(contents)), missing: [], ...(unread.length ? { unread } : {}), packed, beside };
+  return { file: asarFile(without(tree), contents, name, latest(contents)), missing: [], ...(unread.length ? { unread } : {}), packed, beside, ...(isExtension ? { isExtension } : {}) };
 }
 /** Files that couldn't be opened have no size, and can't be in the archive. */
 function without(tree: AsarEntry): AsarEntry {

@@ -120,13 +120,16 @@ class Look {
   }
 
   /** The scripts that a part of the extension starts with. */
-  private startsOf(id: string): string[] { return [...this.edges.values()].flatMap((e) => (e.source === id && e.relation === 'loads' ? [e.target.slice('file:'.length)] : [])); }
+  private readonly starting = new Map<string, Set<string>>();
+  private startsOf(id: string): string[] { return [...this.starting.get(id) ?? []]; }
 
   /** One part of the extension that runs by itself, with the files it starts from. */
   private place(id: string, node: Pick<ProcessNode, 'role' | 'path' | 'mechanism'> & Partial<Pick<ProcessNode, 'runs'>>, scripts: readonly string[], evidence: Evidence, basis: string): void {
     const known = scripts.filter((s) => this.nodes.has(`file:${s}`));
     this.add({ id, kind: 'process', label: node.path, declaredPath: node.path, ...node, evidence: [evidence], origin: origin(basis) });
-    for (const s of known) this.link(id, 'loads', `file:${s}`, evidence, basis);
+    const starts = this.starting.get(id) ?? new Set();
+    this.starting.set(id, starts);
+    for (const s of known) { starts.add(s); this.link(id, 'loads', `file:${s}`, evidence, basis); }
   }
   private async page(id: string, path: string, mechanism: string, evidence: Evidence, basis: string, role: 'main' | 'renderer' = 'renderer'): Promise<void> {
     if (!this.paths.has(path)) return;
@@ -197,16 +200,13 @@ class Look {
     const next = new Map<string, string[]>();
     for (const e of this.edges.values()) if (e.relation === 'imports') { const known = next.get(e.source); if (known) known.push(e.target); else next.set(e.source, [e.target]); }
     const out = new Map<string, Set<ProcessNode['role']>>();
-    for (const n of this.nodes.values()) if (n.kind === 'process') {
-      const seen = new Set<string>();
-      for (const todo = this.startsOf(n.id).map((p) => `file:${p}`); todo.length;) {
-        const at = todo.pop()!;
-        if (seen.has(at)) continue;
-        seen.add(at);
-        const path = at.slice('file:'.length);
-        out.set(path, (out.get(path) ?? new Set()).add(n.role));
-        todo.push(...next.get(at) ?? []);
-      }
+    const todo = [...this.nodes.values()].flatMap((n) => (n.kind === 'process' ? this.startsOf(n.id).map((path) => ({ path, role: n.role })) : []));
+    for (let one = todo.pop(); one; one = todo.pop()) {
+      const { path, role } = one;
+      const known = out.get(path) ?? new Set();
+      if (known.has(role)) continue;
+      out.set(path, known.add(role));
+      for (const to of next.get(`file:${path}`) ?? []) todo.push({ path: to.slice('file:'.length), role });
     }
     return out;
   }

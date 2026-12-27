@@ -14,7 +14,7 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { createInterface } from 'node:readline';
 import { recoverDroppedRelationships, type IsolatedRun } from '@rea-studio/rea-adapter';
 import { openListed, withAppCode } from '@rea-studio/rea-adapter/app-files';
-import { findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
+import { extensionsIn, findAppIn, SeveralApps, type FoundApp } from '@rea-studio/rea-adapter/app-folder';
 import { plainText } from '@rea-studio/anatomy';
 import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { takeOut, type TakenOut } from '@rea-studio/rea-adapter/app-installer';
@@ -26,6 +26,7 @@ import { collectAndroidBundle, jadxConfigured } from '@rea-studio/rea-adapter/an
 import type { StudioNode, StudioProject } from '@rea-studio/schema';
 import { findChrome, openPage } from './browser.js';
 import { compare, COMPARE_USAGE } from './compare.js';
+import { tellExtensions } from './extensions.js';
 import { pipeBoundedOutput } from './output.js';
 
 const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>] [--no-recover]
@@ -44,6 +45,8 @@ const USAGE = `Usage: rea-studio analyze <app> [--out <file>] [--max-heap-mb <n>
                    this tool alone, REA knows none), or a
                    website (https://…, opened in a headless Chrome with a
                    throwaway profile).
+                   For a browser's whole Extensions folder it says which
+                   websites each of them can read, and what else it can do.
   --out <file>     Where to write the project (default: <app name>.studio.json).
   --max-heap-mb    Heap for REA's JavaScript analyzer workers (REA default: 1024).
   --no-recover     Skip re-analyzing files whose relationships REA's whole-app
@@ -299,6 +302,8 @@ async function main() {
     if (taken) process.stderr.write(`Took the app out of ${given.target}\n`);
     const target = taken?.path ?? given.target;
     // The folder of an extension, or one where a browser keeps them.
+    const all = given.kind === null && statSync(target).isDirectory() ? await extensionsIn(target) : [];
+    if (all.length > 1) { process.stdout.write(`${await tellExtensions(all, given.target)}\n`); return; }
     const extension = given.kind === null && statSync(target).isDirectory() ? await findAppIn(target).catch(() => null) : null;
     await analyze(extension?.isExtension ? { ...given, target: extension.path, kind: 'extension' } : { ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
   } finally {

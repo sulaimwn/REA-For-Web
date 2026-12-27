@@ -11,7 +11,8 @@ export interface Listed { kind: Kind; root: string; files: [path: string, size: 
 /** Without an `id` it's about opening it. `stuck`: why it can't be read, for whoever picked it. */
 export type Told = { ready: true } | { listed: Listed | null } | { id?: number; share: number } | { id?: number; stuck: string } | { id: number; file: File };
 
-export interface Package extends Pick<Listed, 'kind' | 'main' | 'about' | 'installing'> { folder: FileSystemDirectoryEntry }
+/** `rest`: lets go of the threads until somebody asks for another file. */
+export interface Package extends Pick<Listed, 'kind' | 'main' | 'about' | 'installing'> { folder: FileSystemDirectoryEntry; rest: () => void }
 /** Its message is for whoever picked the file. */
 export class Locked extends Error { override name = 'Locked'; }
 const stopped = () => new DOMException('Stopped.', 'AbortError');
@@ -93,9 +94,10 @@ class Unpacker {
     if (!thread || (thread.busy > 0 && this.threads.length < this.most)) this.threads.push(thread = new Thread(this.file));
     try { return await thread.take(index); } finally {
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => { if (this.threads.every((t) => t.busy === 0)) for (const t of this.threads.splice(0)) t.close(); }, PATIENCE_MS);
+      this.timer = setTimeout(() => this.rest(), PATIENCE_MS);
     }
   }
+  rest(): void { if (this.threads.every((t) => t.busy === 0)) for (const t of this.threads.splice(0)) t.close(); }
 }
 
 /** Null when it's nothing that holds other files. `name`: what the folder is called. */
@@ -109,6 +111,6 @@ export async function openPackage(file: File, name: string, { signal, onShare }:
     if (!listed) { thread.close(); return null; }
     const unpacker = new Unpacker(file, thread, listed.isSolid ? 1 : 2);
     const inside = listed.files.flatMap(([path, size, changed], i): [string, Body][] => (path.startsWith(listed.root) ? [[path.slice(listed.root.length), { size, lastModified: changed || file.lastModified, file: () => unpacker.take(i) }]] : []));
-    return { kind: listed.kind, about: listed.about, installing: listed.installing, main: listed.main?.slice(listed.root.length) ?? null, folder: folderEntry(name, treeOf(inside)) };
+    return { kind: listed.kind, about: listed.about, installing: listed.installing, main: listed.main?.slice(listed.root.length) ?? null, folder: folderEntry(name, treeOf(inside)), rest: () => unpacker.rest() };
   } catch (e) { thread.close(); throw e; } finally { signal?.removeEventListener('abort', stop); }
 }

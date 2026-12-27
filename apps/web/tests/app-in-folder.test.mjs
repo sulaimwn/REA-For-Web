@@ -57,6 +57,21 @@ describe('a browser extension', () => {
     const { of, apps } = await findInDroppedFolder(folder('Extensions', { [ID[1]]: { '2.0_0': one('Reader', '2.0') }, [ID[0]]: versions, Temp: { x: 'x' } }));
     assert.deepEqual([of, apps.map((a) => a.label)], ['extension', ['Notes 1.10.0', 'Reader 2.0']]);
     assert.equal((await readAsar((await apps[1].take()).file))['bg.js'], 'Reader 2.0');
+    assert.deepEqual(apps.map((a) => a.manifest.version), ['1.10.0', '2.0']);
+  });
+
+  it('is found in the files that Firefox keeps, which are only open while they’re read', async () => {
+    let open = 0;
+    const packs = { 'notes@example.net.xpi': one('Notes', '1.0'), '{0a1b}.xpi': one('Reader', '2.0'), 'broken.xpi': null, 'words.xpi': { 'readme.txt': 'x' } };
+    const unpack = async (file) => { const inside = packs[file.name]; if (!inside) throw new Error('damaged'); open++; return { folder: folder(file.name, inside), rest: () => { open--; } }; };
+    const kept = folder('extensions', { ...Object.fromEntries(Object.keys(packs).map((name) => [name, 'x'])), staged: {} });
+    const { of, apps } = await findInDroppedFolder(kept, { unpack });
+    assert.deepEqual([of, apps.map((a) => [a.label, a.manifest.isForFirefox]), open], ['extension', [['Notes 1.0', true], ['Reader 2.0', true]], 0]);
+    assert.equal((await readAsar((await apps[0].take()).file))['bg.js'], 'Notes 1.0');
+    // Any other folder may have one of them lying around.
+    assert.equal(await findInDroppedFolder(folder('Downloads', { 'notes@example.net.xpi': 'x', 'letter.txt': 'x' }), { unpack }), null);
+    delete packs['{0a1b}.xpi'];
+    assert.equal((await findInDroppedFolder(kept, { unpack })).file.name, 'Notes.asar');
   });
 });
 
