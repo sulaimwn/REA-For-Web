@@ -66,7 +66,7 @@ describe('a map of an extension', () => {
     ]);
     // What it does by itself, when the browser says that something happened.
     const leads = (id: string) => p.edges.filter((e) => e.source === id && e.relation === 'calls').map((e) => e.details.member);
-    assert.deepEqual(ofKind(p, 'external-member').map((n) => [n.name, leads(n.id)]), [['runtime.onInstalled', ['contextMenus.create', 'alarms.create']], ['contextMenus.onClicked', ['tabs.query', 'storage.local.set', 'storage.local.get', 'tab.url']], ['alarms.onAlarm', ['storage.local.get', 'storage.local.set']]]);
+    assert.deepEqual(ofKind(p, 'external-member').map((n) => [n.name, leads(n.id)]), [['runtime.onInstalled', ['contextMenus.create', 'alarms.create']], ['contextMenus.onClicked', ['tabs.query', 'storage.local.set', 'storage.local.get', 'tab.url']], ['alarms.onAlarm', ['storage.local.set', 'storage.local.get']]]);
     assert.deepEqual(ofKind(p, 'browser-permission').map((n) => `${n.name}${n.isHost ? ' (host)' : ''}${n.isOptional ? ' (later)' : ''}`), ['storage', 'contextMenus', 'alarms', 'cookies', 'history', 'notifications (later)', 'https://*.example.com/* (host)', 'https://notes.example.net/* (host)']);
     assert.deepEqual([ofKind(p, 'endpoint').map((n) => n.value), ofKind(p, 'storage').map((n) => `${n.name} ${n.mechanism}`).sort()], [['https://notes.example.net/api/notes'], ['notes call:storage.local', 'remind call:storage.sync']]);
     assert.deepEqual(p.extension, { manifest: 3, callers: ['https://notes.example.net/*'], policy: null, updates: null });
