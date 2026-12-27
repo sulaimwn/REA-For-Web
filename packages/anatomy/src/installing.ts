@@ -124,7 +124,7 @@ const KINDS: Kind[] = [
 
 const lineOf = (a: InstallerAct): string => {
   switch (a.act) {
-    case 'registry': return `${a.key}${a.name ? `, ${a.name}` : ''}: ${a.value}`;
+    case 'registry': return `${a.key}${a.name ? `, ${a.name}` : ''}${a.value ? `: ${a.value}` : ''}`;
     case 'runs': return a.command;
     case 'script': return a.text;
     case 'service': return `${a.name}: ${a.command}`;

@@ -177,6 +177,7 @@
   .example, .example--wide { grid-column: 1 / -1; }
   .deeds thead, .kinds thead { display: none; }
   .deeds, .deeds tbody, .deeds tr, .deeds td, .deeds caption { display: block; width: auto; }
+  .deeds caption { padding: 0 0 14px; }
   .deeds td { padding: 14px 0 0; }
   .deeds td:last-child { padding: 8px 0 16px; border: 0; }
   .kinds, .kinds tbody, .kinds tr, .kinds th, .kinds td { display: block; width: auto !important; }
