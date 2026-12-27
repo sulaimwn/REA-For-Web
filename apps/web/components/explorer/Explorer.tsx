@@ -31,7 +31,7 @@ import { GroupDetails, PartDetails } from './PartDetails';
 import { RefContext, type Refs } from './RefLink';
 
 export const APP_KIND: Record<AppKind, string> = {
-  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app', extension: 'Browser extension',
+  electron: 'Electron app', javascript: 'JavaScript app', dotnet: '.NET program', web: 'Website', native: 'Native program', android: 'Android app', extension: 'Browser extension', 'editor-extension': 'VS Code extension',
 };
 
 interface HeadProps {
@@ -536,7 +536,7 @@ export function Legend({ kind }: { kind: AppKind }) {
       <li className="legend__line"><span className="sample" /> Seen in the code</li>
       <li className="legend__line"><span className="sample sample--inferred" /> Worked out from the code</li>
       <li className="legend__line"><span className="sample sample--heuristic" /> This site’s own guess</li>
-      {(kind === 'electron' || kind === 'extension') && <li className="legend__line"><span className="sample legend__message" /> Yellow: a message {kind === 'electron' ? 'between page and app' : 'from one part to another'}</li>}
+      {(kind === 'electron' || kind === 'extension' || kind === 'editor-extension') && <li className="legend__line"><span className="sample legend__message" /> Yellow: {kind === 'electron' ? 'a message between page and app' : kind === 'extension' ? 'a message from one part to another' : 'what runs when you pick or do that'}</li>}
       <li><span className="shape shape--gap" /> Hatched: couldn’t be read</li>
     </ul>
   );

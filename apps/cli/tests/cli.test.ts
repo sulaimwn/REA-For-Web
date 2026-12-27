@@ -376,9 +376,31 @@ describe('rea-studio compare', () => {
       'Their code was read as well: one notices what you type and one can contact a server when you open a page.', '',
       'One can read and change every website you open', `  Speaks up 2.0  (${'b'.repeat(32)}/2.0_0)`, '    Can contact a server when you open a page.', '',
       'One can read and change some websites', `  Tiny Notes for Browsers 1.0.0  (${'a'.repeat(32)}/1.0.0_0)`, '    On example.com, example.org and notes.example.net. Can notice what you type, read cookies and read your browsing history.', '',
-      'One can’t read any website', `  Old 2.0  (${'c'.repeat(32)}/2.0_0)`, '    Nothing else stands out. Chrome no longer runs it.', '',
+      'One can’t read any website', `  Old 2.0  (${'c'.repeat(32)}/2.0_0)`, '    Chrome no longer runs it.', '',
       'None of this means that an extension does harm. An ad blocker has to see every page, and shortcuts need to know which keys you press.', 'Give the folder of one of them for its map, which shows what the code does with it.',
     ]);
+  });
+
+  it('knows extensions of a code editor, one by one and all at once', () => {
+    const extension = fileURLToPath(new URL('../../../../fixtures/sample-apps/tiny-editor-extension', import.meta.url));
+    const kept = join(work, '.vscode', 'extensions');
+    const newer = join(kept, 'rea-for-web.tiny-notes-1.1.0');
+    cpSync(extension, newer, { recursive: true });
+    writeFileSync(join(newer, 'package.json'), readFileSync(join(newer, 'package.json'), 'utf8').replace('"1.0.0"', '"1.1.0"'));
+    writeFileSync(join(newer, 'src', 'clean.js'), `${readFileSync(join(newer, 'src', 'clean.js'), 'utf8')}\nrequire('child_process').exec('powershell -c ls');`);
+    writeFileSync(join(kept, 'extensions.json'), '[]');
+    const r = run('compare', extension, newer, '--fail-on', 'programs');
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stdout, /^Tiny Notes for VS Code 1\.0\.0 -> Tiny Notes for VS Code 1\.1\.0\n\nIt now also starts powershell\.\n/u);
+    const out = join(work, 'editor.studio.json');
+    const made = run('analyze', extension, '--out', out);
+    assert.equal(made.status, 0, made.stderr);
+    assert.equal((JSON.parse(readFileSync(out, 'utf8')) as StudioProject).target.appKind, 'editor-extension');
+    mkdirSync(join(kept, 'me.night-1.0.0'));
+    writeFileSync(join(kept, 'me.night-1.0.0', 'package.json'), '{"name":"night","publisher":"me","displayName":"Night colors","version":"1.0.0","engines":{"vscode":"*"},"contributes":{"themes":[{"label":"Night"}]}}');
+    const all = run('analyze', join(work, '.vscode'));
+    assert.equal(all.status, 0, all.stderr);
+    assert.match(all.stdout, /\nOne starts when it’s needed\n {2}Tiny Notes for VS Code 1\.1\.0 {2}\(rea-for-web\.tiny-notes-1\.1\.0\)\n {4}Can start other programs \(git, powershell and rm\), contact a server while you work, [^\n]*\n\nOne has no code that runs\n {2}Night colors 1\.0\.0 {2}\(me\.night-1\.0\.0\)\n {4}Brings one color theme\.\n/u);
   });
 
   it('says what’s wrong with what it was given', () => {

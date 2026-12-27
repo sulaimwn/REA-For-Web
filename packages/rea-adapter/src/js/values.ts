@@ -289,6 +289,8 @@ export class Values {
       }
     }
     const target = this.of(callee, scope, file);
+    // `(0, util.promisify)(cp.exec)` runs the same function in the end.
+    if (target?.t === 'outside' && target.module === 'util' && target.path.join() === 'promisify') return this.of(first, scope, file);
     if (target?.t === 'outside') return this.pathTo(target, e, scope, file) ?? { ...target, made: true };
     if (callee.type === 'MemberExpression') {
       const [on, name] = [this.of(callee['object'], scope, file), callee['computed'] ? null : callee['property'].name as string];

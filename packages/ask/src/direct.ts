@@ -208,15 +208,15 @@ export function directAnswer(app: AppIndex, question: string): DirectAnswer | nu
   const about = everydayQuestion(app, q);
   if (!about) return null;
   if (about.about === 'phone') return phone(app, about.features);
-  const plain = { trackers, permissions, servers, stores: stored, installing, websites }[about.about](app);
+  const plain = { trackers, permissions, servers, stores: stored, installing, websites, rights: websites }[about.about](app);
   return plain === null ? null : { answer: plain };
 }
 
-/** What a browser extension can see of the websites that somebody visits. */
+/** What a browser extension can see of the websites that somebody visits, and what an editor's can do with their computer. */
 const websites = (app: AppIndex): string | null => (app.anatomy.sees.length ? `${app.anatomy.sees.map((s) => `- ${written(s)}`).join('\n')}\n\nWhat it could do and what it does aren’t the same: this lists what it may see, and what was found in its code. ${fromCode(app)}${partly(app)}` : null);
 
 function fromTheMap(app: AppIndex, q: string): string | null {
-  if (same(q, 'What can it see of the websites I visit?')) return websites(app);
+  if (same(q, 'What can it see of the websites I visit?') || same(q, 'What can it do with my computer?')) return websites(app);
   if (same(q, 'How is this app put together?')) return overview(app);
   if (same(q, 'Why might it need the permissions it asks for?')) return permissions(app);
   if (same(q, 'Which libraries is this page built with?')) return libraries(app);

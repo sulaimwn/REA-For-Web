@@ -17,6 +17,7 @@ interface Tables {
   windows: typeof import('./names/windows-files.js');
   installing: typeof import('./installing.js');
   extension: typeof import('./names/extension.js');
+  editor: typeof import('./names/editor.js');
 }
 const LOAD: { [K in keyof Tables]: () => Promise<Tables[K]> } = {
   native: () => import('./names/native.js'), dotnet: () => import('./names/dotnet.js'), node: () => import('./names/node.js'), android: () => import('./names/android.js'),
@@ -24,9 +25,10 @@ const LOAD: { [K in keyof Tables]: () => Promise<Tables[K]> } = {
   go: () => import('./names/go.js'), windows: () => import('./names/windows-files.js'),
   installing: () => import('./installing.js'),
   extension: () => import('./names/extension.js'),
+  editor: () => import('./names/editor.js'),
 };
 const NEEDS: Record<AppKind, readonly (keyof Tables)[]> = {
-  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet', 'windows'], native: ['native', 'go', 'windows'], android: ['android', 'androidParts', 'androidEvents'], extension: ['extension'],
+  electron: ['node'], javascript: ['node'], web: ['node'], dotnet: ['dotnet', 'windows'], native: ['native', 'go', 'windows'], android: ['android', 'androidParts', 'androidEvents'], extension: ['extension'], 'editor-extension': ['node', 'editor'],
 };
 const loaded: Partial<Tables> = {};
 
@@ -34,7 +36,7 @@ type Draw = (ix: ProjectIndex, parts: PartIndex) => Built;
 const DRAW: Record<AppKind, () => Promise<Draw>> = {
   electron: async () => (await import('./electron.js')).buildElectron, javascript: async () => (await import('./electron.js')).buildJavascript, native: async () => (await import('./native.js')).buildNative,
   dotnet: async () => (await import('./dotnet.js')).buildDotnet, android: async () => (await import('./android.js')).buildAndroid, web: async () => (await import('./web.js')).buildWeb,
-  extension: async () => (await import('./extension.js')).buildExtension,
+  extension: async () => (await import('./extension.js')).buildExtension, 'editor-extension': async () => (await import('./editor.js')).buildEditor,
 };
 const drawn: Partial<Record<AppKind, Draw>> = {};
 

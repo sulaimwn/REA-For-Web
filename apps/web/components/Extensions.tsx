@@ -1,8 +1,8 @@
 'use client';
 
-// All the extensions of a browser, by how far each of them gets into the websites that somebody opens. Their manifests
-// say that at once. Their code is read meanwhile, one after the other, and adds what it was seen to do.
-import { groupsOf, lineOf, NO_HARM, toldOf, type Seen } from '@rea-studio/anatomy/glance';
+// All the extensions of a browser, by how far each of them gets into the websites that somebody opens, or those of a code
+// editor, by when they run. Their manifests say that at once. Their code is read meanwhile, one after the other, and adds what it was seen to do.
+import { groupsOf, kindOf, lineOf, NO_HARM, toldOf, type Seen } from '@rea-studio/anatomy/glance';
 import { useEffect, useMemo, useState } from 'react';
 import type { Choice } from '../lib/app-in-folder';
 
@@ -34,21 +34,22 @@ export function Extensions({ which, onPick }: { which: readonly Choice[]; onPick
   }, [all, known]);
 
   const isDone = done >= all.length;
+  const of = which[0]?.manifest ? kindOf(which[0].manifest) : 'browser';
   // Whoever has the page read to them hears of what's found once, and not of each line as it changes.
   return (
     <div aria-live="off">
-      <p role="status">{isDone ? toldOf([...known.values()]) : 'Your browser is reading their code, right here.'}</p>
+      <p role="status">{isDone ? toldOf([...known.values()], of) : 'Your browser is reading their code, right here.'}</p>
       {!isDone && <progress className="meter" value={done} max={all.length} aria-label="Extensions read" />}
       {groups.map(({ reach, title, all }) => (
         <section key={reach}>
           <h3>{title}</h3>
           <ul className="every">
             {all.map(({ choice, asks }, i) => {
-              const { name, version, on, can, more } = lineOf(asks, known.get(choice));
+              const { name, version, on, can, plain, more } = lineOf(asks, known.get(choice));
               return (
                 <li key={`${i} ${choice.label}`}>
                   <span><button type="button" className="act" onClick={() => onPick(choice)}>{name}</button> <span className="muted small">{version}</span></span>
-                  <span>{on} {can ?? (known.has(choice) && <span className="muted">Nothing else stands out.</span>)} {more.join(' ')}</span>
+                  <span>{on} {can ?? (plain && <span className="muted">{plain}</span>)} {more.join(' ')}</span>
                 </li>
               );
             })}
@@ -56,8 +57,8 @@ export function Extensions({ which, onPick }: { which: readonly Choice[]; onPick
         </section>
       ))}
       <div className="every__more">
-        <p>{NO_HARM} Each map shows what the code does with it.</p>
-        <p>Your browser can hold one back: on its page for extensions, open the details of one and set its site access to “On click”.</p>
+        <p>{NO_HARM[of]} Each map shows what the code does with it.</p>
+        {of === 'browser' && <p>Your browser can hold one back: on its page for extensions, open the details of one and set its site access to “On click”.</p>}
       </div>
     </div>
   );

@@ -224,6 +224,8 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
   return { ...found, installing: installingOf(layers) };
 }
 /** Whether there's an app in it: Electron's code, a project that somebody packed, or a program. */
+/** A project that somebody packed has its package.json at the top, or in the one folder at the top. So has an extension of a browser or an editor, whatever programs it brings along. */
+export const isProject = ({ archive, root }: Pick<Unpacked, 'archive' | 'root'>): boolean => !archive.files.some((f) => isAppCode(f.path)) && archive.files.some((f) => f.path.startsWith(root) && /^(?:[^/]+\/)?(?:package|manifest)\.json$/u.test(f.path.slice(root.length)));
 const holdsApp = async (found: Unpacked, name: string): Promise<boolean> => found.archive.files.some((f) => isAppCode(f.path) || /^(?:[^/]+\/)?package\.json$/u.test(f.path)) || await mainProgram(found, name) !== null;
 
 const isExe = (path: string): boolean => /\.exe$/iu.test(path);

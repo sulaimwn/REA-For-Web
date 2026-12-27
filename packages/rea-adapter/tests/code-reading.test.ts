@@ -52,9 +52,10 @@ describe('this site’s own reading of the code', () => {
     const after = await read(project, fileURLToPath(new URL('electron-names', samples)));
     const label = new Map(after.nodes.map((n) => [n.id, n.label]));
     assert.deepEqual(after.edges.filter((e) => !known.has(e.id)).map((e) => `${label.get(e.source)}: ${e.details.member}`).sort(), [
-      'index: normalize', 'other-raw: readFileSync', 'static-or-not: opendirSync', 'swapped: rmSync', 'twice: readFileSync',
+      'index: normalize', 'main.js: child_process.spawn', 'other-raw: readFileSync', 'static-or-not: opendirSync', 'swapped: rmSync', 'twice: readFileSync',
     ]);
-    assert.deepEqual(after.nodes, project.nodes);
+    // Which program that is says more than the function that starts it.
+    assert.deepEqual(after.nodes.filter((n) => !project.nodes.includes(n)).map((n) => [n.kind, n.label]), [['external-module', 'git']]);
   });
 
   it('marks a message without a name when its callers name it', async () => {

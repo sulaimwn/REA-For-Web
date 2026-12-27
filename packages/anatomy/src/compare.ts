@@ -114,7 +114,8 @@ const kind = (id: string, title: string, one: string, many: string, of: Of, isWh
 const item = (label: string, ids: string[], note: string | null = null, code = false): Known => ({ label, note, code, ids });
 const own = (path: string | null | undefined) => !/(?:^|\/)node_modules\//u.test(path ?? '');
 const hasSources = (ix: ProjectIndex) => nodesOf(ix, 'source-file').length > 0;
-const isScripted = (ix: ProjectIndex) => ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript';
+const isEditors = (ix: ProjectIndex) => ix.project.target.appKind === 'editor-extension';
+const isScripted = (ix: ProjectIndex) => ix.project.target.appKind === 'electron' || ix.project.target.appKind === 'javascript' || isEditors(ix);
 const number = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /** Some names have a part that's made up anew for every build. */
 const MADE_UP = /[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|(?<![\da-z])(?=[\da-f]*\d)(?=\d*[a-f])[\da-f]{16,}(?![\da-z])/giu;
@@ -127,6 +128,7 @@ const versionIn = (path: string) => /\/\.pnpm\/(?:@[^/+]+\+)?[^/@]+@(\d[^/_(]*)/
 
 /** Of what the browser offers extensions, those that say something about the person come first. This many do. */
 const MANY_TELLING = 18;
+const MANY_TELLING_THERE = 13;
 /** What an extension's code asks of the browser, or of the pages it's in. */
 function* usesOf(ix: ProjectIndex, module: string, of: (member: string) => { name: string; does: string | null; isBig: boolean } | null): Generator<[string, Known]> {
   const found = new Map<string, Known>();
@@ -163,6 +165,13 @@ const KINDS: readonly Kind[] = [
   }),
   kind('browser', 'What its code uses of the browser', 'part of the browser that its code uses', 'parts of the browser that its code uses', function* (ix) {
     if (ix.project.target.appKind === 'extension') yield* usesOf(ix, 'browser', (member) => { const f = table('extension').featureOf(member); return f ? { name: f.name, does: f.does, isBig: f.rank < MANY_TELLING } : null; });
+  }),
+  kind('programs', 'Programs that it starts', 'program that it starts', 'programs that it starts', function* (ix) { for (const m of nodesOf(ix, 'external-module')) if (m.specifier.startsWith('program:') && ix.project.target.appKind !== 'extension') yield [m.label, { ...item(m.label, [m.id], null, true), big: true }]; }),
+  kind('on-computer', 'What else its code does', 'thing that its code does', 'things that its code does', function* (ix) {
+    if (isEditors(ix)) yield* usesOf(ix, 'computer', (member) => { const name = table('editor').computerWords(member); return { name, does: null, isBig: true }; });
+  }),
+  kind('editor', 'What its code uses of the editor', 'part of the editor that its code uses', 'parts of the editor that its code uses', function* (ix) {
+    if (isEditors(ix)) yield* usesOf(ix, 'vscode', (member) => { const f = table('editor').featureOf(member); return f ? { name: f.label, does: f.does, isBig: f.rank < MANY_TELLING_THERE } : null; });
   }),
   kind('reach', 'What its code uses of the computer', 'part of the computer that its code uses', 'parts of the computer that its code uses', function* (ix) {
     if (!isScripted(ix)) return;
@@ -203,7 +212,7 @@ const KINDS: readonly Kind[] = [
     }
     for (const m of nodesOf(ix, 'external-module')) {
       const name = m.specifier.startsWith('@') ? m.specifier.split('/').slice(0, 2).join('/') : m.specifier.split('/')[0]!;
-      if (/^[a-z@][\w@/.-]*$/iu.test(name) && name !== 'electron' && !isNodeBuiltin(m.specifier)) yield [name, item(name, [m.id])];
+      if (/^[a-z@][\w@/.-]*$/iu.test(name) && !/^(?:electron|vscode|computer)$/u.test(name) && !isNodeBuiltin(m.specifier)) yield [name, item(name, [m.id])];
     }
     for (const a of nodesOf(ix, 'assembly')) for (const r of a.references) yield [r.name, { ...item(r.name, [a.id]), ...(r.version ? { state: r.version } : {}) }];
     for (const name of ix.project.target.needs ?? []) yield [name.replace(/\.so[\d.]*$/u, ''), { ...item(name, nodesOf(ix, 'native-import').filter((i) => i.library === name).slice(0, 50).map((i) => i.id), 'needed to start', true), state: name }];
@@ -239,9 +248,15 @@ const KINDS: readonly Kind[] = [
   kind('background', 'Background parts', 'background part', 'background parts', function* (ix) { for (const c of nodesOf(ix, 'android-component')) if (c.componentType !== 'activity') yield [c.className, wokenBy(c, item(displayName(c), [c.id], { service: 'service', receiver: 'receiver', provider: 'data provider' }[c.componentType], true))]; }),
   kind('events', 'What it waits for', 'thing that it waits for', 'things that it waits for', function* (ix) {
     if (ix.project.target.appKind === 'extension') for (const n of nodesOf(ix, 'external-member')) if (n.feature === 'events') { const words = table('extension').eventWords(n.name); yield [n.name, item(words ? capital(words) : n.name, [n.id], words ? n.name : null, words === null)]; }
+    if (isEditors(ix)) for (const n of nodesOf(ix, 'external-member')) { const words = n.feature === 'events' ? table('editor').eventWords(n.name) : null; if (words) yield [words, item(capital(words), [n.id], n.name)]; }
+  }),
+  kind('commands', 'Its commands', 'command', 'commands', function* (ix) {
+    if (!isEditors(ix)) return;
+    const titles = new Map((ix.project.editor?.commands ?? []).map((c) => [c.id, c.title]));
+    for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null && titles.has(m.channel)) yield [m.channel, item(titles.get(m.channel)!, [m.id], m.channel)];
   }),
   kind('letters', 'Messages between its parts', 'message between its parts', 'messages between its parts', function* (ix) { if (ix.project.target.appKind === 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [steady(m.channel), item(m.channel, [m.id], null, true)]; }, hasRoomFor('messages')),
-  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { if (ix.project.target.appKind !== 'extension') for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
+  kind('messages', 'Messages between page and app', 'message between page and app', 'messages between page and app', function* (ix) { if (ix.project.target.appKind !== 'extension' && !isEditors(ix)) for (const m of nodesOf(ix, 'ipc-channel')) if (m.channel !== null) yield [m.channel, item(steady(m.channel), [m.id], null, true)]; }, hasRoomFor('messages')),
   kind('bridges', 'What pages may call', 'function that pages may call', 'functions that pages may call', function* (ix) { for (const api of nodesOf(ix, 'bridge-api')) for (const f of bridgeFunctions(api)) yield [`${api.apiKey}.${f}`, item(`window.${api.apiKey ?? '?'}.${f}()`, [api.id], null, true)]; }),
   kind('stored', 'Stored data', 'place where data is stored', 'places where data is stored', function* (ix) {
     for (const x of nodesOf(ix, 'storage')) if (x.name !== null) yield [`${x.storageKind} ${x.name}`, { ...item(x.name, [x.id], wordFor<string>({ sqlite: 'database', 'shared-preferences': 'settings', 'local-storage': 'setting', 'settings-file': 'setting', registry: 'registry', file: 'file' }, x.storageKind) ?? null, true), ...(x.tables ? { state: `tables: ${[...x.tables].sort().join(', ')}` } : {}) }];
@@ -544,6 +559,12 @@ export function tellChanges({ sections, isSame, isSameCode, before, after, tooMa
   tell('in-sites', 'gone', (x) => `In websites it no longer does this: ${said(x)}.`);
   tell('browser', 'added', (x) => `Its code can now also ${said(x, (f) => f.note!)}.`);
   tell('browser', 'gone', (x) => `No code was found any more to ${said(x, (f) => f.note!)}.`);
+  tell('programs', 'added', (x) => `It now also starts ${said(x)}.`);
+  tell('programs', 'gone', (x) => `It no longer starts ${said(x)}.`);
+  tell('on-computer', 'added', (x) => `New in its code: it ${said(x, small)}.`);
+  tell('on-computer', 'gone', (x) => `No longer in its code: it ${said(x, small)}.`);
+  tell('editor', 'added', (x) => `In the editor its code can now also ${said(x, (f) => f.note!)}.`);
+  tell('editor', 'gone', (x) => `In the editor, no code was found any more to ${said(x, (f) => f.note!)}.`);
   tell('features', 'added', (x) => `Its code now also ${said(x, (f) => f.note!)}.`);
   tell('features', 'gone', (x) => `No code was found any more that ${said(x, (f) => f.note!)}.`);
   tell('reach', 'added', (x) => `Its code can now also ${said(x, (r) => TELLING_REACH[r.label]!)}.`);
@@ -581,7 +602,7 @@ export function newIn({ sections }: Comparison, id: string): string[] {
   return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
 }
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
-const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'programs', 'on-computer', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
 export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';

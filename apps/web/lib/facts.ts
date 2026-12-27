@@ -59,8 +59,10 @@ function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
     case 'bridge-api':
       return [['Page sees it as', `window.${n.apiKey ?? '?'}`], ['Offers', some(bridgeFunctions(n).map((m) => `${m}()`)) || `functions ${reader} couldn’t read`], ['Not resolved', n.readMembers ? null : n.unknownMemberCount || null], ['Available to', n.world === 'isolated' ? 'the preload script’s own world only' : null]];
     case 'ipc-channel':
+      if (n.isCommand) return [['Goes by', n.channel], ['Started by', n.usages.some((u) => u.operation === 'invoke') ? 'people, and by code in here' : null]];
       return [['Name', n.channel ?? `set while running (written as ${n.channelExpression ?? '?'})`], ...n.usages.map((u): Loose => [appKind === 'extension' ? u.side === 'main' ? 'In the background' : 'Elsewhere' : u.side === 'main' ? 'Main process' : 'Page side', (u.variant && wordFor(VARIANTS, u.variant)) ?? wordFor(SENDS, u.operation) ?? u.operation])];
     case 'ipc-handler':
+      if (n.isCommand) return [['Runs for', n.channel]];
       if (appKind === 'extension') return [['Runs in', n.side === 'main' ? 'the background' : 'a page of the extension’s or a website'], ['Answers', n.channel]];
       return [['Runs in', n.side === 'main' ? 'the main process' : 'the page or its preload script'], ['Answers', n.channel ?? `a name set while running (written as ${n.channelExpression ?? '?'})`], ['Registered with', n.variant === 'handle-once' ? 'handleOnce, so only the first sender gets a reply' : n.operation === 'handle' ? 'handle, so the sender gets a reply' : n.variant ?? n.operation], ['Handler', n.handlerKind === 'inline-function' ? 'written in place' : n.handlerKind === 'identifier' ? 'a named function' : n.handlerKind]];
     case 'native-addon':
@@ -85,7 +87,7 @@ function nodeFacts(n: StudioNode, appKind: string, reader: Reader): Loose[] {
     case 'browser-permission':
       return [['Written as', n.name], ['Asked for', n.isOptional ? 'later, if at all' : 'when it’s installed']];
     case 'external-module':
-      if (appKind === 'extension') return [['Name', /^(?:program|extension):/u.test(n.specifier) ? n.label : null]];
+      if (appKind === 'extension' || /^(?:program:|vscode$|computer$)/u.test(n.specifier)) return [['Name', /^(?:program|extension):/u.test(n.specifier) ? n.label : null]];
       return [['Imported as', n.specifier || `a name ${reader} couldn’t read`], ['Found', isNodeBuiltin(n.specifier) ? 'it’s built into Node.js' : n.resolution === 'external' ? 'outside this app' : 'not in this app'], ['Imported from', n.evidence.length > 1 ? `${n.evidence.length} places` : null]];
     case 'bundle-chunk':
       return [['File', n.path]];

@@ -1,5 +1,5 @@
 // Unpacks in a thread of its own, so the page stays quick. Whatever goes wrong with a file ends here with it.
-import { openPackage, isAppCode, mainProgram, outermost, Unreadable, type Source, type Unpacked } from '@rea-studio/rea-adapter/unpack';
+import { openPackage, isAppCode, isProject, mainProgram, outermost, Unreadable, type Source, type Unpacked } from '@rea-studio/rea-adapter/unpack';
 import type { Asked, Told } from './unpack';
 
 const tell = (told: Told) => { (globalThis as unknown as { postMessage(told: Told): void }).postMessage(told); };
@@ -18,7 +18,7 @@ async function open(file: File): Promise<void> {
   const unknown = archive.files.filter((f) => f.size === null);
   const sizes = new Map<unknown, number>();
   if (unknown.reduce((n, f) => n + (f.packed ?? 0), 0) <= MEASURED.packed) for (let i = 0, all = 0; i < unknown.length && all < MEASURED.unpacked; i++) { const { length } = await archive.read(unknown[i]!); sizes.set(unknown[i]!, length); all += length; }
-  const main = archive.files.some((f) => isAppCode(f.path)) ? null : await mainProgram(found, file.name);
+  const main = archive.files.some((f) => isAppCode(f.path)) || isProject(found) ? null : await mainProgram(found, file.name);
   tell({ listed: { kind, root, installing, about: { name: about.name, version: about.version }, isSolid: archive.isSolid, main: main?.path ?? null, files: archive.files.map((f) => [f.path, f.size ?? sizes.get(f) ?? f.packed ?? 0, f.changed]) } });
 }
 

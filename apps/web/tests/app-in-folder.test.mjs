@@ -75,6 +75,37 @@ describe('a browser extension', () => {
   });
 });
 
+describe('an extension of a code editor', () => {
+  const one = (name, version, more = {}) => ({ 'package.json': JSON.stringify({ name: name.toLowerCase(), publisher: 'me', displayName: '%name%', version, engines: { vscode: '^1.90.0' }, main: 'main.js' }), 'package.nls.json': JSON.stringify({ name }), 'main.js': `${name} ${version}`, ...more });
+  const kept = { 'me.notes-1.9.0': one('Notes', '1.9.0'), 'me.notes-1.10.0': one('Notes', '1.10.0'), 'me.reader-2.0.0-win32-x64': one('Reader', '2.0.0', { bin: { 'reader.exe': 'x' } }), 'extensions.json': '[]', '.obsolete': '{}' };
+
+  it('goes in with its names, and says what else came with it', async () => {
+    const found = await findInDroppedFolder(folder('notes', one('Notes', '1.0.0', { bin: { 'notes.exe': 'x' }, 'icon.png': 'x' })));
+    assert.deepEqual([found.file.name, found.isExtension, Object.keys(await readAsar(found.file)).sort()], ['Notes.asar', true, ['main.js', 'package.json', 'package.nls.json']]);
+    assert.deepEqual((await found.beside.list()).map((f) => f.path).sort(), ['bin/notes.exe', 'icon.png']);
+  });
+
+  it('is found where an editor keeps it, in its newest version', async () => {
+    // The folder itself, and the one that it's in.
+    for (const where of [folder('extensions', kept), folder('.vscode', { extensions: kept, 'argv.json': '{}' })]) {
+      const { of, apps } = await findInDroppedFolder(where);
+      assert.deepEqual([of, apps.map((a) => [a.label, a.manifest.id])], ['extension', [['Notes 1.10.0', 'me.notes'], ['Reader 2.0.0', 'me.reader']]]);
+      const notes = await apps[0].take();
+      assert.deepEqual([(await readAsar(notes.file))['main.js'], notes.older.version, (await readAsar((await notes.older.take()).file))['main.js']], ['Notes 1.10.0', '1.9.0', 'Notes 1.9.0']);
+    }
+  });
+
+  it('comes out of its package, and isn’t taken for the program it brings along', async () => {
+    const inside = folder('notes.vsix', { 'extension.vsixmanifest': '<x/>', '[Content_Types].xml': '<x/>', extension: one('Notes', '1.0.0', { bin: { 'notes.exe': 'x' } }) });
+    assert.equal((await findInDroppedFolder(inside)).file.name, 'Notes.asar');
+    const packs = { 'a.vsix': inside, 'b.vsix': folder('b.vsix', { 'extension.vsixmanifest': '<x/>', extension: one('Reader', '2.0.0') }) };
+    const { apps } = await findInDroppedFolder(folder('Downloads', { 'a.vsix': 'x', 'b.vsix': 'x' }), { unpack: async (file) => ({ folder: packs[file.name], rest: () => {} }) });
+    assert.deepEqual(apps.map((a) => a.label), ['Notes 1.0.0', 'Reader 2.0.0']);
+    // Any other project may be called the same as its folder.
+    assert.equal((await findInDroppedFolder(folder('extensions', { 'package.json': '{"name":"x","engines":{"node":">=20"}}', 'x.js': '1' }))).isExtension, undefined);
+  });
+});
+
 describe('a folder with things in it that can’t be opened', () => {
   it('still gives its app', async () => {
     const found = await findInDroppedFolder(locked(folder('Notes', { 'System Volume Information': { x: 'x' }, app: app('Notes', '1.0.0') }), ['System Volume Information']));

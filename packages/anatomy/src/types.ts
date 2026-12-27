@@ -144,6 +144,9 @@ export interface Path {
 
 /** Something a reader may want to look at. Neutral: it isn't a finding of a flaw. */
 export interface Check {
+  /** The same on a line with others, to finish "It can …", or as a sentence of its own. Only for apps that people look at many of at once. */
+  short?: string;
+  fact?: string;
   id: string;
   title: string;
   text: Sentence;

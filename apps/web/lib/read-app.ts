@@ -5,7 +5,7 @@ import type { Job, News } from './read-here.ts';
 const isArchive = (head: Uint8Array) => head[0] === 4 && head[1] === 0 && head[2] === 0 && head[3] === 0;
 
 /** Everything that reading may need, loaded ahead. */
-export const loadReaders = () => Promise.all([import('@rea-studio/rea-adapter/look').then((m) => m.loadAll()), import('@rea-studio/rea-adapter/first-look'), import('@rea-studio/rea-adapter/code'), import('@rea-studio/rea-adapter/extension')]);
+export const loadReaders = () => Promise.all([import('@rea-studio/rea-adapter/look').then((m) => m.loadAll()), import('@rea-studio/rea-adapter/first-look'), import('@rea-studio/rea-adapter/code'), import('@rea-studio/rea-adapter/extension'), import('@rea-studio/rea-adapter/editor')]);
 
 export async function readApp({ app, name = app.name, project, folder, beside, hushed = 0, around: later = null, room }: Job, onShare: (share: number) => void): Promise<News> {
   const how = { room, onRead: (done: number, of: number) => onShare(of ? done / of : 1) };
@@ -31,6 +31,12 @@ export async function readApp({ app, name = app.name, project, folder, beside, h
     if (!project && folder && files.list().some((f) => f.path === 'manifest.json')) {
       const { extensionLook } = await import('@rea-studio/rea-adapter/extension');
       const made = await extensionLook(files, { ...about, format: 'directory', beside }, how);
+      if (made) return { project: made };
+    }
+    // So does one of a code editor, whose package.json names the editor.
+    if (!project && folder && files.list().some((f) => f.path === 'package.json')) {
+      const { editorLook } = await import('@rea-studio/rea-adapter/editor');
+      const made = await editorLook(files, { ...about, format: 'directory', beside }, how);
       if (made) return { project: made };
     }
     const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar', beside }, how);

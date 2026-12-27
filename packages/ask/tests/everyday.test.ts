@@ -113,6 +113,21 @@ it('what installing it does is answered from the installer’s own instructions'
   assert.match(plain(await app({ ...made, installer: { file: 'Notes.exe', rights: null, acts: [{ act: 'shortcut', at: 'Notes.lnk', to: 'Notes.exe' }] } }), 'Is there anything it installs?')!, /^Its installer copies the app’s files and makes its shortcuts\./u);
 });
 
+it('what an editor’s extension can do is answered from its code, since nothing holds it back', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs');
+  const { editorLook } = await import('@rea-studio/rea-adapter/editor');
+  const root = new URL('../../../../fixtures/sample-apps/tiny-editor-extension/', import.meta.url);
+  const files = readdirSync(root, { recursive: true }).map((p) => String(p).replaceAll('\\', '/')).filter((p) => statSync(new URL(p, root)).isFile());
+  const a = await app((await editorLook({ list: () => files.map((path) => ({ path, bytes: 1, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: 'x', sha256: 'x', format: 'directory' }))!);
+  assert.ok(a.anatomy.questions.includes('What can it do with my computer?'));
+  for (const question of ['What can it do with my computer?', 'what can this extension do', 'Can it read my files?', 'does it see what I type', 'What permissions does it have?', 'does it run other programs', 'Is there any telemetry?']) {
+    const answer = plain(a, question)!;
+    assert.match(answer, /^- An extension of this editor is a program with all of your rights. .*\n- extension\.js and clean\.js start git and rm\. /u, question);
+    assert.match(answer, /\n- When you save a file, extension\.js can get to code that makes a web request to notes\.example\.net\/api\/notes\. /u);
+  }
+  assert.match(plain(a, 'Which servers does it contact?')!, /notes\.example\.net/u);
+});
+
 it('what an extension sees of websites, and what its permissions are for, is answered from its manifest and its code', async () => {
   const { readdirSync, readFileSync, statSync } = await import('node:fs');
   const { extensionLook } = await import('@rea-studio/rea-adapter/extension');

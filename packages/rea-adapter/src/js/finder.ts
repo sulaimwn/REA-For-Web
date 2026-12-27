@@ -27,7 +27,11 @@ export interface Found {
   member: string | null;
   /** The function that's run when the message arrives. */
   handler: Code | null;
+  /** Found by its name alone, next to a function: how that gets to what calls it couldn't be followed. */
+  isKept?: true;
 }
+/** Something outside is asked to run a function whenever something happens: `workspace.onDidSaveTextDocument`. */
+export interface Awaited { name: string; at: Range; handler: Code | null }
 /** The last call inside such a function: REA lists it as a message whose name it can't read. */
 export interface Helper { at: Range; names: number; unnamed: number }
 /** `new BrowserWindow({ … })`, with the settings that are written out. */
@@ -97,6 +101,8 @@ export class Finder {
   readonly loads: { specifier: string; at: Range }[] = [];
   readonly bridges: Bridge[] = [];
   readonly bridgeCalls: BridgeCall[] = [];
+  /** Added by readers of kinds of apps that have them. */
+  readonly events: Awaited[] = [];
   private readonly hands = new Map<Js, Hands[]>();
   /** The functions of the bridges, each with the name the page calls it by. For one that a call made, that call. */
   private readonly members = new Map<Js, string>();
@@ -285,13 +291,16 @@ export class Finder {
     const sink = this.sinkAt(callee, isNew, scope, file);
     if (sink) {
       const registers = sink.what === 'message' && (sink.operation === 'on' || sink.operation === 'handle');
-      if (sink.what !== 'address' && this.rows(args[0], scope, file, (text, at) => this.add(sink, text, c, scope, file, { handler: registers ? at(args[1]) : null }))) return;
+      if (sink.what !== 'address' && this.rows(args[0], scope, file, (text, at) => { for (const one of namesIn(sink, text)) this.add(sink, one, c, scope, file, { handler: registers ? at(args[1]) : null }); })) return;
       const from = this.textFrom(args[0], scope, file);
       if (from) {
         const listener = !registers ? null : args[0]!.type === 'SpreadElement' ? { index: from.index + 1, path: [] } : this.paramIn(args[1], scope, from.of, file);
         this.hand(from.of, { sink, index: from.index, path: from.path, before: from.before, after: from.after, listener, contents: null, later: scope.fn !== from.of && !isCalledHere(from.of, scope, file), last: { node: c, file } });
         // Whatever it's called with, this much of the address is certain.
         if (sink.what === 'address' && ADDRESS.test(from.before)) { this.add(sink, `${from.before}…${from.after}`, c, scope, file); this.unfinished.add(this.found.at(-1)!); }
+        if (sink.what === 'program') for (const name of namesIn(sink, `${from.before}…${from.after}`)) this.add(sink, name, c, scope, file);
+      } else if (sink.what === 'program') {
+        for (const name of new Set(this.addressesOf(args[0], scope, file, 'program').flatMap((text) => namesIn(sink, text)))) this.add(sink, name, c, scope, file);
       } else if (sink.what === 'address') {
         for (const text of this.addressesOf(args[0], scope, file, sink.by)) this.add(sink, text, c, scope, file);
       } else for (const text of this.texts(args[0], scope, file)) this.add(sink, text, c, scope, file, { handler: registers ? this.functionAt(args[1], scope, file) : null });
@@ -444,7 +453,14 @@ export class Finder {
     for (const h of hands) {
       const given = (index: number, path: Way): Js | undefined => path.reduce<Js | undefined>((x, step) => (x?.type === 'ObjectExpression' ? (x['properties'] as Js[]).find((p) => p.type === 'Property' && (p['key'].name ?? p['key'].value) === step)?.['value'] : undefined), args[index]);
       const arg = given(h.index, h.path);
-      if (!arg) continue;
+      if (!arg) {
+        // `register(new Restart())`, where `register` takes the name from its `id` and runs its `execute`.
+        if (fresh || !h.path.length || h.contents !== null || h.later || h.sink.what === 'address') continue;
+        const at = ({ index, path }: { index: number; path: Way }) => path.reduce<Value | null>((v, step) => (typeof step === 'number' ? null : this.values.member(v, step)), this.values.of(args[index], scope, file));
+        const [text, runs] = [textOf(at(h)), h.listener && at(h.listener)];
+        if (text !== null) for (const one of namesIn(h.sink, around(h.before, text, h.after))) this.add(h.sink, one, c, scope, file, { helper: { name: nameOf(target.node, callee), at: this.range(h.last.node, h.last.file) }, bridge, handler: runs?.t === 'function' ? { node: runs.node, file: runs.file } : null });
+        continue;
+      }
       if (h.contents !== null) {
         const to = args[h.contents] && bare(args[h.contents]!);
         const name = to?.type === 'MemberExpression' && !to['computed'] ? to['property'].name : null;
@@ -464,10 +480,16 @@ export class Finder {
       const count = this.helpers.get(key) ?? { at: helper.at, names: 0, unnamed: 0 };
       this.helpers.set(key, count);
       const listener = h.listener ? given(h.listener.index, h.listener.path) : undefined;
-      const add = (text: string, handler: Code | null) => { count.names++; this.add(h.sink, around(h.before, text, h.after), c, scope, file, { helper, bridge, handler }); };
+      const add = (text: string, handler: Code | null) => { count.names++; for (const one of namesIn(h.sink, around(h.before, text, h.after))) this.add(h.sink, one, c, scope, file, { helper, bridge, handler }); };
       if (h.sink.what === 'address') {
         const text = this.address(arg, scope, file, h.sink.by);
         if (text === null) count.unnamed++; else add(text, null);
+        continue;
+      }
+      if (h.sink.what === 'program' && !isRow) {
+        const texts = this.addressesOf(arg, scope, file, 'program').filter((text) => namesIn(h.sink, around(h.before, text, h.after)).length);
+        if (!texts.length) count.unnamed++;
+        for (const text of texts) add(text, null);
         continue;
       }
       if (isRow) { this.rows(arg, scope, file, (text, at) => add(text, at(listener))); continue; }
@@ -479,6 +501,25 @@ export class Finder {
 }
 
 const placeKey = (r: Range) => `${r.file}:${r.start.line}:${r.start.column}`;
+/** What shells do by themselves, without starting anything. */
+const BUILT_IN = /^(?:alias|chcp|command|compgen|exit|false|help|pause|printf|set|source|test|title|true|type|unset)$|^[A-Z][A-Za-z]+-[A-Z]\w+$/u;
+/** Words in front of a command that only say how or where it runs. */
+const BEFORE = /^(?:cd|export|set|echo|sudo|env|exec|call|then|do|if|&|\(+)$/iu;
+/** The programs by name: `git` of `git -C … status`, `where` of `C:\\Windows\\System32\\where.exe`. `…` stands for what's only known while it runs. `by`: the function that's given the text. */
+export function programsIn(text: string, by: string): string[] {
+  // Only a shell takes a whole line with several commands. The others are given a program, whose path may have blanks in it.
+  const isLine = /\bexec(?:Sync|aCommand)?$|\bcommand(?:Sync)?$|\bsendText$|\bShellExecution$/u.test(by);
+  const commands = isLine ? text.slice(0, 2_000).split(/&&|\|\|?|;|\n/u) : [text];
+  return commands.flatMap((command) => {
+    const words = isLine ? [...command.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)].slice(0, 12).map((m) => m[1] ?? m[2] ?? m[3] ?? '') : [command.trim()];
+    // `cd folder` starts nothing, and what stands behind `sudo` does.
+    if (/^(?:cd|export|set|echo)$/iu.test(words[0] ?? '')) return [];
+    const name = words.find((w) => !BEFORE.test(w) && !/^[\w.]+=/u.test(w))?.split(/[\\/]/u).at(-1)?.replace(/\.(?:exe|cmd|bat|com)$/iu, '') ?? '';
+    return /^[\w][\w.+-]{0,60}$/u.test(name) && !(isLine && BUILT_IN.test(name)) ? [name] : [];
+  });
+}
+/** What a sink is given comes down to: its text, or the programs in it. */
+const namesIn = (sink: Sink, text: string): string[] => (sink.what === 'program' ? [...new Set(programsIn(text, sink.by))] : [text]);
 const textOf = (v: Value | null): string | null => (v?.t === 'text' ? v.text : null);
 const bare = (e: Js): Js => (e.type === 'ChainExpression' ? e['expression'] : e);
 const sameLoop = (a: Binding, b: Binding): boolean => a.kind === b.kind && (a.kind === 'loop' ? a.init === b.init : a.of === b.of && a.index === b.index);

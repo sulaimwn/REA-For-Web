@@ -9,6 +9,7 @@ import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { withCode } from '@rea-studio/rea-adapter/code';
+import { editorLook } from '@rea-studio/rea-adapter/editor';
 import { extensionLook } from '@rea-studio/rea-adapter/extension';
 import { lookAtApp } from '@rea-studio/rea-adapter/look';
 import { openPackage } from '@rea-studio/rea-adapter/unpack';
@@ -77,6 +78,7 @@ const DEMOS = [
   { slug: 'tiny-native', title: 'Tiny Notes for Windows', file: 'tiny-native.rea-7.2.0.json', what: OURS, source: 'tiny-native', blurb: 'A small C program: a file, a registry key and a web address.' },
   { slug: 'tiny-linux', title: 'Tiny Notes for Linux', file: 'tiny-linux.rea-7.2.0.json', what: OURS, source: 'tiny-linux', blurb: 'The same idea in C for Linux: two files and a web address.' },
   { slug: 'tiny-extension', title: 'Tiny Notes for browsers', extension: 'tiny-extension', what: 'A small notes extension for browsers that we wrote ourselves, to check this site’s maps against.', source: 'tiny-extension', blurb: 'A browser extension read by this site alone: where it runs, what it listens for, and what each message leads to.' },
+  { slug: 'tiny-editor-extension', title: 'Tiny Notes for VS Code', extension: 'tiny-editor-extension', what: 'A small notes extension for VS Code that we wrote ourselves, to check this site’s maps against.', source: 'tiny-editor-extension', blurb: 'An extension for a code editor read by this site alone: four commands, and what each does with the computer.' },
   {
     slug: 'reaforweb-site', title: 'reaforweb.com', file: 'reaforweb-dev-landing.web-bundle.rea-6.4.0.json',
     what: 'The first version of the site you’re on.',
@@ -104,13 +106,13 @@ async function readHere(path) {
   return { raw: {}, project };
 }
 
-/** The same for a browser extension, from its folder. */
+/** The same for an extension of a browser or an editor, from its folder. */
 async function readExtension(folder) {
   const root = new URL(`../../../fixtures/sample-apps/${folder}/`, import.meta.url);
   const files = readdirSync(root, { recursive: true }).map((p) => p.replaceAll('\\', '/')).filter((p) => statSync(new URL(p, root)).isFile()).sort();
   const hash = createHash('sha256');
   for (const p of files) hash.update(p).update(readFileSync(new URL(p, root)));
-  const project = await extensionLook({ list: () => files.map((path) => ({ path, bytes: statSync(new URL(path, root)).size, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: folder, sha256: hash.digest('hex'), format: 'directory' });
+  const project = await (files.includes('manifest.json') ? extensionLook : editorLook)({ list: () => files.map((path) => ({ path, bytes: statSync(new URL(path, root)).size, beside: false })), read: async (p) => (files.includes(p) ? readFileSync(new URL(p, root), 'utf8') : null) }, { name: folder, sha256: hash.digest('hex'), format: 'directory' });
   if (!project) throw new Error(`${folder} can’t be read`);
   return { raw: {}, project };
 }
@@ -184,12 +186,16 @@ writeFileSync(new URL('index.json', out), JSON.stringify(index));
   const shown = ['service', 'starts', 'firewall', 'links'].map((id) => deeds.find((d) => d.id === id));
   if (shown.some((d) => !d)) throw new Error('The installer on the front page doesn’t do all of that any more');
   // And what our own extension can do, with the lines that say so.
-  const { project } = await readExtension('tiny-extension');
-  await prepareAnatomy('extension');
-  const { checks } = buildAnatomy(project);
-  const lines = { keys: 'document.addEventListener(\'keydown\', (event) => {', 'may:cookies': '"permissions": ["storage", "contextMenus", "alarms", "cookies", "history"]' };
-  const all = readdirSync(new URL('../../../fixtures/sample-apps/tiny-extension/', import.meta.url), { recursive: true }).filter((p) => /\.js(?:on)?$/u.test(p)).map((p) => readFileSync(new URL(`../../../fixtures/sample-apps/tiny-extension/${p}`, import.meta.url), 'utf8')).join('\n');
-  const can = Object.entries(lines).map(([id, line]) => { const c = checks.find((x) => x.id === id); if (!c || !all.includes(line)) throw new Error(`The extension on the front page has no ${id} any more`); return { id, title: c.title, text: plainText(c.text).replace(/^It asks for .*? uses? it\. /u, ''), line }; });
-  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] })), extension: can }));
+  const theirs = async (folder, kind, lines) => {
+    const { project } = await readExtension(folder);
+    await prepareAnatomy(kind);
+    const { checks } = buildAnatomy(project);
+    const root = new URL(`../../../fixtures/sample-apps/${folder}/`, import.meta.url);
+    const all = readdirSync(root, { recursive: true }).filter((p) => /\.js(?:on)?$/u.test(p)).map((p) => readFileSync(new URL(p.replaceAll('\\', '/'), root), 'utf8')).join('\n');
+    return Object.entries(lines).map(([id, line]) => { const c = checks.find((x) => x.id === id); if (!c || !all.includes(line)) throw new Error(`An extension on the front page has no ${id} any more`); return { id, title: c.title, text: plainText(c.text).replace(/^It asks for .*? uses? it\. /u, ''), line }; });
+  };
+  const extension = await theirs('tiny-extension', 'extension', { keys: 'document.addEventListener(\'keydown\', (event) => {', 'may:cookies': '"permissions": ["storage", "contextMenus", "alarms", "cookies", "history"]' });
+  const editor = await theirs('tiny-editor-extension', 'editor-extension', { programs: 'const out = await run(\'git\', [\'log\', \'--oneline\', \'--\', file]);', visits: 'vscode.workspace.onDidSaveTextDocument((document) => { if (document.languageId === \'markdown\') share(context); }),' });
+  writeFileSync(new URL('installing.json', out), JSON.stringify({ installer: shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] })), extension, editor }));
 }
 console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);

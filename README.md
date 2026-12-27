@@ -1,6 +1,6 @@
 # REA for Web
 
-**See how an app is put together.** Hand it a desktop program, an Android app or a browser extension and get a map of its parts: what talks to what, what it reaches on the computer or the phone, and where in the app each thing was found. Your browser reads it by itself, in seconds. Nothing is uploaded, and the app is never run.
+**See how an app is put together.** Hand it a desktop program, an Android app, or an extension of your browser or of VS Code, and get a map of its parts: what talks to what, what it reaches on the computer or the phone, and where in the app each thing was found. Your browser reads it by itself, in seconds. Nothing is uploaded, and the app is never run.
 
 **[reaforweb.com](https://reaforweb.com)** · [Map an app](https://reaforweb.com/upload) · [GitHub Desktop, taken apart](https://reaforweb.com/explore/github-desktop) · [REA, the analyzer](https://github.com/morluto/rea)
 
@@ -8,7 +8,7 @@
 
 *A small Electron app we wrote ourselves, with one message followed from the click to the file it writes. Every step shows the line of code it was read from, and the style of the lines on the map says how sure each step is.*
 
-It's built around [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. The examples were read by REA 6.4.0 and 7.2.0; each says which. The project also has readers of its own, for Electron, .NET, native and Android apps, and for browser extensions. They make a map by themselves in your browser, and fill in what REA leaves out of big packed Electron apps: most of GitHub Desktop's messages are their work.
+It's built around [REA](https://github.com/morluto/rea) by morluto, an open-source reverse-engineering tool. This project draws what REA finds, says it in plain words and lets you ask about it. The examples were read by REA 6.4.0 and 7.2.0; each says which. The project also has readers of its own, for Electron, .NET, native and Android apps, and for the extensions of browsers and code editors. They make a map by themselves in your browser, and fill in what REA leaves out of big packed Electron apps: most of GitHub Desktop's messages are their work.
 
 ## What you can do
 
@@ -60,6 +60,7 @@ Hand it what you downloaded, or what's installed. Drop it anywhere on the site, 
 
 - **An installer or a package:** setup programs (electron-builder and others made with NSIS, Squirrel, Inno Setup, WiX, 7-Zip), `.msi`, `.msix`, `.dmg`, `.pkg`, `.deb`, `.rpm`, AppImages and snaps, and plain `.zip`, `.7z` and `.tar` archives. Your browser unpacks it by itself, as far in as the app. Nothing is installed or run.
 - **A browser extension:** its `.crx` or `.xpi`. Or the folder where your browser keeps all of them: then you see them side by side, by how far each gets into the websites you open.
+- **An extension of VS Code**, or of an editor like it: its `.vsix`, or the folder `.vscode/extensions` with all of them. These run with all of your rights and ask for nothing, so the map says what's in their code: which programs they start, which servers they contact and when, whether they see what you type.
 - **The folder it's installed in:** the right file is picked out for you, of several releases the newest, and with several apps in one folder it asks which.
 
 Either way the map also knows which Electron runs the app, and the native modules that lie around its code. Two versions at once are compared.

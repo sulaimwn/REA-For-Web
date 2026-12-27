@@ -100,6 +100,7 @@ Details for a task go under its heading below the table.
 | T098 | Say what installing an app does to a computer, from its installer's own script and tables | claude | done | T097 |
 | T099 | Read browser extensions: which websites they see, what they ask for, their messages and what the code behind each does | claude | done | T098 |
 | T100 | All the extensions of a browser side by side: which websites each can read, and what stands out in its code. On the page and on the command line | claude | done | T099 |
+| T101 | Read extensions of VS Code and editors like it: when they start, their commands, and what they do with the computer. All of them side by side | claude | done | T100 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |

@@ -3,7 +3,7 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileSource } from './app-files.js';
-import { isAppCode, mainProgram, openPackage, outermost, Unreadable, type Kept, type Unpacked } from './unpack/index.js';
+import { isAppCode, isProject, mainProgram, openPackage, outermost, Unreadable, type Kept, type Unpacked } from './unpack/index.js';
 
 export interface TakenOut {
   /** Where the app's folder is, or its program when it's one without Electron. */
@@ -32,10 +32,9 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
   const { archive, root, about, installing } = found;
   const files = archive.files.filter((f) => f.path.startsWith(root));
   const hasCode = files.some((f) => isAppCode(f.path));
-  // A project that somebody packed has its package.json at the top, or in the one folder at the top. So has a browser's extension its manifest.
-  const isProject = !hasCode && files.some((f) => /^(?:[^/]+\/)?(?:package|manifest)\.json$/u.test(f.path.slice(root.length)));
-  const main = hasCode || isProject ? null : await mainProgram(found, name);
-  if (!hasCode && !isProject && !main) return { path: into, isProgram: false, about, installing };
+  const isWhole = isProject(found);
+  const main = hasCode || isWhole ? null : await mainProgram(found, name);
+  if (!hasCode && !isWhole && !main) return { path: into, isProgram: false, about, installing };
   // A small file can hold far more than there's room for on a disk, all of it under thousands of names.
   let left = Math.max(1_000_000_000, size * 100);
   for (const f of files) {
@@ -44,7 +43,7 @@ export async function takeOut(file: string, into: string): Promise<TakenOut | nu
     const out = await mkdir(dirname(at), { recursive: true }).then(() => open(at, 'wx')).catch(() => null);
     if (!out) continue;
     try {
-      if (f === main || isProject || (hasCode && isRead(f))) {
+      if (f === main || isWhole || (hasCode && isRead(f))) {
         const place = await archive.place?.(f);
         const from = place ? outermost(place.source, place.at) : null;
         if ((left -= place?.bytes ?? f.size ?? 0) < 0) throw new Unreadable('too-big');

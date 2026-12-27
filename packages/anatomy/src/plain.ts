@@ -30,7 +30,8 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       return m && `${m.allows}.${n.isOptional ? ' The extension asks for that later, if at all.' : ''}`;
     }
     case 'external-module': {
-      if (kind !== 'electron' && kind !== 'javascript') return null;
+      if (n.specifier.startsWith('program:') && kind !== 'extension') return 'Its code starts this program. What the program does then, this map can’t say.';
+      if (kind !== 'electron' && kind !== 'javascript' && kind !== 'editor-extension') return null;
       const m = table('node').classifyModule(n.specifier);
       return m && `${m.builtin ? 'It' : 'This package'} ${m.means}.`;
     }
@@ -50,6 +51,7 @@ export function purposeOf(ix: ProjectIndex, n: StudioNode): string | null {
       return p.runtime ? 'Every Go program has it, whoever wrote it.' : p.weak ? 'It’s part of Go’s own library.' : `It’s one of the functions of Go’s own library for ${PURPOSE.get(p.purpose)!.noun}.`;
     }
     case 'external-member': {
+      if (n.feature === 'events' && kind === 'editor-extension') { const when = table('editor').eventWords(n.name); return `The editor tells the extension${when ? ` when ${when}` : ' about it'}. Its code asked for that.`; }
       if (n.feature === 'events' && kind === 'extension') { const when = table('extension').eventWords(n.name); return `The browser tells the extension${when ? ` when ${when}` : ' about it'}. Its code asked for that.`; }
       if (n.feature === 'events') { const when = eventMeaning(n.name); return `An announcement of Android’s or of another app’s${when ? `, for when ${when}` : ''}. The app starts to listen for it while it runs.`; }
       if (n.feature === 'handoffs') { const what = actionMeaning(n.name); return `A request to any app that can do it${what ? `: to ${what}` : ''}. Android picks the app, or asks the person which one.`; }

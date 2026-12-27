@@ -73,6 +73,12 @@ that isn't read here.
   taken for the same, and marked as a match by name only. The words for permissions, features and events are in
   `anatomy/names/extension.ts`. Over 64 extensions from the stores, big ones among them, it names 970 messages and finds the
   code that answers two thirds of them.
+- **Extensions of code editors** are read by `editorLook` (`@rea-studio/rea-adapter/editor`) on top of `firstLook`, since they're
+  JavaScript with all the rights of whoever installed them. Their commands are messages with a title: `js/sinks.ts` knows the
+  editor's functions for them, and `editor/kept.ts` finds those that the code keeps in classes and tables by the names that
+  package.json lists. The words are in `anatomy/names/editor.ts`.
+- **Programs that code starts** are `external-module` nodes by the name of the program (`program:git`), for every app in JavaScript.
+  `programsIn` takes the names out of command lines, as far as the code settles them.
 - **Nothing is said in REA's name.** `ProjectIndex.reader` is `REA` or `this site`, and every sentence about what was and
   wasn't found uses it.
 - **It's the same map.** `tests/first-look.test.ts` and `tests/look.test.ts` hold these maps against REA's for our sample
