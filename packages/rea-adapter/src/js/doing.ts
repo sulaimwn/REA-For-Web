@@ -32,8 +32,8 @@ const ONLY_WRAPS = /^(?:promisify|callbackify|deprecate|inherits|wrap|debounce|t
 const ONLY_KEEPS = /^(?:push|unshift|add|set|includes|indexOf|removeListener|removeAllListeners|removeEventListener|off|has|delete)$/u;
 /** What compilers make of `async` runs the function at once, whatever becomes of the promise. */
 const RUNS_AT_ONCE = /^(?:__awaiter|__async|_?asyncToGenerator|__generator|co)$/u;
-/** Waits for something that may never happen. */
-const LISTENS = /^(?:on|once|addListener|prependListener|addEventListener|subscribe|watch|watchFile)$/u;
+/** These run what they're given, and soon. Of any other function that isn't known, whoever wants to say what a file does on its own accord can't be sure. */
+const RUNS_SOON = /^(?:setTimeout|setInterval|setImmediate|queueMicrotask|nextTick|then|catch|finally|forEach|map)$/u;
 /** Asks whether the file was started by itself, and not loaded by other code. */
 const IS_MAIN = /\brequire\s*\.\s*main\b|\bimport\s*\.\s*meta\s*\.\s*main\b|\bprocess\s*\.\s*argv\s*\[\s*1\s*\]|\bmodule\s*\.\s*parent\b/u;
 
@@ -88,14 +88,21 @@ export class Doing {
   /** `get(url, (answer) => { … })` runs it sooner or later. `const send = debounce(() => { … })` only makes another function of it. */
   private runsWhatItsGiven({ node, scope, parent, used }: JsFile['calls'][number], file: JsFile, isAsked = false): boolean {
     const callee = bare(node['callee']);
+    if (isAsked && this.answersSoon(callee, scope, file)) return true;
     const name: string = callee.type === 'MemberExpression' && !callee['computed'] ? callee['property'].name : callee.type === 'Identifier' ? callee['name'] : '';
-    if (ONLY_KEEPS.test(name) || (isAsked && LISTENS.test(name))) return false;
+    if (ONLY_KEEPS.test(name)) return false;
     // `retry(async () => { … }).catch(…)`: what has a `catch` is under way.
     const isPromise = parent?.type === 'MemberExpression' && !parent['computed'] && /^(?:then|catch|finally)$/u.test(parent['property'].name);
-    if (!used || isPromise || parent?.type === 'AwaitExpression' || (node.type === 'NewExpression' && name === 'Promise') || RUNS_AT_ONCE.test(name)) return true;
+    if (!used || isPromise || parent?.type === 'AwaitExpression' || (node.type === 'NewExpression' && name === 'Promise') || RUNS_AT_ONCE.test(name)) return !isAsked || isPromise || RUNS_SOON.test(name) || RUNS_AT_ONCE.test(name) || name === 'Promise' || parent?.type === 'AwaitExpression';
     if (ONLY_WRAPS.test(name)) return false;
     const target = this.values.of(callee, scope, file);
-    return target?.t === 'outside' || (target?.t !== 'function' && callee.type === 'MemberExpression');
+    return isAsked ? RUNS_SOON.test(name) : target?.t === 'outside' || (target?.t !== 'function' && callee.type === 'MemberExpression');
+  }
+
+  /** Node.js's own functions that take a function for when they're done: `fs.readFile('x', (e, text) => { … })`. */
+  private answersSoon(callee: Js, scope: Scope, file: JsFile): boolean {
+    const v = this.values.of(callee, scope, file);
+    return v?.t === 'outside' && !v.made && /^(?:fs|https?|child_process|dns|zlib|crypto)$/u.test(v.module) && !/^(?:create\w*Server|watch\w*)$/u.test(v.path.at(-1) ?? '');
   }
 
   /** The files that are loaded together with this one, itself first: what it imports, and what it asks for outside of functions that may never run. */

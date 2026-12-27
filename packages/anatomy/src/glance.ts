@@ -115,11 +115,11 @@ export function groupsOf<T extends { asks: AnyAsks }>(all: readonly T[]): Group<
 
 export interface Line { name: string; version: string; on: string | null; can: string | null; plain: string | null; more: string[] }
 /** A project has hundreds of packages that do nothing worth a line, and dozens with nothing but the compiled part of another one. */
-export const isQuiet = (asks: AnyAsks, seen: Seen): boolean => isPackages(asks) && !asks.installs.length && Boolean(seen) && seen!.every((s) => s.id === 'compiled');
+export const isQuiet = (asks: AnyAsks, seen: Seen): boolean => isPackages(asks) && !asks.installs.length && Boolean(seen) && seen!.every((s) => s.id === 'compiled' || (s.short === undefined && s.fact === undefined));
 /** What's said of all that are quiet together. `all`: how many are listed with them. */
 export function quietWords(quiet: readonly Seen[], all: number): string | null {
   if (!quiet.length) return null;
-  const compiled = quiet.filter((s) => s?.length).length;
+  const compiled = quiet.filter((s) => s?.some((x) => x.id === 'compiled')).length;
   return `Nothing stands out in ${quiet.length === all ? 'any of them' : `the other ${quiet.length.toLocaleString('en-US')}`}${compiled ? `, but ${count(compiled, 'brings', 'bring')} compiled programs along` : ''}.`;
 }
 /** The line of one of them. `can`: what about it stands out. `plain`: that nothing does, once its code is read. `more`: whole sentences that come after. */
