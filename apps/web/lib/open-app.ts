@@ -80,7 +80,7 @@ export async function openMap({ folder, files, found }: InHand, how: How): Promi
 }
 
 /** What may have an app in it, by what it looks like from the outside. Any program for Windows can be an installer. */
-const MAY_HOLD = /^(?:installer|installer-name|windows-program|updater|dotnet|zip|zip-electron|zip-mac-app|msix|archive|deb|rpm|snap|pkg|msi|dmg|appimage|unknown)$/u;
+const MAY_HOLD = /^(?:installer|installer-name|windows-program|updater|dotnet|zip|msix|archive|deb|rpm|snap|pkg|msi|dmg|appimage|unknown)$/u;
 const KINDS: Record<Package['kind'], string> = { installer: 'installer', package: 'package', archive: 'archive', image: 'disk image' };
 
 /** An app out of the installer or archive that it came in. `why`: there's none, or none that can be got at. Null when the file is something else. */

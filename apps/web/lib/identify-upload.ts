@@ -117,7 +117,7 @@ async function inspect(file: File, head: DataView, options: IdentifyOptions): Pr
   const u32le = head.byteLength >= 4 ? head.getUint32(0, true) : 0;
   const start = text(head, 0, 8);
   if (start.startsWith('MZ')) return inspectPe(file, head);
-  if (start.startsWith('PK\x03\x04') || start.startsWith('PK\x05\x06')) return inspectZip(file, options);
+  if (start.startsWith('PK\x03\x04') || start.startsWith('PK\x05\x06')) return inspectZip(file);
   if (start.startsWith('\x7fELF')) return inspectElf(file, head);
   if (u32be === 0xcafebabe || u32be === 0xcafebabf) return inspectFat(file, head);
   if ([0xcffaedfe, 0xcefaedfe, 0xfeedfacf, 0xfeedface].includes(u32be)) return inspectMachO(file, head);
@@ -385,11 +385,10 @@ export async function extract(file: File, entry: ZipEntry, name: string, signal?
   return rename(await inflate(packed, entry.size, signal), name);
 }
 
-async function inspectZip(file: File, { signal }: IdentifyOptions): Promise<Identified> {
+async function inspectZip(file: File): Promise<Identified> {
   const entries = await zipEntries(file);
   if (!entries) return { verdict: 'stop', id: 'zip-damaged', title: 'This file is incomplete', message: 'Its contents can’t be listed. Download or copy it again.' };
   const has = (name: string) => entries.some((e) => e.name === name);
-  const base = stem(file.name);
   if (has('AndroidManifest.xml')) {
     if (!entries.some((e) => /^classes\d*\.dex$/u.test(e.name)))
       return { verdict: 'stop', id: 'apk-split', title: 'This is one part of an Android app, without its code', message: 'It holds only resources for one kind of phone. Pick base.apk instead.', help: 'android' };
@@ -401,17 +400,10 @@ async function inspectZip(file: File, { signal }: IdentifyOptions): Promise<Iden
   }
   if (has('BundleConfig.pb'))
     return { verdict: 'ok', id: 'aab', file: withExtension(file, /\.aab$/iu, 'aab'), title: 'Android App Bundle', message: 'It’s what developers send to Google Play. The app’s own code is in it.' };
-  const asars = entries.filter((e) => /(?:^|\/)resources\/app\.asar$/iu.test(e.name));
-  const asar = asars[0];
-  if (asar)
-    return { verdict: 'fixable', id: 'zip-electron', title: 'There’s an Electron app inside', message: 'Its code is in app.asar. We can take it out for you.', fixes: [{ label: 'Use app.asar', run: () => extract(file, asar, `${base}.asar`, signal) }] };
   if (entries.some((e) => /^Payload\/[^/]+\.app\//u.test(e.name)))
     return { verdict: 'stop', id: 'ipa', title: 'This is an iPhone or iPad app', message: 'iOS apps aren’t supported.' };
   if (has('AppxManifest.xml') || has('AppxMetadata/AppxBundleManifest.xml'))
     return { verdict: 'stop', id: 'msix', title: 'This is a Windows app package', message: 'Install the app, then pick its own file.', help: 'windows-store' };
-  const mac = entries.find((e) => /\.app\/Contents\/MacOS\/[^/]+$/u.test(e.name));
-  if (mac)
-    return { verdict: 'fixable', id: 'zip-mac-app', title: 'There’s a macOS app inside', message: `Its program is ${mac.name.split('/').pop()}. We can take it out for you.`, help: 'macos', fixes: [{ label: `Use ${mac.name.split('/').pop()}`, run: () => extract(file, mac, mac.name.split('/').pop() ?? 'program', signal) }] };
   if (has('META-INF/MANIFEST.MF'))
     return { verdict: 'stop', id: 'jar', title: 'This is a Java program', message: 'Java programs aren’t supported yet.' };
   return { verdict: 'stop', id: 'zip', title: 'This is a ZIP file', message: 'Unzip it, then pick the app’s own file from inside.' };

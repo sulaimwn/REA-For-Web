@@ -1,11 +1,11 @@
 // ZIP and 7z archives, also inside and behind programs, made by Info-ZIP, 7-Zip, a Mac's ditto and a resource compiler.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Unreadable, within } from '../src/unpack/archive.js';
+import { inMemory, Unreadable, within } from '../src/unpack/archive.js';
 import { programIn } from '../src/unpack/program.js';
 import { openSevenZip } from '../src/unpack/seven.js';
 import { openZip } from '../src/unpack/zip.js';
-import { hasApp, made, MAC_APP } from './helpers/archives.js';
+import { bytesOf, hasApp, MAC_APP, made } from './helpers/archives.js';
 
 const locked = (e: unknown) => e instanceof Unreadable && e.why === 'locked';
 
@@ -34,6 +34,17 @@ describe('ZIP archives', () => {
     const shut = await openZip(made('locked.zip'));
     await assert.rejects(shut!.read(shut!.files.find((f) => f.size > 0)!), locked);
     assert.equal(await openZip(made('gzip.deb')), null);
+  });
+  it('that lie about a size are damaged, and are never unpacked past what they say', async () => {
+    const bytes = bytesOf('plain.zip');
+    const v = new DataView(bytes.buffer);
+    let at = 0;
+    while (!(v.getUint32(at, true) === 0x02014b50 && v.getUint32(at + 24, true) === 300_087)) at++;
+    for (const size of [900, 300_086, 300_088, 4_000_000_000]) {
+      v.setUint32(at + 24, size, true);
+      const zip = await openZip(inMemory(bytes));
+      await assert.rejects(zip!.read(zip!.files.find((f) => f.size === size)!), (e: unknown) => e instanceof Unreadable, String(size));
+    }
   });
   it('open behind a program and in one', async () => {
     assert.deepEqual(await hasApp((await openZip(made('sfx-zip.exe')))!, 'Tiny Notes/'), []);
