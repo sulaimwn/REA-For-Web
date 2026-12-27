@@ -1,159 +1,117 @@
-// 7z archives: what's in one, and any file of it. Many installers have one inside, electron-builder's among them. Written
-// after the format's public description (7zFormat.txt). Everything in there may be made up, so every place is checked.
-import type { Source } from '../look/zip.js';
+// 7z archives. Many installers have one inside, electron-builder's among them. Written after the format's public
+// description (7zFormat.txt in the LZMA SDK).
+import { damaged, exactly, inflated, MOST, safePath, Unreadable, viewOf, type Archive, type Kept, type Source } from './archive.js';
 import { crc32 } from './crc.js';
-import { Damaged, unpackLzma, unpackLzma2 } from './lzma.js';
-import { unmixBcj2, unmixX86, unmixArm64 } from './filters.js';
+import { unmixArm64, unmixBcj2, unmixX86 } from './filters.js';
+import { unpackLzma, unpackLzma2 } from './lzma.js';
 
-const SIGN = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c];
-const MOST = { header: 64 * 1024 * 1024, files: 200_000, folders: 200_000, unpacked: 1_600_000_000 };
+export const SEVEN_ZIP = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c] as const;
+/** A stretch of files that's packed as one is unpacked as one up to this size. Of a bigger one, only what's needed is. */
+const AT_ONCE = 700_000_000;
 
-interface Coder { id: number; props: Uint8Array; ins: number; outs: number }
-interface Folder {
+/** One step on the way from what's packed to the files. It can take several streams, and gives one. */
+interface Coder { id: number; props: Uint8Array; ins: number }
+/** Files that are packed together, and the steps that takes. */
+interface Stretch {
   coders: Coder[];
-  /** Which output goes into which input, and which input each packed stream is for. */
+  /** Which step's output goes into which input, and which input each packed stream is for. */
   binds: { in: number; out: number }[];
   packed: number[];
+  /** How much comes out of each step. */
   sizes: number[];
-  /** Where its packed streams begin, and how long they are. */
-  at: number[];
-  bytes: number[];
-  /** The checksum of what comes out. */
+  /** Where its packed streams are. */
+  streams: { at: number; bytes: number }[];
   sum: number | null;
 }
-export interface SevenFile { path: string; size: number; isFolder: boolean; changed: number; /** Which stretch of the archive it's in, and where in that. */ folder: number; from: number; sum: number | null }
+interface SevenFile extends Kept { readonly size: number; /** Which stretch it's in, and where in that. */ stretch: number; from: number; sum: number | null }
+interface Inside { size: number; sum: number | null }
+interface Streams { stretches: Stretch[]; /** The files in each stretch. */ inside: Inside[][] }
 
 /** Reads the numbers and lists that a header is made of. */
 class Header {
   at = 0;
   private readonly view: DataView;
-  constructor(private readonly bytes: Uint8Array) { this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); }
-  byte(): number { const b = this.bytes[this.at++]; if (b === undefined) throw new Damaged(); return b; }
-  take(n: number): Uint8Array { if (n < 0 || this.at + n > this.bytes.length) throw new Damaged(); const b = this.bytes.subarray(this.at, this.at + n); this.at += n; return b; }
-  u32(): number { const v = this.view.getUint32(this.at, true); this.at += 4; return v; }
+  constructor(private readonly bytes: Uint8Array) { this.view = viewOf(bytes); }
+  byte(): number { const b = this.bytes[this.at++]; if (b === undefined) throw damaged(); return b; }
+  take(n: number): Uint8Array { if (n < 0 || this.at + n > this.bytes.length) throw damaged(); const b = this.bytes.subarray(this.at, this.at + n); this.at += n; return b; }
+  u32(): number { if (this.at + 4 > this.bytes.length) throw damaged(); this.at += 4; return this.view.getUint32(this.at - 4, true); }
   /** Up to nine bytes, and the first says how many. */
   number(): number {
     const first = this.byte();
-    let [value, mask] = [0, 0x80];
-    for (let i = 0; i < 8; i++, mask >>= 1) {
+    let value = 0;
+    for (let i = 0, mask = 0x80; i < 8; i++, mask >>= 1) {
       if ((first & mask) === 0) return value + (first & (mask - 1)) * 2 ** (8 * i);
       value += this.byte() * 2 ** (8 * i);
     }
-    if (!Number.isSafeInteger(value)) throw new Damaged();
+    if (!Number.isSafeInteger(value)) throw damaged();
     return value;
   }
-  count(most: number): number { const n = this.number(); if (n > most) throw new Damaged(); return n; }
-  bits(n: number): boolean[] { const out: boolean[] = []; let [byte, mask] = [0, 0]; for (let i = 0; i < n; i++) { if (!mask) { byte = this.byte(); mask = 0x80; } out.push((byte & mask) !== 0); mask >>= 1; } return out; }
+  count(most: number): number { const n = this.number(); if (n > most) throw damaged(); return n; }
+  bits(n: number): boolean[] { const bytes = this.take(Math.ceil(n / 8)); return Array.from({ length: n }, (_, i) => (bytes[i >> 3]! & (0x80 >> (i & 7))) !== 0); }
   /** A list of bits, or a mark that all of them are set. */
-  defined(n: number): boolean[] { return this.byte() ? Array<boolean>(n).fill(true) : this.bits(n); }
-  sums(n: number): (number | null)[] { return this.defined(n).map((is) => (is ? this.u32() : null)); }
+  known(n: number): boolean[] { return this.byte() ? Array<boolean>(n).fill(true) : this.bits(n); }
+  sums(n: number): (number | null)[] { return this.known(n).map((is) => (is ? this.u32() : null)); }
 }
 
-const END = 0, HEADER = 1, MAIN_STREAMS = 4, FILES = 5, PACK_INFO = 6, UNPACK_INFO = 7, SUB_STREAMS = 8, SIZE = 9, CRC = 10, FOLDER = 11, UNPACK_SIZE = 12, N_STREAMS = 13, EMPTY_STREAM = 14, EMPTY_FILE = 15, NAMES = 17, MTIME = 20, ENCODED = 23;
+const END = 0, HEADER = 1, STREAMS = 4, FILES = 5, PACKED = 6, STEPS = 7, INSIDE = 8, SIZES = 9, SUMS = 10, STRETCHES = 11, STEP_SIZES = 12, COUNTS = 13, EMPTY = 14, NOT_FOLDERS = 15, NAMES = 17, CHANGED = 20, PACKED_HEADER = 23;
 
-interface Streams { folders: Folder[]; /** The files in each stretch. */ inside: { size: number; sum: number | null }[][] }
-
-function streamsIn(h: Header, base: number): Streams {
-  let [packAt, packSizes]: [number, number[]] = [0, []];
-  const folders: Folder[] = [];
-  let inside: Streams['inside'] | null = null;
+/** What's packed, and how. Places count from the end of the first 32 bytes. */
+function streamsIn(h: Header): Streams {
+  let [from, packed]: [number, number[]] = [0, []];
+  const stretches: Stretch[] = [];
+  let inside: Inside[][] | null = null;
   for (let id = h.byte(); id !== END; id = h.byte()) {
-    if (id === PACK_INFO) {
-      packAt = base + h.number();
-      const n = h.count(MOST.folders * 4);
-      for (let t = h.byte(); t !== END; t = h.byte()) { if (t === SIZE) packSizes = Array.from({ length: n }, () => h.number()); else if (t === CRC) h.sums(n); else throw new Damaged(); }
-    } else if (id === UNPACK_INFO) {
-      if (h.byte() !== FOLDER) throw new Damaged();
-      const n = h.count(MOST.folders);
-      if (h.byte() !== 0) throw new Damaged();
-      for (let i = 0; i < n; i++) folders.push(folderIn(h));
-      if (h.byte() !== UNPACK_SIZE) throw new Damaged();
-      for (const f of folders) f.sizes = Array.from({ length: f.coders.reduce((k, c) => k + c.outs, 0) }, () => h.number());
-      for (let t = h.byte(); t !== END; t = h.byte()) { if (t === CRC) h.sums(n).forEach((sum, i) => { folders[i]!.sum = sum; }); else throw new Damaged(); }
-    } else if (id === SUB_STREAMS) {
-      let counts = folders.map(() => 1);
+    if (id === PACKED) {
+      from = 32 + h.number();
+      const n = h.count(MOST.files);
+      for (let t = h.byte(); t !== END; t = h.byte()) { if (t === SIZES) packed = Array.from({ length: n }, () => h.number()); else if (t === SUMS) h.sums(n); else throw damaged(); }
+    } else if (id === STEPS) {
+      if (h.byte() !== STRETCHES) throw damaged();
+      const n = h.count(MOST.files);
+      if (h.byte() !== 0) throw damaged();
+      for (let i = 0; i < n; i++) stretches.push(stretchIn(h));
+      if (h.byte() !== STEP_SIZES) throw damaged();
+      for (const s of stretches) s.sizes = s.coders.map(() => h.number());
+      for (let t = h.byte(); t !== END; t = h.byte()) { if (t === SUMS) h.sums(n).forEach((sum, i) => { stretches[i]!.sum = sum; }); else throw damaged(); }
+    } else if (id === INSIDE) {
+      let counts = stretches.map(() => 1);
       let t = h.byte();
-      if (t === N_STREAMS) { counts = folders.map(() => h.count(MOST.files)); t = h.byte(); }
+      if (t === COUNTS) { counts = stretches.map(() => h.count(MOST.files)); t = h.byte(); }
+      if (counts.reduce((a, b) => a + b, 0) > MOST.files) throw damaged();
       // The size of the last one in each isn't written down: it's what the others leave.
-      inside = folders.map((f, i) => {
-        const files: { size: number; sum: number | null }[] = [];
-        let left = sizeOf(f);
-        for (let n = counts[i]!; n > 0; n--) { const size = n > 1 && t === SIZE ? h.number() : left; files.push({ size, sum: counts[i] === 1 ? f.sum : null }); left -= size; }
-        if (left < 0) throw new Damaged();
-        return files;
+      inside = stretches.map((s, i) => {
+        let left = s.sizes[lastOf(s)]!;
+        return Array.from({ length: counts[i]! }, (_, k) => { const size = k + 1 < counts[i]! && t === SIZES ? h.number() : left; left -= size; if (left < 0) throw damaged(); return { size, sum: counts[i] === 1 ? s.sum : null }; });
       });
-      if (t === SIZE) t = h.byte();
+      if (t === SIZES) t = h.byte();
       for (; t !== END; t = h.byte()) {
-        if (t !== CRC) throw new Damaged();
+        if (t !== SUMS) throw damaged();
         const open = inside.flat().filter((f) => f.sum === null);
         h.sums(open.length).forEach((sum, i) => { open[i]!.sum = sum; });
       }
-    } else throw new Damaged();
+    } else throw damaged();
   }
-  let [at, k] = [packAt, 0];
-  for (const f of folders) for (let i = 0; i < f.packed.length; i++) { const bytes = packSizes[k++]; if (bytes === undefined) throw new Damaged(); f.at.push(at); f.bytes.push(bytes); at += bytes; }
-  return { folders, inside: inside ?? folders.map((f) => [{ size: sizeOf(f), sum: f.sum }]) };
+  let k = 0;
+  for (const s of stretches) for (let i = 0; i < s.packed.length; i++) { const bytes = packed[k++]; if (bytes === undefined) throw damaged(); s.streams.push({ at: from, bytes }); from += bytes; }
+  return { stretches, inside: inside ?? stretches.map((s) => [{ size: s.sizes[lastOf(s)]!, sum: s.sum }]) };
 }
 
-function folderIn(h: Header): Folder {
-  const coders: Coder[] = [];
-  for (let n = h.count(32); n > 0; n--) {
+function stretchIn(h: Header): Stretch {
+  const coders = Array.from({ length: h.count(32) }, (): Coder => {
     const flags = h.byte();
     let id = 0;
     for (const b of h.take(flags & 15)) id = id * 256 + b;
     const [ins, outs] = flags & 0x10 ? [h.count(32), h.count(32)] : [1, 1];
-    coders.push({ id, ins, outs, props: flags & 0x20 ? h.take(h.count(1 << 20)).slice() : new Uint8Array(0) });
-  }
-  const [ins, outs] = [coders.reduce((n, c) => n + c.ins, 0), coders.reduce((n, c) => n + c.outs, 0)];
-  const binds = Array.from({ length: outs - 1 }, () => ({ in: h.number(), out: h.number() }));
+    if (outs !== 1) throw new Unreadable('unknown');
+    return { id, ins, props: flags & 0x20 ? h.take(h.count(1 << 20)).slice() : new Uint8Array(0) };
+  });
+  const ins = coders.reduce((n, c) => n + c.ins, 0);
+  const binds = coders.slice(1).map(() => ({ in: h.count(ins), out: h.count(coders.length - 1) }));
   const open = Array.from({ length: ins }, (_, i) => i).filter((i) => !binds.some((b) => b.in === i));
-  const packed = open.length === 1 ? open : open.map(() => h.number());
-  return { coders, binds, packed, sizes: [], at: [], bytes: [], sum: null };
+  return { coders, binds, packed: open.length === 1 ? open : open.map(() => h.count(ins)), sizes: [], streams: [], sum: null };
 }
-/** How big a stretch is once it's unpacked: what comes out of the coder that no other one takes from. */
-const sizeOf = (f: Folder): number => { const last = f.sizes.findIndex((_, i) => !f.binds.some((b) => b.out === i)); const n = f.sizes[last]; if (n === undefined) throw new Damaged(); return n; };
-
-export class SevenZip {
-  private constructor(private readonly source: Source, private readonly streams: Streams, readonly files: readonly SevenFile[]) {}
-
-  /** `at`: where in the file it begins. Null when there's none, or its list is encrypted. */
-  static async open(whole: Source, at = 0): Promise<SevenZip | null> {
-    const source: Source = at === 0 ? whole : { size: whole.size - at, read: (from, n) => whole.read(at + from, n) };
-    const head = await source.read(0, 32);
-    if (head.length < 32 || SIGN.some((b, i) => head[i] !== b)) return null;
-    const v = new DataView(head.buffer, head.byteOffset, head.byteLength);
-    const [from, bytes] = [Number(v.getBigUint64(12, true)), Number(v.getBigUint64(20, true))];
-    if (bytes > MOST.header || 32 + from + bytes > source.size) throw new Damaged();
-    if (bytes === 0) return new SevenZip(source, { folders: [], inside: [] }, []);
-    let h = new Header(await source.read(32 + from, bytes));
-    let id = h.byte();
-    for (let deep = 0; id === ENCODED; deep++) {
-      const { folders } = streamsIn(h, 32);
-      if (deep > 3 || folders.length !== 1 || sizeOf(folders[0]!) > MOST.header) throw new Damaged();
-      h = new Header(await unpack(source, folders[0]!));
-      id = h.byte();
-    }
-    if (id !== HEADER) throw new Damaged();
-    let streams: Streams = { folders: [], inside: [] };
-    let files: SevenFile[] = [];
-    for (id = h.byte(); id !== END; id = h.byte()) {
-      if (id === MAIN_STREAMS) streams = streamsIn(h, 32);
-      else if (id === FILES) files = filesIn(h, streams);
-      else throw new Damaged();
-    }
-    return new SevenZip(source, streams, files);
-  }
-
-  /** The files that lie in the same stretch have to be unpacked together, up to the last one that's wanted. */
-  async read(file: SevenFile, onRead?: (share: number) => void): Promise<Uint8Array> {
-    if (file.folder < 0) return new Uint8Array(0);
-    if (this.last?.folder !== file.folder) { this.last = null; this.last = { folder: file.folder, bytes: await unpack(this.source, this.streams.folders[file.folder]!, onRead) }; }
-    const bytes = this.last.bytes.subarray(file.from, file.from + file.size);
-    if (file.sum !== null && crc32(bytes) !== file.sum) throw new Damaged();
-    return bytes;
-  }
-  private last: { folder: number; bytes: Uint8Array } | null = null;
-}
+/** The step whose output no other one takes: the files themselves. */
+const lastOf = ({ coders, binds }: Stretch): number => { const last = coders.findIndex((_, i) => !binds.some((b) => b.out === i)); if (last < 0) throw damaged(); return last; };
 
 function filesIn(h: Header, { inside }: Streams): SevenFile[] {
   const n = h.count(MOST.files);
@@ -161,67 +119,108 @@ function filesIn(h: Header, { inside }: Streams): SevenFile[] {
   for (let id = h.byte(); id !== END; id = h.byte()) {
     const size = h.number();
     const end = h.at + size;
-    if (id === EMPTY_STREAM) empty = h.bits(n);
-    else if (id === EMPTY_FILE) isFile = h.bits(empty.filter(Boolean).length);
-    else if (id === NAMES) {
-      if (h.byte() !== 0) throw new Damaged();
-      const letters = new TextDecoder('utf-16le').decode(h.take(size - 1));
-      names = letters.split('\0').slice(0, n);
-    } else if (id === MTIME) {
-      const known = h.defined(n);
-      if (h.byte() !== 0) throw new Damaged();
+    if (id === EMPTY) empty = h.bits(n);
+    else if (id === NOT_FOLDERS) isFile = h.bits(empty.filter(Boolean).length);
+    else if (id === NAMES) { if (h.byte() !== 0) throw damaged(); names = new TextDecoder('utf-16le').decode(h.take(size - 1)).split('\0').slice(0, n); }
+    else if (id === CHANGED) {
+      const known = h.known(n);
+      if (h.byte() !== 0) throw damaged();
       // In tenths of a microsecond since 1601.
-      changed = known.map((is) => (is ? Math.round((h.u32() + h.u32() * 2 ** 32) / 1e4 - 11_644_473_600_000) : 0));
+      changed = known.map((is) => (is ? Math.max(0, Math.round((h.u32() + h.u32() * 2 ** 32) / 1e4 - 11_644_473_600_000)) : 0));
     }
     h.at = end;
   }
-  if (names.length !== n) throw new Damaged();
-  let [folder, k, from, hollow] = [0, 0, 0, 0];
-  return names.map((name, i): SevenFile => {
-    const path = name.replaceAll('\\', '/');
-    if (empty[i]) return { path, size: 0, isFolder: !isFile[hollow++], changed: changed[i] ?? 0, folder: -1, from: 0, sum: null };
-    while (folder < inside.length && k >= inside[folder]!.length) { folder++; k = 0; from = 0; }
-    const inner = inside[folder]?.[k++];
-    if (!inner) throw new Damaged();
-    const file = { path, ...inner, isFolder: false, changed: changed[i] ?? 0, folder, from };
+  if (names.length !== n) throw damaged();
+  let [stretch, k, from, hollow] = [0, 0, 0, 0];
+  const files: SevenFile[] = [];
+  for (const [i, name] of names.entries()) {
+    const path = safePath(name);
+    if (empty[i]) { if (isFile[hollow++] && path) files.push({ path, size: 0, changed: changed[i] ?? 0, stretch: -1, from: 0, sum: null }); continue; }
+    while (stretch < inside.length && k >= inside[stretch]!.length) { stretch++; k = 0; from = 0; }
+    const inner = inside[stretch]?.[k++];
+    if (!inner) throw damaged();
+    if (path) files.push({ path, ...inner, changed: changed[i] ?? 0, stretch, from });
     from += inner.size;
-    return file;
-  });
-}
-
-/** One stretch, through all of its coders. */
-async function unpack(source: Source, f: Folder, onRead?: (share: number) => void): Promise<Uint8Array> {
-  const total = sizeOf(f);
-  if (total > MOST.unpacked) throw new Error('This archive is too big for a browser to unpack.');
-  const done = new Map<number, Uint8Array>();
-  const packed = await Promise.all(f.at.map((at, i) => source.read(at, f.bytes[i]!)));
-  if (packed.some((p, i) => p.length !== f.bytes[i])) throw new Damaged();
-  const input = (i: number): Uint8Array => { const bind = f.binds.find((b) => b.in === i); if (bind) return output(bind.out); const k = f.packed.indexOf(i); if (k < 0) throw new Damaged(); return packed[k]!; };
-  const [firstIn, firstOut]: [number[], number[]] = [[], []];
-  let [ins, outs] = [0, 0];
-  for (const c of f.coders) { firstIn.push(ins); firstOut.push(outs); ins += c.ins; outs += c.outs; }
-  const output = (o: number): Uint8Array => {
-    const known = done.get(o);
-    if (known) return known;
-    const c = f.coders.findIndex((x, i) => o >= firstOut[i]! && o < firstOut[i]! + x.outs);
-    const coder = f.coders[c]!;
-    const given = Array.from({ length: coder.ins }, (_, i) => input(firstIn[c]! + i));
-    const made = decode(coder, given, f.sizes[o]!, onRead);
-    done.set(o, made);
-    return made;
-  };
-  return output(f.sizes.findIndex((_, i) => !f.binds.some((b) => b.out === i)));
-}
-
-function decode({ id, props }: Coder, given: Uint8Array[], size: number, onRead?: (share: number) => void): Uint8Array {
-  const [input] = given;
-  switch (id) {
-    case 0x00: return input!.subarray(0, size);
-    case 0x21: return unpackLzma2(input!, size, onRead && ((n) => onRead(n / input!.length)));
-    case 0x030101: return unpackLzma(input!, props, size);
-    case 0x04: case 0x03030103: return unmixX86(input!);
-    case 0x0a: return unmixArm64(input!);
-    case 0x0303011b: return unmixBcj2(given[0]!, given[1]!, given[2]!, given[3]!, size);
-    default: throw new Error(id === 0x06f10701 ? 'This archive is locked with a password.' : 'This archive is packed in a way that this site doesn’t know.');
   }
+  return files;
+}
+
+/** Null when it isn't one. */
+export async function openSevenZip(source: Source): Promise<Archive | null> {
+  const head = await source.read(0, 32);
+  if (head.length < 32 || SEVEN_ZIP.some((b, i) => head[i] !== b)) return null;
+  const v = viewOf(head);
+  const [from, bytes] = [Number(v.getBigUint64(12, true)), Number(v.getBigUint64(20, true))];
+  if (bytes > MOST.list) throw damaged();
+  let [streams, files]: [Streams, SevenFile[]] = [{ stretches: [], inside: [] }, []];
+  if (bytes > 0) {
+    let h = new Header(await exactly(source, 32 + from, bytes));
+    let id = h.byte();
+    // Most have their list packed as well.
+    for (let deep = 0; id === PACKED_HEADER && deep < 4; deep++) {
+      const { stretches: [only] } = streamsIn(h);
+      if (!only || only.sizes[lastOf(only)]! > MOST.list) throw damaged();
+      h = new Header(await unpack(source, only, only.sizes[lastOf(only)]!));
+      id = h.byte();
+    }
+    if (id !== HEADER) throw damaged();
+    for (id = h.byte(); id !== END; id = h.byte()) { if (id === STREAMS) streams = streamsIn(h); else if (id === FILES) files = filesIn(h, streams); else throw damaged(); }
+  }
+  const { stretches, inside } = streams;
+  let last: { stretch: number; bytes: Uint8Array } | null = null;
+  return {
+    files, isSolid: inside.some((all) => all.length > 1),
+    async read(file, onShare) {
+      const { stretch, from: at, size, sum } = file as SevenFile;
+      if (stretch < 0) return new Uint8Array(0);
+      if (last?.stretch !== stretch || last.bytes.length < at + size) {
+        last = null;
+        const s = stretches[stretch]!;
+        const all = s.sizes[lastOf(s)]!;
+        last = { stretch, bytes: await unpack(source, s, all <= AT_ONCE ? all : at + size, onShare) };
+      }
+      const got = last.bytes.subarray(at, at + size);
+      if (got.length !== size || (sum !== null && crc32(got) !== sum)) throw damaged();
+      return got;
+    },
+    async place(file) {
+      const { stretch, from: at, size } = file as SevenFile;
+      const s = stretches[stretch];
+      return s && s.coders.length === 1 && s.coders[0]!.id === 0 ? { source, at: s.streams[0]!.at + at, bytes: size } : null;
+    },
+  };
+}
+
+/** The first `need` bytes of a stretch, through all of its steps. */
+async function unpack(source: Source, s: Stretch, need: number, onShare?: (share: number) => void): Promise<Uint8Array> {
+  if (need > MOST.unpacked) throw new Unreadable('too-big');
+  const firstIn = s.coders.map((_, i) => s.coders.slice(0, i).reduce((n, c) => n + c.ins, 0));
+  const input = async (i: number, need: number, onShare?: (share: number) => void): Promise<Uint8Array> => {
+    const bind = s.binds.find((b) => b.in === i);
+    if (bind) return output(bind.out, need, onShare);
+    const stream = s.streams[s.packed.indexOf(i)];
+    if (!stream) throw damaged();
+    return exactly(source, stream.at, stream.bytes);
+  };
+  const output = async (step: number, need: number, onShare?: (share: number) => void): Promise<Uint8Array> => {
+    const { id, props } = s.coders[step]!;
+    const [all, first] = [s.sizes[step]!, firstIn[step]!];
+    const size = Math.min(need, all);
+    /** For what's changed in its place: a little more than is needed, since places near the end are left as they are. The bytes of the source itself stay as they were. */
+    const more = async () => { const got = await input(first, Math.min(all, (size + 32) & ~15), onShare); return s.binds.some((b) => b.in === first) ? got : got.slice(); };
+    switch (id) {
+      case 0x00: return (await input(first, size)).subarray(0, size);
+      case 0x21: return unpackLzma2(await input(first, all), size, onShare);
+      case 0x030101: return unpackLzma(await input(first, all), props, size, onShare);
+      case 0x040108: return inflated(await input(first, all), size);
+      case 0x04: case 0x03030103: return unmixX86(await more()).subarray(0, size);
+      case 0x0a: return unmixArm64(await more()).subarray(0, size);
+      case 0x0303011b: {
+        const main = await input(first, size, onShare);
+        return unmixBcj2(main, await input(first + 1, Infinity), await input(first + 2, Infinity), await input(first + 3, Infinity), size);
+      }
+      default: throw new Unreadable(id === 0x06f10701 ? 'locked' : 'unknown');
+    }
+  };
+  return output(lastOf(s), need, onShare);
 }

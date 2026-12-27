@@ -1,0 +1,66 @@
+name: Make the archives in fixtures/archives
+
+# Packs a little app with the real tools of three systems, for the tests of everything that opens installers and other
+# archives. Runs by hand, or for a push to the branch below. What it made is on the branch archive-fixtures-made.
+on:
+  workflow_dispatch:
+  push:
+    branches: [make-archive-fixtures]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends nsis rpm p7zip-full squashfs-tools zstd zip gcc gcc-mingw-w64-x86-64 dpkg-dev msitools wixl
+      - run: node fixtures/archives/make/app.mjs made && bash fixtures/archives/make/linux.sh made out/linux && cp made/expected.json out/linux/
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with: { name: linux, path: out, if-no-files-found: ignore }
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node fixtures/archives/make/app.mjs made && bash fixtures/archives/make/mac.sh made out/mac
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with: { name: mac, path: out, if-no-files-found: ignore }
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: node fixtures/archives/make/app.mjs made; ./fixtures/archives/make/windows.ps1 made out/windows
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with: { name: windows, path: out, if-no-files-found: ignore }
+
+  keep:
+    needs: [linux, mac, windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@v4
+        with: { path: made, merge-multiple: true }
+      - run: |
+          git switch --orphan archive-fixtures-made
+          git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -f made; git commit -qm "Archives made by run ${{ github.run_id }}"; git push -qf origin archive-fixtures-made

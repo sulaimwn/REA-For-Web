@@ -1,3 +1,5 @@
 # Keep fixture bytes exactly as generated (REA hashes file contents).
 fixtures/samples/** -text
 fixtures/sample-apps/** -text
+fixtures/archives/** -text
+fixtures/archives/make/** text eol=lf

@@ -1,7 +1,7 @@
 // Packers rewrite programs a little before they pack them: the places that calls and jumps lead to become absolute, so
 // that the same place looks the same everywhere. These put them back, in place. Written after the public-domain code of
 // the LZMA SDK and XZ Utils, which is the only description there is.
-import { Damaged } from './lzma.js';
+import { damaged } from './archive.js';
 
 /** The highest byte of a place that's near enough to have been rewritten. */
 const isNear = (b: number): boolean => b === 0 || b === 0xff;
@@ -55,15 +55,15 @@ export function unmixArm64(b: Uint8Array): Uint8Array {
   return b;
 }
 
-/** x86 and x64 in four pieces: the code, where its calls lead, where its jumps lead, and which of them were taken out. */
+/** x86 and x64 in four pieces: the code, where its calls lead, where its jumps lead, and which of them were taken out. Gives the first `size` bytes. */
 export function unmixBcj2(main: Uint8Array, calls: Uint8Array, jumps: Uint8Array, marks: Uint8Array, size: number): Uint8Array {
   const out = new Uint8Array(size);
   const chances = new Uint16Array(258).fill(1024);
-  if (marks.length < 5) throw new Damaged();
+  if (marks.length < 5) throw damaged();
   let code = ((marks[1]! << 24) | (marks[2]! << 16) | (marks[3]! << 8) | marks[4]!) >>> 0;
   let [range, mark, from, call, jump, at, before] = [0xffffffff, 5, 0, 0, 0, 0, 0];
   while (at < size) {
-    if (from >= main.length) throw new Damaged();
+    if (from >= main.length) throw damaged();
     const b = main[from++]!;
     out[at++] = b;
     const isJump = (b & 0xfe) === 0xe8;
@@ -77,7 +77,7 @@ export function unmixBcj2(main: Uint8Array, calls: Uint8Array, jumps: Uint8Array
     if (range < 0x1000000) { range = (range << 8) >>> 0; code = ((code << 8) | marks[mark++]!) >>> 0; }
     if (!taken) { before = b; continue; }
     const [list, k] = b === 0xe8 ? [calls, call] : [jumps, jump];
-    if (k + 4 > list.length) throw new Damaged();
+    if (k + 4 > list.length) throw damaged();
     if (b === 0xe8) call += 4; else jump += 4;
     const to = (((list[k]! << 24) | (list[k + 1]! << 16) | (list[k + 2]! << 8) | list[k + 3]!) - (at + 4)) | 0;
     for (let n = 0; n < 4 && at < size; n++) out[at++] = to >> (8 * n);

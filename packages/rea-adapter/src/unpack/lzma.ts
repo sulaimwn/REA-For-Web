@@ -1,7 +1,7 @@
 // LZMA and LZMA2, the way installers, Linux packages and 7z archives are packed. Written after the format's public
 // description. What's unpacked goes straight to where it belongs, and that's also the dictionary: nothing is copied twice.
 
-export class Damaged extends Error { constructor() { super('This archive is damaged. Download or copy it again.'); } }
+import { damaged } from './archive.js';
 
 // Where each kind of chance has its place among all of them.
 const IS_MATCH = 0, IS_REP = 192, IS_REP_0 = 204, IS_REP_1 = 216, IS_REP_2 = 228, IS_LONG = 240, SLOT = 432, NEAR = 688, ALIGN = 802, LENGTH = 818, REP_LENGTH = 1332, LITERAL = 1846;
@@ -26,7 +26,7 @@ export class Lzma {
   constructor(public out: Uint8Array) {}
 
   setUp(props: number): void {
-    if (props >= 225) throw new Damaged();
+    if (props >= 225) throw damaged();
     this.settings = { literal: props % 9, place: Math.floor(props / 9) % 5, pos: Math.floor(props / 45) };
     const size = LITERAL + (0x300 << (this.settings.literal + this.settings.place));
     if (this.chances.length !== size) this.chances = new Uint16Array(size);
@@ -36,14 +36,14 @@ export class Lzma {
   /** What came so far isn't used again. */
   forget(): void { this.start = this.at; }
   copy(bytes: Uint8Array): void {
-    if (this.at + bytes.length > this.out.length) throw new Damaged();
+    if (this.at + bytes.length > this.out.length) throw damaged();
     this.out.set(bytes, this.at);
     this.at += bytes.length;
   }
 
   /** Where a stretch begins. The first byte of it is always 0. */
   begin(input: Uint8Array, from = 0): void {
-    if (from + 5 > input.length || input[from] !== 0) throw new Damaged();
+    if (from + 5 > input.length || input[from] !== 0) throw damaged();
     this.coder = { input, next: from + 5, range: -1, code: (input[from + 1]! << 24) | (input[from + 2]! << 16) | (input[from + 3]! << 8) | input[from + 4]! };
     this.isOver = false;
   }
@@ -65,7 +65,7 @@ export class Lzma {
     const { chances, out, start } = this;
     const { input } = this.coder;
     const last = input.length;
-    if (end > out.length) throw new Damaged();
+    if (end > out.length) throw damaged();
     const [lc, placeMask, posMask] = [this.settings.literal, (1 << this.settings.place) - 1, (1 << this.settings.pos) - 1];
     let state = this.state, at = this.at, rep0 = this.reps[0], rep1 = this.reps[1], rep2 = this.reps[2], rep3 = this.reps[3];
     let { next, range, code } = this.coder;
@@ -73,7 +73,7 @@ export class Lzma {
     for (; left > 0 && at < end; left--) { out[at] = out[at - rep0 - 1]!; at++; }
 
     while (at < end) {
-      if (next > last) throw new Damaged();
+      if (next > last) throw damaged();
       const pos = (at - start) & posMask;
       i = IS_MATCH + (state << 4) + pos; p = chances[i]!; bound = Math.imul(range >>> 11, p);
       if ((code >>> 0) < (bound >>> 0)) {
@@ -115,7 +115,7 @@ export class Lzma {
       if (isNew) { range = bound; chances[i] = p + ((2048 - p) >> 5); } else { range = (range - bound) | 0; code = (code - bound) | 0; chances[i] = p - (p >> 5); }
       if ((range >>> 24) === 0) { range <<= 8; code = (code << 8) | input[next++]!; }
       if (!isNew) {
-        if (at === start) throw new Damaged();
+        if (at === start) throw damaged();
         lengths = REP_LENGTH;
         i = IS_REP_0 + state; p = chances[i]!; bound = Math.imul(range >>> 11, p);
         if ((code >>> 0) < (bound >>> 0)) {
@@ -126,7 +126,7 @@ export class Lzma {
           if (isByte) { range = bound; chances[i] = p + ((2048 - p) >> 5); } else { range = (range - bound) | 0; code = (code - bound) | 0; chances[i] = p - (p >> 5); }
           if ((range >>> 24) === 0) { range <<= 8; code = (code << 8) | input[next++]!; }
           if (isByte) {
-            if (rep0 >= at - start) throw new Damaged();
+            if (rep0 >= at - start) throw damaged();
             out[at] = out[at - rep0 - 1]!;
             at++;
             state = state < 7 ? 9 : 11;
@@ -207,7 +207,7 @@ export class Lzma {
         }
       } else state = state < 7 ? 8 : 11;
 
-      if (rep0 < 0 || rep0 >= at - start) throw new Damaged();
+      if (rep0 < 0 || rep0 >= at - start) throw damaged();
       if (count > end - at) { left = count - (end - at); count = end - at; }
       const to = at + count, back = rep0 + 1;
       if (count > 32 && back >= count) { out.copyWithin(at, at - back, to - back); at = to; } else do { out[at] = out[at - back]!; } while (++at < to);
@@ -220,27 +220,30 @@ export class Lzma {
   }
 }
 
-/** One stream of LZMA. `props`: five bytes, the settings and how big the dictionary is. */
-export function unpackLzma(input: Uint8Array, props: Uint8Array, size: number): Uint8Array {
+/** The first `size` bytes of a stream of LZMA, or all of it when it's over before. `props`: five bytes, the settings and how big the dictionary is. */
+export function unpackLzma(input: Uint8Array, props: Uint8Array, size: number, onShare?: (share: number) => void): Uint8Array {
   const to = new Lzma(new Uint8Array(size));
   to.setUp(props[0] ?? 255);
   to.begin(input);
-  to.run(size);
+  for (let end = 0; to.at < size && !to.isOver;) { end = Math.min(size, end + PIECE); to.run(end); onShare?.(to.at / size); }
   return to.at === size ? to.out : to.out.subarray(0, to.at);
 }
+/** How much is unpacked before somebody is told how far it is. */
+const PIECE = 8 * 1024 * 1024;
 
-/** One stream of LZMA2: pieces of LZMA with settings of their own, and pieces that couldn't be made any smaller. */
-export function unpackLzma2(input: Uint8Array, size: number, onRead?: (bytes: number) => void): Uint8Array {
+/** The same for LZMA2: pieces of LZMA with settings of their own, and pieces that couldn't be made any smaller. */
+export function unpackLzma2(input: Uint8Array, size: number, onShare?: (share: number) => void): Uint8Array {
   const to = new Lzma(new Uint8Array(size));
-  for (let at = 0; ;) {
+  let told = 0;
+  for (let at = 0; to.at < size;) {
     const control = input[at++];
-    if (control === undefined) throw new Damaged();
+    if (control === undefined || (control > 2 && control < 0x80)) throw damaged();
     if (control === 0) break;
     if (control < 0x80) {
-      if (control > 2) throw new Damaged();
       if (control === 1) to.forget();
       const n = ((input[at]! << 8) | input[at + 1]!) + 1;
-      to.copy(input.subarray(at + 2, at + 2 + n));
+      if (at + 2 + n > input.length) throw damaged();
+      to.copy(input.subarray(at + 2, at + 2 + Math.min(n, size - to.at)));
       at += 2 + n;
       continue;
     }
@@ -252,10 +255,10 @@ export function unpackLzma2(input: Uint8Array, size: number, onRead?: (bytes: nu
     if (renew >= 2) to.setUp(input[at++]!); else if (renew === 1) to.reset();
     const end = to.at + unpacked;
     to.begin(input, at);
-    to.run(end);
+    to.run(Math.min(end, size));
     at += packed;
-    if (to.at !== end || to.read > at) throw new Damaged();
-    onRead?.(at);
+    if (to.at !== Math.min(end, size) || to.read > at) throw damaged();
+    if (to.at - told >= PIECE) { told = to.at; onShare?.(to.at / size); }
   }
   return to.at === size ? to.out : to.out.subarray(0, to.at);
 }
