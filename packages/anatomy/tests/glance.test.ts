@@ -73,6 +73,6 @@ it('puts packages that have something run when they’re installed first, and th
   assert.deepEqual([lineOf(build, seen).on, lineOf(build, seen).can, lineOf(build, seen).more], [seen[0]!.fact, 'Can start other programs (npm).', []]);
   const compiled = [{ id: 'compiled', fact: 'It brings compiled programs along.' }];
   assert.deepEqual([isQuiet(plain, []), isQuiet(plain, compiled), isQuiet(plain, undefined), isQuiet(plain, null), isQuiet(plain, seen), isQuiet(build, [])], [true, true, false, false, false, false]);
-  assert.deepEqual([quietWords([[], compiled, []], 5), quietWords([[], []], 2), quietWords([], 2)], ['Nothing stands out in the other 3, but one brings compiled programs along.', 'Nothing stands out in any of them.', null]);
+  assert.deepEqual([quietWords([[], compiled, []], 5), quietWords([[], []], 2), quietWords([[]], 2), quietWords([], 2)], ['Nothing stands out in the other 3, but one brings compiled programs along.', 'Nothing stands out in any of them.', 'Nothing stands out in the other one.', null]);
   assert.equal(toldOf([[{ id: 'downloads' }], [{ id: 'environment' }, { id: 'eval' }]], 'package'), 'Their code was read as well: one can download a script and run it, one collects all environment variables and one runs text as code.');
 });

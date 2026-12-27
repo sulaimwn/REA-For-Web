@@ -14,7 +14,7 @@ const atOnce = (of: ReturnType<typeof kindOf>): number => (of === 'package' ? Ma
 /** Those in which nothing was found, in a line for all of them. */
 function Rest({ text, isOpen, onOpen }: { text: string | null; isOpen: boolean; onOpen: () => void }) {
   if (text === null) return null;
-  return <p>{text} <button type="button" className="act" aria-expanded={isOpen} onClick={onOpen}>{isOpen ? 'Hide them' : 'Show them'}</button></p>;
+  return <p>{text} <button type="button" className="act" aria-expanded={isOpen} onClick={onOpen}>{isOpen ? 'Show fewer' : 'Show all'}</button></p>;
 }
 
 export function Extensions({ which, onPick }: { which: readonly Choice[]; onPick: (which: Choice) => void }) {

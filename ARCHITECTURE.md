@@ -81,7 +81,10 @@ that isn't read here.
   what makes their code run: what npm runs when one is installed (with `npm run …` written out, and `node-gyp` for a
   `binding.gyp`), what other code can ask for, and commands. Each of those is an `external-member` node with the feature
   `events`: `postinstall`, `load`, `run:<command>`, `call:<function>`. What it leads to comes from `Doing`, which can start
-  from a whole file: `atLoad` tells the calls that run when a file is loaded from those that wait in functions. A package in a
+  from a whole file: `atLoad` tells the calls that run when a file is loaded from those that wait in functions. People decide
+  by such a map whether a package may run its scripts, so it says "nothing" only when every bit of them was read:
+  `npm/command.ts` puts each part of an install command into files, programs or `unread`, `npm/shelf.ts` finds files the way
+  Node.js does, and `isCalm` is only set when nothing in them could get at anything outside. A package in a
   `node_modules` folder or in npm's own archive is always taken for one. Any other folder has to say something that's only for
   others: `exports`, `bin`, `repository`. `installedLook` (`@rea-studio/rea-adapter/installed`) tries all three kinds.
 - **Programs that code starts** are `external-module` nodes by the name of the program (`program:git`), for every app in JavaScript.

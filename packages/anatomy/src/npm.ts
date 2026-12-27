@@ -208,7 +208,7 @@ function findings(ix: ProjectIndex, parts: PartIndex, installs: readonly Install
     ];
     const commands = list(installs.map((i) => ref(i.command, i.events.map((n) => n.id))), 3);
     out.push(finding('installs', installs.length === 1 ? 'It runs a script when it’s installed' : 'It runs scripts when it’s installed', `When it’s installed it runs ${plainText(commands)}${what ? `, and that ${plainText(what)}` : ''}.${!what && known.length ? ` ${plainText(known)}` : ''}${plainText(beyond)}`, by, events.map((n) => n.id),
-      say`npm runs ${commands}, with all rights of whoever installs it.${known.length ? say` ${known}` : ''}${beyond} npm 12 and later leave that out until you allow it with ${ref(`npm approve-scripts ${infoOf(ix).installedAs ?? name}`, [])}. Older versions just do it.`));
+      say`npm runs ${commands}, with all rights of whoever installs it.${known.length ? say` ${known}` : ''}${beyond} npm 12 and later leave that out until you allow it with ${ref(`npm approve-scripts ${infoOf(ix).installedAs ?? name}`, [])}${infoOf(ix).commands.length ? say`, or with ${ref(`--allow-scripts=${infoOf(ix).installedAs ?? name}`, [])} next to ${ref('npm install -g', [])}` : ''}. Older versions just do it.`));
   }
   const { first, last } = onComputer(ix, parts, { rights: 'What a package starts has the rights of the program that uses it, and nothing asks first.', keys: 'Tools that publish packages or connect to other computers' });
   out.push(...first);

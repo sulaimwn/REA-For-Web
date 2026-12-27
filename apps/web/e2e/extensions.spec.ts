@@ -188,7 +188,7 @@ test('a project’s packages stand side by side, those that run something when t
     await expect(about('runner')).toContainText('Can start other programs (make).');
     await expect(page.getByText('Nothing stands out in the other 2.')).toBeVisible();
     await expect(button(page, 'calm')).toHaveCount(0);
-    await button(page, 'Show them').click();
+    await button(page, 'Show all').click();
     await button(page, 'calm').click();
     await ready(page);
     await expect(details(page).getByText('It has npm run nothing itself when it’s installed.')).toBeVisible();

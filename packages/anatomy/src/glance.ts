@@ -120,7 +120,7 @@ export const isQuiet = (asks: AnyAsks, seen: Seen): boolean => isPackages(asks) 
 export function quietWords(quiet: readonly Seen[], all: number): string | null {
   if (!quiet.length) return null;
   const compiled = quiet.filter((s) => s?.some((x) => x.id === 'compiled')).length;
-  return `Nothing stands out in ${quiet.length === all ? 'any of them' : `the other ${quiet.length.toLocaleString('en-US')}`}${compiled ? `, but ${count(compiled, 'brings', 'bring')} compiled programs along` : ''}.`;
+  return `Nothing stands out in ${quiet.length === all ? 'any of them' : `the other ${quiet.length === 1 ? 'one' : quiet.length.toLocaleString('en-US')}`}${compiled ? `, but ${count(compiled, 'brings', 'bring')} compiled programs along` : ''}.`;
 }
 /** The line of one of them. `can`: what about it stands out. `plain`: that nothing does, once its code is read. `more`: whole sentences that come after. */
 export function lineOf(asks: AnyAsks, seen: Seen): Line {

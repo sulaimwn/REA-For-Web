@@ -31,7 +31,7 @@ describe('a package for npm', () => {
       'Its code names two web addresses: notes.example.net/api/share and downloads.example.net/tiny-notes/helper-….',
     ]);
     assert.deepEqual(checks, ['It runs a script when it’s installed', 'It can start other programs']);
-    assert.equal(texts[0], 'npm runs node scripts/setup.js, with all rights of whoever installs it. That code makes a web request to downloads.example.net/tiny-notes/helper-…, starts git and writes a file. There’s more code in there that starts reg. Whether that runs then isn’t known. npm 12 and later leave that out until you allow it with npm approve-scripts @rea-for-web/tiny-notes. Older versions just do it.');
+    assert.equal(texts[0], 'npm runs node scripts/setup.js, with all rights of whoever installs it. That code makes a web request to downloads.example.net/tiny-notes/helper-…, starts git and writes a file. There’s more code in there that starts reg. Whether that runs then isn’t known. npm 12 and later leave that out until you allow it with npm approve-scripts @rea-for-web/tiny-notes, or with --allow-scripts=@rea-for-web/tiny-notes next to npm install -g. Older versions just do it.');
     assert.deepEqual(paths, [
       'Installing it: npm runs node scripts/setup.js right after it’s installed, as “npm run setup” > setup.js runs from the top > download() makes a web request to downloads.example.net/tiny-notes/helper-…, and also starts git and writes a file',
       'The command tiny-notes: Somebody uses the command tiny-notes > tiny-notes runs from the top > add() writes a file with fs.appendFileSync, and also makes a web request to notes.example.net/api/share, reads a file and uses picocolors',

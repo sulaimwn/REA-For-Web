@@ -111,7 +111,9 @@ export function readNpmManifest(json: string, paths: ReadonlySet<string>, isSure
   const installs = (['preinstall', 'install', 'postinstall'] as const).flatMap((when): Install[] => { const command = Object.hasOwn(scripts, when) ? scripts[when]! : null; return command ? [{ when, command, runs: behind(command, scripts), isNpms: false }] : []; });
   // npm asks the disk for it, and on Windows and most Macs that doesn't mind capitals.
   if ([...paths].some((p) => p.toLowerCase() === 'binding.gyp') && m['gypfile'] !== false && !installs.some((i) => i.when !== 'postinstall')) installs.unshift({ when: 'install', command: 'node-gyp rebuild', runs: 'node-gyp rebuild', isNpms: true });
-  const bin = typeof m['bin'] === 'string' ? { [name.split('/').at(-1)!]: m['bin'] } : object(m['bin']);
+  // Instead of a list there can be a folder with all of them.
+  const inFolder = m['bin'] === undefined ? text(object(m['directories'])['bin'])?.replace(/^\.\/|\/+$/gu, '') : undefined;
+  const bin = typeof m['bin'] === 'string' ? { [name.split('/').at(-1)!]: m['bin'] } : inFolder ? Object.fromEntries([...paths].flatMap((p) => (p.startsWith(`${inFolder}/`) && !p.slice(inFolder.length + 1).includes('/') ? [[p.slice(inFolder.length + 1), p]] : []))) : object(m['bin']);
   const names = (key: string) => Object.keys(object(m[key])).filter((n) => NAME.test(n)).slice(0, MOST.needs);
   const license = text(m['license']) ?? text(object(m['license'])['type']);
   return {

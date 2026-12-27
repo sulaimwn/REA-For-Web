@@ -431,7 +431,7 @@ describe('rea-studio compare', () => {
     const empty = join(work, 'empty');
     mkdirSync(empty);
     assert.match(bad(tiny, empty), /No app was found in /u);
-    assert.match(bad(tiny, updated, '--fail-on', 'colors'), /doesn’t know colors\. It knows permissions, /u);
+    assert.match(bad(tiny, updated, '--fail-on', 'colors'), /doesn’t know colors\. It knows installs, .*, permissions, /u);
     const text = join(work, 'notes.txt');
     writeFileSync(text, 'nothing to run');
     assert.match(bad(tiny, text), /couldn’t be read: it’s damaged, cut short, or no program/u);

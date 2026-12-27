@@ -155,6 +155,7 @@ describe('a map of a package for npm', () => {
     assert.deepEqual([is({ private: true, bin: 'a.js' }), is({ repository: 'me/n', devDependencies: { electron: '1' } }), is({ bin: 'a.js', engines: { vscode: '*' } })], [false, false, false]);
     // Among those that npm installed there's nothing else.
     assert.deepEqual([is({}, true), is({ private: true }, true), is({ devDependencies: { electron: '1' } }, true), is({ engines: { vscode: '*' } }, true)], [true, true, true, true]);
+    assert.deepEqual(readNpmManifest('{"name":"n","version":"1.0.0","directories":{"bin":"./tools"}}', new Set(['tools/a', 'tools/b.js', 'tools/lib/c.js', 'x.js']), true)!.commands, [{ name: 'a', file: 'tools/a' }, { name: 'b.js', file: 'tools/b.js' }]);
     for (const bad of ['', '[]', '{}', '{"name":5,"version":"1"}', '{"name":"../../x","version":"1"}', 'null']) assert.equal(readNpmManifest(bad, new Set(), true), null, bad);
   });
 
