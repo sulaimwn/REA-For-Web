@@ -5,10 +5,12 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildAnatomy, codeIn, plainText, prepareAnatomy } from '@rea-studio/anatomy';
+import { buildInstalling } from '@rea-studio/anatomy/installing';
 import { toStudioProject } from '@rea-studio/rea-adapter';
 import { openApp } from '@rea-studio/rea-adapter/app-files';
 import { withCode } from '@rea-studio/rea-adapter/code';
 import { lookAtApp } from '@rea-studio/rea-adapter/look';
+import { openPackage } from '@rea-studio/rea-adapter/unpack';
 import { thumbOf } from '../lib/preview.ts';
 
 const samples = new URL('../../../fixtures/samples/', import.meta.url);
@@ -160,4 +162,14 @@ for (const { slug, title, file, map, read, what, source = null, blurb, note, tar
   });
 }
 writeFileSync(new URL('index.json', out), JSON.stringify(index));
+
+// What an installer does, for the landing page: read out of our own sample's, the way the site reads a visitor's.
+{
+  const bytes = new Uint8Array(readFileSync(new URL('../archives/acts.nsis.exe', samples)));
+  const { installing } = await openPackage({ size: bytes.length, read: async (at, n) => bytes.subarray(at, at + n) }, 'acts.nsis.exe');
+  const deeds = buildInstalling({ file: 'acts.nsis.exe', ...installing });
+  const shown = ['service', 'starts', 'firewall', 'links'].map((id) => deeds.find((d) => d.id === id));
+  if (shown.some((d) => !d)) throw new Error('The installer on the front page doesn’t do all of that any more');
+  writeFileSync(new URL('installing.json', out), JSON.stringify(shown.map(({ id, title, text, lines }) => ({ id, title, text: plainText(text), line: lines[0] }))));
+}
 console.log(`example apps: ${index.map((d) => `${d.slug} (${d.nodes} nodes)`).join(', ')}`);

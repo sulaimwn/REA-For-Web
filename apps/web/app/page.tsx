@@ -1,3 +1,4 @@
+import installing from '../public/projects/installing.json';
 import tiny from '../public/projects/tiny-electron.preview.json';
 import update from '../public/projects/update.json';
 import { REA_REPO_URL, REPO_URL, SiteFooter, SiteHeader } from '../components/site/Chrome';
@@ -47,6 +48,17 @@ export default function HomePage() {
           <p className="samples">jq is here <a href="/explore/jq-macos">for the Mac</a> too. And we wrote the same small notes app five times over, for{' '}
             {ours.filter((d) => d.slug.startsWith('tiny-')).map((d, i, all) => <span key={d.slug}>{i > 0 && (i === all.length - 1 ? ' and ' : ', ')}<a href={`/explore/${d.slug}`}>{d.title.replace('Tiny Notes for ', '')}</a></span>)}. <a href={`${REPO_URL}/tree/main/fixtures/sample-apps`}>Their source code</a> is public, so you can check the maps against it.
           </p>
+        </section>
+
+        <section className="band" id="installers">
+          <h2>See what an installer does before you run it</h2>
+          <p className="band__lead">Hand it a setup program, or a package for Linux or a Mac. You’ll read in plain words what it does to a computer besides copying files, next to the lines that say so.</p>
+          <table className="deeds">
+            <caption className="muted small">From the installer of a little app that we wrote ourselves.</caption>
+            <thead><tr><th scope="col">What it means</th><th scope="col">What’s in the installer</th></tr></thead>
+            <tbody>{installing.map((d) => <tr key={d.id}><td><strong>{d.title}</strong><span>{d.text}</span></td><td><code>{d.line}</code></td></tr>)}</tbody>
+          </table>
+          <p><a className="btn" href="/upload">Look into an installer</a></p>
         </section>
 
         <section className="band" id="updates">
