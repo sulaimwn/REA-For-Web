@@ -195,6 +195,23 @@ test('a project’s packages stand side by side, those that run something when t
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a project’s own folder leads on to its packages', async ({ page }) => {
+  const root = mkdtempSync(join(tmpdir(), 'rea-project-'));
+  try {
+    const add = (at: string, manifest: object, code: string) => { mkdirSync(join(root, at), { recursive: true }); writeFileSync(join(root, at, 'package.json'), JSON.stringify({ version: '1.0.0', main: 'main.js', ...manifest })); writeFileSync(join(root, at, 'main.js'), code); };
+    add('.', { name: 'my-project', private: true, dependencies: { a: '1', b: '1' } }, "require('a'); require('fs').readFileSync('x');");
+    add('node_modules/a', { name: 'a', scripts: { postinstall: 'node main.js' } }, "require('child_process').exec('make x');");
+    add('node_modules/b', { name: 'b' }, 'exports.a = 1;');
+    await page.goto('/upload');
+    await page.locator('input[webkitdirectory]').setInputFiles(root);
+    await ready(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'my-project' })).toBeVisible();
+    await button(page, 'See what its packages run when they’re installed').click();
+    await expect(page.getByRole('heading', { name: '2 packages are in node_modules' })).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ has: button(page, 'a') })).toContainText('When it’s installed it runs node main.js, and that starts make.');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('well-known ones are among the examples, each with the license its code is under', async ({ page }) => {
   const clean = noErrors(page);
   await page.goto('/');

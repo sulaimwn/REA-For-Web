@@ -103,6 +103,7 @@ Details for a task go under its heading below the table.
 | T101 | Read extensions of VS Code and editors like it: when they start, their commands, and what they do with the computer. All of them side by side | claude | done | T100 |
 | T102 | Well-known extensions as examples, made on GitHub from their authors' releases; files of one name told apart by their path | claude | done | T101 |
 | T103 | Read packages for npm: what npm runs when one is installed and what that does, its functions and commands. All packages of a project side by side | claude | done | T101 |
+| T104 | A shorter front page, above all on phones, and a project's folder leads on to the list of its packages | claude | done | T103 |
 | T040 | Link-preview card on every page (Open Graph/X) and README pointing to reaforweb.com; follow-up to T037 | claude | done | T037 |
 | T041 | Free Ask on the live site: wire-size conversation budget (36 KB) and the Workers AI binding, now that the plan is confirmed Workers Free | claude | done | T030, R005, T038 |
 | T043 | Human request: refresh public README for the live project | codex | done | T038 |

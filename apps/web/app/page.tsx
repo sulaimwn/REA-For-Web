@@ -53,16 +53,19 @@ export default function HomePage() {
         <section className="band" id="installers">
           <h2>Look before you install</h2>
           <p className="band__lead">Hand it a setup program, a package for Linux, a Mac or npm, or an extension of your browser or of VS Code. You’ll read in plain words what it does besides what it’s there for, next to the lines that say so.</p>
-          <table className="deeds">
-            <caption className="muted small">From four little samples that we wrote ourselves.</caption>
-            {([['An installer', installing.installer], ['A browser extension', installing.extension], ['An extension of VS Code', installing.editor], ['A package for npm', installing.npm]] as const).map(([of, deeds]) => (
-              <tbody key={of}>
-                <tr><th scope="rowgroup" colSpan={2}>{of}</th></tr>
-                {deeds.map((d) => <tr key={d.id}><td><strong>{d.title}</strong><span>{d.text}</span></td><td><code>{d.line}</code></td></tr>)}
-              </tbody>
+          <ul className="deeds">
+            {([['An installer', installing.installer, 'Look into one that you downloaded', '/upload'], ['A browser extension', installing.extension, 'See what all of your browser’s extensions can do', '/upload#find-extension'],
+              ['An extension of VS Code', installing.editor, 'See what all of your editor’s extensions do', '/upload#find-editor'], ['A package for npm', installing.npm, 'See what all of a project’s packages run', '/upload#find-npm']] as const).map(([of, d, more, href]) => (
+              <li key={of}>
+                <p className="muted">{of}</p>
+                <h3>{d.title}</h3>
+                <p>{d.text}</p>
+                <code>{d.line}</code>
+                <a href={href}>{more}</a>
+              </li>
             ))}
-          </table>
-          <div className="row"><a className="btn" href="/upload">Look into one of yours</a> <a href="/upload#find-extension">See what all of your browser’s extensions can do</a> <a href="/upload#find-editor">Or those of VS Code</a> <a href="/upload#find-npm">Or the packages of a project</a></div>
+          </ul>
+          <p className="muted small">These four are little samples that we wrote ourselves.</p>
         </section>
 
         <section className="band" id="updates">
