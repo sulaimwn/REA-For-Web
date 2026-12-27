@@ -124,7 +124,7 @@ export const ANDROID_FINDING_CATEGORIES = ['components', 'permissions', 'bridge-
  * the categories for its kind of app (see the lists above).
  */
 /** Finding categories of a browser extension, read by this site alone, in display order. */
-export const EXTENSION_FINDING_CATEGORIES = ['processes', 'permissions', 'ipc', 'endpoints', 'storage', 'imports'] as const;
+export const EXTENSION_FINDING_CATEGORIES = ['processes', 'permissions', 'ipc', 'endpoints', 'storage'] as const;
 
 export const FINDING_CATEGORIES = [...JAVASCRIPT_FINDING_CATEGORIES, ...DOTNET_FINDING_CATEGORIES, 'functions', 'components', 'permissions'] as const;
 export type FindingCategory = (typeof FINDING_CATEGORIES)[number];

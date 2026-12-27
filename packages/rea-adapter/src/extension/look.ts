@@ -312,7 +312,7 @@ class Look {
   private findings(nodes: readonly StudioNode[], coverage: 'complete' | 'partial', unnamed: number): FindingCoverage[] {
     const KINDS = { processes: 'process', permissions: 'browser-permission', ipc: 'ipc-channel', endpoints: 'endpoint', storage: 'storage' } as const;
     return EXTENSION_FINDING_CATEGORIES.map((category) => {
-      const count = category === 'imports' ? [...this.edges.values()].filter((e) => e.relation === 'imports').length : nodes.filter((n) => n.kind === KINDS[category]).length;
+      const count = nodes.filter((n) => n.kind === KINDS[category]).length;
       const unresolvedCount = category === 'ipc' ? unnamed : 0;
       return { category, status: count > 0 ? 'found' as const : 'not-found' as const, count, unresolvedCount, coverage, notes: count > 0 ? unresolvedCount ? [`${unresolvedCount} messages have a name that only running the code would tell`] : [] : ['None found. That doesn’t prove there are none.'] };
     });
