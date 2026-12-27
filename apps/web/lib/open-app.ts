@@ -1,6 +1,6 @@
 // What happens to an app or a map between the moment it's picked and the moment it's drawn. All of it in this browser.
 import { prepareAnatomy, prepareFor, prepareInstalling, titleOf } from '@rea-studio/anatomy';
-import { compareVersions } from '@rea-studio/anatomy/compare';
+import { compareMaps, compareVersions } from '@rea-studio/anatomy/compare';
 import type { StudioProject } from '@rea-studio/schema';
 import { enginesIn } from '@rea-studio/rea-adapter/app-finder';
 import { withInstaller } from '@rea-studio/rea-adapter/installer';
@@ -208,7 +208,8 @@ export async function openAtOnce(given: InHand, how: How): Promise<Opened | null
   const half = (from: number): How => ({ ...how, onShare: (share) => how.onShare(from + share / 2) });
   how.onShare(0);
   const [a, b] = [await openOne(both.two[0], half(0)), await openOne(both.two[1], half(0.5))];
-  if (a.project.target.sha256 === b.project.target.sha256) return a.app ? a : b;
+  // The very same app can come in two installers that aren't the same.
+  if (a.project.target.sha256 === b.project.target.sha256 && compareMaps(a.project, b.project).isSame) return a.app ? a : b;
   // Another app altogether, or the same version made anew: a slip of the hand, and no update.
   if (wrong && (a.project.target.name !== b.project.target.name || compareVersions(a.project.target.version, b.project.target.version) === 0)) throw wrong;
   // Two that say nothing of which came first are taken in the order they came in.

@@ -2,7 +2,7 @@
 // the app out of them by itself.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { appFile, button, noErrors, ready } from './site';
+import { appFile, button, details, noErrors, ready } from './site';
 
 const made = (name: string) => ({ name, mimeType: '', buffer: readFileSync(`../../fixtures/archives/${name}`) });
 /** It's called what its installer calls it, where that has a name for it. */
@@ -37,12 +37,13 @@ test('a program without Electron is found by the shortcut that its installer mak
   await expect(itsHeading(page)).toBeVisible();
 });
 
-test('two installers at once are two versions of an app', async ({ page }) => {
+test('the same app in two archives is one map', async ({ page }) => {
   await page.goto('/upload');
-  await appFile(page).setInputFiles([made('squirrel.exe'), { ...made('zlib-each.nsis.exe'), name: 'other.exe' }]);
-  // Both hold the very same app, so there's one map.
+  await appFile(page).setInputFiles([made('plain.zip'), made('solid-bcj2.7z')]);
   await ready(page);
   await expect(itsHeading(page)).toBeVisible();
+  await page.getByRole('tab', { name: 'What changed' }).click();
+  await expect(page.getByText('Drop the other version here')).toBeVisible();
 });
 
 test('one that’s locked or has no app says so, and what helps', async ({ page }) => {
@@ -56,4 +57,28 @@ test('one that’s locked or has no app says so, and what helps', async ({ page 
   await appFile(page).setInputFiles({ name: 'photos.zip', mimeType: '', buffer: Buffer.from('504b0506000000000000000000000000000000000000', 'hex') });
   await expect(page.getByRole('heading', { name: 'There’s no app in this archive' })).toBeVisible();
   await expect(button(page, 'Pick another file')).toBeVisible();
+});
+
+test('what installing an app does to a computer is said in plain words, with the lines it goes by', async ({ page }) => {
+  await page.goto('/upload');
+  await appFile(page).setInputFiles(made('acts.deb'));
+  await ready(page);
+  const about = details(page);
+  await expect(about.getByRole('heading', { name: 'What installing it does' })).toBeVisible();
+  const source = about.locator('.check').filter({ hasText: 'It adds a place that software comes from' });
+  await expect(source).toContainText('https://packages.example.com/apt. The system then looks for updates there too, along with its own.');
+  await source.getByText('In its own words').click();
+  await expect(source.locator('.source')).toContainText('/etc/apt/sources.list.d/tiny-notes.list');
+  await about.getByRole('button', { name: 'What does installing it do to the computer?' }).click();
+  await expect(details(page).getByText('It runs a script with all rights.', { exact: false }).first()).toBeVisible();
+  await expect(details(page).getByText('This goes by the instructions in acts.deb.', { exact: false })).toBeVisible();
+});
+
+test('an update of an installer that does more says so first', async ({ page }) => {
+  await page.goto('/upload');
+  // The same app twice, and only the second one starts by itself.
+  await appFile(page).setInputFiles([{ ...made('lzma-each.nsis.exe'), name: 'Notes-Setup-1.0.0.exe' }, { ...made('acts.nsis.exe'), name: 'Notes-Setup-1.1.0.exe' }]);
+  await ready(page);
+  await page.getByRole('tab', { name: 'What changed' }).click();
+  await expect(page.getByRole('region', { name: 'What changed' }).getByText(/Installing it now does more: .*it starts by itself/u)).toBeVisible();
 });
