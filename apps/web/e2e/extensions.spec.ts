@@ -191,7 +191,7 @@ test('a project’s packages stand side by side, those that run something when t
     await button(page, 'Show them').click();
     await button(page, 'calm').click();
     await ready(page);
-    await expect(details(page).getByText('Installing it runs nothing.')).toBeVisible();
+    await expect(details(page).getByText('It has npm run nothing itself when it’s installed.')).toBeVisible();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

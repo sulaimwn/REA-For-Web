@@ -119,7 +119,7 @@ For a package that you get from npm, that's what npm would run when it's install
 
 ```sh
 npm pack esbuild@0.28.1 esbuild@0.28.2
-npm run compare -w rea-studio -- esbuild-0.28.1.tgz esbuild-0.28.2.tgz --fail-on installs,install-deeds,needs
+npm run compare -w rea-studio -- esbuild-0.28.1.tgz esbuild-0.28.2.tgz --fail-on installs,install-files,needs,elsewhere
 npm run analyze -w rea-studio -- path/to/project/node_modules   # all of a project's packages, side by side
 ```
 

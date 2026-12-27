@@ -6,7 +6,8 @@ import { buildInstalling } from './installing.js';
 import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { inPackage } from './parts.js';
 import { basename, bridgeFunctions, displayName, indexProject, isUnlikelyEndpoint, isUnnamedFunction, nodesOf, pushTo, shownAddress, titleOf, type NodeOf, type ProjectIndex } from './project.js';
-import { computerWords, UNNAMED } from './names/computer.js';
+import { memberDoing } from './members.js';
+import { computerDoes, computerWords, UNNAMED } from './names/computer.js';
 import { importKey } from './package-uses.js';
 import { importPurposes, PURPOSE } from './purposes.js';
 import { ELECTRON_REACH, NODE_REACH, TELLING_REACH } from './reach.js';
@@ -141,6 +142,16 @@ function* usesOf(ix: ProjectIndex, module: string, of: (member: string) => { nam
   yield* found;
 }
 
+/** What's behind one of the things that install code gets at, in a few words. Null for what says little, such as looking at a file. */
+function deedOf(to: NodeOf<'external-module'>, member: string): string | null {
+  if (to.specifier === UNNAMED) return 'starts another program';
+  if (to.specifier.startsWith('program:')) return `starts ${to.label}`;
+  if (to.specifier === 'computer') return member ? computerDoes(member) : null;
+  const doing = memberDoing(to.specifier.replace(/^node:/u, ''), member);
+  return doing && doing.rank < 3 ? doing.does : null;
+}
+/** Every bit of what npm runs was read. Else something that's missing on this side may be there all the same. */
+const readInstalls = (ix: ProjectIndex): boolean => { const issues = new Set(nodesOf(ix, 'file').flatMap((f) => (f.analysisIssue ? [f.path] : []))); return (ix.project.npm?.installs ?? []).every((i) => !i.unread?.length && ![...i.files, ...i.loads ?? []].some((f) => issues.has(f))); };
 /** The most telling first. */
 const KINDS: readonly Kind[] = [
   kind('installs', 'What npm runs when it’s installed', 'command that npm runs when it’s installed', 'commands that npm runs when it’s installed', function* (ix) {
@@ -150,9 +161,17 @@ const KINDS: readonly Kind[] = [
     if (!isPackages(ix)) return;
     for (const n of nodesOf(ix, 'external-member')) if (n.feature === 'events' && /^(?:pre|post)?install$/u.test(n.name)) for (const e of ix.outgoing.get(n.id) ?? []) {
       const to = e.relation === 'calls' ? ix.byId.get(e.target) : undefined;
-      const words = to?.kind === 'endpoint' ? isUnlikelyEndpoint(to) ? null : `asks ${shownAddress(to.value)}` : to?.kind !== 'external-module' ? null : to.specifier === 'web' ? 'asks a server' : to.specifier === UNNAMED ? 'starts another program' : to.specifier.startsWith('program:') ? `starts ${to.label}` : null;
+      const words = to?.kind === 'endpoint' ? isUnlikelyEndpoint(to) ? null : `asks ${shownAddress(to.value)}` : to?.kind === 'external-module' ? deedOf(to, e.details.member ?? '') : null;
       if (words) yield [words, { ...item(words, [n.id]), big: true }];
     }
+  }, readInstalls),
+  // Whatever these do, any change in one of them is worth a look before it runs.
+  kind('install-files', 'Code that runs when it’s installed', 'file that runs when it’s installed', 'files that run when it’s installed', function* (ix) {
+    const files = new Map(nodesOf(ix, 'file').map((f) => [f.path, f]));
+    for (const path of new Set((ix.project.npm?.installs ?? []).flatMap((i) => [...i.files, ...i.loads ?? [], ...i.unread ?? []]))) { const f = files.get(path); yield [path, { ...item(path, f ? [f.id] : [], f && !f.analysisIssue ? null : 'not read here', true), big: true, marks: new Map([['text', f?.print ?? String(f?.bytes ?? '')]]) }]; }
+  }),
+  kind('elsewhere', 'Packages from somewhere else than npm’s registry', 'package from somewhere else than npm’s registry', 'packages from somewhere else than npm’s registry', function* (ix) {
+    for (const x of ix.project.npm?.elsewhere ?? []) yield [`${x.name} ${x.from}`, { ...item(`${x.name} from ${x.from}`, [], null, true), big: true }];
   }),
   kind('needs', 'Packages that are installed with it', 'package that’s installed with it', 'packages that are installed with it', function* (ix) {
     for (const [all, note] of [[ix.project.npm?.needs, null], [ix.project.npm?.optional, 'if it fits the computer']] as const) for (const name of all ?? []) yield [name, { ...item(name, [], note, true), big: true }];
@@ -573,6 +592,10 @@ export function tellChanges({ sections, isSame, isSameCode, before, after, tooMa
   tell('installs', 'gone', (x) => `Installing it no longer runs ${said(x)}.`);
   tell('install-deeds', 'added', (x) => `When it’s installed it now also ${said(x)}.`);
   tell('install-deeds', 'gone', (x) => `When it’s installed it no longer ${said(x)}.`);
+  tell('install-files', 'added', (x) => `More of its code runs when it’s installed: ${said(x)}.`);
+  const edited = by('install-files')?.changed ?? [];
+  if (edited.length) out.push(`Code that runs when it’s installed was changed: ${said(edited)}.`);
+  tell('elsewhere', 'added', (x) => `Not from npm’s registry: ${said(x)}.`);
   tell('needs', 'added', (x) => `${x.length === 1 ? 'One more package is' : 'More packages are'} installed with it: ${said(x)}.`);
   tell('needs', 'gone', (x) => `No longer installed with it: ${said(x)}.`);
   tell('offers', 'gone', (x) => `Code can no longer call ${said(x)}.`);
@@ -623,11 +646,11 @@ function countChanges({ sections }: Comparison): string[] {
 export function newIn({ sections }: Comparison, id: string): string[] {
   const s = sections.find((x) => x.id === id);
   if (!s) return [];
-  const opened = id === 'doors' ? s.changed.filter((x) => x.to === 'open to every app') : id === 'windows' ? [] : id === 'native-files' ? s.changed.filter((x) => x.gains?.length) : id === 'permissions' ? s.changed.filter((x) => x.to === 'on every version' || x.to === 'when it’s installed') : [];
+  const opened = id === 'install-files' ? s.changed : id === 'doors' ? s.changed.filter((x) => x.to === 'open to every app') : id === 'windows' ? [] : id === 'native-files' ? s.changed.filter((x) => x.gains?.length) : id === 'permissions' ? s.changed.filter((x) => x.to === 'on every version' || x.to === 'when it’s installed') : [];
   return [...s.added.map((x) => x.label), ...opened.map((x) => `${x.label}: ${changeWords(x)}`)];
 }
 /** Kinds that come from an app's scripts. What a map has of these depends on how much of them was read. */
-const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'starts', 'on-computer', 'install-deeds', 'offers', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
+const FROM_SCRIPTS: ReadonlySet<string> = new Set(['reach', 'browser', 'editor', 'starts', 'on-computer', 'install-deeds', 'install-files', 'offers', 'in-sites', 'letters', 'events', 'addresses', 'servers', 'windows', 'messages', 'bridges', 'stored']);
 /** Why it can't be told whether something of this kind is new, or null when it can. */
 export function cantTell({ tooMany, before, after, unsure, blind, oneSided }: Comparison, id: string): string | null {
   if (tooMany.includes(id)) return 'an app this big has more of them than a map holds';

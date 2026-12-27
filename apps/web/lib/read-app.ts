@@ -7,7 +7,7 @@ const isArchive = (head: Uint8Array) => head[0] === 4 && head[1] === 0 && head[2
 /** Everything that reading may need, loaded ahead. */
 export const loadReaders = () => Promise.all([import('@rea-studio/rea-adapter/look').then((m) => m.loadAll()), import('@rea-studio/rea-adapter/first-look'), import('@rea-studio/rea-adapter/code'), import('@rea-studio/rea-adapter/extension'), import('@rea-studio/rea-adapter/npm'), import('@rea-studio/rea-adapter/editor')]);
 
-export async function readApp({ app, name = app.name, project, folder, isPackage, beside, hushed = 0, around: later = null, room }: Job, onShare: (share: number) => void): Promise<News> {
+export async function readApp({ app, name = app.name, project, folder, isPackage, installedAs, beside, hushed = 0, around: later = null, room }: Job, onShare: (share: number) => void): Promise<News> {
   const how = { room, onRead: (done: number, of: number) => onShare(of ? done / of : 1) };
   try {
     const sha256 = await fingerprint(app);
@@ -27,6 +27,12 @@ export async function readApp({ app, name = app.name, project, folder, isPackage
     }
     const { asarFiles, firstLook } = await import('@rea-studio/rea-adapter/first-look');
     const files = await asarFiles(async (at, bytes) => (at + bytes > app.size ? null : read(at, bytes)));
+    // Where npm puts packages there's nothing else, whatever one of them has in it.
+    if (!project && isPackage) {
+      const { npmLook } = await import('@rea-studio/rea-adapter/npm');
+      const made = await npmLook(files, { ...about, format: 'directory', beside, isSure: true, installedAs }, how);
+      if (made) return { project: made };
+    }
     // An extension of a browser comes the same way as an app in a folder. Its manifest is what tells.
     if (!project && folder && files.list().some((f) => f.path === 'manifest.json')) {
       const { extensionLook } = await import('@rea-studio/rea-adapter/extension');
@@ -37,7 +43,7 @@ export async function readApp({ app, name = app.name, project, folder, isPackage
     if (!project && folder && files.list().some((f) => f.path === 'package.json')) {
       const { editorLook } = await import('@rea-studio/rea-adapter/editor');
       const { npmLook } = await import('@rea-studio/rea-adapter/npm');
-      const made = await editorLook(files, { ...about, format: 'directory', beside }, how) ?? await npmLook(files, { ...about, format: 'directory', beside, isSure: isPackage }, how);
+      const made = await editorLook(files, { ...about, format: 'directory', beside }, how) ?? await npmLook(files, { ...about, format: 'directory', beside }, how);
       if (made) return { project: made };
     }
     const made = project ? await (await import('@rea-studio/rea-adapter/code')).withCode(project, files, how) : await firstLook(files, { ...about, format: folder ? 'directory' : 'asar', beside }, how);

@@ -4,6 +4,8 @@
 export const UNNAMED = 'program:?';
 /** What stands in brackets behind a member: whose account, which place. */
 export const givenIn = (member: string): string | null => /\(([^()]+)\)$/u.exec(member)?.[1] ?? null;
+/** The same, to finish "That code …". */
+export const computerDoes = (member: string): string => { const words = computerWords(member); return words[0]!.toLowerCase() + words.slice(1); };
 export const computerWords = (member: string): string => {
   const of = givenIn(member);
   if (member === 'eval') return 'Runs text as code';

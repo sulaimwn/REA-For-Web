@@ -8,6 +8,7 @@ import type { Reading } from './js/app.js';
 import { npmLook } from './npm/look.js';
 
 /** Null when it's none of them. `isSure`: it was where only packages for npm are. */
-export async function installedLook(files: ListedFiles, app: { name: string; sha256: string; format: 'directory'; beside?: readonly { path: string; bytes: number }[] | undefined; isSure?: boolean | undefined }, how: Reading = {}): Promise<StudioProject | null> {
-  return await extensionLook(files, app, how) ?? await editorLook(files, app, how) ?? npmLook(files, app, how);
+export async function installedLook(files: ListedFiles, app: { name: string; sha256: string; format: 'directory'; beside?: readonly { path: string; bytes: number }[] | undefined; isSure?: boolean | undefined; installedAs?: string | undefined }, how: Reading = {}): Promise<StudioProject | null> {
+  // Where npm puts packages there's nothing else, whatever one of them has in it.
+  return (app.isSure ? await npmLook(files, app, how) : null) ?? await extensionLook(files, app, how) ?? await editorLook(files, app, how) ?? (app.isSure ? null : npmLook(files, app, how));
 }

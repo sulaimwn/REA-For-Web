@@ -40,22 +40,25 @@ describe('a folder with several apps in it', () => {
 describe('packages for npm', () => {
   const pack = (name, version = '1.0.0', more = {}, manifest = {}) => ({ 'package.json': JSON.stringify({ name, version, main: 'main.js', ...manifest }), 'main.js': `${name} ${version}`, ...more });
 
-  it('are found wherever npm and pnpm put them, each version once', async () => {
+  it('are found wherever npm puts them, by the folder and not by what they say', async () => {
     const { of, apps } = await findInDroppedFolder(folder('node_modules', {
       '.bin': { x: 'x' }, '.package-lock.json': '{}', a: pack('a', '1.0.0', { node_modules: { b: pack('b', '1.0.0'), c: pack('c') } }), b: pack('b', '2.0.0', {}, { scripts: { postinstall: 'node main.js' } }),
-      '@me': { d: pack('@me/d', '1.0.0', { node_modules: { c: pack('c') } }) }, '.pnpm': { 'e@1.0.0': { node_modules: { e: pack('e'), a: pack('a') } } }, 'no-package': { 'x.js': 'x' }, broken: { 'package.json': '{' },
+      '@me': { d: pack('@me/d') }, 'no-package': { 'x.js': 'x' }, broken: { 'package.json': '{' }, liar: pack('a'),
     }));
-    assert.deepEqual([of, apps.map((x) => x.label)], ['package', ['@me/d 1.0.0', 'a 1.0.0', 'b 2.0.0', 'b 1.0.0', 'c 1.0.0', 'e 1.0.0']]);
-    assert.deepEqual(apps.map((x) => x.manifest.installs.length), [0, 0, 1, 0, 0, 0]);
+    assert.deepEqual([of, apps.map((x) => x.label)], ['package', ['@me/d 1.0.0', 'a 1.0.0', 'b 2.0.0', 'b 1.0.0', 'broken', 'c 1.0.0', 'liar 1.0.0']]);
+    assert.deepEqual(apps.map((x) => [x.manifest.installs.length, x.manifest.as]).filter(([n, as]) => n || as), [[1, undefined], [0, 'liar']]);
     // What's in the folder of one has a map of its own.
     const a = await apps[1].take();
-    assert.deepEqual([a.isPackage, a.isExtension, a.packed.sent, a.packed.kept], [true, true, ['main.js', 'package.json'], ['node_modules/']]);
+    assert.deepEqual([a.isPackage, a.isExtension, a.installedAs, a.packed.sent, a.packed.kept], [true, true, 'a', ['main.js', 'package.json'], ['node_modules/']]);
+    // pnpm has each in a folder of its own, next to links to those that it needs.
+    const { apps: theirs } = await findInDroppedFolder(folder('node_modules', { '.pnpm': { 'e@1.0.0': { node_modules: { e: pack('e'), f: pack('f') } }, '@me+f@2.0.0(e@1.0.0)': { node_modules: { '@me': { f: pack('@me/f', '2.0.0') }, e: pack('e') } }, node_modules: { e: pack('e') } }, e: pack('e') }));
+    assert.deepEqual(theirs.map((x) => x.label), ['@me/f 2.0.0', 'e 1.0.0']);
   });
 
   it('come out of npm’s archive whole, with commands that have no ending', async () => {
-    const inside = folder('esbuild-1.0.0', { package: pack('esbuild', '1.0.0', { bin: { esbuild: '#!/usr/bin/env node', notes: 'x' }, 'token-store.js': 'x', 'helper.exe': 'x' }, { bin: { esbuild: 'bin/esbuild' } }) });
+    const inside = folder('esbuild-1.0.0', { package: pack('esbuild', '1.0.0', { bin: { esbuild: '#!/usr/bin/env node', notes: 'x' }, 'token-store.js': 'x', 'helper.exe': 'x', 'binding.gyp': 'x', 'data.dat': 'x', 'other.dat': 'x' }, { bin: { esbuild: 'bin/esbuild' }, scripts: { postinstall: 'node ./data.dat' } }) });
     const found = await findInPackage({ folder: inside, main: null, isPublished: true });
-    assert.deepEqual([found.isPackage, found.packed.sent, found.packed.kept], [true, ['bin/esbuild', 'main.js', 'package.json', 'token-store.js'], ['bin/notes', 'helper.exe']]);
+    assert.deepEqual([found.isPackage, found.packed.sent, found.packed.kept], [true, ['bin/esbuild', 'bin/notes', 'binding.gyp', 'data.dat', 'main.js', 'package.json', 'token-store.js'], ['helper.exe', 'other.dat']]);
     // A project of somebody's own keeps what's private to itself.
     const own = await findInDroppedFolder(folder('notes', pack('notes', '1.0.0', { 'secrets.js': 'x', bin: { notes: 'x' } }, { bin: 'bin/notes' })));
     assert.deepEqual([own.isPackage, own.packed.sent, own.beside.hushed], [undefined, ['bin/notes', 'main.js', 'package.json'], 1]);

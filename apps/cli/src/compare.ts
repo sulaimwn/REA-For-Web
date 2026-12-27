@@ -88,7 +88,7 @@ async function readFrom(given: string, app: FoundApp): Promise<Version> {
     const all = createHash('sha256');
     for (const f of files.list()) { all.update(`${f.path}\0${f.bytes}\0`); for await (const part of createReadStream(join(path, f.path))) all.update(part as Buffer); }
     const about = { name, sha256: all.digest('hex'), format: 'directory' as const };
-    if (app.isExtension) { const project = await installedLook(files, { ...about, isSure: app.isSure }); if (project) return { project, files }; }
+    if (app.isExtension) { const project = await installedLook(files, { ...about, isSure: app.isSure, installedAs: app.installedAs }); if (project) return { project, files }; }
     return whole(await firstLook(files, about), files, given, app);
   }
   const handle = await open(path, 'r');

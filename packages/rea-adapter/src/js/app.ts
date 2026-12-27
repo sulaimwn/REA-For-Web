@@ -23,10 +23,10 @@ export function pathIn(from: string, written: string): string | null {
   }
   return parts.join('/');
 }
-/** Where a relative import leads, the way Node.js and bundlers look for it. */
+/** Where a relative import leads, the way Node.js and bundlers look for it. `paths`: scripts only. */
 export function resolveIn(paths: ReadonlySet<string>, from: string, specifier: string): string | null {
   const base = pathIn(from, specifier);
-  return base === null ? null : [base, ...['.js', '.cjs', '.mjs', '/index.js', '/index.cjs', '/index.mjs'].map((end) => base + end)].find((p) => paths.has(p) && IS_SCRIPT.test(p)) ?? null;
+  return base === null ? null : [base, ...['.js', '.cjs', '.mjs', '/index.js', '/index.cjs', '/index.mjs'].map((end) => base + end)].find((p) => paths.has(p)) ?? null;
 }
 
 /** Translations and the like, which some apps keep as JSON in files called `.js`. */
@@ -77,20 +77,21 @@ function* writtenIn(path: string, text: string, seen: Map<string, number>, known
 }
 
 /** `room`: how many characters of code there's memory for. `onRead`: called as it goes on, with the characters read and those to read. */
-export interface Reading { /** Files that are scripts though their names don't say so. */ scripts?: ReadonlySet<string>; /** Files that something starts from, besides those that the map has. */ starts?: ReadonlySet<string>; /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; /** Called once the code is read, before a map is made of it: whoever knows more about this kind of app adds to what was found. */ onFound?: (finder: Finder) => void; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
+export interface Reading { /** Where an import leads, for code whose files aren't found the usual way. */ find?: (from: string, written: string) => string | null; /** What code does with the computer is of interest wherever it's followed. */ isWatched?: true; /** Files that are scripts though their names don't say so. */ scripts?: ReadonlySet<string>; /** Files that something starts from, besides those that the map has. */ starts?: ReadonlySet<string>; /** What a file has to mention instead of the usual, to be worth reading. */ tells?: readonly [RegExp, RegExp]; /** Called once the code is read, before a map is made of it: whoever knows more about this kind of app adds to what was found. */ onFound?: (finder: Finder) => void; room?: number | undefined; onRead?: ((done: number, of: number) => void) | undefined }
 
 /**
  * Reads the files that say something about the app's surroundings, what they import, and scripts that call one of the
  * page's own bridges. `paths`: the app's own scripts. `bridges`: the names pages find under `window`. `starts`: files the
  * app starts from, which are read first.
  */
-export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), scripts: more = new Set(), room = LIMITS.room, tells = TELLS, onRead }: { bridges?: readonly string[] } & Reading = {}): Promise<Finder> {
+export async function readApp(files: AppFiles, paths: readonly string[], { bridges = [], starts = new Set(), scripts: more = new Set(), find, room = LIMITS.room, tells = TELLS, onRead }: { bridges?: readonly string[] } & Reading = {}): Promise<Finder> {
   const isScript = (path: string) => IS_SCRIPT.test(path) || more.has(path);
   // One file may take most of it: that's often the main process.
   const longest = room * 0.75;
   // Only messages, windows and bridges are worth more than the usual room, where a computer has it.
   const usual = Math.min(room, LIMITS.room);
   const all = new Set(paths);
+  const leads = find ?? ((from: string, written: string) => resolveIn(all, from, written));
   const read = new Map<string, JsFile | null>();
   const [skipped, odd] = [new Set<string>(), new Set<string>()];
   const pause = pauses();
@@ -157,7 +158,7 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
   for (let next = [...read.values()], step = 0; next.length && step < 4; step++) {
     const more = new Set<string>();
     for (const file of next) for (const { specifier } of file?.loads ?? []) {
-      const path = isRelative(specifier) ? resolveIn(all, file!.path, specifier) : null;
+      const path = isRelative(specifier) ? leads(file!.path, specifier) : null;
       if (path !== null && !read.has(path)) more.add(path);
     }
     next = [];
@@ -166,7 +167,7 @@ export async function readApp(files: AppFiles, paths: readonly string[], { bridg
   const texts = [...read.values()].filter((f) => f !== null);
   const folder = (f: JsFile) => f.path.slice(0, f.path.lastIndexOf('/') + 1);
   const modules: Modules = {
-    resolve: (from, specifier) => { const path = resolveIn(all, from.path, specifier); return path === null ? null : read.get(path) ?? null; },
+    resolve: (from, specifier) => { const path = leads(from.path, specifier); return path === null ? null : read.get(path) ?? null; },
     siblings: (of) => texts.filter((f) => f !== of && folder(f) === folder(of)),
   };
   const finder = new Finder(texts, modules, keys).run();

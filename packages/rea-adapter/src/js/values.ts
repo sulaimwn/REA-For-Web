@@ -42,6 +42,22 @@ const LONGEST = 10_000;
 /** `node:fs` and `fs` are one module. A few of Node.js's own go by a name that a package has too, and need the `node:`. */
 export const bare = (specifier: string) => (/^node:(?:sea|sqlite|test)\b/u.test(specifier) ? specifier : specifier.replace(/^node:/u, ''));
 
+/** `require`, however code gets at it that has none by itself: `createRequire(import.meta.url)`, `module.require`, `process.getBuiltinModule`, and what esbuild puts in its place. */
+function isRequire(callee: Js, scope: Scope): boolean {
+  if (callee.type === 'Identifier') {
+    const b = scope.find(callee['name']);
+    if (!b) return callee['name'] === 'require';
+    if (callee['name'] === '__require') return true;
+    const by: Js | undefined = b.writes === 0 && !b.path.length && b.init?.type === 'CallExpression' ? b.init['callee'] : undefined;
+    return (by?.type === 'Identifier' ? by['name'] : by?.type === 'MemberExpression' && !by['computed'] ? by['property'].name : null) === 'createRequire';
+  }
+  if (callee.type !== 'MemberExpression' || callee['computed']) return false;
+  const [on, name] = [callee['object'] as Js, callee['property'].name as string];
+  if (name === 'getBuiltinModule') return on.type === 'Identifier' && on['name'] === 'process';
+  return name === 'require' && ((on.type === 'Identifier' && on['name'] === 'module' && !scope.find('module')) || (on.type === 'MemberExpression' && !on['computed'] && on['property'].name === 'mainModule'));
+}
+interface Shared { own: Map<string, () => Value | null>; whole: (() => Value | null) | null; passedOn: string[] }
+
 export class Values {
   private readonly known = new Map<Js, Value | null>();
   private readonly exported = new Map<unknown, Value>();
@@ -151,7 +167,7 @@ export class Values {
 
   private named(name: string, scope: Scope, file: JsFile): Value | null {
     const b = scope.find(name);
-    if (!b) return name === 'window' || name === 'globalThis' || name === 'self' ? { t: 'page', path: [] } : name === '__dirname' ? text('.') : name === 'exports' || name === 'module' || name === 'require' || name === 'undefined' ? null : { t: 'page', path: [name] };
+    if (!b) return name === 'window' || name === 'globalThis' || name === 'self' || name === 'global' ? { t: 'page', path: [] } : name === '__dirname' ? text('.') : name === 'exports' || name === 'module' || name === 'require' || name === 'undefined' ? null : { t: 'page', path: [name] };
     return this.bound(b, file);
   }
 
@@ -160,6 +176,9 @@ export class Values {
       const whole = this.imported(b.from!, file);
       return b.imported === '*' ? whole : b.imported === 'default' ? this.member(whole, 'default') : this.member(whole, b.imported!);
     }
+    // `import('fs').then((fs) => { … })`
+    const soon = b.kind === 'param' && b.index === 0 && b.writes === 0 ? this.importedFor(file).get(b.of!) : undefined;
+    if (soon) return b.path.reduce<Value | null>((v, step) => (typeof step === 'string' && step !== '…' ? this.member(v, step) : null), this.load(soon.source, soon.scope, file));
     if (b.kind === 'param' || b.kind === 'loop' || b.kind === 'catch') return null;
     // `const C = {}; C.Save = 'save'`, what TypeScript makes of an enum, and esbuild of `import * as names`.
     const defined = !b.path.length && b.init?.type === 'ObjectExpression' && !b.init['properties'].length ? this.definedOn(file, b) : null;
@@ -262,7 +281,7 @@ export class Values {
   private call(e: Js, scope: Scope, file: JsFile): Value | null {
     const callee: Js = e['callee'];
     const first: Js | undefined = e['arguments'][0];
-    if (callee.type === 'Identifier' && callee['name'] === 'require' && !scope.find('require')) return this.load(first, scope, file);
+    if (isRequire(callee, scope)) return this.load(first, scope, file);
     if (callee.type === 'Identifier') {
       const b = scope.find(callee['name']);
       // `n(1234)` fetches a packed module: `n` is the third parameter of every module, and a function of its own to the first.
@@ -348,12 +367,27 @@ export class Values {
     return other && this.exportsOf(other);
   }
 
-  /** Everything a file exports, by name. */
-  exportsOf(file: JsFile): Value {
-    const known = this.exported.get(file);
+  /** The functions that get a module once it's there, with what was asked for: `import('fs').then((fs) => { … })`. */
+  private importedFor(file: JsFile): Map<Js, { source: Js; scope: Scope }> {
+    let all = this.soon.get(file);
+    if (!all) {
+      this.soon.set(file, all = new Map());
+      if (/\bimport\s*\(/u.test(file.code)) for (const { node, scope } of file.calls) {
+        const on = node['callee'].type === 'MemberExpression' && !node['callee'].computed && node['callee'].property.name === 'then' ? node['callee'].object as Js : null;
+        const fn = node['arguments'][0] as Js | undefined;
+        if (on?.type === 'ImportExpression' && isFunction(fn)) all.set(fn, { source: on['source'], scope });
+      }
+    }
+    return all;
+  }
+  private readonly soon = new Map<JsFile, Map<Js, { source: Js; scope: Scope }>>();
+
+  /** What a file exports itself, by name or as a whole, and whose exports it passes on: `export * from './client.js'`. */
+  private sharedBy(file: JsFile): Shared {
+    const known = this.sharing.get(file);
     if (known) return known;
     const own = new Map<string, () => Value | null>();
-    const passedOn: (() => Value | null)[] = [];
+    const passedOn: string[] = [];
     let whole: (() => Value | null) | null = null;
     for (const { node: n, scope } of file.exports) {
       if (n.type === 'AssignmentExpression') {
@@ -362,7 +396,7 @@ export class Values {
         if (left.object.type === 'Identifier' && left.object.name === 'module') whole = () => this.of(right, scope, file);
         else if (!isNothing(right)) own.set(key, () => this.of(right, scope, file));
       } else if (n.type === 'ExportDefaultDeclaration') own.set('default', () => this.of(n['declaration'], scope, file));
-      else if (n.type === 'ExportAllDeclaration') passedOn.push(() => this.imported(n['source'].value, file));
+      else if (n.type === 'ExportAllDeclaration') { if (n['exported']) own.set(n['exported'].name ?? n['exported'].value, () => this.imported(n['source'].value, file)); else passedOn.push(n['source'].value); }
       else {
         for (const s of n['specifiers']) own.set(s.exported.name ?? s.exported.value, n['source'] ? () => this.member(this.imported(n['source'].value, file), s.local.name ?? s.local.value) : () => this.named(s.local.name, scope, file));
         const d: Js | null = n['declaration'];
@@ -370,11 +404,37 @@ export class Values {
       }
     }
     if (!file.root.find('exports')) for (const [k, get] of this.definedOn(file, 'exports')) own.set(k, get);
+    const shared: Shared = { own, whole, passedOn };
+    this.sharing.set(file, shared);
+    return shared;
+  }
+  private readonly sharing = new Map<JsFile, Shared>();
+
+  /** Everything a file exports, by name. */
+  exportsOf(file: JsFile): Value {
+    const known = this.exported.get(file);
+    if (known) return known;
+    const { own, whole } = this.sharedBy(file);
+    // Files can pass on each other's exports, in a circle too, and many can pass on the same. So each is looked at once.
+    let reached: { files: JsFile[]; outside: Value[] } | null = null;
+    const all = () => {
+      if (reached) return reached;
+      const files = new Set([file]);
+      const outside: Value[] = [];
+      for (const f of files) for (const from of this.sharedBy(f).passedOn) { const to = /^(?:\.|\/)/u.test(from) ? this.modules.resolve(f, from) : null; if (to) files.add(to); else if (!/^(?:\.|\/)/u.test(from)) outside.push(this.imported(from, f)!); }
+      return reached = { files: [...files], outside };
+    };
+    let entries: Inside | null = null;
     const value: Value = {
       t: 'object',
-      get: (name) => own.get(name)?.() ?? (whole ? this.member(whole(), name) : null) ?? passedOn.map((f) => this.member(f(), name)).find((v) => v !== null) ?? null,
-      entries: () => together([...passedOn, ...(whole ? [whole] : [])].map((f) => this.entriesOf(f())), [...own].map(([k, f]): [string, Value | null] => [k, f()])),
+      get: (name) => {
+        for (const f of all().files) { const by = this.sharedBy(f); const v = by.own.get(name)?.() ?? (by.whole ? this.member(by.whole(), name) : null); if (v) return v; }
+        return all().outside.map((v) => this.member(v, name)).find((v) => v !== null) ?? null;
+      },
+      entries: () => entries ??= together([...all().outside.map((v) => this.entriesOf(v)), ...all().files.flatMap((f) => { const by = this.sharedBy(f); return by.whole ? [this.entriesOf(by.whole())] : []; })], [...all().files].reverse().flatMap((f) => [...this.sharedBy(f).own].map(([k, get]): [string, Value | null] => [k, get()]))),
     };
+    // Two files can each be the other's export. It's known before that's looked at, so the circle ends.
+    this.exported.set(file, value);
     // `module.exports = saveNote`: the file is the function.
     const only = whole?.() ?? null;
     const result = only && only.t !== 'object' && !own.size ? only : value;

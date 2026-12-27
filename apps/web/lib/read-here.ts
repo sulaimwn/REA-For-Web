@@ -14,6 +14,8 @@ export interface Job {
   folder?: boolean;
   /** It was where only packages for npm are. */
   isPackage?: boolean | undefined;
+  /** The name that npm put that under. */
+  installedAs?: string | undefined;
   /** Files of that folder that say nothing to a reader of code, for the list of what was shipped. `hushed`: how many of them aren't named. */
   beside?: { path: string; bytes: number }[];
   hushed?: number;

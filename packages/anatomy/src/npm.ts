@@ -4,7 +4,7 @@
 // over the functions it offers and its files to what those use of the computer and of servers.
 import type { NpmInfo, StudioNode } from '@rea-studio/schema';
 import type { Built } from './built.js';
-import { filesByFolder, reachesOf, reachSentences, reachSteps, spotFor, system, type Reach } from './electron.js';
+import { filesByFolder, programsOf, reachesOf, reachSentences, reachSteps, spotFor, system, type Reach } from './electron.js';
 import { MapBuilder } from './map.js';
 import { UNNAMED } from './names/computer.js';
 import { checksOf, computerCard, eventsOf, finding, idsOf, isServer, listeners, loadedFrom, names, onComputer, type Event, type Finding } from './own-code.js';
@@ -12,7 +12,7 @@ import { isScript } from './package-uses.js';
 import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
 import { certaintyOf, isUnlikelyEndpoint, nodesOf, seenAt, shownAddress, type ProjectIndex } from './project.js';
 import { table } from './tables.js';
-import type { Lane, Part, Path, Sentence } from './types.js';
+import type { Lane, Part, Path, Phrase, Sentence } from './types.js';
 import { capital, count, inTheirWords, list, plainText, ref, say } from './words.js';
 
 const NOTHING: NpmInfo = { installs: [], commands: [], entries: [], needs: [], optional: [], peers: [] };
@@ -30,13 +30,14 @@ const calledAs = (ix: ProjectIndex, n: Event): string => `${n.name.slice(CALL.le
 /** Where a step is, without a line of code: a file that runs from its top, or what somebody else does. */
 const inFile = (file: Part | null) => ({ where: file ? fileRow(file).label : null });
 /** One of its install scripts, and the nodes for when it runs: one for each script of its own that's in the command. */
-interface Install { when: string; command: string; as: string | null; isNpms: boolean; events: Event[]; files: Part[]; programs: StudioNode[] }
+interface Install { when: string; command: string; as: string | null; isNpms: boolean; unread: readonly string[]; isCalm: boolean; /** Every script that runs then. */ loads: Part[]; events: Event[]; files: Part[]; programs: StudioNode[] }
 function installsOf(ix: ProjectIndex, parts: PartIndex): Install[] {
   const events = eventsOf(ix);
-  return infoOf(ix).installs.map(({ when, command, as = null, isNpms, files }) => {
+  const at = new Map(nodesOf(ix, 'file').map((n) => [n.path, parts.partOf.get(n.id)!]));
+  return infoOf(ix).installs.map(({ when, command, as = null, isNpms, files, loads = [], unread = [], isCalm }) => {
     const mine = events.filter((n) => n.name === when);
     const programs = mine.flatMap((n) => (ix.outgoing.get(n.id) ?? []).flatMap((e) => { const to = ix.byId.get(e.target); return e.details.member === 'npm' && to?.kind === 'external-module' ? [to] : []; }));
-    return { when, command, as, isNpms: isNpms === true, events: mine, files: [...new Set(mine.flatMap((n) => listeners(ix, parts, n)))].filter((p) => files.some((f) => p.nodes.some((n) => 'path' in n && n.path === f))), programs };
+    return { when, command, as, isNpms: isNpms === true, unread, isCalm: isCalm === true, loads: [...files, ...loads].flatMap((f) => at.get(f) ?? []), events: mine, files: [...new Set(mine.flatMap((n) => listeners(ix, parts, n)))].filter((p) => files.some((f) => p.nodes.some((n) => 'path' in n && n.path === f))), programs };
   });
 }
 
@@ -82,12 +83,18 @@ function deedsOf(ix: ProjectIndex, parts: PartIndex, events: readonly Event[]): 
   const { toolFor } = table('npm');
   const said = new Map<string, { words: Sentence; rank: number }>();
   const programs = new Map<string, Sentence>();
+  const servers = new Map<string, Phrase>();
   for (const r of events.flatMap((n) => reachesOf(ix, parts, n)).sort((x, y) => telling(x) - telling(y))) {
     if (r.to.kind === 'external-module' && r.to.specifier.startsWith('program:')) {
       const tool = r.member === 'npm' ? toolFor(r.to.label) : null;
-      programs.set(r.to.id, r.to.specifier === UNNAMED ? ['another program'] : say`${ref(r.to.label, [r.to.id])}${tool ? `, which ${tool}` : ''}`);
-    } else if (!said.has(plainText(r.short))) said.set(plainText(r.short), { words: r.short, rank: telling(r) });
+      programs.set(r.to.id, r.to.specifier === UNNAMED ? ['another program'] : say`${ref(r.to.label, [r.to.id])}${tool ? ` (it ${tool})` : ''}`);
+    } else if (r.to.kind === 'endpoint' && r.to.mechanism.startsWith('call:')) servers.set(r.to.id, ref(shownAddress(r.to.value), [r.to.id])); else if (!said.has(plainText(r.short))) said.set(plainText(r.short), { words: r.short, rank: telling(r) });
   }
+  // What's done to files is one thing to say, and looking at some says little next to that.
+  const files = [['writes a file', 'writes'], ['deletes files', 'deletes'], ['moves or renames a file', 'moves']].flatMap(([words, does]) => { const one = said.get(words!); return one ? [{ words: words!, does: does!, one }] : []; });
+  if (files.length > 1) { for (const f of files) said.delete(f.words); said.set('files', { words: [`${plainText(list(files.map((f) => f.does), 3))} files`], rank: 1 }); }
+  if (servers.size || programs.size || files.length) for (const [k, x] of said) if (x.rank >= 3) said.delete(k);
+  if (servers.size) said.set('servers', { words: say`${servers.size === 1 ? 'makes a web request' : 'makes web requests'} to ${list([...servers.values()], 3)}`, rank: 0 });
   if (programs.size) said.set('programs', { words: say`starts ${list([...programs.values()], 4)}`, rank: 0.9 });
   return [...said.values()].sort((x, y) => x.rank - y.rank).map((x) => x.words);
 }
@@ -142,9 +149,11 @@ export function buildPackage(ix: ProjectIndex, parts: PartIndex): Built {
   for (const i of info.installs) for (const f of i.files) starting(f, 'runs when it’s installed');
   const main = info.entries.find((e) => e.name === '.') ?? info.entries[0];
   starting(main?.file, 'what other code gets');
+  const alongside = new Set(info.installs.flatMap((i) => i.loads ?? []).map(fileOf));
   for (const c of info.commands.slice(0, 4)) starting(c.file, info.commands.length === 1 ? 'the command' : `the command ${c.name}`);
   for (const [p, said] of [...roles].slice(0, 8)) b.card(files, { id: p.id, title: p.name, note: plainText(list(said, 3)), ids: idsOf(p), code: true, family: 'runtime', gap: partNode(p, 'file')?.analysisIssue ? 'This site had no room left to read it' : null });
-  const loaded = loadedFrom(ix, parts, own.filter((p) => roles.has(p) || info.entries.some((e) => fileOf(e.file) === p) || info.commands.some((c) => fileOf(c.file) === p)));
+  const named = new Set([...info.entries.flatMap((e) => [e.file, ...e.others ?? []]), ...info.commands.map((c) => c.file)].map(fileOf));
+  const loaded = loadedFrom(ix, parts, own.filter((p) => roles.has(p) || named.has(p) || alongside.has(p)));
   const isUnread = [...roles.keys()].some((p) => partNode(p, 'file')?.analysisIssue);
   const shown = new Set([...roles.keys()].slice(0, 8));
   filesByFolder(parts, b, files, own.filter((p) => !shown.has(p) && (isUnread || loaded.has(p))));
@@ -182,29 +191,50 @@ function findings(ix: ProjectIndex, parts: PartIndex, installs: readonly Install
   const { name } = ix.project.target;
   if (installs.length) {
     const by = [...new Set(installs.flatMap((i) => i.files))];
-    const deeds = deedsOf(ix, parts, installs.flatMap((i) => i.events));
-    const what = deeds.length ? list(deeds.slice(0, 4), 4) : null;
+    const events = installs.flatMap((i) => i.events);
+    const deeds = deedsOf(ix, parts, events);
+    const what = deeds.length ? list(deeds, 6) : null;
+    // What these files have in them, whether or not it could be followed that it runs then.
+    const loads = [...new Set(installs.flatMap((i) => i.loads))];
+    const inThem = new Set(loads.flatMap((p) => edgesFrom(ix, p)).map((e) => e.target));
+    const started = programsOf(ix).filter((p) => inThem.has(p.id) && !deeds.some((d) => plainText(d).includes(p.label)));
+    const modules = [...new Set(loads.flatMap((p) => edgesFrom(ix, p)).flatMap((e) => { const to = ix.byId.get(e.target); return e.relation === 'imports' && to?.kind === 'external-module' && !/^(?:node:)?(?:path|url|util|os|assert|events|stream|zlib|buffer)$/u.test(to.specifier) ? [to.specifier.replace(/^node:/u, '')] : []; }))];
+    const unread = [...new Set([...installs.flatMap((i) => i.unread), ...loads.flatMap((p) => (partNode(p, 'file')?.analysisIssue ? [p.name] : []))])];
+    const isOpen = !installs.every((i) => i.isCalm);
+    const known: Sentence = what ? say`That code ${what}.` : !isOpen ? ['Every bit of that code was read, and nothing in it gets at anything outside.'] : unread.length && !loads.length ? [] : say`What that code does couldn’t be followed${modules.length ? say`, and it uses ${list(modules.map((m) => ref(m, [])), 4)}` : ''}.`;
+    const beyond: Sentence = [
+      ...(started.length ? say` There’s ${what ? 'more ' : ''}code in there that starts ${list(started.map((p) => ref(p.label, [p.id])), 4)}. Whether that runs then isn’t known.` : []),
+      ...(unread.length ? say` ${list(unread.map((u, i) => (u.includes(' ') ? i ? u : capital(u) : ref(u, []))), 4)} ${unread.length === 1 ? 'wasn’t read here, so what it does isn’t known' : 'weren’t read here, so what they do isn’t known'}.` : []),
+    ];
     const commands = list(installs.map((i) => ref(i.command, i.events.map((n) => n.id))), 3);
-    const isGuess = by.some((p) => partNode(p, 'file')?.analysisIssue);
-    out.push(finding('installs', installs.length === 1 ? 'It runs a script when it’s installed' : 'It runs scripts when it’s installed', `When it’s installed it runs ${plainText(commands)}${what ? `, and that ${plainText(what)}` : ''}.`, by, installs.flatMap((i) => i.events.map((n) => n.id)),
-      say`npm runs ${commands}, with all rights of whoever installs it. ${what ? say`That code ${what}.` : isGuess || !by.length ? 'What that does isn’t in what was read here.' : 'No code was found in there that starts programs, asks servers or changes files.'} npm 12 and later leave that out until you allow it with ${ref(`npm approve-scripts ${name}`, [])}. Older versions just do it.`));
+    out.push(finding('installs', installs.length === 1 ? 'It runs a script when it’s installed' : 'It runs scripts when it’s installed', `When it’s installed it runs ${plainText(commands)}${what ? `, and that ${plainText(what)}` : ''}.${!what && known.length ? ` ${plainText(known)}` : ''}${plainText(beyond)}`, by, events.map((n) => n.id),
+      say`npm runs ${commands}, with all rights of whoever installs it.${known.length ? say` ${known}` : ''}${beyond} npm 12 and later leave that out until you allow it with ${ref(`npm approve-scripts ${infoOf(ix).installedAs ?? name}`, [])}. Older versions just do it.`));
   }
   const { first, last } = onComputer(ix, parts, { rights: 'What a package starts has the rights of the program that uses it, and nothing asks first.', keys: 'Tools that publish packages or connect to other computers' });
   out.push(...first);
-  const load = eventsOf(ix).find((n) => n.name === 'load');
-  const home = load && reachesOf(ix, parts, load).find(isServer);
+  const [load, home] = eventsOf(ix).filter((n) => n.name === 'load').flatMap((n) => { const r = reachesOf(ix, parts, n).find(isServer); return r ? [[n, r] as const] : []; })[0] ?? [];
   if (load && home) out.push(finding('home', 'It contacts a server as soon as it’s loaded', 'contact a server as soon as it’s loaded', listeners(ix, parts, load), [load.id, home.to.id], say`Once some code asks for the package, ${names(listeners(ix, parts, load))} can get to code that ${home.short}. What it sends along isn’t known here.`));
   out.push(...last);
+  const as = infoOf(ix).installedAs;
+  if (as !== undefined) out.push(finding('alias', 'It calls itself something else', `It calls itself ${name}.`, [], [], say`npm put it under ${ref(as, [])}, and its package.json says that it’s ${ref(name, [])}. A project can ask for one by another name, so this can be meant. A package that pretends to be another one looks the same.`));
+  const from = infoOf(ix).elsewhere ?? [];
+  if (from.length) out.push(finding('elsewhere', from.length === 1 ? 'One of the packages it needs doesn’t come from npm’s registry' : 'Some of the packages it needs don’t come from npm’s registry', `It has ${plainText(list(from.map((x) => x.name), 3))} installed from somewhere else than npm’s registry.`, [], [], say`${list(from.map((x) => say`${ref(x.name, [])} comes from ${ref(x.from, [])}`), 4)}. What’s there can change any day, and nobody at npm looks at it.`));
+  // Silence about files that weren't read means nothing.
+  const lost = nodesOf(ix, 'file').filter((n) => n.analysisIssue && !/(?:^|\/)node_modules\//u.test(n.path)).map((n) => parts.partOf.get(n.id)!);
+  if (lost.length) out.push(finding('unread', 'Part of its code wasn’t read', `${capital(count(lost.length, 'file'))} of it ${lost.length === 1 ? 'wasn’t' : 'weren’t'} read here.`, lost.slice(0, 20), [], say`${capital(count(lost.length, 'file'))} ${lost.length === 1 ? 'was' : 'were'} too much for this site, or couldn’t be made sense of: ${names(lost)}. What ${lost.length === 1 ? 'it does' : 'they do'} is missing from this map.`));
   return out;
 }
 function seesOf(ix: ProjectIndex, found: readonly Finding[]): Sentence[] {
   const out: Sentence[] = [['A package has all the rights of the program that uses it. It asks for no permissions, so only its code says what it does.']];
-  if (!infoOf(ix).installs.length) out.push(['It has npm run nothing when it’s installed.']);
+  if (!infoOf(ix).installs.length) out.push([quietWords(infoOf(ix))]);
   for (const f of found) out.push(say`${f.title}. ${f.text}`);
   const servers = nodesOf(ix, 'endpoint').filter((e) => !isUnlikelyEndpoint(e) && e.mechanism !== 'string-literal');
   out.push(servers.length ? say`Its code asks these servers for things, or sends them something: ${list(servers.map((e) => ref(shownAddress(e.value), [e.id])), 4)}.` : ['No code was found that asks a server by an address that’s written in it.']);
   return out;
 }
+
+/** Whoever installs one gets what it needs as well, and those can have something run. */
+const quietWords = ({ needs, optional }: NpmInfo): string => `It has npm run nothing itself when it’s installed.${needs.length + optional.length ? ' The packages that come with it may.' : ''}`;
 
 function summaryOf(ix: ProjectIndex, parts: PartIndex, installs: readonly Install[], functions: readonly Event[], scripts: number): Sentence[] {
   const info = infoOf(ix);
@@ -212,7 +242,7 @@ function summaryOf(ix: ProjectIndex, parts: PartIndex, installs: readonly Instal
   const out: Sentence[] = [...inTheirWords(ix.project.target)];
   out.push(info.commands.length && !functions.length ? ['It’s a package for npm that adds a command.'] : ['It’s a package for npm: code that other JavaScript programs use.']);
   if (!scripts) out.push(['It has no JavaScript of its own.']);
-  out.push(installs.length ? say`When somebody installs it, npm runs ${list(installs.map((i) => ref(i.command, i.events.map((n) => n.id))), 3)}, if it’s allowed to.` : ['Installing it runs nothing.']);
+  out.push(installs.length ? say`When somebody installs it, npm runs ${list(installs.map((i) => ref(i.command, i.events.map((n) => n.id))), 3)}, if it’s allowed to.` : [quietWords(info)]);
   if (functions.length) out.push(functions.length === 1 && functions[0]!.name === CALL ? say`Code that asks for ${ref(name, [])} gets one function.` : say`Code that asks for ${ref(name, [])} gets ${count(functions.length, 'function')}${functions.length > 3 ? ', such as' : ':'} ${list(functions.slice(0, 3).map((n) => ref(calledAs(ix, n), [n.id])), 3)}.`);
   if (info.entries.length > 1) out.push(say`It can also be asked for ${count(info.entries.length - 1, 'part')} by ${info.entries.length === 2 ? 'its name' : 'their names'}, ${info.entries.length > 4 ? 'such as ' : ''}${list(info.entries.filter((e) => e.name !== '.').slice(0, 3).map((e) => ref(asked(ix, e.name), [])), 3)}.`);
   if (info.commands.length) out.push(say`It adds the ${info.commands.length === 1 ? 'command' : 'commands'} ${list(info.commands.map((c) => ref(c.name, [])), 4)}.`);

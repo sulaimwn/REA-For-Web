@@ -19,7 +19,7 @@ export interface Asks extends Named {
 /** The same for one of a code editor. */
 export interface EditorAsks extends Named { starts: readonly string[]; main: string | null; browser: string | null; brings: { kind: string; names: readonly string[] }[] }
 /** The same for a package for npm. */
-export interface PackageAsks extends Named { installs: readonly { command: string }[] }
+export interface PackageAsks extends Named { installs: readonly { command: string }[]; /** The name that npm put it under, where the package calls itself something else. */ as?: string }
 type AnyAsks = Asks | EditorAsks | PackageAsks;
 const isEditors = (asks: AnyAsks): asks is EditorAsks => 'starts' in asks;
 const isPackages = (asks: AnyAsks): asks is PackageAsks => 'installs' in asks;
@@ -63,7 +63,8 @@ export type Kind = 'browser' | 'editor' | 'package';
 /** The same for all of them together: those of a browser, those of an editor, and packages for npm. */
 const TOLD: Record<Kind, [id: string, one: string, many: string][]> = {
   package: [['downloads', 'can download a script and run it', 'can download a script and run it'], ['scrambled', 'hides what some of its code does', 'hide what some of their code does'], ['environment', 'collects all environment variables', 'collect all environment variables'],
-    ['secret-places', 'names places where keys are kept', 'name places where keys are kept'], ['home', 'contacts a server as soon as it’s loaded', 'contact a server as soon as they’re loaded'], ['programs', 'can start other programs', 'can start other programs'], ['eval', 'runs text as code', 'run text as code'], ['compiled', 'brings compiled programs along', 'bring compiled programs along']],
+    ['secret-places', 'names places where keys are kept', 'name places where keys are kept'], ['home', 'contacts a server as soon as it’s loaded', 'contact a server as soon as they’re loaded'], ['programs', 'can start other programs', 'can start other programs'], ['eval', 'runs text as code', 'run text as code'], ['compiled', 'brings compiled programs along', 'bring compiled programs along'],
+    ['alias', 'calls itself something else', 'call themselves something else'], ['elsewhere', 'needs something that doesn’t come from npm’s registry', 'need something that doesn’t come from npm’s registry'], ['unread', 'wasn’t read in full', 'weren’t read in full']],
   browser: [['passwords', 'looks for password fields', 'look for password fields'], ['keys', 'notices what you type', 'notice what you type'], ['visits', 'can contact a server when you open a page', 'can contact a server when you open a page']],
   editor: [['programs', 'can start other programs', 'can start other programs'], ['downloads', 'can download a script and run it', 'can download a script and run it'], ['secret-places', 'names places where keys are kept', 'name places where keys are kept'],
     ['visits', 'can contact a server while you work', 'can contact a server while you work'], ['keys', 'sees what you type', 'see what you type'], ['copied', 'can read what you’ve copied', 'can read what you’ve copied']],
@@ -95,11 +96,11 @@ function editorGlance({ starts, main, browser, brings }: EditorAsks, seen: Seen)
   const brought = brings.flatMap(({ kind, names }) => { const words = Object.hasOwn(BRINGS, kind) ? BRINGS[kind] : undefined; return words && names.length ? [count(names.length, words[0], words[1])] : []; });
   return { reach, on: reach === 'nothing' && brought.length ? `Brings ${plainText(list(brought, 4))}.` : null, also: (seen ?? []).flatMap((s) => (s.short === undefined || LEFT_OUT.has(s.id) ? [] : [s.short])), more: (seen ?? []).flatMap((s) => (s.fact === undefined ? [] : [s.fact])) };
 }
-function packageGlance({ installs }: PackageAsks, seen: Seen): Glance {
+function packageGlance({ installs, as, name }: PackageAsks, seen: Seen): Glance {
   const read = seen?.find((s) => s.id === 'installs')?.fact;
   return {
     reach: installs.length ? 'installs' : 'used', on: read ?? (installs.length ? `When it’s installed it runs ${plainText(list(installs.map((i) => readableName(i.command)), 3))}.` : null),
-    also: (seen ?? []).flatMap((s) => (s.short === undefined ? [] : [s.short])), more: (seen ?? []).flatMap((s) => (s.fact === undefined || s.id === 'installs' ? [] : [s.fact])),
+    also: (seen ?? []).flatMap((s) => (s.short === undefined ? [] : [s.short])), more: [...(as ? [`It calls itself ${readableName(name ?? 'nothing')}.`] : []), ...(seen ?? []).flatMap((s) => (s.fact === undefined || s.id === 'installs' || s.id === 'alias' ? [] : [s.fact]))],
   };
 }
 /** `seen`: what was found in its code, once that's read. */
@@ -124,7 +125,7 @@ export function quietWords(quiet: readonly Seen[], all: number): string | null {
 /** The line of one of them. `can`: what about it stands out. `plain`: that nothing does, once its code is read. `more`: whole sentences that come after. */
 export function lineOf(asks: AnyAsks, seen: Seen): Line {
   const { reach, on, also, more } = glanceAt(asks, seen);
-  return { plain: seen && !also.length && !more.length && reach !== 'nothing' ? 'Nothing else stands out.' : null, name: readableName(asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...more, ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
+  return { plain: seen && !also.length && !more.length && reach !== 'nothing' ? 'Nothing else stands out.' : null, name: readableName((isPackages(asks) ? asks.as : undefined) ?? asks.name ?? 'An extension without a name'), version: readableName(asks.version ?? ''), on, can: also.length ? `Can ${plainText(list(also, 9))}.` : null, more: [...more, ...(seen === null ? ['Its code couldn’t be read.'] : [])] };
 }
 
 /** What reading their code brought to light. */

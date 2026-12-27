@@ -71,8 +71,11 @@ update that goes bad has npm run something else, or brings along a package that 
 
 ```sh
 npm pack esbuild@0.28.1 esbuild@0.28.2
-npm run compare -w rea-studio -- esbuild-0.28.1.tgz esbuild-0.28.2.tgz --fail-on installs,install-deeds,needs
+npm run compare -w rea-studio -- esbuild-0.28.1.tgz esbuild-0.28.2.tgz --fail-on installs,install-files,needs,elsewhere
 ```
+
+`install-files` is any change in a file that npm runs then. `install-deeds` in its place only stops for something that code does now and
+didn't before, as far as that could be read.
 
 Give it an installer or the whole folder that an Electron app is installed in, if you can. Then the comparison covers its native
 modules, the other programs in there and the Electron release too. Of several releases side by side, as Discord and

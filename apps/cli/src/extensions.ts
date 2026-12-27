@@ -9,10 +9,10 @@ import { installedLook } from '@rea-studio/rea-adapter/installed';
 type Extension = Awaited<ReturnType<typeof extensionsIn>>[number];
 
 /** What stands out in its code. Null when that can't be read. */
-async function seenIn({ name, path }: Extension): Promise<Seen> {
+async function seenIn({ name, path, manifest }: Extension): Promise<Seen> {
   const files = await openListed(path);
   try {
-    const project = await installedLook(files, { name, sha256: name, format: 'directory', isSure: true });
+    const project = await installedLook(files, { name, sha256: name, format: 'directory', ...('installs' in manifest ? { isSure: true, installedAs: name } : {}) });
     if (!project) return null;
     await prepareFor(project);
     return buildAnatomy(project).checks.map(({ id, short, fact }) => ({ id, short, fact }));

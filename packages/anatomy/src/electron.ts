@@ -8,7 +8,7 @@ import { abilitiesBrief, abilitiesOf } from './machine.js';
 import { MapBuilder } from './map.js';
 import { drawMessages, direction, messagesOf, themesOf, type Message } from './messages.js';
 import { memberDoing } from './members.js';
-import { UNNAMED } from './names/computer.js';
+import { computerDoes, computerWords, UNNAMED } from './names/computer.js';
 import type { Built } from './built.js';
 import { importKey, isCode, isScript, isTypeScript, packageUses } from './package-uses.js';
 import { edgesFrom, fileRow, partNode, type PartIndex } from './parts.js';
@@ -404,6 +404,7 @@ export const fileOfHandler = (ix: ProjectIndex, parts: PartIndex, h: StudioNode)
 export function spotFor(b: MapBuilder, parts: PartIndex, to: StudioNode, member: string, main: Part | null): string | null {
   if (to.kind === 'ipc-channel' || (to.kind === 'external-module' && to.specifier.startsWith('program:'))) return b.at(to.id);
   if (to.kind === 'external-module' && to.specifier === 'vscode') { const f = table('editor').featureOf(member); return f && b.has(`editor:${f.id}`); }
+  if (to.kind === 'external-module' && to.specifier === 'computer') return b.has(`computer:${computerWords(member)}`);
   if (to.kind === 'module') return b.has(`package:${parts.partOf.get(to.id)!.owner}`);
   if (to.kind !== 'external-module') return b.at(to.id);
   const key = importKey(to.specifier);
@@ -441,6 +442,7 @@ function reachWords(parts: PartIndex, to: StudioNode, member: string, given: boo
       if (to.kind === 'external-module' && to.specifier === UNNAMED) return same(['starts another program'], 0.95);
       if (to.kind === 'external-module' && to.specifier.startsWith('program:')) return same(say`starts ${ref(to.label, [to.id])}`, 0.9);
       if (to.kind === 'external-module' && to.specifier === 'vscode') { const d = table('editor').doingOf(member); return d && same([d.does], d.rank); }
+      if (to.kind === 'external-module' && to.specifier === 'computer') return member ? same([computerDoes(member)], 0.8) : null;
       const name = to.kind === 'module' ? parts.partOf.get(to.id)!.owner : importKey(to.specifier);
       if (name === null) return null;
       const module = name.replace(/^node:/u, '');

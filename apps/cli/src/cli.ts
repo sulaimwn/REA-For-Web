@@ -97,6 +97,8 @@ interface Options {
   kind: TargetKind | null;
   /** It was where only packages for npm are. */
   isSure?: true | undefined;
+  /** The name that npm put it under. */
+  installedAs?: string | undefined;
   out: string;
   maxHeapMb: string | null;
   /** Re-analyze files whose relationships the whole-app run dropped (T008). */
@@ -310,7 +312,7 @@ async function main() {
     const all = given.kind === null && statSync(target).isDirectory() ? await extensionsIn(target) : [];
     if (all.length > 1) { process.stdout.write(`${await tellExtensions(all, given.target)}\n`); return; }
     const extension = given.kind === null && statSync(target).isDirectory() ? await findAppIn(target, taken?.isPublished).catch(() => null) : null;
-    await analyze(extension?.isExtension ? { ...given, target: extension.path, kind: 'extension', isSure: extension.isSure } : { ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
+    await analyze(extension?.isExtension ? { ...given, target: extension.path, kind: 'extension', isSure: extension.isSure, installedAs: extension.installedAs } : { ...given, target, kind: given.kind ?? kindOf(target) }, basename(given.target), taken);
   } finally {
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
@@ -405,7 +407,7 @@ async function analyze(opts: Options & { kind: TargetKind }, called: string, tak
       try {
         const all = createHash('sha256');
         for (const f of files.list()) all.update(`${f.path}\0${f.bytes}\0`).update(await readFile(join(opts.target, f.path)));
-        const made = await installedLook(files, { name: called, sha256: all.digest('hex'), format: 'directory', isSure: opts.isSure });
+        const made = await installedLook(files, { name: called, sha256: all.digest('hex'), format: 'directory', isSure: opts.isSure, installedAs: opts.installedAs });
         if (!made) throw new CliError(`${opts.target} has no manifest of an extension or a package.`);
         project = made;
       } finally { await files.close(); }

@@ -6,7 +6,7 @@ import type { ListedFiles } from '../excerpts.js';
 import { firstLook } from '../first-look.js';
 import { resolveIn, type Reading } from '../js/app.js';
 import { Doing } from '../js/doing.js';
-import type { Finder, Range } from '../js/finder.js';
+import { keepIf, type Finder, type Range } from '../js/finder.js';
 import { FIRST_LOOK } from '../reader.js';
 import { keptCommands } from './kept.js';
 import { loadedFrom, type Loaded } from './loaded.js';
@@ -62,8 +62,8 @@ export async function editorLook(files: ListedFiles, app: Extension, how: Readin
 /** Without what was found in scripts that nothing loads. */
 function keepOnly(finder: Finder, files: ReadonlySet<string>): void {
   const lists: { at: Range }[][] = [finder.found, finder.unnamed, finder.used, finder.loads, finder.named, finder.windows, finder.pages, finder.bridges, finder.bridgeCalls];
-  for (const list of lists) list.splice(0, list.length, ...list.filter((x) => files.has(x.at.file)));
-  finder.files.splice(0, finder.files.length, ...finder.files.filter((f) => files.has(f.path)));
+  for (const list of lists) keepIf(list, (x) => files.has(x.at.file));
+  keepIf(finder.files, (f) => files.has(f.path));
 }
 
 function withEditor(project: StudioProject, m: EditorManifest, uses: Uses | null, entry: string | null, loaded: Loaded | null): StudioProject {

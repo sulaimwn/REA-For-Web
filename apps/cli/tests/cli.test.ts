@@ -410,9 +410,9 @@ describe('rea-studio compare', () => {
     cpSync(tinyPackage, newer, { recursive: true });
     writeFileSync(join(newer, 'package.json'), readFileSync(join(newer, 'package.json'), 'utf8').replace('"1.0.0"', '"1.0.1"').replace('"picocolors": "^1.1.0"', '"picocolors": "^1.1.0", "plain-notes-js": "1.0.0"'));
     writeFileSync(join(newer, 'scripts', 'setup.js'), `${readFileSync(join(newer, 'scripts', 'setup.js'), 'utf8')}\nexecFileSync('curl', ['x']);`);
-    const r = run('compare', tinyPackage, newer, '--fail-on', 'install-deeds,needs');
+    const r = run('compare', tinyPackage, newer, '--fail-on', 'install-files,needs');
     assert.equal(r.status, 2, r.stderr);
-    assert.match(r.stdout, /^@rea-for-web\/tiny-notes 1\.0\.0 -> @rea-for-web\/tiny-notes 1\.0\.1\n\nWhen it’s installed it now also starts curl\.\nOne more package is installed with it: plain-notes-js\.\n/u);
+    assert.match(r.stdout, /^@rea-for-web\/tiny-notes 1\.0\.0 -> @rea-for-web\/tiny-notes 1\.0\.1\n\nWhen it’s installed it now also starts curl\.\nCode that runs when it’s installed was changed: scripts\/setup\.js\.\nOne more package is installed with it: plain-notes-js\.\n/u);
     const out = join(work, 'package.studio.json');
     const made = run('analyze', tinyPackage, '--out', out);
     assert.equal(made.status, 0, made.stderr);
@@ -421,7 +421,7 @@ describe('rea-studio compare', () => {
     for (const name of ['calm', 'quiet']) { mkdirSync(join(kept, name)); writeFileSync(join(kept, name, 'package.json'), `{"name":"${name}","version":"2.0.0"}`); writeFileSync(join(kept, name, 'index.js'), 'exports.a = 1;'); }
     const all = run('analyze', kept);
     assert.equal(all.status, 0, all.stderr);
-    assert.match(all.stdout, /^3 packages in .*\n.*\n\nOne runs something when it’s installed\n {2}@rea-for-web\/tiny-notes 1\.0\.1\n {4}When it’s installed it runs node scripts\/setup\.js, and that makes a web request to downloads\.example\.net\/tiny-notes\/helper-…, starts git and curl and writes a file\. [^\n]*\n\nTwo run only when something uses them\n {2}Nothing stands out in any of them\.\n/u);
+    assert.match(all.stdout, /^3 packages in .*\n.*\n\nOne runs something when it’s installed\n {2}@rea-for-web\/tiny-notes 1\.0\.1\n {4}When it’s installed it runs node scripts\/setup\.js, and that makes a web request to downloads\.example\.net\/tiny-notes\/helper-…, starts git and curl and writes a file\. There’s more code in there that starts reg\. Whether that runs then isn’t known\. [^\n]*\n\nTwo run only when something uses them\n {2}Nothing stands out in any of them\.\n/u);
   });
 
   it('says what’s wrong with what it was given', () => {

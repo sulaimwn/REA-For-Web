@@ -154,7 +154,7 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
   let isRead = () => {};
   const around = app.around ? surroundings(app.around, new Promise((ok) => { isRead = ok; })) : null;
   const beside = await app.beside?.list();
-  const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, isPackage: app.isPackage, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, { ...how, onShare: (share) => { if (share >= 1) isRead(); how.onShare(share); } });
+  const made = await readHere({ app: app.file, name, folder: app.packed !== undefined, isPackage: app.isPackage, installedAs: app.installedAs, ...(beside ? { beside, hushed: app.beside!.hushed } : {}), around }, { ...how, onShare: (share) => { if (share >= 1) isRead(); how.onShare(share); } });
   const { from } = app;
   const project = from ? withInstaller(made, from) : made;
   await prepareFor(project);
@@ -166,8 +166,8 @@ export async function mapOf({ app, name, called, changed }: Picked, how: How): P
 export { letGo } from './read-here';
 /** What stands out in the code of one extension or package among many: its map's checks, in short. The map itself isn't kept. */
 export async function seenInCode({ take }: Choice, signal: AbortSignal): Promise<{ id: string; short?: string | undefined; fact?: string | undefined }[]> {
-  const { file, beside, isPackage } = await take();
-  const project = await readHere({ app: file, folder: true, isPackage, ...(beside ? { beside: await beside.list() } : {}) }, { signal, isOneOfMany: true });
+  const { file, beside, isPackage, installedAs } = await take();
+  const project = await readHere({ app: file, folder: true, isPackage, installedAs, ...(beside ? { beside: await beside.list() } : {}) }, { signal, isOneOfMany: true });
   await prepareFor(project);
   return buildAnatomy(project).checks.map(({ id, short, fact }) => ({ id, short, fact }));
 }

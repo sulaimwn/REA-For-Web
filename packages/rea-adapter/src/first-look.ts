@@ -102,7 +102,10 @@ export async function firstLook(given: ListedFiles, app: { name: string; sha256:
   const originals = new Originals(bare, files);
   // Trouble with one script may not cost the rest: without what the code says, the files, packages and pages are still a map.
   const about = await withAbout(bare, files);
-  const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about, analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
+  const read = await withCodeReading(about, files, originals, how).catch((): StudioProject => ({ ...about,
+    // Nobody may take what isn't on the map for something that isn't in the code.
+    nodes: about.nodes.map((n) => (n.kind === 'file' && n.fileKind === 'javascript' ? { ...n, analysisIssue: { code: 'unread', category: 'resource_constraint', message: 'This site could not read this file.', retryable: false } } : n)),
+    analysis: { ...about.analysis, coverage: { ...about.analysis.coverage, status: 'partial', truncated: true }, limitations: [...about.analysis.limitations, 'The app’s code could not be read. This map shows only its files, packages and pages.'] } }));
   const { cut, ...more } = await sources(originals, maps);
   const shortened = [...read.analysis.shortened ?? [], ...(shipped.length > MOST.packages ? ['packages' as const] : []), ...(shown.length > listed.length ? ['files' as const] : []), ...(cut ? ['sources' as const] : [])];
   const made = { ...read, analysis: { ...read.analysis, ...(shortened.length ? { shortened } : {}) }, nodes: [...read.nodes.map((n) => { const print = n.kind === 'file' ? prints.get(n.path) : undefined; return print === undefined ? n : { ...n, print }; }), ...more.nodes], edges: [...read.edges, ...more.edges] };

@@ -20,7 +20,7 @@ export const asksOf = (ix: ProjectIndex, module: 'vscode' | 'computer'): StudioE
 export const filesOf = (ix: ProjectIndex, parts: PartIndex, edges: readonly StudioEdge[]): Part[] => [...new Set(edges.map((e) => { const from = ix.byId.get(e.source); return from?.kind === 'ipc-handler' ? fileOfHandler(ix, parts, from) : from ? parts.partOf.get(from.id) ?? null : null; }).filter((p): p is Part => p !== null && partNode(p, 'file') !== undefined))];
 export const names = (found: readonly Part[]): Sentence => list(found.map((p) => ref(p.name, idsOf(p))), 3);
 export const verb = (found: readonly Part[], one: string, many: string): Sentence => say`${names(found)} ${found.length === 1 ? one : many}`;
-export const isServer = (r: Reach) => r.to.kind === 'endpoint' || /\bmakes a web request\b/u.test(plainText(r.short));
+export const isServer = (r: Reach) => r.to.kind === 'endpoint' || /\bmakes a web request\b|\bconnection to a server\b/u.test(plainText(r.short));
 
 /** The scripts that run: those that are started from outside, and what they load or name. */
 export function loadedFrom(ix: ProjectIndex, parts: PartIndex, entries: readonly Part[]): Set<Part> {

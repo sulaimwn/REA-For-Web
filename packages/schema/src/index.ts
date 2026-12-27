@@ -629,17 +629,22 @@ export interface NpmInfo {
   /**
    * What npm runs when somebody installs it, if they let it, with other scripts of its package.json written out. `as`: what
    * it says there, when that's something else: `npm run setup`. `files`: the scripts of its own in there. `isNpms`: npm does
-   * it by itself, because there's something to compile.
+   * it by itself, because there's something to compile. `loads`: other scripts of its own that run then. `unread`: what's part
+   * of it and couldn't be read. `isCalm`: every bit of it was read, and nothing in there gets at anything outside.
    */
-  installs: { when: 'preinstall' | 'install' | 'postinstall'; command: string; as?: string; files: string[]; isNpms?: true }[];
+  installs: { when: 'preinstall' | 'install' | 'postinstall'; command: string; as?: string; files: string[]; loads?: string[]; unread?: string[]; isCalm?: true; isNpms?: true }[];
   /** The commands it adds, with their files. */
   commands: { name: string; file: string }[];
-  /** What other code gets when it asks for the package (`.`) or for a part of it (`./promises`). */
-  entries: { name: string; file: string }[];
+  /** What other code gets when it asks for the package (`.`) or for a part of it (`./promises`). `others`: the same for browsers, or in another form. */
+  entries: { name: string; file: string; others?: string[] }[];
   /** Other packages: installed together with it, nice to have, and expected from whoever uses it. */
   needs: string[];
   optional: string[];
   peers: string[];
+  /** Those of them that npm gets from somewhere else than its own registry, with where that is. */
+  elsewhere?: { name: string; from: string }[];
+  /** The name that npm put it under, where that isn't its own. */
+  installedAs?: string;
 }
 
 /** Part of the artifact REA could not analyze (REA `unknown`). Shown so gaps are visible. */

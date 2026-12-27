@@ -198,7 +198,8 @@ function npmInstalling(app: AppIndex): string | null {
   const { ix, anatomy } = app;
   if (!ix.project.npm) return null;
   const check = anatomy.checks.find((c) => c.id === 'installs');
-  if (!check) return 'Nothing. Its package.json has no script for npm to run then, and nothing to compile. Its code runs only once something uses it.';
+  const { needs, optional } = ix.project.npm;
+  if (!check) return `Nothing of its own. Its package.json has no script for npm to run then, and nothing to compile. Its code runs only once something uses it.${needs.length + optional.length ? ' The packages that come with it may have something run. The map of a whole `node_modules` folder shows which.' : ''}`;
   const steps = anatomy.paths.filter((p) => p.id.startsWith('installing:')).flatMap((p) => p.steps).map((s, i) => `${i + 1}. ${written(s.text)}${s.where ? ` (${words(s.where)})` : ''}`);
   return `${written(check.text)}\n\n${steps.join('\n')}\n\nThis was read from its code, and nothing was run. ${fromCode(app)}${partly(app)}`;
 }

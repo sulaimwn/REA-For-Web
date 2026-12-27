@@ -198,6 +198,7 @@ function wrappedIn({ files }: Archive): Kept | null {
 export async function openPackage(source: Source, name = '', onShare?: OnShare): Promise<Unpacked | null> {
   const first = await openLayer(source, name, onShare);
   if (!first) return null;
+  if (first.kind === 'archive') asNpmDoes(first.archive, name);
   let found: Unpacked = { kind: first.kind, archive: first.archive, root: first.root ?? '', starts: first.archive.starts ?? [], about: first.archive.about ?? {}, installing: null };
   const [layers, passed]: [Archive[], Unpacked[]] = [[first.archive], []];
   // What's unpacked on the way in stays in memory. So all of it together has to fit where one file would.
@@ -227,6 +228,20 @@ export async function openPackage(source: Source, name = '', onShare?: OnShare):
 }
 /** npm puts everything into a folder of this name. */
 const IN_NPMS = 'package/';
+/**
+ * npm throws away the first folder of each path, whatever that's called, and of two files with one name the later one stays.
+ * Whoever reads such an archive in another way can be shown a harmless file in the place of the one that npm unpacks.
+ */
+function asNpmDoes({ files }: Archive, name: string): void {
+  const inFolder = files.filter((f) => f.path.indexOf('/') > 0);
+  if (!files.some((f) => f.path === `${IN_NPMS}package.json`) && !(/\.tgz$/iu.test(name) && inFolder.some((f) => /^[^/]+\/package\.json$/u.test(f.path)))) return;
+  const last = new Map(inFolder.map((f) => [f.path.slice(f.path.indexOf('/') + 1), f]));
+  const stays = new Set(last.values());
+  const list = files as Kept[];
+  let n = 0;
+  for (const f of list) if (stays.has(f)) { (f as { path: string }).path = IN_NPMS + f.path.slice(f.path.indexOf('/') + 1); list[n++] = f; }
+  list.length = n;
+}
 /** It's the package of an extension for a browser or a code editor, or one for npm that has code. Whatever programs are in it only came along. */
 export async function isExtension({ archive, root }: Pick<Unpacked, 'archive' | 'root'>): Promise<boolean> {
   if (archive.files.some((f) => f.path === VSIX)) return true;

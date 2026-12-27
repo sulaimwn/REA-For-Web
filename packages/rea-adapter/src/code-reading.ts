@@ -13,6 +13,7 @@ import { assessEndpoint } from './heuristics.js';
 import { pathIn, readApp, resolveIn, type Reading } from './js/app.js';
 import { Doing, type Outside } from './js/doing.js';
 import type { Values } from './js/values.js';
+import { onComputerBy } from './js/computer.js';
 import type { Code, Finder, Found, Range } from './js/finder.js';
 import type { Js, JsFile, Scope } from './js/scope.js';
 import { sinkOf, type Asks, type Keeps, type MessageCall, type Runs } from './js/sinks.js';
@@ -69,11 +70,11 @@ export async function withCodeReading(project: StudioProject, files: AppFiles, o
   // Packing leaves one letter of a function's name. The source map often has the rest.
   const names = await originals.names(found.found.flatMap((f) => (f.helper ? [f.at] : [])));
   for (const f of found.found) if (f.helper) f.helper.name = names.get(f.at) ?? f.helper.name;
-  return new Merge(project, found, originals).result();
+  return new Merge(project, found, originals, how.isWatched).result();
 }
 /** `fetch` belongs to no module. This stands for one, where no address is known. */
 const WEB = 'web';
-const asksTheWeb = (values: Values) => (callee: Js, scope: Scope, file: JsFile): { module: string; member: string } | null => { const value = values.of(callee, scope, file); return value?.t === 'page' && sinkOf(value, false)?.what === 'address' ? { module: WEB, member: value.path.join('.') } : null; };
+const asksTheWeb = (values: Values) => (callee: Js, scope: Scope, file: JsFile, call: Js): { module: string; member: string } | null => { const value = values.of(callee, scope, file); return value?.t === 'page' && sinkOf(value, call.type === 'NewExpression')?.what === 'address' ? { module: WEB, member: value.path.join('.') } : null; };
 const isElectron = (f: Finder) => f.windows.length > 0 || f.bridges.length > 0 || f.found.some((x) => x.sink.what === 'message');
 
 type Kind<K extends StudioNodeKind> = Extract<StudioNode, { kind: K }>;
@@ -91,7 +92,7 @@ class Merge {
   /** What REA has already: `sends main.js save`, `imports main.js electron shell`. */
   private readonly known = new Set<string>();
 
-  constructor(private readonly project: StudioProject, private readonly read: Finder, private readonly originals: Originals) {
+  constructor(private readonly project: StudioProject, private readonly read: Finder, private readonly originals: Originals, private readonly isWatched = false) {
     this.byId = new Map(project.nodes.map((n) => [n.id, n]));
     this.scripts = new Set(project.nodes.flatMap((n) => (n.kind === 'file' && n.fileKind === 'javascript' ? [n.path] : [])));
     for (const n of project.nodes) {
@@ -419,7 +420,8 @@ class Merge {
   /** What the code behind each answer does with the computer, for the main process: that's what a message is for. */
   private async reaches(running: { id: string; name: string; handler: Code }[]): Promise<void> {
     const done = new Set(this.project.edges.flatMap((e) => (e.origin.source !== 'rea' && e.origin.heuristic === HANDLER_REACH ? [e.source] : [])));
-    const doing = new Doing(this.read.values, asksTheWeb(this.read.values));
+    const [web, computer] = [asksTheWeb(this.read.values), onComputerBy(this.read.values)];
+    const doing = new Doing(this.read.values, this.isWatched ? (...call) => web(...call) ?? computer(...call) : web);
     const others = new Map<Js, JsFile>(running.map((r) => [r.handler.node, r.handler.file]));
     const found: { id: string; name: string; does: Outside[] }[] = [];
     for (const r of running) for (const more of r.handler.also ?? []) others.set(more.node, more.file);
@@ -430,7 +432,7 @@ class Merge {
     const names = await this.originals.names(found.flatMap((f) => f.does.flatMap((d) => d.via.map((v) => v.calledAt))));
     for (const { id, name, does } of found) {
       for (const d of does) {
-        if (d.module !== 'electron' && d.module !== WEB && !NODE_MODULES.has(d.module.split('/')[0]!) && !this.modules.has(d.module)) continue;
+        if (d.module !== 'electron' && d.module !== WEB && d.module !== 'computer' && !NODE_MODULES.has(d.module.split('/')[0]!) && !this.modules.has(d.module)) continue;
         const target = this.endOf(d) ?? this.outside(d.module, d.at);
         const via = d.via.map(({ calledAt, ...v }) => ({ ...v, name: names.get(calledAt) ?? v.name }));
         const through = via.map((v) => v.name ?? 'an unnamed function').join(', then ');

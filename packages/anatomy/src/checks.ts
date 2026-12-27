@@ -36,6 +36,8 @@ function windowChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
 
 /** Own files whose links REA had to leave out, starting with the ones the app runs from. Silence about them means nothing. */
 function unreadChecks(ix: ProjectIndex, parts: PartIndex): Check[] {
+  // Packages say that in a way of their own.
+  if (ix.project.target.appKind === 'npm-package') return [];
   const weight = (p: Part) => (p.nodes.some((n) => n.kind === 'process' && n.role === 'main') ? 0 : p.nodes.some((n) => n.kind === 'process') ? 1 : (parts.incoming.get(p.id) ?? []).some((l) => l.verb === 'runs') ? 2 : 3);
   const files = [...new Set(nodesOf(ix, 'file').filter((f) => f.analysisIssue).map((f) => parts.partOf.get(f.id)!))].filter((p) => p.owner === null).sort((x, y) => weight(x) - weight(y));
   const central = files.filter((p) => weight(p) < 3);
