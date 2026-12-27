@@ -78,7 +78,7 @@ test('an update of an installer that does more says so first', async ({ page }) 
   await page.goto('/upload');
   // The same app twice, and only the second one starts by itself.
   await appFile(page).setInputFiles([{ ...made('lzma-each.nsis.exe'), name: 'Notes-Setup-1.0.0.exe' }, { ...made('acts.nsis.exe'), name: 'Notes-Setup-1.1.0.exe' }]);
-  await ready(page);
+  await expect(page.locator('.explorer:not([aria-busy])')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('tab', { name: 'What changed' }).click();
   await expect(page.getByRole('region', { name: 'What changed' }).getByText(/Installing it now does more: .*it starts by itself/u)).toBeVisible();
 });

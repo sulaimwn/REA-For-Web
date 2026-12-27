@@ -89,6 +89,7 @@ const STUCK: Record<Unread | 'slow' | 'broken', Stuck> = {
   'no-code': { title: 'There’s no code in this file', message: 'It holds only pictures, texts and the like. Look for the app’s own program.', rea: null },
   damaged: { title: 'This file is damaged or cut short', message: 'Copy or download it again. If the app is running, close it first.', rea: null },
   'too-big': { title: 'This program is too big for a browser to hold', message: 'No tab gets enough memory for it.', rea: 'REA can read it on your own computer.' },
+  encrypted: { title: 'This app is encrypted', message: 'Apple encrypts what’s in its App Store. Only the iPhone or iPad that it was downloaded for can read it.', rea: null },
   slow: { title: 'This app takes too long to read in a browser', message: 'It was stopped after three minutes.', rea: 'REA can take more time over it.' },
   broken: { title: 'Your browser couldn’t finish reading this app', message: 'It probably ran out of memory. Closing other tabs may help.', rea: 'REA can still read it.' },
 };

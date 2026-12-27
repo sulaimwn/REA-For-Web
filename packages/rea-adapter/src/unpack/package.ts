@@ -3,6 +3,7 @@
 import type { Installer, InstallerAct } from '@rea-studio/schema';
 import { isHelper } from '../app-finder.js';
 import { inMemory, Unreadable, viewOf, within, type Archive, type Kept, type Source } from './archive.js';
+import { openAdvanced } from './advanced.js';
 import { openBurn } from './burn.js';
 import { openCab } from './cab.js';
 import { openDeb } from './deb.js';
@@ -58,7 +59,7 @@ async function openLayer(source: Source, name: string, onShare?: OnShare): Promi
 async function installerIn(source: Source, onShare?: OnShare): Promise<Layer | null> {
   const program = await programIn(source);
   if (!program) return null;
-  const known = (program.after && await openNsis(source, onShare)) ?? (program.sections.some((s) => s.name === '.wixburn') ? await openBurn(source) : null) ?? await openInno(source, onShare);
+  const known = (program.after && await openNsis(source, onShare)) ?? (program.sections.some((s) => s.name === '.wixburn') ? await openBurn(source) : null) ?? await openInno(source, onShare) ?? await openAdvanced(source);
   /** Its manifest says whose rights it needs, where its script doesn't. */
   const as = async (archive: Archive, root = ''): Promise<Layer> => ({ kind: 'installer', root, archive: { ...archive, installing: { acts: archive.installing?.acts ?? [], rights: archive.installing?.rights ?? await program.rights() } } });
   if (known) return as(known);
@@ -112,8 +113,11 @@ const decoded = (path: string): string => { try { return decodeURIComponent(path
 async function fromZip(zip: Archive | null): Promise<Layer | null> {
   if (!zip) return null;
   const has = (path: string) => zip.files.some((f) => f.path === path);
-  // Android apps, iPhone apps and Java programs are ZIPs too, and whoever reads those opens them.
-  if (has('AndroidManifest.xml') || has('BundleConfig.pb') || has('META-INF/MANIFEST.MF') || zip.files.some((f) => /^[^/]+\.apk$|^Payload\/[^/]+\.app\//iu.test(f.path))) return null;
+  // Android apps and Java programs are ZIPs too, and whoever reads those opens them.
+  if (has('AndroidManifest.xml') || has('BundleConfig.pb') || has('META-INF/MANIFEST.MF') || zip.files.some((f) => /^[^/]+\.apk$/iu.test(f.path))) return null;
+  // An iPhone app has its program right in its folder, under the same name.
+  const phone = zip.files.map((f) => /^Payload\/([^/]+)\.app\//u.exec(f.path)?.[1]).find((name) => name !== undefined);
+  if (phone !== undefined) return { kind: 'package', root: `Payload/${phone}.app/`, archive: { ...zip, starts: [`Payload/${phone}.app/${phone}`], about: { name: phone } } };
   if (!has('[Content_Types].xml')) return { kind: 'archive', archive: zip };
   const spec = zip.files.find((f) => /^[^/]+\.nuspec$/iu.test(f.path));
   const xml = await letters(zip, has('AppxManifest.xml') ? 'AppxManifest.xml' : spec?.path ?? '').catch(() => '');

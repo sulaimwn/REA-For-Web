@@ -11,6 +11,8 @@ export interface Image {
   format: 'pe' | 'elf' | 'macho';
   cpu: Cpu | null;
   isLibrary: boolean;
+  /** Its code is encrypted, as that of apps from Apple's App Store for iPhones is. */
+  isLocked?: true;
   /** In the order of their addresses. */
   areas: Area[];
   entry: number | null;

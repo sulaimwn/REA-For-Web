@@ -28,6 +28,7 @@ function read(bytes: Uint8Array): Image | null {
   let listed: { at: number; size: number } | null = null;
   let fixes = 0;
   let own = '';
+  let isLocked = false;
   for (let at = 32, n = 0; n < Math.min(u32(16), MOST.commands); n++) {
     const [command, size] = [u32(at), u32(at + 4)];
     if (size < 8) break;
@@ -55,6 +56,7 @@ function read(bytes: Uint8Array): Image | null {
       case 0x26: listed = { at: u32(at + 8), size: u32(at + 12) }; break;
       case 0x28: entry = u64(at + 8); break;
       case 0x34: fixes = u32(at + 8); break;
+      case 0x21: case 0x2c: isLocked = u32(at + 16) !== 0; break;
     }
     at += size;
   }
@@ -104,7 +106,7 @@ function read(bytes: Uint8Array): Image | null {
   const codes = areas.filter((a) => a.runs);
   const pieces = listed ? sorted.flatMap((from, i) => { const area = codes.find((a) => from >= a.from && from < a.from + a.size); const isStub = sections.some((s) => s.type === 8 && from >= s.from && from < s.from + s.size); return area && !isStub ? [{ from, to: Math.min(sorted[i + 1] ?? Infinity, area.from + area.size), of: from }] : []; }) : [];
   return {
-    format: 'macho', cpu, isLibrary: kind !== 2, areas, entry: entry === null ? null : base + entry, pieces, starts, names, slots, stubs, borrowed: [...known.values()], offers, points, isFixed: false,
+    format: 'macho', cpu, isLibrary: kind !== 2, ...(isLocked ? { isLocked: true as const } : {}), areas, entry: entry === null ? null : base + entry, pieces, starts, names, slots, stubs, borrowed: [...known.values()], offers, points, isFixed: false,
     about: { ...(own ? { ProductName: own.split('/').pop()! } : {}) },
   };
 

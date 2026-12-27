@@ -49,7 +49,8 @@ We also wrote the same small notes app five times over, so you can check every l
 | **Windows programs** | `.exe`, `.dll` | Where its own code starts, its functions, what it borrows from the system and from other files, grouped by use, the libraries built into it, and the files, addresses and registry keys it names. For a library, what it offers other programs |
 | **Android** | `.apk`; `.apks`, `.xapk` and `.apkm`, where an app comes in several parts; `.aab` | What can start it, its screens and background parts, what its code does with the phone and which screen does it, what it listens for and hands to other apps, stored data and addresses, every permission in plain words, and the libraries inside, ads and trackers first |
 | **Linux programs** | `.elf`, `.so` | As for Windows programs, with the libraries it needs |
-| **Mac programs** | `.macho`, `.dylib` | As for Windows programs |
+| **Mac programs** | `.app`, `.dylib` | As for Windows programs |
+| **iPhone apps** | `.ipa`, if it isn't encrypted | As for Windows programs. What comes from the App Store is encrypted, and only the iPhone it was downloaded for can read it |
 | **Go programs** | any of these | Its own packages, what each does, and the modules it was built from |
 | **Websites** | an `https://` address, on your own computer only | Scripts, the libraries in them, and the paths and addresses they name |
 

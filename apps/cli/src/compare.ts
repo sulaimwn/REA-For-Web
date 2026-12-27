@@ -61,7 +61,7 @@ async function appIn(given: string, scratch: Scratch): Promise<FoundApp & { take
 }
 
 const WHY: Record<Awaited<ReturnType<typeof whyUnread>>, string> = {
-  processor: 'it’s made for a processor that this reader doesn’t know', 'no-code': 'there’s no code in it', damaged: 'it’s damaged, cut short, or no program', 'too-big': 'it’s too big',
+  processor: 'it’s made for a processor that this reader doesn’t know', 'no-code': 'there’s no code in it', damaged: 'it’s damaged, cut short, or no program', 'too-big': 'it’s too big', encrypted: 'Apple encrypted it, as all apps in its App Store are',
 };
 
 /** With what its native modules borrow, and what else is in its folder. */

@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { Unreadable } from '../src/unpack/archive.js';
+import { inMemory, Unreadable } from '../src/unpack/archive.js';
 import { isAppCode, mainProgram, openPackage } from '../src/unpack/package.js';
 import { made } from './helpers/archives.js';
+import { lookAtProgram, whyUnread } from '../src/look/index.js';
 
 const KINDS: [RegExp, string][] = [[/\.(?:nsis\.exe|msi)$|^(?:squirrel|sfx-7z|sfx-zip|burn)\.exe$/u, 'installer'], [/\.(?:deb|rpm|pkg|AppImage|squashfs|msix|msixbundle)$/u, 'package'], [/\.dmg$/u, 'image'], [/\.(?:7z|zip|cab|tar\.\w+)$/u, 'archive']];
 const all = readdirSync(new URL('../../../../fixtures/archives/', import.meta.url)).filter((f) => KINDS.some(([name]) => name.test(f)));
@@ -27,6 +28,25 @@ describe('whatever an app comes in', () => {
   it('leaves alone what is an app by itself', async () => {
     const app = async (path: string) => { const { readFileSync } = await import('node:fs'); const bytes = new Uint8Array(readFileSync(new URL(`../../../../fixtures/sample-apps/${path}`, import.meta.url))); return openPackage({ size: bytes.length, read: async (at, n) => bytes.subarray(at, at + n) }, path); };
     for (const path of ['tiny-native/tiny-notes.exe', 'tiny-dotnet/TinyNotes.exe', 'tiny-linux/tiny-notes', 'tiny-android/tiny-notes.apk', 'field-notes/field-notes.aab', 'tiny-electron.asar', 'tiny-native/tiny_notes.c']) assert.equal(await app(path), null, path);
+  });
+
+  it('opens an iPhone app at its program, and says when Apple has encrypted that', async () => {
+    const { deflateRawSync } = await import('node:zlib');
+    /** A program for ARM with one command: that this much of it is encrypted, or not. */
+    const program = (isLocked: boolean) => { const b = Buffer.alloc(64); [0xfeedfacf, 0x0100000c, 0, 2, 1, 24, 0, 0, 0x2c, 24, 0, 0, isLocked ? 1 : 0].forEach((n, i) => b.writeUInt32LE(n, i * 4)); return b; };
+    const packed = deflateRawSync(program(true));
+    const name = Buffer.from('Payload/Notes.app/Notes');
+    const fields = Buffer.alloc(26); fields.writeUInt16LE(20, 0); fields.writeUInt16LE(8, 4); fields.writeUInt32LE(packed.length, 14); fields.writeUInt32LE(64, 18); fields.writeUInt16LE(name.length, 22);
+    const local = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), fields, name, packed]);
+    const entry = Buffer.concat([Buffer.from('PK\x01\x02\x14\x00', 'latin1'), fields, Buffer.alloc(14), name]);
+    const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(entry.length, 12); end.writeUInt32LE(local.length, 16);
+    const found = (await openPackage(inMemory(new Uint8Array(Buffer.concat([local, entry, end]))), 'Notes.ipa'))!;
+    const main = (await mainProgram(found))!;
+    assert.deepEqual([found.kind, found.root, main.path], ['package', 'Payload/Notes.app/', 'Payload/Notes.app/Notes']);
+    const bytes = await found.archive.read(main);
+    assert.equal(await lookAtProgram(bytes, { name: 'Notes', sha256: 'a' }), null);
+    assert.equal(await whyUnread(inMemory(bytes)), 'encrypted');
+    assert.equal(await whyUnread(inMemory(new Uint8Array(program(false)))), 'no-code');
   });
 
   it('knows the program that an app without Electron starts with', async () => {

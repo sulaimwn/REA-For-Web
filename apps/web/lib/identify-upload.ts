@@ -401,7 +401,7 @@ async function inspectZip(file: File): Promise<Identified> {
   if (has('BundleConfig.pb'))
     return { verdict: 'ok', id: 'aab', file: withExtension(file, /\.aab$/iu, 'aab'), title: 'Android App Bundle', message: 'It’s what developers send to Google Play. The app’s own code is in it.' };
   if (entries.some((e) => /^Payload\/[^/]+\.app\//u.test(e.name)))
-    return { verdict: 'stop', id: 'ipa', title: 'This is an iPhone or iPad app', message: 'iOS apps aren’t supported.' };
+    return { verdict: 'stop', id: 'ipa', title: 'This is an iPhone or iPad app', message: 'The program in it can’t be found. It’s the biggest file in its Payload folder.' };
   if (has('AppxManifest.xml') || has('AppxMetadata/AppxBundleManifest.xml'))
     return { verdict: 'stop', id: 'msix', title: 'This is a Windows app package', message: 'Install the app, then pick its own file.', help: 'windows-store' };
   if (has('META-INF/MANIFEST.MF'))

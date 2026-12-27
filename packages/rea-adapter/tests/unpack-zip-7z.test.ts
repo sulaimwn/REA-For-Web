@@ -32,7 +32,7 @@ describe('ZIP archives', () => {
     const rest = await hasApp((await openZip(made('ditto.zip')))!, '', MAC_APP);
     assert.deepEqual(rest.map((f) => f.path), ['Tiny Notes.app/Contents/Info.plist']);
     const shut = await openZip(made('locked.zip'));
-    await assert.rejects(shut!.read(shut!.files.find((f) => f.size > 0)!), locked);
+    await assert.rejects(shut!.read(shut!.files.find((f) => (f.size ?? 0) > 0)!), locked);
     assert.equal(await openZip(made('gzip.deb')), null);
   });
   it('that lie about a size are damaged, and are never unpacked past what they say', async () => {
